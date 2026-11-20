@@ -14,6 +14,8 @@ import { linkSlice } from './recordSlices.js';
  * scope.stream_slice[partitionField], concatenating all child records. A fresh
  * Paginator is built per slice (Paginator is stateful). Stops once total records
  * reach maxRows. Shared by SubstreamRetriever and ListPartitionRetriever.
+ * With onSlice, slices startAt.. are handed to `await onSlice(records, index)`
+ * one by one instead of being collected, and the result is [].
  */
 export async function runChildSlices(
   {
@@ -27,7 +29,8 @@ export async function runChildSlices(
     maxRows = Infinity,
     context = null,
   },
-  scope
+  scope,
+  { startAt = 0, onSlice } = {}
 ) {
   // Collected per slice and flattened once, never `all.push(...records)`: a
   // single slice can return a bulk page (csv/jsonl decode a whole file into one
@@ -36,7 +39,8 @@ export async function runChildSlices(
   // and AbstractConnector.processFullRefreshNode.
   const batches = [];
   let total = 0;
-  for (const value of sliceValues) {
+  for (let i = startAt; i < sliceValues.length; i++) {
+    const value = sliceValues[i];
     if (total >= maxRows) break;
     const slice = { [partitionField]: value };
     const childScope = { ...scope, stream_slice: slice };
@@ -51,10 +55,14 @@ export async function runChildSlices(
     });
     const records = await child.run(childScope);
     linkSlice(records, slice);
-    if (records.length > 0) {
+    if (onSlice) {
+      await onSlice(records, i);
+      total += records.length;
+    } else if (records.length > 0) {
       batches.push(records);
       total += records.length;
     }
   }
+  if (onSlice) return [];
   return batches.length === 1 ? batches[0] : batches.flat();
 }
