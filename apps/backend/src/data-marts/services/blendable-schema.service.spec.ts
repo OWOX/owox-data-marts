@@ -1847,6 +1847,48 @@ describe('BlendableSchemaService', () => {
           await expect(children('zz')).rejects.toThrow('Join path not found');
         });
 
+        it('search uses the default limit for a NaN limit', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const lazy = await serviceWithLimit(0);
+
+          const page = await lazy.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+            query: 'f1',
+            limit: NaN,
+          });
+
+          expect(page.hits.length).toBeGreaterThan(0);
+        });
+
+        it('returns the root level without a scope when lazyRootLevel is set', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const lazy = await serviceWithLimit(0);
+
+          const result = await lazy.computeBlendableSchema('dm-0', 'project-1', defaultAccessor, {
+            lazyRootLevel: true,
+          });
+          const level = await lazy.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+            path: '',
+          });
+
+          expect(result.joinPathMode).toBe('lazy');
+          expect(result.availableSources).toEqual(level.availableSources);
+          expect(result.blendedFields).toEqual(level.blendedFields);
+          expect(result.availableSources.every(s => s.depth === 1)).toBe(true);
+        });
+
+        it('marks the full result when lazyRootLevel is set on a small graph', async () => {
+          useCompleteGraph(3, 2, ['dm-2']);
+
+          const result = await service.computeBlendableSchema(
+            'dm-0',
+            'project-1',
+            defaultAccessor,
+            { lazyRootLevel: true }
+          );
+
+          expect(result.joinPathMode).toBe('full');
+        });
+
         it('search pages cover every match once', async () => {
           useCompleteGraph(6, 2, ['dm-2']);
           const full = await service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor);

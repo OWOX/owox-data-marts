@@ -151,6 +151,8 @@ export class BlendableSchemaService {
       showHiddenFields?: readonly string[];
       /** Above the join path limit, the schema holds only these paths and their ancestors. */
       scope?: BlendableSchemaScope;
+      /** Above the join path limit, with no scope: the main Data Mart's first level, not an error. */
+      lazyRootLevel?: boolean;
     } = {}
   ): Promise<BlendableSchemaDto> {
     const { dataMart, graph, root } = await this.loadJoinGraph(
@@ -181,10 +183,11 @@ export class BlendableSchemaService {
       ) as DataMartSchema['fields'];
 
     let scope: BlendableSchemaScope | undefined;
+    const rootLevelOnly = !options.scope && options.lazyRootLevel === true;
     if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
-      if (!options.scope) throwTooManyJoinPathsError();
+      if (!options.scope && !rootLevelOnly) throwTooManyJoinPathsError();
       // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
-      scope = withMainFormulaReferences(options.scope, [
+      scope = withMainFormulaReferences(options.scope ?? { columnNames: [], aliasPaths: [] }, [
         ...rawSchemaFields,
         ...(options.unsavedMainSchemaFields ?? []),
       ]);
@@ -215,11 +218,17 @@ export class BlendableSchemaService {
       blendedFields: issueFields,
     });
 
+    // The formula-scoped walk above only feeds the issues; the client gets the first level.
+    const rootLevel =
+      scope && rootLevelOnly
+        ? await this.levelOf(graph, joinPathChildren(graph, root, '')!, projectId, accessor)
+        : undefined;
+
     const schema: BlendableSchemaDto = {
       nativeFields,
       nativeDescription: dataMart.description ?? undefined,
-      blendedFields,
-      availableSources,
+      blendedFields: rootLevel?.blendedFields ?? blendedFields,
+      availableSources: rootLevel?.availableSources ?? availableSources,
       // From the RAW schema, not `nativeFields`: a key column hidden for reporting is stripped from
       // that list but is still counted, so deriving it there reports "no key" for a key that works.
       mainUniqueCountKeyFields: getMainUniqueCountKeyFields(rawSchemaFields).map(f => f.name),
@@ -252,10 +261,11 @@ export class BlendableSchemaService {
       // dotted path (`metrics.cost`), a joined one is prefixed (`orders__internal_id`).
       hiddenFieldNames: [
         ...collectHiddenForReportingPaths(rawSchemaFields),
-        ...hiddenBlendedFieldNames,
+        ...(rootLevel?.hiddenFieldNames ?? hiddenBlendedFieldNames),
       ],
     };
     if (scope) schema.joinPathMode = 'lazy';
+    else if (options.lazyRootLevel) schema.joinPathMode = 'full';
     return schema;
   }
 
@@ -274,6 +284,15 @@ export class BlendableSchemaService {
     const level = joinPathChildren(graph, root, options.path);
     if (!level) throw new NotFoundException('Join path not found');
 
+    return this.levelOf(graph, level, projectId, accessor);
+  }
+
+  private async levelOf(
+    graph: JoinGraph,
+    level: { chain: Hop[]; children: Hop[] },
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<JoinPathLevelDto> {
     const dto = new JoinPathLevelDto();
     dto.availableSources = await this.lazySources(
       graph,
@@ -303,7 +322,8 @@ export class BlendableSchemaService {
       options.cursor === undefined
         ? { depth: 1, after: [], deeper: false }
         : decodeJoinPathCursor(options.cursor);
-    const limit = Math.min(Math.max(options.limit ?? SEARCH_DEFAULT_LIMIT, 1), SEARCH_MAX_LIMIT);
+    const requested = Number.isFinite(options.limit) ? options.limit! : SEARCH_DEFAULT_LIMIT;
+    const limit = Math.min(Math.max(requested, 1), SEARCH_MAX_LIMIT);
 
     const { graph, root } = await this.loadJoinGraph(
       dataMartId,

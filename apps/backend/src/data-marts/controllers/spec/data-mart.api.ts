@@ -19,7 +19,12 @@ import { UpdateDataMartDescriptionApiDto } from '../../dto/presentation/update-d
 import { UpdateDataMartIconApiDto } from '../../dto/presentation/update-data-mart-icon-api.dto';
 import { UpdateDataMartTitleApiDto } from '../../dto/presentation/update-data-mart-title-api.dto';
 import { ConnectorTargetConflictResponseApiDto } from '../../dto/presentation/connector-target-conflict-api.dto';
-import { BlendableSchemaDto } from '../../dto/domain/blendable-schema.dto';
+import {
+  BlendableSchemaDto,
+  JoinPathLevelDto,
+  JoinPathSearchDto,
+} from '../../dto/domain/blendable-schema.dto';
+import { ResolveJoinPathsRequestApiDto } from '../../dto/presentation/resolve-join-paths-request-api.dto';
 import { UpdateBlendedFieldsConfigApiDto } from '../../dto/presentation/update-blended-fields-config-api.dto';
 import { DataMartMemberAccessResponseApiDto } from '../../dto/presentation/data-mart-member-access-response-api.dto';
 import { UpdateDataMartDefinitionApiDto } from '../../dto/presentation/update-data-mart-definition-api.dto';
@@ -388,7 +393,57 @@ export function GetBlendableSchemaSpec() {
       description:
         'Include draft relationship targets and disconnected target fields for configuration. Reporting consumers should keep the default so only published targets and report-eligible fields are returned.',
     }),
+    ApiQuery({
+      name: 'lazyJoinPaths',
+      required: false,
+      schema: { type: 'boolean', default: false },
+      description:
+        'Opt in to lazy join paths. On a large relationship graph the response holds only the first level of joined sources and sets joinPathMode to lazy; without it such a graph is rejected with TOO_MANY_JOIN_PATHS.',
+    }),
     ApiOkResponse({ type: BlendableSchemaDto })
+  );
+}
+
+const includeDraftTargetsQuery = ApiQuery({
+  name: 'includeDraftTargets',
+  required: false,
+  schema: { type: 'boolean', default: false },
+});
+
+export function GetJoinPathChildrenSpec() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Get the joined sources one level below a join path' }),
+    ApiParam({ name: 'id', description: 'DataMart ID' }),
+    ApiQuery({
+      name: 'path',
+      required: false,
+      description: 'Alias path of the parent source; empty for the main DataMart',
+    }),
+    includeDraftTargetsQuery,
+    ApiOkResponse({ type: JoinPathLevelDto })
+  );
+}
+
+export function ResolveJoinPathsSpec() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Resolve blended columns and join paths into a scoped blendable schema',
+    }),
+    ApiParam({ name: 'id', description: 'DataMart ID' }),
+    ApiBody({ type: ResolveJoinPathsRequestApiDto }),
+    ApiOkResponse({ type: BlendableSchemaDto })
+  );
+}
+
+export function SearchJoinPathsSpec() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Search joined sources and fields, shallow paths first' }),
+    ApiParam({ name: 'id', description: 'DataMart ID' }),
+    ApiQuery({ name: 'q', required: true, description: 'At least 2 characters' }),
+    ApiQuery({ name: 'cursor', required: false, description: 'nextCursor of the previous page' }),
+    ApiQuery({ name: 'limit', required: false, schema: { type: 'integer', default: 100 } }),
+    includeDraftTargetsQuery,
+    ApiOkResponse({ type: JoinPathSearchDto })
   );
 }
 

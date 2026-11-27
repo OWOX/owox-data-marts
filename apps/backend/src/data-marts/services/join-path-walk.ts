@@ -122,6 +122,7 @@ export function searchJoinPathPage(
     ): boolean => {
       const relationships = traversableRelationships(graph, state);
       for (let i = onPath ? after[order.length] : 0; i < relationships.length; i++) {
+        // Paging progresses only while the budget exceeds the path depth (at most the Data Mart count of one storage).
         if (matches.length >= limit || visited >= budget) return true;
         visited++;
         const hop = buildHop(graph, state, relationships[i]);
