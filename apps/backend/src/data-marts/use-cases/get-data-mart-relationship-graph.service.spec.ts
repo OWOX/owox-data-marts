@@ -470,21 +470,31 @@ describe('GetDataMartRelationshipGraphService', () => {
       expect(fetched.map(rel => rel.id)).toEqual(['rel-2']);
     });
 
-    it('hides every level below an inaccessible node when asked to omit it', async () => {
+    // A path through a hidden node answers like an unknown one, so it does not reveal the alias.
+    it('hides an inaccessible node and treats a path through it as unknown when asked to omit it', async () => {
       const { service } = build({
-        relationships: chain(),
+        relationships: [
+          ...chain(),
+          { id: 'rel-x', sourceId: 'dm-root', targetId: 'dm-x', targetAlias: 'x' },
+        ],
         joinPathLimit: 2,
         accessMap: new Map([
           ['dm-root', true],
           ['dm-a', false],
           ['dm-b', true],
           ['dm-c', true],
+          ['dm-x', true],
         ]),
       });
 
-      expect((await service.run(lazyCommand('a', 'dm-root', true))).nodes).toEqual([]);
-      expect((await service.run(lazyCommand('a.b', 'dm-root', true))).nodes).toEqual([]);
-      expect((await service.run(lazyCommand('', 'dm-root', true))).nodes).toEqual([]);
+      const root = await service.run(lazyCommand('', 'dm-root', true));
+      expect(root.nodes.map(node => node.aliasPath)).toEqual(['x']);
+      await expect(service.run(lazyCommand('a', 'dm-root', true))).rejects.toThrow(
+        new NotFoundException('Join path not found')
+      );
+      await expect(service.run(lazyCommand('a.b', 'dm-root', true))).rejects.toThrow(
+        new NotFoundException('Join path not found')
+      );
       expect((await service.run(lazyCommand('a'))).nodes.map(node => node.aliasPath)).toEqual([
         'a.b',
       ]);

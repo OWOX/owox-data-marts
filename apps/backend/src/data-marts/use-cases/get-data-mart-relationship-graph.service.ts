@@ -161,6 +161,10 @@ export class GetDataMartRelationshipGraphService {
           )
           .map(node => node.aliasPath)
       : [];
+    // Answers like an unknown path, so a hidden alias is not revealed.
+    if (chain.some(node => hiddenPaths.includes(node.aliasPath))) {
+      throw new NotFoundException('Join path not found');
+    }
     const visible = nodes.filter(
       node =>
         !hiddenPaths.some(path => node.aliasPath === path || node.aliasPath.startsWith(`${path}.`))

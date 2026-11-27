@@ -29,7 +29,7 @@ export function GetRelationshipGraphSpec() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Get the full relationship graph rooted at this data mart (single SEE check on root)',
+        'Get the relationship graph rooted at this data mart, or one level of it in lazy mode',
     }),
     ApiParam({ name: 'dataMartId', description: 'Root data mart ID' }),
     ApiQuery({
