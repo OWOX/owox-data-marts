@@ -27,6 +27,8 @@ import { DuckDbQueryBuilder } from '../data-storage-types/duckdb/services/duckdb
 import { DuckDbClauseRenderer } from '../data-storage-types/duckdb/services/duckdb-clause-renderer';
 import { OutputControlsCapabilityService } from '../services/output-controls-capability.service';
 import type { DataMart } from '../entities/data-mart.entity';
+import { BlendableSchemaService } from '../services/blendable-schema.service';
+import { makeCompleteGraph } from '../services/__fixtures__/join-graph-fixtures';
 
 interface FieldSpec {
   name: string;
@@ -371,10 +373,39 @@ describe('CalculatedFieldValidatorService', () => {
         'dm-1',
         'project-1',
         accessor,
-        { unsavedMainSchemaFields: expect.any(Array) }
+        { unsavedMainSchemaFields: expect.any(Array), scope: { columnNames: [], aliasPaths: [] } }
       );
       // The dry-run policy is untouched by joined resolution: still one run, still stamped.
       expect(result.warehouseValidation).toBe('passed');
+    });
+
+    it('checks a new joined reference on a large graph', async () => {
+      const { dataMarts, relationships } = makeCompleteGraph(3, 2);
+      const blendableSchemaService = new BlendableSchemaService(
+        { findByStorageId: jest.fn().mockResolvedValue(relationships) } as never,
+        { getByIdAndProjectId: jest.fn().mockResolvedValue(dataMarts[0]) } as never,
+        {
+          canAccessMany: jest.fn(
+            async (_userId, _roles, _type, ids: string[]) => new Map(ids.map(id => [id, true]))
+          ),
+        } as never,
+        0
+      );
+      const v = new CalculatedFieldValidatorService(
+        createFormulaFunctionDialectRegistry(),
+        { composeMetricsOnly: jest.fn().mockResolvedValue({ sql: 'SELECT 1' }) } as never,
+        { execute: jest.fn().mockResolvedValue(SqlDryRunResult.success()) } as never,
+        blendableSchemaService
+      );
+
+      const result = await v.validate(
+        metric('COUNT({{ref path="m1.m2" field="f1"}})'),
+        DataStorageType.GOOGLE_BIGQUERY,
+        buildCtx(),
+        { dataMartId: 'dm-0', projectId: 'project-1', accessor }
+      );
+
+      expect(result.errors).toEqual([]);
     });
 
     it('refuses a path that names no joined source', async () => {

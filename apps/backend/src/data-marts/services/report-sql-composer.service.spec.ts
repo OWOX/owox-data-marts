@@ -355,6 +355,34 @@ describe('ReportSqlComposerService', () => {
       );
     });
 
+    it('totals behind a HAVING restriction compute the schema once', async () => {
+      const { service, blendedReportDataService, blendableSchemaService, outputControlsValidator } =
+        createService({ needsBlending: false, columnFilter: ['amount'] });
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const havingReport = buildReport({
+        columnConfig: ['country', 'amount'],
+        aggregationConfig: [{ column: 'amount', function: 'SUM' }],
+        filterConfig: [{ column: 'amount', function: 'SUM', operator: 'gt', value: 10 }],
+        dataMart: {
+          ...dataMart,
+          schema: {
+            fields: [
+              { name: 'country', type: 'STRING', status: 'CONNECTED' },
+              { name: 'amount', type: 'FLOAT', status: 'CONNECTED' },
+            ],
+          },
+        },
+      } as never);
+
+      await service.composeTotals(havingReport, accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
+        expect.objectContaining({ precomputedBlendableSchema: schema })
+      );
+      expect(blendedReportDataService.resolveBlendingDecision.mock.calls[0][2]).toBe(schema);
+    });
+
     it('row count reuses the composition schema', async () => {
       const { service, blendedReportDataService } = createService({
         needsBlending: false,

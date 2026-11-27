@@ -28,6 +28,7 @@ import type { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { formatBlendedFieldDisplayName } from '../services/blended-field-display-name';
 import { buildJoinedUniqueCountColumnName } from '../services/blended-field-name';
+import { throwTooManyJoinPathsError } from '../errors/too-many-join-paths.error';
 import { UNIQUE_COUNT_LABEL } from '../dto/schemas/aggregation-labels';
 import { DataMartRelationshipService } from '../services/data-mart-relationship.service';
 import { DataMartService } from '../services/data-mart.service';
@@ -163,7 +164,8 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       pending ??= this.blendableSchemaService.computeBlendableSchema(
         request.dataMartId,
         request.projectId,
-        { userId: request.userId, roles: request.roles }
+        { userId: request.userId, roles: request.roles },
+        { scope: { columnNames: request.fieldNames ?? [], aliasPaths: [] } }
       );
       return pending;
     };
@@ -199,6 +201,8 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       }
 
       const blendable = await blendableSchema();
+      // A scoped schema holds only some joined fields: the full menu still fails above the limit.
+      if (blendable.joinPathMode === 'lazy' && !request.fieldNames) throwTooManyJoinPathsError();
 
       // Expose only fields from included sources the caller may report on — mirror the report
       // UI's gate (isIncluded + isAccessibleForReporting). computeBlendableSchema resolves access

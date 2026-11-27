@@ -535,6 +535,30 @@ describe('QueryDataMartTool', () => {
       );
     });
 
+    it('asks the details for the fields it names', async () => {
+      facade.getDataMartDetails.mockResolvedValue({
+        id: 'dm1',
+        name: 'Orders',
+        description: '',
+        fields: [],
+        joinedFields: [],
+        uniqueCountSources: availableSources,
+      });
+      mockQueryResult();
+
+      await tool.handler(
+        { data_mart_id: 'dm1', fields: ['customer_email', 'orders__unique_count'] },
+        AUTH_CTX as never
+      );
+
+      expect(facade.getDataMartDetails).toHaveBeenCalledWith(
+        expect.objectContaining({
+          includeJoinedFields: true,
+          fieldNames: ['customer_email', 'orders__unique_count'],
+        })
+      );
+    });
+
     // The real getDataMartDetails response repeats each pseudo-field in `joinedFields` (that is how
     // the model discovers it) as well as in `uniqueCountSources` — mirrored here exactly, because a
     // details payload that omits it makes the whole split look like it works when it does not.

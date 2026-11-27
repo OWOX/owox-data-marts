@@ -626,7 +626,8 @@ describe('McpDataMartsFacadeImpl', () => {
       {
         userId: 'user-1',
         roles: ['viewer'],
-      }
+      },
+      { scope: { columnNames: [], aliasPaths: [] } }
     );
   });
 
@@ -903,6 +904,78 @@ describe('McpDataMartsFacadeImpl', () => {
     expect(result.uniqueCountSources).toEqual([
       { aliasPath: 'orders', name: 'orders__unique_count', displayName: 'Orders Unique Count' },
     ]);
+  });
+
+  describe('on a lazy blendable schema', () => {
+    const orders = {
+      aliasPath: 'orders',
+      title: 'Orders',
+      defaultAlias: 'Orders',
+      isIncluded: true,
+      isAccessibleForReporting: true,
+      uniqueCountAvailability: 'available',
+    };
+    const lazyFacade = () => {
+      const blendableSchemaService = {
+        computeBlendableSchema: jest.fn().mockResolvedValue({
+          nativeFields: [],
+          blendedFields: [],
+          availableSources: [orders],
+          joinPathMode: 'lazy',
+        }),
+      } as unknown as jest.Mocked<BlendableSchemaService>;
+      const facade = new McpDataMartsFacadeImpl(
+        createListDataMartsService([]),
+        createGetDataMartService(),
+        createDataMartService({
+          id: 'dm_1',
+          title: 'blended_events',
+          description: '',
+          schema: { type: BigQueryDataMartSchemaType, fields: [] },
+        }),
+        createQueryDataMartService(),
+        blendableSchemaService,
+        createRelationshipService(),
+        createSummarizeMcpDataCatalogService(),
+        createFormulaFunctionDialectRegistry()
+      );
+      return { facade, blendableSchemaService };
+    };
+    const request = {
+      projectId: 'project-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      dataMartId: 'dm_1',
+      includeJoinedFields: true,
+    };
+
+    it('resolves the joined Unique Count a query names', async () => {
+      const { facade, blendableSchemaService } = lazyFacade();
+
+      const result = await facade.getDataMartDetails({
+        ...request,
+        fieldNames: ['orders__unique_count'],
+      });
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm_1',
+        'project-1',
+        { userId: 'user-1', roles: ['viewer'] },
+        { scope: { columnNames: ['orders__unique_count'], aliasPaths: [] } }
+      );
+      expect(result.uniqueCountSources).toEqual([
+        { aliasPath: 'orders', name: 'orders__unique_count', displayName: 'Orders Unique Count' },
+      ]);
+    });
+
+    it('lists no joined field for the details menu', async () => {
+      const { facade } = lazyFacade();
+
+      const result = await facade.getDataMartDetails(request);
+
+      expect(result.joinedFields).toEqual([]);
+      expect(result.uniqueCountSources).toEqual([]);
+    });
   });
 
   // `a.b` and a top-level `a_b` build ONE name. Advertising both lets the splitter resolve it to

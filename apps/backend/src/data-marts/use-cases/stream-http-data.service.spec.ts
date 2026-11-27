@@ -1396,7 +1396,8 @@ describe('StreamHttpDataService', () => {
           DataStorageType.SNOWFLAKE,
           HTTP_DATA_TOTAL_ROW_COUNT_TIMEOUT_MS,
           expect.any(AbortSignal),
-          expect.any(Map)
+          expect.any(Map),
+          expect.objectContaining({ nativeFields: expect.any(Array) })
         );
         expect(reportTotals.computeTotals.mock.invocationCallOrder[0]).toBeLessThan(
           runWriteOrder(1)
@@ -1583,7 +1584,7 @@ describe('StreamHttpDataService', () => {
         expect(memo).toBeInstanceOf(Map);
         expect(sqlComposer.composeStatic.mock.calls[0][4]).toBe(memo);
         expect(reportTotals.computeRowCount.mock.calls[0][5]).toBe(memo);
-        expect(reportTotals.computeTotals.mock.calls[0].at(-1)).toBe(memo);
+        expect(reportTotals.computeTotals.mock.calls[0][5]).toBe(memo);
         expect(sqlComposer.compose).not.toHaveBeenCalled();
       });
 
@@ -1963,6 +1964,68 @@ describe('StreamHttpDataService', () => {
     });
   });
 
+  describe('the blendable schema of a Data Mart read', () => {
+    it('computes the schema once per read, including totals and row count', async () => {
+      requestValidator.validate.mockReturnValueOnce({
+        columnSelector: { mode: 'explicit', explicit: ['date', 'revenue'] },
+        includeTotalRowCount: true,
+      } as never);
+
+      await service.stream(fakeCommand(), mockResponse());
+
+      expect(blendableSchema.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      const schema = await blendableSchema.computeBlendableSchema.mock.results[0].value;
+      expect(blended.resolveBlendingDecision.mock.calls[0][2]).toBe(schema);
+      expect(reportTotals.computeTotals.mock.calls[0][6]).toBe(schema);
+      expect(reportTotals.computeRowCount.mock.calls[0][6]).toBe(schema);
+    });
+
+    it('scopes the schema to the names the read uses', async () => {
+      requestValidator.validate.mockReturnValueOnce({
+        columnSelector: { mode: 'explicit', explicit: ['date', 'orders__amount'] },
+        filter: [
+          { column: 'orders__status', operator: 'eq', value: 'paid', placement: 'pre-join' },
+        ],
+        sort: [{ column: 'users__unique_count', direction: 'desc' }],
+        aggregation: [{ column: 'orders__amount', function: 'SUM' }],
+        dateTrunc: [{ column: 'orders__day', unit: 'MONTH' }],
+        uniqueCount: ['users'],
+        havingGroupBy: { column: ['orders__country'] },
+      } as never);
+
+      await service.stream(fakeCommand(), mockResponse());
+
+      expect(blendableSchema.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm-1',
+        'proj-1',
+        { userId: 'user-1', roles: ['viewer'] },
+        {
+          scope: {
+            columnNames: [
+              'date',
+              'orders__amount',
+              'orders__status',
+              'users__unique_count',
+              'orders__day',
+              'orders__country',
+            ],
+            aliasPaths: ['users'],
+          },
+        }
+      );
+    });
+
+    it('reads every joined column without a scope', async () => {
+      requestValidator.validate.mockReturnValueOnce({
+        columnSelector: { mode: 'allBlendable' },
+      } as never);
+
+      await service.stream(fakeCommand(), mockResponse());
+
+      expect(blendableSchema.computeBlendableSchema.mock.calls[0][3]?.scope).toBeUndefined();
+    });
+  });
+
   it('streams the aggregated (renamed) headers, not the raw requested columns', async () => {
     // The reader renames an aggregated column's header to its "<column> | <FN>" output label
     // (see resolveReportDataHeaders; no automatic Row Count). The stream must project rows by
@@ -2321,7 +2384,7 @@ describe('StreamHttpDataService', () => {
     expect(blended.resolveBlendingDecision).toHaveBeenCalledWith(
       expect.objectContaining({ columnConfig: ['date', 'orders__cost'] }),
       { userId: 'user-1', roles: ['viewer'] },
-      undefined,
+      expect.objectContaining({ nativeFields: [{ name: 'date' }] }),
       expect.any(Map),
       { rejectUnavailableUniqueCountSources: true }
     );
@@ -3181,6 +3244,7 @@ describe('deriveStreamPlanContext', () => {
       kind: 'data-mart',
       readPlan: planReadPlan,
       columns: ['date'],
+      blendableSchema: {} as never,
     });
 
     expect(context.reportId).toBeUndefined();

@@ -46,6 +46,8 @@ export interface McpGetDataMartDetailsRequest {
    * blendable schema — so only a caller that shows the result asks for it.
    */
   includeGrainCaveats?: boolean;
+  /** The fields a query names. Above the join path limit, the joined fields hold only these. */
+  fieldNames?: string[];
 }
 
 export interface McpDataMartListItem {

@@ -403,8 +403,13 @@ export class ReportSqlComposerService {
      * double-handling left to guard against. */
     calculatedFields?: CalculatedFieldPlan[];
   } | null> {
-    const { columns, aggregations, calculatedFieldColumns, blendableSchema } =
-      await this.deriveTotalsAggregations(report, accessor, precomputedBlendableSchema);
+    const derived = await this.deriveTotalsAggregations(
+      report,
+      accessor,
+      precomputedBlendableSchema
+    );
+    const { columns, aggregations, calculatedFieldColumns } = derived;
+    let { blendableSchema } = derived;
     // A calculated field carries NO aggregation rule by design — it already IS an aggregate — so
     // `aggregations.length === 0` does not mean "nothing to total" once one is selected. Reading
     // it that way cost a "CTR by country" report its Totals block outright, and a consumer handed
@@ -430,9 +435,15 @@ export class ReportSqlComposerService {
     // and not on this one — they are lifted out of `filterConfig` here, so the totals plan's own
     // validation never sees them. `computeTotals` is public with no precondition declared, so a
     // report saved before the HAVING-on-sleeve gate would render its metric filter from the dedup
-    // CTE, the wrong value, with nothing to say so. Validated here against the schema already
-    // resolved above: no extra I/O.
+    // CTE, the wrong value, with nothing to say so. Validated here against one schema, which the
+    // decision in `compose` below reuses.
     if (havingFilters.length > 0) {
+      blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
+        report.dataMart.id,
+        report.dataMart.projectId,
+        accessor,
+        { scope: collectReportScope(report) }
+      );
       await this.outputControlsValidator.validateForReport({
         storageType: report.dataMart.storage.type,
         dataMartId: report.dataMart.id,
@@ -529,8 +540,7 @@ export class ReportSqlComposerService {
           : undefined,
     };
 
-    // Reuse the schema resolved while deriving the aggregations (when blended) so the decision
-    // and the save-time validator don't recompute it.
+    // Reuse the given or loaded schema, so the decision does not compute it again.
     const { sql, params, calculatedFields } = await this.compose(
       totalsPlan,
       accessor,

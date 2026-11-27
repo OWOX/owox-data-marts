@@ -212,6 +212,56 @@ describe('Lazy join paths (e2e)', () => {
     expect(lazy.body).toEqual({ ...plain.body, joinPathMode: 'full' });
   });
 
+  it('reads a depth-2 joined column over HTTP Data with totals and the row count', async () => {
+    const joined = buildBlendedFieldUnifiedName(
+      `${seed.dense.aliases[1]}.${seed.dense.aliases[2]}`,
+      'f1'
+    );
+    const sort = Buffer.from(JSON.stringify([{ column: 'f0', direction: 'asc' }])).toString(
+      'base64url'
+    );
+    const res = await agent
+      .get(
+        `/api/external/http-data/data-marts/${denseMain()}.ndjson?column=f0` +
+          `&column=${encodeURIComponent(joined)}&sort=${sort}&includeTotalRowCount=true`
+      )
+      .set(AUTH_HEADER);
+    expect(res.status).toBe(200);
+    const rows = res.text
+      .split('\n')
+      .filter(line => line.length > 0)
+      .map(line => JSON.parse(line));
+    expect(rows).toEqual([
+      { f0: 1, [joined]: 10 },
+      { f0: 2, [joined]: 20 },
+      { f0: 3, [joined]: 30 },
+    ]);
+    expect(res.headers['x-owox-total-row-count']).toBe('3');
+
+    const run = await agent
+      .get(`/api/data-marts/${denseMain()}/runs/${res.headers['x-owox-run-id']}`)
+      .set(AUTH_HEADER);
+    expect(run.body.totals).toEqual({
+      'f0 | SUM': 6,
+      'f0 | AVG': 2,
+      'f0 | MIN': 1,
+      'f0 | MAX': 3,
+      [`${joined} | SUM`]: 60,
+      [`${joined} | AVG`]: 20,
+      [`${joined} | MIN`]: 10,
+      [`${joined} | MAX`]: 30,
+    });
+  }, 120_000);
+
+  it('previews the main Data Mart of the dense graph', async () => {
+    const res = await agent
+      .post(`/api/data-marts/${denseMain()}/preview`)
+      .set(AUTH_HEADER)
+      .send({});
+    expect(res.status).toBe(200);
+    expect(res.body.rowCount).toBe(3);
+  }, 120_000);
+
   describe('a report on the dense graph', () => {
     const joinedColumn = () =>
       buildBlendedFieldUnifiedName(`${seed.dense.aliases[1]}.${seed.dense.aliases[2]}`, 'f1');

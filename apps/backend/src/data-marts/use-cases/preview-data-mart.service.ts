@@ -37,6 +37,7 @@ import {
   RunKind,
 } from '../services/project-billing/project-billing.service';
 import { ReportSqlComposerService } from '../services/report-sql-composer.service';
+import { collectReportScope } from '../services/report-scope.util';
 import { DATA_MART_ERROR_MESSAGES } from '../errors/data-mart-error-messages';
 
 export const PREVIEW_DEFAULT_LIMIT = 10;
@@ -145,7 +146,9 @@ export class PreviewDataMartService {
     const schema = await this.blendableSchemaService.computeBlendableSchema(
       dataMart.id,
       dataMart.projectId,
-      accessor
+      accessor,
+      // The columns are native, and native fields are always in the schema.
+      { scope: collectReportScope({ filterConfig: filters, sortConfig: sort }) }
     );
     // Top-level fields only: a RECORD is shown as one JSON column, not as the record plus every
     // nested path. Calculated fields are left out — they are composed only when asked for by name.
