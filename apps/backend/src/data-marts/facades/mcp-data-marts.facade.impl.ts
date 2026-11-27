@@ -239,7 +239,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
               request.dataMartId,
               request.projectId,
               { userId: request.userId, roles: request.roles },
-              { path: request.joinedPath ?? '' }
+              { path: request.joinedPath ?? '', omitInaccessible: true }
             );
 
       // Expose only fields from included sources the caller may report on — mirror the report

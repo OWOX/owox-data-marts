@@ -274,7 +274,12 @@ export class BlendableSchemaService {
     dataMartId: string,
     projectId: string,
     accessor: BlendableSchemaAccessor,
-    options: { path: string; includeDraftTargets?: boolean }
+    options: {
+      path: string;
+      includeDraftTargets?: boolean;
+      /** A path through a join the caller may not report on answers like an unknown path. */
+      omitInaccessible?: boolean;
+    }
   ): Promise<JoinPathLevelDto> {
     const { graph, root } = await this.loadJoinGraph(
       dataMartId,
@@ -283,6 +288,13 @@ export class BlendableSchemaService {
     );
     const level = joinPathChildren(graph, root, options.path);
     if (!level) throw new NotFoundException('Join path not found');
+    if (options.omitInaccessible) {
+      const chain = level.chain.map(hop => hop.source);
+      await this.applyReportingAccess(chain, projectId, accessor);
+      if (chain.some(source => !source.isAccessibleForReporting)) {
+        throw new NotFoundException('Join path not found');
+      }
+    }
 
     return this.levelOf(graph, level, projectId, accessor);
   }

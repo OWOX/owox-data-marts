@@ -1000,7 +1000,7 @@ describe('McpDataMartsFacadeImpl', () => {
         'dm_1',
         'project-1',
         accessor,
-        { path: '' }
+        { path: '', omitInaccessible: true }
       );
       expect(result.joinPathMode).toBe('lazy');
       expect(result.joinedFields.map(field => field.name)).toEqual([
@@ -1029,7 +1029,7 @@ describe('McpDataMartsFacadeImpl', () => {
         'dm_1',
         'project-1',
         accessor,
-        { path: 'customers' }
+        { path: 'customers', omitInaccessible: true }
       );
       expect(blendableSchemaService.computeBlendableSchema).not.toHaveBeenCalled();
       expect(result.joinedFields.map(field => field.name)).toEqual([
@@ -1039,7 +1039,7 @@ describe('McpDataMartsFacadeImpl', () => {
       expect(result.joins.map(join => join.aliasPath)).toEqual(['orders']);
     });
 
-    it('reports an unknown path instead of an empty level', async () => {
+    it('reports an unknown or locked path instead of an empty level', async () => {
       const { facade, blendableSchemaService } = lazyFacade();
       blendableSchemaService.getJoinPathChildren.mockRejectedValue(
         new NotFoundException('Join path not found')

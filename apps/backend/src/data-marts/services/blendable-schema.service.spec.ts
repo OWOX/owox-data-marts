@@ -1847,6 +1847,24 @@ describe('BlendableSchemaService', () => {
           await expect(children('zz')).rejects.toThrow('Join path not found');
         });
 
+        it('answers a path through an inaccessible join like an unknown path only when asked', async () => {
+          useCompleteGraph(3, 1, ['dm-1']);
+          const children = (path: string, omitInaccessible?: boolean) =>
+            service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+              path,
+              omitInaccessible,
+            });
+          const unknown = new NotFoundException('Join path not found');
+
+          await expect(children('m1', true)).rejects.toThrow(unknown);
+          await expect(children('m1.m2', true)).rejects.toThrow(unknown);
+          await expect(children('m2.m1', true)).rejects.toThrow(unknown);
+          await expect(children('m2', true)).resolves.toBeDefined();
+          const level = await children('m1');
+          expect(level.availableSources.map(s => s.aliasPath)).toEqual(['m1.m2']);
+          expect(level.availableSources[0].isAccessibleForReporting).toBe(false);
+        });
+
         it('search uses the default limit for a NaN limit', async () => {
           useCompleteGraph(6, 2, ['dm-2']);
           const lazy = await serviceWithLimit(0);
