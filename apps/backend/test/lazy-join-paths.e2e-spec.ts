@@ -280,6 +280,14 @@ describe('Lazy join paths (e2e)', () => {
     });
   }, 120_000);
 
+  it('rejects columns=** above the wildcard cap', async () => {
+    const res = await agent
+      .get(`/api/external/http-data/data-marts/${denseMain()}.ndjson?columns=**`)
+      .set(AUTH_HEADER);
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('TOO_MANY_WILDCARD_COLUMNS');
+  }, 120_000);
+
   it('previews the main Data Mart of the dense graph', async () => {
     const res = await agent
       .post(`/api/data-marts/${denseMain()}/preview`)

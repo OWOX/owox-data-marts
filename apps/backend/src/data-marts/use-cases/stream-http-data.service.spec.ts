@@ -2011,18 +2011,24 @@ describe('StreamHttpDataService', () => {
             ],
             aliasPaths: ['users'],
           },
+          wildcardColumns: false,
         }
       );
     });
 
-    it('reads every joined column without a scope', async () => {
+    it('asks ** for the wildcard columns plus the names its output controls use', async () => {
       requestValidator.validate.mockReturnValueOnce({
         columnSelector: { mode: 'allBlendable' },
+        filter: [{ column: 'orders__secret', operator: 'eq', value: 'x', placement: 'pre-join' }],
+        sort: [{ column: 'users__age', direction: 'desc' }],
       } as never);
 
       await service.stream(fakeCommand(), mockResponse());
 
-      expect(blendableSchema.computeBlendableSchema.mock.calls[0][3]?.scope).toBeUndefined();
+      expect(blendableSchema.computeBlendableSchema.mock.calls[0][3]).toEqual({
+        scope: { columnNames: ['orders__secret', 'users__age'], aliasPaths: [] },
+        wildcardColumns: true,
+      });
     });
   });
 

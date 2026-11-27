@@ -1,12 +1,15 @@
 import {
+  collectWildcardColumns,
   countJoinPaths,
   joinPathChildren,
   resolveScope,
   searchJoinPathPage,
 } from './join-path-walk';
 import type { JoinPathCursor, JoinPathMatch } from './join-path-walk';
-import { buildJoinGraph, rootHopState } from './join-path-hop';
-import type { BlendableSchemaScope, JoinGraph } from './join-path-hop';
+import { buildHop, buildJoinGraph, rootHopState, traversableRelationships } from './join-path-hop';
+import type { BlendableSchemaScope, HopState, JoinGraph } from './join-path-hop';
+import type { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
+import { implicitAllBlendedColumnNames } from './http-data/http-data-column-sets.util';
 import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
 import type { DataMart } from '../entities/data-mart.entity';
 import type { DataMartRelationship } from '../entities/data-mart-relationship.entity';
@@ -220,4 +223,120 @@ describe('searchJoinPathPage', () => {
       ).toEqual(expected);
     }
   );
+});
+
+describe('collectWildcardColumns', () => {
+  const root = rootHopState('dm-0', []);
+  const errorOf = (run: () => unknown): BusinessViolationException => {
+    try {
+      run();
+    } catch (error) {
+      return error as BusinessViolationException;
+    }
+    throw new Error('expected an error');
+  };
+
+  // m1 excluded, dm-3 inaccessible, and dm-2 with a hidden, a calculated and a nested field.
+  const fixture = () => {
+    const { dataMarts, relationships } = makeCompleteGraph(4, 2);
+    (dataMarts[2].schema as { fields: object[] }).fields.push(
+      { name: 'secret', type: 'STRING', isHiddenForReporting: true },
+      { name: 'roi', type: 'FLOAT', calculated: { formula: 'SUM({{f1}})', level: 'metric' } },
+      { name: 'meta', type: 'RECORD', fields: [{ name: 'channel', type: 'STRING' }] }
+    );
+    const graph = buildJoinGraph(
+      relationships,
+      {
+        sources: [
+          { path: 'm1', isExcluded: true },
+          { path: 'm2', fields: { f1: { isHidden: true } } },
+        ],
+      } as never,
+      DataStorageType.GOOGLE_BIGQUERY,
+      false
+    );
+    return { graph, isAccessible: (id: string) => id !== 'dm-3' };
+  };
+
+  // The full walk with the reporting access of `applyReportingAccess`.
+  const fullSchemaOf = (graph: JoinGraph, isAccessible: (id: string) => boolean) => {
+    const schema = { blendedFields: [], availableSources: [] } as unknown as BlendableSchemaDto;
+    const visit = (state: HopState, parentAccessible: boolean): void => {
+      for (const rel of traversableRelationships(graph, state)) {
+        const hop = buildHop(graph, state, rel);
+        hop.source.isAccessibleForReporting =
+          parentAccessible && isAccessible(rel.targetDataMart.id);
+        schema.availableSources.push(hop.source);
+        schema.blendedFields.push(...hop.fields);
+        visit(hop.next, hop.source.isAccessibleForReporting);
+      }
+    };
+    visit(root, true);
+    return schema;
+  };
+
+  it("equals today's ** set in order", () => {
+    const { graph, isAccessible } = fixture();
+    const expected = implicitAllBlendedColumnNames(fullSchemaOf(graph, isAccessible));
+
+    expect(expected.length).toBeGreaterThan(0);
+    expect(collectWildcardColumns(graph, root, isAccessible, 10000)).toEqual(expected);
+  });
+
+  it('gives an excluded and an inaccessible path nothing, but reads below an excluded one', () => {
+    const { graph, isAccessible } = fixture();
+
+    const names = collectWildcardColumns(graph, root, isAccessible, 10000);
+
+    expect(names.filter(name => name.startsWith('m1__'))).toEqual([]);
+    expect(names.filter(name => /(^|_)m3_/.test(name))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(['m1_m2__f0', 'm1_m2__f1']));
+  });
+
+  // Every field hidden: no path gives a column.
+  const hiddenGraph = (n: number) => {
+    const { dataMarts, relationships } = makeCompleteGraph(n, 3);
+    for (const dataMart of dataMarts) {
+      for (const field of (dataMart.schema as { fields: object[] }).fields) {
+        Object.assign(field, { isHiddenForReporting: true });
+      }
+    }
+    return graphOf(relationships);
+  };
+
+  it.each([
+    // 4 paths, 20 columns.
+    ['columns', graphOf(makeCompleteGraph(3, 5).relationships), 20],
+    // 15 paths, no columns.
+    ['visited paths', hiddenGraph(4), 15],
+  ])('throws only above the cap on %s', (_, graph, count) => {
+    expect(() => collectWildcardColumns(graph, root, () => true, count)).not.toThrow();
+    expect(errorOf(() => collectWildcardColumns(graph, root, () => true, count - 1))).toMatchObject(
+      {
+        code: 'TOO_MANY_WILDCARD_COLUMNS',
+        errorDetails: { maxWildcardColumns: count - 1 },
+      }
+    );
+  });
+
+  it('throws TOO_MANY_WILDCARD_COLUMNS early on a huge graph', () => {
+    const graph = graphOf(makeCompleteGraph(12, 3).relationships);
+
+    const started = Date.now();
+    const error = errorOf(() => collectWildcardColumns(graph, root, () => true, 10000));
+
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(error).toBeInstanceOf(BusinessViolationException);
+    expect(error.code).toBe('TOO_MANY_WILDCARD_COLUMNS');
+  });
+
+  it('stops on visited paths on a huge graph that gives no column', () => {
+    const graph = hiddenGraph(12);
+
+    const started = Date.now();
+    const error = errorOf(() => collectWildcardColumns(graph, root, () => true, 10000));
+
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(error.code).toBe('TOO_MANY_WILDCARD_COLUMNS');
+  });
 });

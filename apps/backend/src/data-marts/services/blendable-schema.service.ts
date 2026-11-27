@@ -44,7 +44,9 @@ import {
   rootHopState,
   traversableRelationships,
 } from './join-path-hop';
+import { MAX_WILDCARD_COLUMNS } from '../errors/too-many-wildcard-columns.error';
 import {
+  collectWildcardColumns,
   countJoinPaths,
   joinPathChildren,
   JoinPathCursor,
@@ -153,6 +155,8 @@ export class BlendableSchemaService {
       scope?: BlendableSchemaScope;
       /** Above the join path limit, with no scope: the main Data Mart's first level, not an error. */
       lazyRootLevel?: boolean;
+      /** Above the join path limit, the scope also gets every column `columns=**` reads, up to the cap. */
+      wildcardColumns?: boolean;
     } = {}
   ): Promise<BlendableSchemaDto> {
     const { dataMart, graph, root } = await this.loadJoinGraph(
@@ -186,8 +190,19 @@ export class BlendableSchemaService {
     const rootLevelOnly = !options.scope && options.lazyRootLevel === true;
     if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
       if (!options.scope && !rootLevelOnly) throwTooManyJoinPathsError();
+      scope = options.scope ?? { columnNames: [], aliasPaths: [] };
+      if (options.wildcardColumns) {
+        const isAccessible = await this.directAccessOf(graph, projectId, accessor);
+        scope = {
+          ...scope,
+          columnNames: [
+            ...scope.columnNames,
+            ...collectWildcardColumns(graph, root, isAccessible, MAX_WILDCARD_COLUMNS),
+          ],
+        };
+      }
       // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
-      scope = withMainFormulaReferences(options.scope ?? { columnNames: [], aliasPaths: [] }, [
+      scope = withMainFormulaReferences(scope, [
         ...rawSchemaFields,
         ...(options.unsavedMainSchemaFields ?? []),
       ]);
@@ -401,6 +416,27 @@ export class BlendableSchemaService {
       source.hasChildren = traversableRelationships(graph, next).length > 0;
       return source;
     });
+  }
+
+  /** One access decision for every target of the graph; the walk applies the parent rule. */
+  private async directAccessOf(
+    graph: JoinGraph,
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<(dataMartId: string) => boolean> {
+    const ids = new Set<string>();
+    for (const relationships of graph.relationshipsBySource.values()) {
+      for (const rel of relationships) if (rel.targetDataMart) ids.add(rel.targetDataMart.id);
+    }
+    const access = await this.accessDecisionService.canAccessMany(
+      accessor.userId,
+      accessor.roles,
+      EntityType.DATA_MART,
+      [...ids],
+      Action.USE,
+      projectId
+    );
+    return dataMartId => access.get(dataMartId) ?? false;
   }
 
   private async applyReportingAccess(

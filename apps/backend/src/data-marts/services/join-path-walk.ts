@@ -1,5 +1,6 @@
 import type { BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { buildJoinedUniqueCountColumnName } from './blended-field-name';
+import { throwTooManyWildcardColumnsError } from '../errors/too-many-wildcard-columns.error';
 import {
   BlendableSchemaScope,
   buildHop,
@@ -27,6 +28,35 @@ export function countJoinPaths(graph: JoinGraph, root: HopState, limit: number):
   };
   visit(root);
   return count;
+}
+
+/** The joined names `columns=**` reads: visible, not calculated, of included and accessible paths. */
+export function collectWildcardColumns(
+  graph: JoinGraph,
+  root: HopState,
+  isAccessible: (dataMartId: string) => boolean,
+  cap: number
+): string[] {
+  const names: string[] = [];
+  let visited = 0;
+  const visit = (state: HopState): void => {
+    for (const rel of traversableRelationships(graph, state)) {
+      // Excluded paths give no names, so only the path count bounds a walk through them.
+      if (++visited > cap) throwTooManyWildcardColumnsError(cap);
+      // Access is inherited: nothing below an inaccessible Data Mart is readable.
+      if (!isAccessible(rel.targetDataMart.id)) continue;
+      const hop = buildHop(graph, state, rel);
+      if (hop.source.isIncluded) {
+        for (const field of hop.fields) {
+          if (!field.isHidden && !field.isCalculated) names.push(field.name);
+        }
+        if (names.length > cap) throwTooManyWildcardColumnsError(cap);
+      }
+      visit(hop.next);
+    }
+  };
+  visit(root);
+  return names;
 }
 
 // Keeps every candidate, so an ambiguous name gets all its paths and the full walk's error.

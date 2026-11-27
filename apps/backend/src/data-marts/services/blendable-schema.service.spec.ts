@@ -34,6 +34,7 @@ import { JOIN_PATH_LIMIT, MAX_JOIN_PATHS } from '../errors/too-many-join-paths.e
 import { buildJoinGraph, rootHopState } from './join-path-hop';
 import { countJoinPaths } from './join-path-walk';
 import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
+import { implicitAllBlendedColumnNames } from './http-data/http-data-column-sets.util';
 
 const defaultAccessor: BlendableSchemaAccessor = { userId: 'user-1', roles: ['admin'] };
 
@@ -1519,7 +1520,11 @@ describe('BlendableSchemaService', () => {
 
         const EMPTY_SCOPE: BlendableSchemaScope = { columnNames: [], aliasPaths: [] };
 
-        const computeBoth = async (fixture: ScopedFixture, scope: BlendableSchemaScope) => {
+        const computeBoth = async (
+          fixture: ScopedFixture,
+          scope: BlendableSchemaScope,
+          wildcardColumns?: boolean
+        ) => {
           dataMartService.getByIdAndProjectId.mockResolvedValue(fixture.main);
           relationshipService.findByStorageId.mockResolvedValue(fixture.relationships);
           accessDecisionService.canAccessMany.mockImplementation(
@@ -1530,6 +1535,7 @@ describe('BlendableSchemaService', () => {
             target.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
               ...fixture.options,
               scope,
+              wildcardColumns,
             });
           return { full: await compute(service), lazy: await compute(await serviceWithLimit(0)) };
         };
@@ -1707,6 +1713,39 @@ describe('BlendableSchemaService', () => {
 
           expect(lazy.calculatedFieldIssues).toEqual(full.calculatedFieldIssues);
           expect(lazy.availableSources.map(s => s.aliasPath)).toEqual(['orders', 'users']);
+        });
+
+        it.each(Object.keys(scopedFixtures))(
+          'reads the ** set of the full walk with wildcardColumns (%s)',
+          async name => {
+            const fixture = scopedFixtures[name]();
+            const { full, lazy } = await computeBoth(fixture, EMPTY_SCOPE, true);
+
+            expect(lazy.joinPathMode).toBe('lazy');
+            expect(implicitAllBlendedColumnNames(lazy)).toEqual(
+              implicitAllBlendedColumnNames(full)
+            );
+            expect(full).toStrictEqual((await computeBoth(fixture, EMPTY_SCOPE)).full);
+          }
+        );
+
+        it('keeps a filter on a hidden joined field with wildcardColumns', async () => {
+          const scope = { columnNames: ['orders_items__qty'], aliasPaths: [] };
+          const { full, lazy } = await computeBoth(
+            scopedFixtures['field hidden in Join Settings'](),
+            scope,
+            true
+          );
+          const qtyOf = (schema: BlendableSchemaDto) =>
+            schema.blendedFields.find(field => field.name === 'orders_items__qty');
+
+          expect(qtyOf(lazy)).toMatchObject({ isHidden: true });
+          expect(qtyOf(lazy)).toEqual(qtyOf(full));
+          expect(implicitAllBlendedColumnNames(lazy)).toEqual([
+            'orders__id',
+            'orders_items__id',
+            'orders_items__sku',
+          ]);
         });
 
         it('resolves a joined Unique Count name to its source', async () => {

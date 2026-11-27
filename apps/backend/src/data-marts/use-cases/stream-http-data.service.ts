@@ -307,19 +307,17 @@ export class StreamHttpDataService {
             accessor,
             {
               showHiddenFields,
-              // `**` reads every joined column, so it has no scope.
-              scope:
-                query.columnSelector.mode === 'allBlendable'
-                  ? undefined
-                  : collectReportScope({
-                      columnConfig: query.columnSelector.explicit,
-                      filterConfig: query.filter,
-                      sortConfig: query.sort,
-                      aggregationConfig: query.aggregation,
-                      dateTruncConfig: query.dateTrunc,
-                      uniqueCountConfig: query.uniqueCount,
-                      havingGroupBy: query.havingGroupBy,
-                    }),
+              scope: collectReportScope({
+                columnConfig:
+                  query.columnSelector.mode === 'allBlendable' ? [] : query.columnSelector.explicit,
+                filterConfig: query.filter,
+                sortConfig: query.sort,
+                aggregationConfig: query.aggregation,
+                dateTruncConfig: query.dateTrunc,
+                uniqueCountConfig: query.uniqueCount,
+                havingGroupBy: query.havingGroupBy,
+              }),
+              wildcardColumns: query.columnSelector.mode === 'allBlendable',
             }
           );
         const namedSchema = await schemaShowing(namedHiddenFields);
