@@ -1246,12 +1246,14 @@ describe('BlendableSchemaService', () => {
         const { dataMarts, relationships } = makeCompleteGraph(12, 3);
         dataMartService.getByIdAndProjectId.mockResolvedValue(dataMarts[0]);
         relationshipService.findByStorageId.mockResolvedValue(relationships);
+        const walk = jest.spyOn(service as never, 'collectBlendedFields');
 
         const started = Date.now();
         await expect(
           service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor)
         ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
         expect(Date.now() - started).toBeLessThan(2000);
+        expect(walk).not.toHaveBeenCalled();
       });
 
       it('uses the injected limit', async () => {
