@@ -955,7 +955,7 @@ describe('OutputControlsValidatorService', () => {
         'dm-1',
         'proj-1',
         { userId: 'user-1', roles: ['admin'] },
-        { showHiddenFields: ['obligation_id'] }
+        expect.objectContaining({ showHiddenFields: ['obligation_id'] })
       );
     });
 
@@ -1010,6 +1010,39 @@ describe('OutputControlsValidatorService', () => {
       ).resolves.toBeUndefined();
 
       expect(schemaSvc.computeBlendableSchema).not.toHaveBeenCalled();
+    });
+
+    it('computes a schema scoped to its own arguments when none is given', async () => {
+      const schemaSvc = makeBlendableSchemaService([{ name: 'country', type: 'STRING' }], {
+        blendedFields: [{ name: 'orders__amount', aliasPath: 'orders', type: 'FLOAT' }],
+        availableSources: [{ aliasPath: 'orders' }],
+      });
+      const validator = new OutputControlsValidatorService(
+        makeCapabilityService(true) as never,
+        schemaSvc as never
+      );
+      const accessor = { userId: 'user-1', roles: ['admin'] };
+
+      await validator
+        .validateForReport({
+          storageType: supportedStorageType,
+          dataMartId: 'dm-1',
+          projectId: 'proj-1',
+          columnConfig: ['country', 'orders__amount'],
+          filterConfig: [{ column: 'country', operator: 'eq', value: 'UA' }],
+          sortConfig: [{ column: 'orders__amount', direction: 'desc' }],
+          limitConfig: null,
+          aggregationConfig: null,
+          uniqueCountConfig: ['orders'],
+          havingGroupBy: null,
+          accessor,
+          dataMartSchemaFields: undefined,
+        })
+        .catch(() => undefined);
+
+      expect(schemaSvc.computeBlendableSchema).toHaveBeenCalledWith('dm-1', 'proj-1', accessor, {
+        scope: { columnNames: ['country', 'orders__amount'], aliasPaths: ['orders'] },
+      });
     });
 
     it('accepts filters and sorts on visible nested native paths', async () => {

@@ -78,6 +78,7 @@ import {
   collectKnownOutputColumns,
   uniqueCountOutputColumnNames,
 } from './known-output-columns.util';
+import { collectReportScope } from './report-scope.util';
 
 // DATE_TYPES that carry a time-of-day component (TIMESTAMP, DATETIME, etc.).
 // A timeZone conversion is only meaningful for these — applying it to a pure
@@ -1039,7 +1040,10 @@ export class OutputControlsValidatorService {
           args.dataMartId,
           args.projectId,
           args.accessor,
-          { showHiddenFields: args.showHiddenFields }
+          {
+            showHiddenFields: args.showHiddenFields,
+            scope: collectReportScope({ ...args, havingGroupBy: args.havingGroupBy ?? undefined }),
+          }
         ));
 
       const hasActualizedSchema =

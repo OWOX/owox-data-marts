@@ -3,19 +3,31 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import * as supertest from 'supertest';
-import { AUTH_HEADER, closeTestApp, createTestApp, setDataMartSchema } from '@owox/test-utils';
-import { buildBlendedFieldUnifiedName } from '../src/data-marts/services/blended-field-name';
+import {
+  AUTH_HEADER,
+  closeTestApp,
+  createTestApp,
+  DataDestinationBuilder,
+  EMAIL_REPORT_DESTINATION_CONFIG,
+  setDataMartSchema,
+  waitForReportCompletion,
+} from '@owox/test-utils';
+import { EMAIL_PROVIDER_FACADE } from '../src/common/email/shared/email-provider.facade';
+import { DataDestinationType } from '../src/data-marts/data-destination-types/enums/data-destination-type.enum';
+import {
+  buildBlendedFieldUnifiedName,
+  buildJoinedUniqueCountColumnName,
+} from '../src/data-marts/services/blended-field-name';
 
 const DUCKDB_SCHEMA = {
   type: 'duckdb-data-mart-schema',
-  fields: ['f0', 'f1'].map(name => ({
-    name,
-    type: 'BIGINT',
-    status: 'CONNECTED',
-  })),
+  fields: [
+    { name: 'f0', type: 'BIGINT', status: 'CONNECTED', isPrimaryKey: true },
+    { name: 'f1', type: 'BIGINT', status: 'CONNECTED' },
+  ],
 };
 
-export interface LazyJoinPathsSeed {
+interface LazyJoinPathsSeed {
   /** Eight Data Marts, every ordered pair joined: 13,699 join paths from each. */
   dense: { storageId: string; dataMartIds: string[]; aliases: string[] };
   /** Two Data Marts and one relationship: below the join path limit. */
@@ -44,7 +56,8 @@ async function createPublishedDataMart(
   await agent
     .put(`/api/data-marts/${id}/availability`)
     .set(AUTH_HEADER)
-    .send({ availableForReporting: true, availableForMaintenance: true });
+    .send({ availableForReporting: true, availableForMaintenance: true })
+    .expect(204);
   await setDataMartSchema(agent, app, id, DUCKDB_SCHEMA);
   return id;
 }
@@ -55,7 +68,8 @@ async function createDuckDbStorage(agent: supertest.Agent): Promise<string> {
   await agent
     .put(`/api/data-storages/${storage.body.id}/availability`)
     .set(AUTH_HEADER)
-    .send({ availableForUse: true, availableForMaintenance: true });
+    .send({ availableForUse: true, availableForMaintenance: true })
+    .expect(204);
   return storage.body.id;
 }
 
@@ -76,7 +90,7 @@ async function relate(
   expect(res.status).toBe(201);
 }
 
-export async function seedLazyJoinPaths(
+async function seedLazyJoinPaths(
   agent: supertest.Agent,
   app: INestApplication
 ): Promise<LazyJoinPathsSeed> {
@@ -117,7 +131,10 @@ describe('Lazy join paths (e2e)', () => {
   beforeAll(async () => {
     duckDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'owox-lazy-join-paths-e2e-'));
     process.env.DUCKDB_DATA_DIR = duckDataDir;
-    const testApp = await createTestApp();
+    // The default email provider throws on send; the report run below only needs the send to pass.
+    const testApp = await createTestApp([
+      { provide: EMAIL_PROVIDER_FACADE, useValue: { sendEmail: jest.fn(async () => undefined) } },
+    ]);
     app = testApp.app;
     agent = testApp.agent;
     seed = await seedLazyJoinPaths(agent, app);
@@ -190,7 +207,91 @@ describe('Lazy join paths (e2e)', () => {
       .set(AUTH_HEADER);
     expect(plain.status).toBe(200);
     expect(lazy.status).toBe(200);
+    expect(plain.body.availableSources).toHaveLength(1);
     expect(plain.body.joinPathMode).toBeUndefined();
     expect(lazy.body).toEqual({ ...plain.body, joinPathMode: 'full' });
+  });
+
+  describe('a report on the dense graph', () => {
+    const joinedColumn = () =>
+      buildBlendedFieldUnifiedName(`${seed.dense.aliases[1]}.${seed.dense.aliases[2]}`, 'f1');
+    const uniqueCountColumn = () => buildJoinedUniqueCountColumnName(seed.dense.aliases[1]);
+    // Every Data Mart holds the same rows and joins on f0, so each main row meets one row per hop.
+    const expectedRows = () => [
+      { f0: 3, [joinedColumn()]: 30, [uniqueCountColumn()]: 1 },
+      { f0: 2, [joinedColumn()]: 20, [uniqueCountColumn()]: 1 },
+      { f0: 1, [joinedColumn()]: 10, [uniqueCountColumn()]: 1 },
+    ];
+    let reportId: string;
+
+    beforeAll(async () => {
+      const destination = await agent
+        .post('/api/data-destinations')
+        .set(AUTH_HEADER)
+        .send(
+          new DataDestinationBuilder()
+            .withType(DataDestinationType.EMAIL)
+            .withCredentials({ type: 'email-credentials', to: ['reports@example.com'] })
+            .build()
+        )
+        .expect(201);
+      await agent
+        .put(`/api/data-destinations/${destination.body.id}/availability`)
+        .set(AUTH_HEADER)
+        .send({ availableForUse: true, availableForMaintenance: true })
+        .expect(204);
+      const report = await agent
+        .post('/api/reports')
+        .set(AUTH_HEADER)
+        .send({
+          title: 'Dense report',
+          dataMartId: denseMain(),
+          dataDestinationId: destination.body.id,
+          destinationConfig: {
+            ...EMAIL_REPORT_DESTINATION_CONFIG,
+            templateSource: { type: 'CUSTOM_MESSAGE', config: { messageTemplate: '{{table}}' } },
+          },
+          columnConfig: ['f0', joinedColumn()],
+          sortConfig: [{ column: joinedColumn(), direction: 'desc' }],
+          uniqueCountConfig: [seed.dense.aliases[1]],
+        });
+      expect(report.status).toBe(201);
+      reportId = report.body.id;
+    }, 120_000);
+
+    it('reads its rows over HTTP Data', async () => {
+      const res = await agent
+        .get(`/api/external/http-data/reports/${reportId}.ndjson`)
+        .set(AUTH_HEADER);
+      expect(res.status).toBe(200);
+      const rows = res.text
+        .split('\n')
+        .filter(line => line.length > 0)
+        .map(line => JSON.parse(line));
+      expect(rows).toEqual(expectedRows());
+    }, 120_000);
+
+    it('runs it with the same rows', async () => {
+      const before = await agent.get(`/api/reports/${reportId}`).set(AUTH_HEADER).expect(200);
+      await agent.post(`/api/reports/${reportId}/run`).set(AUTH_HEADER).expect(201);
+
+      const completed = await waitForReportCompletion({
+        agent,
+        reportId,
+        runsCountBefore: before.body.runsCount,
+        timeoutMs: 100_000,
+      });
+      expect(completed.lastRunStatus).toBe('SUCCESS');
+
+      const runs = await agent.get(`/api/data-marts/${denseMain()}/runs`).set(AUTH_HEADER);
+      const run = (runs.body.runs as Array<{ reportId?: string; logs: string[] | null }>).find(
+        r => r.reportId === reportId
+      );
+      const output = (run?.logs ?? [])
+        .map(log => JSON.parse(log) as { type: string; output?: string })
+        .find(log => log.type === 'output')?.output;
+      const dataLines = (output ?? '').trim().split('\n').slice(2);
+      expect(dataLines).toEqual(expectedRows().map(row => `| ${Object.values(row).join(' | ')} |`));
+    }, 120_000);
   });
 });

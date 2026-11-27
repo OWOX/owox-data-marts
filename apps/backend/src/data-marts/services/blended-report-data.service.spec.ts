@@ -216,7 +216,34 @@ describe('BlendedReportDataService', () => {
         'dm-1',
         'project-1',
         { userId: 'user-1', roles: ['admin'] },
-        { showHiddenFields: [] }
+        { showHiddenFields: [], scope: { columnNames: columnConfig, aliasPaths: [] } }
+      );
+    });
+
+    it('computes the schema once per decision', async () => {
+      const report = makeReport({
+        columnConfig: ['native_field', 'blended_field'],
+        sortConfig: [{ column: 'blended_field', direction: 'desc' }],
+        uniqueCountConfig: ['alias_0'],
+      });
+      const schema = makeBlendableSchema(['blended_field']);
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const accessor = { userId: 'user-1', roles: ['admin'] };
+
+      await service.resolveBlendingDecision(report, accessor).catch(() => undefined);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm-1',
+        'project-1',
+        accessor,
+        {
+          showHiddenFields: [],
+          scope: { columnNames: ['native_field', 'blended_field'], aliasPaths: ['alias_0'] },
+        }
+      );
+      expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
+        expect.objectContaining({ precomputedBlendableSchema: schema })
       );
     });
 
@@ -2520,7 +2547,7 @@ describe('BlendedReportDataService', () => {
         await service.resolveBlendingDecision(report, { userId: 'user-1', roles: ['admin'] });
 
         for (const call of blendableSchemaService.computeBlendableSchema.mock.calls) {
-          expect(call[3]).toEqual({ showHiddenFields: ['secret'] });
+          expect(call[3]).toEqual(expect.objectContaining({ showHiddenFields: ['secret'] }));
         }
         expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalled();
         expect(blendedQueryBuilderFacade.buildBlendedQuery).toHaveBeenCalled();

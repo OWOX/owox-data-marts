@@ -32,6 +32,7 @@ import { buildCalculatedFieldPlans } from '../calculated-fields/calculated-field
 import { routeFilterClauses } from '../calculated-fields/filter-clause-routing';
 import { isHavingFilterRule, isWhereFilterRule } from '../dto/domain/filter-clause';
 import { filtersAndRestrictionOf } from './having-group-by.util';
+import { collectReportScope } from './report-scope.util';
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import { OutputControlsCapabilityService } from './output-controls-capability.service';
 import { OutputControlsValidatorService } from './output-controls-validator.service';
@@ -350,13 +351,14 @@ export class ReportSqlComposerService {
   async composeRowCount(
     plan: ReportLikeReadPlan,
     accessor: BlendableSchemaAccessor,
-    tableReferences?: TableReferenceMemo
+    tableReferences?: TableReferenceMemo,
+    precomputedBlendableSchema?: BlendableSchemaDto
   ): Promise<{ sql: string; params?: SqlParameter[]; alias: string }> {
     const inner = await this.compose(
       { ...plan, limitConfig: null, sortConfig: null },
       accessor,
       undefined,
-      undefined,
+      precomputedBlendableSchema,
       tableReferences
     );
     const alias = 'total_row_count';
@@ -385,7 +387,8 @@ export class ReportSqlComposerService {
   async composeTotals(
     report: ReportLike,
     accessor: BlendableSchemaAccessor,
-    tableReferences?: TableReferenceMemo
+    tableReferences?: TableReferenceMemo,
+    precomputedBlendableSchema?: BlendableSchemaDto
   ): Promise<{
     sql: string;
     params?: SqlParameter[];
@@ -401,7 +404,7 @@ export class ReportSqlComposerService {
     calculatedFields?: CalculatedFieldPlan[];
   } | null> {
     const { columns, aggregations, calculatedFieldColumns, blendableSchema } =
-      await this.deriveTotalsAggregations(report, accessor);
+      await this.deriveTotalsAggregations(report, accessor, precomputedBlendableSchema);
     // A calculated field carries NO aggregation rule by design — it already IS an aggregate — so
     // `aggregations.length === 0` does not mean "nothing to total" once one is selected. Reading
     // it that way cost a "CTR by country" report its Totals block outright, and a consumer handed
@@ -579,7 +582,8 @@ export class ReportSqlComposerService {
    */
   private async deriveTotalsAggregations(
     report: ReportLike,
-    accessor: BlendableSchemaAccessor
+    accessor: BlendableSchemaAccessor,
+    precomputedBlendableSchema?: BlendableSchemaDto
   ): Promise<{
     columns: string[];
     aggregations: AggregationRule[];
@@ -591,7 +595,7 @@ export class ReportSqlComposerService {
      * which is the re-aggregation this feature exists to remove.
      */
     calculatedFieldColumns: string[];
-    // Present only when blended columns forced a schema resolution — reused downstream.
+    // Present when given or when blended columns forced a schema resolution — reused downstream.
     blendableSchema?: BlendableSchemaDto;
   }> {
     const totalsSchemaFields = report.dataMart.schema?.fields ?? [];
@@ -615,14 +619,16 @@ export class ReportSqlComposerService {
       report.columnConfig != null && (report.columnConfig.length > 0 || metricsOnly);
     const hasUnknownColumns =
       projectedExplicit && report.columnConfig!.some(name => !byName.has(name));
-    const blendableSchema = hasUnknownColumns
-      ? await this.blendableSchemaService.computeBlendableSchema(
-          report.dataMart.id,
-          report.dataMart.projectId,
-          accessor,
-          { showHiddenFields: shownHiddenFieldsOf(report) }
-        )
-      : undefined;
+    const blendableSchema =
+      precomputedBlendableSchema ??
+      (hasUnknownColumns
+        ? await this.blendableSchemaService.computeBlendableSchema(
+            report.dataMart.id,
+            report.dataMart.projectId,
+            accessor,
+            { showHiddenFields: shownHiddenFieldsOf(report), scope: collectReportScope(report) }
+          )
+        : undefined);
     const blendedByName = blendableSchema
       ? this.collectBlendedAllowedSets(blendableSchema, aggregatedColumns)
       : new Map<string, ReportAggregateFunction[]>();
