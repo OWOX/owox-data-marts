@@ -2,6 +2,7 @@ import { BusinessViolationException } from '../../common/exceptions/business-vio
 
 // Join paths are enumerated in memory, and a dense relationship graph has millions of them.
 export const MAX_JOIN_PATHS = 5000;
+export const JOIN_PATH_LIMIT = 'JOIN_PATH_LIMIT';
 
 export function throwTooManyJoinPathsError(): never {
   throw new BusinessViolationException(

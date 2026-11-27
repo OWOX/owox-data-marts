@@ -3,7 +3,6 @@ import { DataMartRelationship } from '../../entities/data-mart-relationship.enti
 import { DataMartStatus } from '../../enums/data-mart-status.enum';
 import { DataStorageType } from '../../data-storage-types/enums/data-storage-type.enum';
 
-// Every Data Mart joins every other one: n marts give n * (n - 1) relationships.
 export function makeCompleteGraph(
   n: number,
   fieldsPerMart: number

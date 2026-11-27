@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { GetRelationshipGraphCommand } from '../dto/domain/get-relationship-graph.command';
 import {
   RelationshipGraphDto,
@@ -6,7 +12,11 @@ import {
 } from '../dto/domain/relationship-graph.dto';
 import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
-import { MAX_JOIN_PATHS, throwTooManyJoinPathsError } from '../errors/too-many-join-paths.error';
+import {
+  JOIN_PATH_LIMIT,
+  MAX_JOIN_PATHS,
+  throwTooManyJoinPathsError,
+} from '../errors/too-many-join-paths.error';
 import { RelationshipMapper } from '../mappers/relationship.mapper';
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { DataMartRelationshipService } from '../services/data-mart-relationship.service';
@@ -41,7 +51,8 @@ export class GetDataMartRelationshipGraphService {
     private readonly dataMartService: DataMartService,
     private readonly mapper: RelationshipMapper,
     private readonly userProjectionsFetcherService: UserProjectionsFetcherService,
-    private readonly accessDecisionService: AccessDecisionService
+    private readonly accessDecisionService: AccessDecisionService,
+    @Optional() @Inject(JOIN_PATH_LIMIT) private readonly joinPathLimit: number = MAX_JOIN_PATHS
   ) {}
 
   async run(command: GetRelationshipGraphCommand): Promise<RelationshipGraphDto> {
@@ -160,7 +171,7 @@ export class GetDataMartRelationshipGraphService {
         isCycleStub,
         isBlocked: frame.parentBlocked,
       });
-      if (ctx.out.length > MAX_JOIN_PATHS) throwTooManyJoinPathsError();
+      if (ctx.out.length > this.joinPathLimit) throwTooManyJoinPathsError();
 
       if (isCycleStub) continue;
 

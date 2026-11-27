@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   AvailableSourceDto,
   BlendableSchemaDto,
@@ -25,7 +25,11 @@ import {
 } from '../data-storage-types/data-mart-schema.utils';
 import { BlendedFieldsConfig } from '../dto/schemas/blended-fields-config.schema';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
-import { MAX_JOIN_PATHS, throwTooManyJoinPathsError } from '../errors/too-many-join-paths.error';
+import {
+  JOIN_PATH_LIMIT,
+  MAX_JOIN_PATHS,
+  throwTooManyJoinPathsError,
+} from '../errors/too-many-join-paths.error';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
 import {
   buildHop,
@@ -35,6 +39,7 @@ import {
   rootHopState,
   traversableRelationships,
 } from './join-path-hop';
+import { countJoinPaths } from './join-path-walk';
 
 export { flattenSchemaFields } from './join-path-hop';
 
@@ -67,7 +72,8 @@ export class BlendableSchemaService {
   constructor(
     private readonly relationshipService: DataMartRelationshipService,
     private readonly dataMartService: DataMartService,
-    private readonly accessDecisionService: AccessDecisionService
+    private readonly accessDecisionService: AccessDecisionService,
+    @Optional() @Inject(JOIN_PATH_LIMIT) private readonly joinPathLimit: number = MAX_JOIN_PATHS
   ) {}
 
   async computeBlendableSchema(
@@ -129,6 +135,9 @@ export class BlendableSchemaService {
       options.includeDraftTargets === true
     );
     const root = rootHopState(dataMartId, mainPrimaryKey);
+    if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
+      throwTooManyJoinPathsError();
+    }
 
     const blendedFields: BlendedFieldDto[] = [];
     const availableSources: AvailableSourceDto[] = [];
@@ -253,7 +262,7 @@ export class BlendableSchemaService {
     for (const rel of traversableRelationships(graph, state)) {
       const hop = buildHop(graph, state, rel);
       out.availableSources.push(hop.source);
-      if (out.availableSources.length > MAX_JOIN_PATHS) throwTooManyJoinPathsError();
+      if (out.availableSources.length > this.joinPathLimit) throwTooManyJoinPathsError();
       out.hiddenFieldNames.push(...hop.hiddenNames);
       out.result.push(...hop.fields);
       this.collectBlendedFields(graph, hop.next, out);

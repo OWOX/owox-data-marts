@@ -18,6 +18,10 @@ import { buildBlendedFieldUnifiedName } from './blended-field-name';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
 import { AvailableSourceDto } from '../dto/domain/blendable-schema.dto';
+import { JOIN_PATH_LIMIT, MAX_JOIN_PATHS } from '../errors/too-many-join-paths.error';
+import { buildJoinGraph, rootHopState } from './join-path-hop';
+import { countJoinPaths } from './join-path-walk';
+import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
 
 const defaultAccessor: BlendableSchemaAccessor = { userId: 'user-1', roles: ['admin'] };
 
@@ -1177,6 +1181,105 @@ describe('BlendableSchemaService', () => {
       await expect(
         service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor)
       ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+    });
+
+    describe('join path mode', () => {
+      const chain = (...ids: string[]) =>
+        ids.slice(1).map((target, i) =>
+          makeRelationship({
+            id: `rel-${ids[i]}-${target}`,
+            targetAlias: target.replace('dm-', ''),
+            sourceDataMart: makeDataMart({ id: ids[i] }),
+            targetDataMart: makeDataMart({
+              id: target,
+              schema: makeSchema([{ name: 'id', type: 'STRING' }]),
+            }),
+          })
+        );
+
+      const fixtures: Record<string, () => DataMartRelationship[]> = {
+        'draft target': () => {
+          const [ab, bc] = chain('dm-a', 'dm-b', 'dm-c');
+          ab.targetDataMart.status = DataMartStatus.DRAFT;
+          return [ab, bc];
+        },
+        'unconfigured join': () => {
+          const [ab, bc] = chain('dm-a', 'dm-b', 'dm-c');
+          ab.joinConditions = [];
+          return [ab, bc];
+        },
+        cycle: () => chain('dm-a', 'dm-b', 'dm-c', 'dm-a'),
+      };
+
+      it.each(
+        Object.keys(fixtures).flatMap(name => [
+          [name, false],
+          [name, true],
+        ])
+      )(
+        'countJoinPaths agrees with the full walk (%s, includeDraftTargets %s)',
+        async (name, includeDraftTargets) => {
+          const relationships = fixtures[name as string]();
+          dataMartService.getByIdAndProjectId.mockResolvedValue(makeDataMart({ id: 'dm-a' }));
+          relationshipService.findByStorageId.mockResolvedValue(relationships);
+
+          const result = await service.computeBlendableSchema(
+            'dm-a',
+            'project-1',
+            defaultAccessor,
+            { includeDraftTargets: includeDraftTargets as boolean }
+          );
+          const graph = buildJoinGraph(
+            relationships,
+            { sources: [] },
+            DataStorageType.GOOGLE_BIGQUERY,
+            includeDraftTargets as boolean
+          );
+
+          expect(countJoinPaths(graph, rootHopState('dm-a', []), MAX_JOIN_PATHS)).toBe(
+            result.availableSources.length
+          );
+        }
+      );
+
+      it('throws TOO_MANY_JOIN_PATHS early on a huge graph', async () => {
+        const { dataMarts, relationships } = makeCompleteGraph(12, 3);
+        dataMartService.getByIdAndProjectId.mockResolvedValue(dataMarts[0]);
+        relationshipService.findByStorageId.mockResolvedValue(relationships);
+
+        const started = Date.now();
+        await expect(
+          service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor)
+        ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+        expect(Date.now() - started).toBeLessThan(2000);
+      });
+
+      it('uses the injected limit', async () => {
+        const serviceWithLimit = async (limit: number) => {
+          const module = await Test.createTestingModule({
+            providers: [
+              BlendableSchemaService,
+              { provide: DataMartRelationshipService, useValue: relationshipService },
+              { provide: DataMartService, useValue: dataMartService },
+              { provide: AccessDecisionService, useValue: accessDecisionService },
+              { provide: JOIN_PATH_LIMIT, useValue: limit },
+            ],
+          }).compile();
+          return module.get(BlendableSchemaService);
+        };
+        dataMartService.getByIdAndProjectId.mockResolvedValue(makeDataMart({ id: 'dm-a' }));
+        relationshipService.findByStorageId.mockResolvedValue(
+          chain('dm-a', 'dm-b', 'dm-c', 'dm-d')
+        );
+
+        await expect(
+          (await serviceWithLimit(2)).computeBlendableSchema('dm-a', 'project-1', defaultAccessor)
+        ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+        const result = await (
+          await serviceWithLimit(3)
+        ).computeBlendableSchema('dm-a', 'project-1', defaultAccessor);
+        expect(result.availableSources).toHaveLength(3);
+      });
     });
 
     it('transitive 3-node cycle: B and B.C appear, back-edge B.C.a_back does not', async () => {

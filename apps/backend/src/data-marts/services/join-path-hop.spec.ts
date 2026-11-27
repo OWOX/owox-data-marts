@@ -62,15 +62,33 @@ describe('join-path-hop', () => {
   });
 
   it('buildHop gives the child state', () => {
-    const customers = mart('dm-customers');
+    const customers = {
+      ...mart('dm-customers'),
+      schema: {
+        type: 'bigquery-data-mart-schema',
+        fields: [
+          { name: 'id', type: 'STRING' },
+          { name: 'secret', type: 'STRING', isHiddenForReporting: true },
+        ],
+      },
+    } as unknown as DataMart;
     const rel = relationship('rel-customers', customers, { targetAlias: 'customers' });
-    const hop = buildHop(graphOf([rel]), rootHopState(main.id, ['id']), rel);
+    const graph = buildJoinGraph(
+      [rel],
+      { sources: [{ path: 'customers', alias: 'Customers', fields: { id: { isHidden: true } } }] },
+      DataStorageType.GOOGLE_BIGQUERY,
+      false
+    );
+    const parent = rootHopState(main.id, ['id']);
+    const hop = buildHop(graph, parent, rel);
 
     expect(hop.source.depth).toBe(1);
     expect(hop.next.path).toBe('customers');
     expect(hop.next.depth).toBe(2);
     expect(hop.next.dataMartId).toBe(customers.id);
     expect(hop.next.branchDmIds.has(customers.id)).toBe(true);
+    expect([...parent.branchDmIds]).toEqual([main.id]);
+    expect(hop.hiddenNames).toEqual(['customers__secret', 'customers__id']);
   });
 
   it('makeCompleteGraph(4, 2) gives 12 relationships', () => {

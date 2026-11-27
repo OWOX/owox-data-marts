@@ -235,7 +235,7 @@ export function childPath(parentPath: string, targetAlias: string): string {
 
 export function traversableRelationships(
   graph: JoinGraph,
-  state: HopState
+  state: Pick<HopState, 'dataMartId' | 'branchDmIds'>
 ): DataMartRelationship[] {
   return (graph.relationshipsBySource.get(state.dataMartId) ?? []).filter(rel => {
     // Skip relationships that don't have join conditions configured yet. They — and any
