@@ -172,6 +172,11 @@ function hopGrain(
   };
 }
 
+export interface BlendableSchemaScope {
+  readonly columnNames: readonly string[];
+  readonly aliasPaths: readonly string[];
+}
+
 export interface JoinGraph {
   readonly relationshipsBySource: ReadonlyMap<string, DataMartRelationship[]>;
   readonly sourcesByPath: ReadonlyMap<string, BlendedSource>;

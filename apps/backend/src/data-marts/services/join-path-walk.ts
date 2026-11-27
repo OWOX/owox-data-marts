@@ -1,6 +1,7 @@
-import type { BlendableSchemaScope } from './blendable-schema.service';
+import type { BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { buildJoinedUniqueCountColumnName } from './blended-field-name';
 import {
+  BlendableSchemaScope,
   buildHop,
   childPath,
   Hop,
@@ -61,4 +62,95 @@ export function resolveScope(
       return matches || below.length > 0 ? [resolved, ...below] : [];
     });
   return visit(root, [], scope.columnNames, scope.aliasPaths);
+}
+
+/** The hops along `path` and one level below it; undefined for an unknown segment. */
+export function joinPathChildren(
+  graph: JoinGraph,
+  root: HopState,
+  path: string
+): { chain: Hop[]; children: Hop[] } | undefined {
+  const chain: Hop[] = [];
+  let state = root;
+  for (const segment of path === '' ? [] : path.split('.')) {
+    const rel = traversableRelationships(graph, state).find(r => r.targetAlias === segment);
+    if (!rel) return undefined;
+    const hop = buildHop(graph, state, rel);
+    chain.push(hop);
+    state = hop.next;
+  }
+  return {
+    chain,
+    children: traversableRelationships(graph, state).map(rel => buildHop(graph, state, rel)),
+  };
+}
+
+export interface JoinPathCursor {
+  readonly depth: number;
+  /** The `order` of the last visited path: the page starts right after it. */
+  readonly after: readonly number[];
+  /** A path at `depth` visited so far has children, so the next depth has paths. */
+  readonly deeper: boolean;
+}
+
+export interface JoinPathMatch {
+  /** The hops from the main Data Mart down to the match, the match last. */
+  readonly chain: readonly Hop[];
+  readonly fields: BlendedFieldDto[];
+}
+
+// Iterative deepening: shallow paths first, memory bounded by the depth.
+export function searchJoinPathPage(
+  graph: JoinGraph,
+  root: HopState,
+  query: string,
+  cursor: JoinPathCursor,
+  limit: number,
+  budget: number
+): { matches: JoinPathMatch[]; next: JoinPathCursor | null } {
+  const needle = query.toLowerCase();
+  const contains = (value: string | undefined) => value?.toLowerCase().includes(needle) === true;
+  const matches: JoinPathMatch[] = [];
+  let visited = 0;
+  for (let { depth, after, deeper } = cursor; ; depth++, after = [], deeper = false) {
+    let last = after;
+    const walk = (
+      state: HopState,
+      chain: readonly Hop[],
+      order: readonly number[],
+      onPath: boolean
+    ): boolean => {
+      const relationships = traversableRelationships(graph, state);
+      for (let i = onPath ? after[order.length] : 0; i < relationships.length; i++) {
+        if (matches.length >= limit || visited >= budget) return true;
+        visited++;
+        const hop = buildHop(graph, state, relationships[i]);
+        const hopChain = [...chain, hop];
+        const hopOrder = [...order, i];
+        last = hopOrder;
+        // `after` and its ancestors were visited on an earlier page.
+        const resumed = onPath && i === after[order.length];
+        if (hopOrder.length < depth) {
+          if (walk(hop.next, hopChain, hopOrder, resumed && hopOrder.length < after.length)) {
+            return true;
+          }
+          continue;
+        }
+        if (resumed) continue;
+        deeper ||= traversableRelationships(graph, hop.next).length > 0;
+        const fields = hop.fields.filter(
+          f => contains(f.name) || contains(f.originalFieldName) || contains(f.alias)
+        );
+        const { title, defaultAlias, aliasPath } = hop.source;
+        if (fields.length > 0 || [title, defaultAlias, aliasPath].some(contains)) {
+          matches.push({ chain: hopChain, fields });
+        }
+      }
+      return false;
+    };
+    if (walk(root, [], [], after.length > 0)) {
+      return { matches, next: { depth, after: last, deeper } };
+    }
+    if (!deeper) return { matches, next: null };
+  }
 }

@@ -1,9 +1,12 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   AvailableSourceDto,
   BlendableSchemaDto,
   BlendedFieldDto,
   CalculatedFieldIssueDto,
+  JoinPathLevelDto,
+  JoinPathSearchDto,
+  JoinPathSearchHitDto,
 } from '../dto/domain/blendable-schema.dto';
 import { DataMartRelationshipService } from './data-mart-relationship.service';
 import { DataMartService } from './data-mart.service';
@@ -32,27 +35,31 @@ import {
 } from '../errors/too-many-join-paths.error';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
 import {
+  BlendableSchemaScope,
   buildHop,
   buildJoinGraph,
+  Hop,
   HopState,
   JoinGraph,
   rootHopState,
   traversableRelationships,
 } from './join-path-hop';
-import { countJoinPaths, resolveScope } from './join-path-walk';
+import {
+  countJoinPaths,
+  joinPathChildren,
+  JoinPathCursor,
+  resolveScope,
+  searchJoinPathPage,
+} from './join-path-walk';
 import { liveFormulaReferences } from '../calculated-fields/formula-live-reference';
 import { buildBlendedFieldUnifiedName } from './blended-field-name';
 
 export { flattenSchemaFields } from './join-path-hop';
+export type { BlendableSchemaScope } from './join-path-hop';
 
 export interface BlendableSchemaAccessor {
   userId: string;
   roles: string[];
-}
-
-export interface BlendableSchemaScope {
-  readonly columnNames: readonly string[];
-  readonly aliasPaths: readonly string[];
 }
 
 export async function resolveBlendableSchemaAccessor(
@@ -73,6 +80,29 @@ export async function resolveBlendableSchemaAccessor(
 const DEFAULT_CONFIG: BlendedFieldsConfig = {
   sources: [],
 };
+
+const SEARCH_HOP_BUDGET = 20_000;
+const SEARCH_DEFAULT_LIMIT = 100;
+const SEARCH_MAX_LIMIT = 200;
+
+function decodeJoinPathCursor(cursor: string): JoinPathCursor {
+  try {
+    const { depth, after, deeper } = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (
+      typeof deeper === 'boolean' &&
+      Number.isInteger(depth) &&
+      depth >= 1 &&
+      Array.isArray(after) &&
+      after.length <= depth &&
+      after.every(index => Number.isInteger(index) && index >= 0)
+    ) {
+      return { depth, after, deeper };
+    }
+  } catch {
+    // Falls through to the error below.
+  }
+  throw new BusinessViolationException('Invalid join path search cursor', { cursor });
+}
 
 // The main Data Mart's formulas join the paths they read, so the scope must hold those fields.
 function withMainFormulaReferences(
@@ -123,14 +153,16 @@ export class BlendableSchemaService {
       scope?: BlendableSchemaScope;
     } = {}
   ): Promise<BlendableSchemaDto> {
-    const dataMart = await this.dataMartService.getByIdAndProjectId(dataMartId, projectId);
+    const { dataMart, graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true,
+      options.unsavedMainSchemaFields
+    );
     const rawSchemaFields = withHiddenFieldsShown(
       dataMart.schema?.fields ?? [],
       options.showHiddenFields ?? []
     ) as DataMartSchema['fields'];
-    const mainPrimaryKey = declaredPrimaryKeyFields(
-      options.unsavedMainSchemaFields ?? rawSchemaFields
-    );
     // A calculated field is handed out with its EFFECTIVE level, not the persisted one: the stored
     // level is a cache the actualization does not maintain, so a field saved as row-level can
     // aggregate by now through its own text or a dependency (`calculatedFieldLevelOf`). The
@@ -148,19 +180,6 @@ export class BlendableSchemaService {
           : f
       ) as DataMartSchema['fields'];
 
-    const config: BlendedFieldsConfig = dataMart.blendedFieldsConfig ?? DEFAULT_CONFIG;
-
-    const allStorageRelationships = await this.relationshipService.findByStorageId(
-      dataMart.storage.id,
-      projectId
-    );
-    const graph = buildJoinGraph(
-      allStorageRelationships,
-      config,
-      dataMart.storage.type,
-      options.includeDraftTargets === true
-    );
-    const root = rootHopState(dataMartId, mainPrimaryKey);
     let scope: BlendableSchemaScope | undefined;
     if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
       if (!options.scope) throwTooManyJoinPathsError();
@@ -238,6 +257,118 @@ export class BlendableSchemaService {
     };
     if (scope) schema.joinPathMode = 'lazy';
     return schema;
+  }
+
+  /** The joined sources one level below `path`; `''` is the main Data Mart. Works in both modes. */
+  async getJoinPathChildren(
+    dataMartId: string,
+    projectId: string,
+    accessor: BlendableSchemaAccessor,
+    options: { path: string; includeDraftTargets?: boolean }
+  ): Promise<JoinPathLevelDto> {
+    const { graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true
+    );
+    const level = joinPathChildren(graph, root, options.path);
+    if (!level) throw new NotFoundException('Join path not found');
+
+    const dto = new JoinPathLevelDto();
+    dto.availableSources = await this.lazySources(
+      graph,
+      level.children.map(hop => [...level.chain, hop]),
+      projectId,
+      accessor
+    );
+    dto.blendedFields = level.children.flatMap(hop => hop.fields);
+    dto.hiddenFieldNames = level.children.flatMap(hop => hop.hiddenNames);
+    return dto;
+  }
+
+  /** Joined sources and fields that contain `query`, shallow paths first. Works in both modes. */
+  async searchJoinPaths(
+    dataMartId: string,
+    projectId: string,
+    accessor: BlendableSchemaAccessor,
+    options: { query: string; cursor?: string; limit?: number; includeDraftTargets?: boolean }
+  ): Promise<JoinPathSearchDto> {
+    const query = options.query.trim();
+    if (query.length < 2) {
+      throw new BusinessViolationException('A join path search needs at least 2 characters', {
+        query: options.query,
+      });
+    }
+    const cursor =
+      options.cursor === undefined
+        ? { depth: 1, after: [], deeper: false }
+        : decodeJoinPathCursor(options.cursor);
+    const limit = Math.min(Math.max(options.limit ?? SEARCH_DEFAULT_LIMIT, 1), SEARCH_MAX_LIMIT);
+
+    const { graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true
+    );
+    const page = searchJoinPathPage(graph, root, query, cursor, limit, SEARCH_HOP_BUDGET);
+    const sources = await this.lazySources(
+      graph,
+      page.matches.map(match => match.chain),
+      projectId,
+      accessor
+    );
+
+    const dto = new JoinPathSearchDto();
+    dto.hits = page.matches.map((match, i) => {
+      const hit = new JoinPathSearchHitDto();
+      hit.source = sources[i];
+      hit.fields = match.fields;
+      return hit;
+    });
+    dto.nextCursor = page.next && Buffer.from(JSON.stringify(page.next)).toString('base64url');
+    return dto;
+  }
+
+  private async loadJoinGraph(
+    dataMartId: string,
+    projectId: string,
+    includeDraftTargets: boolean,
+    unsavedMainSchemaFields?: DataMartSchema['fields']
+  ) {
+    const dataMart = await this.dataMartService.getByIdAndProjectId(dataMartId, projectId);
+    const relationships = await this.relationshipService.findByStorageId(
+      dataMart.storage.id,
+      projectId
+    );
+    const graph = buildJoinGraph(
+      relationships,
+      dataMart.blendedFieldsConfig ?? DEFAULT_CONFIG,
+      dataMart.storage.type,
+      includeDraftTargets
+    );
+    const mainPrimaryKey = declaredPrimaryKeyFields(
+      unsavedMainSchemaFields ?? dataMart.schema?.fields ?? []
+    );
+    return { dataMart, graph, root: rootHopState(dataMartId, mainPrimaryKey) };
+  }
+
+  /** The last source of each chain; its ancestors give `applyReportingAccess` the parent rule. */
+  private async lazySources(
+    graph: JoinGraph,
+    chains: readonly (readonly Hop[])[],
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<AvailableSourceDto[]> {
+    await this.applyReportingAccess(
+      chains.flatMap(chain => chain.map(hop => hop.source)),
+      projectId,
+      accessor
+    );
+    return chains.map(chain => {
+      const { source, next } = chain[chain.length - 1];
+      source.hasChildren = traversableRelationships(graph, next).length > 0;
+      return source;
+    });
   }
 
   private async applyReportingAccess(

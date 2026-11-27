@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BlendableSchemaAccessor,
@@ -24,7 +25,11 @@ import { collectHiddenForReportingPaths } from '../data-storage-types/data-mart-
 import { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
-import { AvailableSourceDto, BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
+import {
+  AvailableSourceDto,
+  BlendableSchemaDto,
+  JoinPathSearchHitDto,
+} from '../dto/domain/blendable-schema.dto';
 import { JOIN_PATH_LIMIT, MAX_JOIN_PATHS } from '../errors/too-many-join-paths.error';
 import { buildJoinGraph, rootHopState } from './join-path-hop';
 import { countJoinPaths } from './join-path-walk';
@@ -1366,6 +1371,16 @@ describe('BlendableSchemaService', () => {
               ],
             };
           },
+          'alias collision inside an alias': () => {
+            const main = mart('dm-main');
+            return {
+              main,
+              relationships: [
+                join(main, 'a__b', mart('dm-left', [{ name: 'x', type: 'STRING' }])),
+                join(main, 'a', mart('dm-right', [{ name: 'b__x', type: 'STRING' }])),
+              ],
+            };
+          },
           'nested field': () => {
             const main = mart('dm-main');
             return {
@@ -1598,27 +1613,35 @@ describe('BlendableSchemaService', () => {
           throw new Error('expected an error');
         };
 
-        it('refuses a referenced ambiguous name with the error of the full walk', async () => {
-          const { full, lazy } = await computeBoth(scopedFixtures['alias collision'](), {
-            columnNames: ['a__b__x'],
-            aliasPaths: [],
-          });
+        const collisions = ['alias collision', 'alias collision inside an alias'];
 
-          const expected = errorOf(() => buildBlendedFieldIndex(full));
-          const actual = errorOf(() => buildBlendedFieldIndex(lazy));
-          expect(actual.message).toMatch(/^Ambiguous blended column name "a__b__x"/);
-          expect(actual.message).toBe(expected.message);
-          expect(actual.errorDetails).toEqual(expected.errorDetails);
-        });
+        it.each(collisions)(
+          'refuses a referenced ambiguous name with the error of the full walk (%s)',
+          async name => {
+            const { full, lazy } = await computeBoth(scopedFixtures[name](), {
+              columnNames: ['a__b__x'],
+              aliasPaths: [],
+            });
 
-        it('does not refuse an ambiguous name that the scope does not reference', async () => {
-          const { lazy } = await computeBoth(scopedFixtures['alias collision'](), {
-            columnNames: ['a__id'],
-            aliasPaths: [],
-          });
+            const expected = errorOf(() => buildBlendedFieldIndex(full));
+            const actual = errorOf(() => buildBlendedFieldIndex(lazy));
+            expect(actual.message).toMatch(/^Ambiguous blended column name "a__b__x"/);
+            expect(actual.message).toBe(expected.message);
+            expect(actual.errorDetails).toEqual(expected.errorDetails);
+          }
+        );
 
-          expect(() => buildBlendedFieldIndex(lazy)).not.toThrow();
-        });
+        it.each(collisions)(
+          'does not refuse an ambiguous name that the scope does not reference (%s)',
+          async name => {
+            const { lazy } = await computeBoth(scopedFixtures[name](), {
+              columnNames: ['a__id'],
+              aliasPaths: [],
+            });
+
+            expect(() => buildBlendedFieldIndex(lazy)).not.toThrow();
+          }
+        );
 
         it('marks the descendants of an inaccessible Data Mart inaccessible', async () => {
           const { lazy } = await computeBoth(scopedFixtures['inaccessible middle Data Mart'](), {
@@ -1738,6 +1761,159 @@ describe('BlendableSchemaService', () => {
             'm1.m2.m3',
           ]);
           expect(result.blendedFields.map(f => f.name)).toEqual(['m1_m2_m3__f1']);
+        });
+      });
+
+      describe('lazy operations', () => {
+        const parentOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf('.'), 0));
+        const sqlPrefix = (path: string) => path.replace(/\./g, '_');
+
+        const useCompleteGraph = (
+          n: number,
+          fieldsPerMart: number,
+          inaccessible: string[] = []
+        ) => {
+          const graph = makeCompleteGraph(n, fieldsPerMart);
+          dataMartService.getByIdAndProjectId.mockResolvedValue(graph.dataMarts[0]);
+          relationshipService.findByStorageId.mockResolvedValue(graph.relationships);
+          accessDecisionService.canAccessMany.mockImplementation(
+            async (_userId, _roles, _type, ids) =>
+              new Map(ids.map(id => [id, !inaccessible.includes(id)] as const))
+          );
+          return graph;
+        };
+
+        it('children of every path match the full schema', async () => {
+          const { dataMarts } = useCompleteGraph(4, 2, ['dm-2']);
+          (dataMarts[3].schema as { fields: object[] }).fields.push({
+            name: 'secret',
+            type: 'STRING',
+            isHiddenForReporting: true,
+          });
+          dataMarts[0].blendedFieldsConfig = {
+            sources: [{ path: 'm1.m2', alias: 'Second', fields: { f1: { isHidden: true } } }],
+          } as never;
+          const full = await service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor);
+          const lazy = await serviceWithLimit(0);
+
+          for (const path of ['', ...full.availableSources.map(s => s.aliasPath)]) {
+            const children = full.availableSources.filter(s => parentOf(s.aliasPath) === path);
+            const childPaths = children.map(s => s.aliasPath);
+
+            const level = await lazy.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+              path,
+            });
+
+            expect(level.availableSources).toEqual(
+              children.map(s => ({
+                ...s,
+                hasChildren: full.availableSources.some(d => parentOf(d.aliasPath) === s.aliasPath),
+              }))
+            );
+            expect(level.blendedFields).toEqual(
+              full.blendedFields.filter(f => childPaths.includes(f.aliasPath))
+            );
+            expect(level.hiddenFieldNames).toEqual(
+              full.hiddenFieldNames.filter(name =>
+                childPaths.some(p => name.startsWith(`${sqlPrefix(p)}__`))
+              )
+            );
+          }
+          expect(full.hiddenFieldNames).toContain('m1_m2__f1');
+          expect(full.hiddenFieldNames).toContain('m1_m3__secret');
+          expect(full.availableSources.some(s => !s.isAccessibleForReporting)).toBe(true);
+        });
+
+        it('root level is depth 1', async () => {
+          useCompleteGraph(8, 2);
+          const walk = jest.spyOn(service as never, 'collectBlendedFields');
+
+          const level = await service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+            path: '',
+          });
+
+          expect(level.availableSources).toHaveLength(7);
+          expect(level.availableSources.every(s => s.depth === 1 && s.hasChildren)).toBe(true);
+          expect(level.blendedFields).toHaveLength(14);
+          expect(walk).not.toHaveBeenCalled();
+        });
+
+        it('unknown path is 404', async () => {
+          useCompleteGraph(3, 1);
+          const children = (path: string) =>
+            service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, { path });
+
+          await expect(children('m1.zz')).rejects.toThrow(NotFoundException);
+          await expect(children('zz')).rejects.toThrow('Join path not found');
+        });
+
+        it('search pages cover every match once', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const full = await service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor);
+          const lazy = await serviceWithLimit(0);
+
+          const hits: JoinPathSearchHitDto[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = await lazy.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+              query: 'f1',
+              cursor,
+              limit: 5,
+            });
+            expect(page.hits.length).toBeLessThanOrEqual(5);
+            hits.push(...page.hits);
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor);
+
+          const shallowFirst = [...full.availableSources].sort((a, b) => a.depth - b.depth);
+          expect(hits.map(hit => hit.source)).toEqual(
+            shallowFirst.map(s => ({ ...s, hasChildren: s.depth < 5 }))
+          );
+          expect(hits.map(hit => hit.fields)).toEqual(
+            shallowFirst.map(s =>
+              full.blendedFields.filter(
+                f => f.aliasPath === s.aliasPath && f.originalFieldName === 'f1'
+              )
+            )
+          );
+        });
+
+        it('search stays inside its budget', async () => {
+          useCompleteGraph(12, 3);
+          const walk = jest.spyOn(service as never, 'collectBlendedFields');
+
+          for (const query of ['m5', 'zz']) {
+            const started = Date.now();
+            const page = await service.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+              query,
+            });
+
+            expect(Date.now() - started).toBeLessThan(2000);
+            expect(page.nextCursor).not.toBeNull();
+          }
+          expect(walk).not.toHaveBeenCalled();
+        });
+
+        it('search rejects a bad cursor and a 1-character query', async () => {
+          useCompleteGraph(3, 1);
+          const search = (options: { query: string; cursor?: string }) =>
+            service.searchJoinPaths('dm-0', 'project-1', defaultAccessor, options);
+          const encode = (value: unknown) =>
+            Buffer.from(JSON.stringify(value)).toString('base64url');
+
+          for (const cursor of [
+            'not a cursor',
+            encode(null),
+            encode({ depth: 1, after: [] }),
+            encode({ depth: 0, after: [], deeper: false }),
+            encode({ depth: 1, after: [-1], deeper: false }),
+            encode({ depth: 1, after: [0, 0], deeper: false }),
+          ]) {
+            await expect(search({ query: 'f0', cursor })).rejects.toThrow(
+              BusinessViolationException
+            );
+          }
+          await expect(search({ query: ' f ' })).rejects.toThrow(BusinessViolationException);
         });
       });
     });
