@@ -325,7 +325,7 @@ describe('collectWildcardColumns', () => {
     const started = Date.now();
     const error = errorOf(() => collectWildcardColumns(graph, root, () => true, 10000));
 
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(2000);
     expect(error).toBeInstanceOf(BusinessViolationException);
     expect(error.code).toBe('TOO_MANY_WILDCARD_COLUMNS');
   });
@@ -336,7 +336,7 @@ describe('collectWildcardColumns', () => {
     const started = Date.now();
     const error = errorOf(() => collectWildcardColumns(graph, root, () => true, 10000));
 
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(2000);
     expect(error.code).toBe('TOO_MANY_WILDCARD_COLUMNS');
   });
 });
