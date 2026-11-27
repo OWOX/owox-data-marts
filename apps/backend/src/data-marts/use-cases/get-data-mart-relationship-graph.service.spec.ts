@@ -5,11 +5,12 @@ jest.mock('../../idp/facades/idp-projections.facade', () => ({
   IdpProjectionsFacade: jest.fn(),
 }));
 
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { GetDataMartRelationshipGraphService } from './get-data-mart-relationship-graph.service';
 import { GetRelationshipGraphCommand } from '../dto/domain/get-relationship-graph.command';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { Action, EntityType } from '../services/access-decision';
+import { makeCompleteGraph } from '../services/__fixtures__/join-graph-fixtures';
 
 interface RelFixture {
   id: string;
@@ -40,6 +41,7 @@ function build(opts: {
   rootId?: string;
   rootStatus?: DataMartStatus;
   accessMap?: Map<string, boolean>;
+  joinPathLimit?: number;
 }) {
   const rootId = opts.rootId ?? 'dm-root';
   const entities = opts.relationships.map(makeRelEntity);
@@ -95,29 +97,64 @@ function build(opts: {
     dataMartService as never,
     mapper as never,
     userProjectionsFetcherService as never,
-    accessDecisionService as never
+    accessDecisionService as never,
+    opts.joinPathLimit
   );
 
-  return { service, dataMartService, relationshipService, accessDecisionService, mapper, rootId };
+  return {
+    service,
+    dataMartService,
+    relationshipService,
+    accessDecisionService,
+    userProjectionsFetcherService,
+    mapper,
+    rootId,
+  };
 }
 
 const command = (rootId = 'dm-root') =>
   new GetRelationshipGraphCommand(rootId, 'proj-1', 'user-1', ['viewer']);
 
-// Every data mart joins every other one: 8 data marts give far more than 5000 graph nodes.
-const completeGraph = (): RelFixture[] => {
-  const ids = ['dm-root', ...Array.from({ length: 7 }, (_, i) => `dm-${i}`)];
-  return ids.flatMap(sourceId =>
-    ids
-      .filter(targetId => targetId !== sourceId)
-      .map(targetId => ({
-        id: `${sourceId}-${targetId}`,
-        sourceId,
-        targetId,
-        targetAlias: targetId.replace('-', '_'),
-      }))
+const lazyCommand = (path = '', rootId = 'dm-root', omitInaccessible = false) =>
+  new GetRelationshipGraphCommand(
+    rootId,
+    'proj-1',
+    'user-1',
+    ['viewer'],
+    omitInaccessible,
+    true,
+    path
   );
-};
+
+// Every Data Mart joins every other one: 8 Data Marts give far more than 5000 graph nodes.
+const completeGraph = (): RelFixture[] =>
+  makeCompleteGraph(8, 1).relationships.map(r => ({
+    id: r.id,
+    sourceId: r.sourceDataMart.id,
+    targetId: r.targetDataMart.id,
+    targetAlias: r.targetAlias,
+  }));
+
+// One branch of each kind: a draft target, an unconfigured join with a cycle back to the root.
+const mixedGraph = (): RelFixture[] => [
+  {
+    id: 'rel-draft',
+    sourceId: 'dm-root',
+    targetId: 'dm-draft',
+    targetAlias: 'draft',
+    targetStatus: DataMartStatus.DRAFT,
+  },
+  { id: 'rel-draft-leaf', sourceId: 'dm-draft', targetId: 'dm-leaf', targetAlias: 'leaf' },
+  { id: 'rel-a', sourceId: 'dm-root', targetId: 'dm-a', targetAlias: 'a', joinConditions: [] },
+  { id: 'rel-a-back', sourceId: 'dm-a', targetId: 'dm-root', targetAlias: 'back' },
+  { id: 'rel-a-leaf', sourceId: 'dm-a', targetId: 'dm-leaf', targetAlias: 'leaf' },
+];
+
+const chain = (): RelFixture[] => [
+  { id: 'rel-1', sourceId: 'dm-root', targetId: 'dm-a', targetAlias: 'a' },
+  { id: 'rel-2', sourceId: 'dm-a', targetId: 'dm-b', targetAlias: 'b' },
+  { id: 'rel-3', sourceId: 'dm-b', targetId: 'dm-c', targetAlias: 'c' },
+];
 
 describe('GetDataMartRelationshipGraphService', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -185,10 +222,11 @@ describe('GetDataMartRelationshipGraphService', () => {
   it('throws ForbiddenException, not the join path limit, for an inaccessible root above the limit', async () => {
     const { service, relationshipService } = build({
       relationships: completeGraph(),
-      accessMap: new Map([['dm-root', false]]),
+      rootId: 'dm-0',
+      accessMap: new Map([['dm-0', false]]),
     });
 
-    await expect(service.run(command())).rejects.toThrow(ForbiddenException);
+    await expect(service.run(command('dm-0'))).rejects.toThrow(ForbiddenException);
     expect(relationshipService.findByStorageId).not.toHaveBeenCalled();
   });
 
@@ -339,9 +377,124 @@ describe('GetDataMartRelationshipGraphService', () => {
   });
 
   it('rejects a graph above the join path limit instead of walking every path', async () => {
-    const { service, accessDecisionService } = build({ relationships: completeGraph() });
+    const { service, accessDecisionService } = build({
+      relationships: completeGraph(),
+      rootId: 'dm-0',
+    });
+
+    await expect(service.run(command('dm-0'))).rejects.toMatchObject({
+      code: 'TOO_MANY_JOIN_PATHS',
+    });
+    expect(accessDecisionService.canAccessMany).not.toHaveBeenCalled();
+  });
+
+  it('applies an injected join path limit', async () => {
+    const { service } = build({ relationships: chain(), joinPathLimit: 2 });
 
     await expect(service.run(command())).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
-    expect(accessDecisionService.canAccessMany).not.toHaveBeenCalled();
+  });
+
+  describe('lazy', () => {
+    it('returns the root level of a graph above the limit', async () => {
+      const { service } = build({ relationships: completeGraph(), rootId: 'dm-0' });
+
+      const result = await service.run(lazyCommand('', 'dm-0'));
+
+      expect(result.joinPathMode).toBe('lazy');
+      expect(result.nodes).toHaveLength(7);
+      for (const node of result.nodes) {
+        expect(node).toMatchObject({ depth: 1, isCycleStub: false, hasChildren: true });
+      }
+    });
+
+    it('returns the level below a path, with a cycle stub back to the root', async () => {
+      const { service } = build({ relationships: completeGraph(), rootId: 'dm-0' });
+
+      const result = await service.run(lazyCommand('m1', 'dm-0'));
+
+      expect(result.nodes).toHaveLength(7);
+      expect(result.nodes.every(node => node.depth === 2)).toBe(true);
+      expect(
+        result.nodes.find(node => node.relationship.targetDataMart.id === 'dm-0')
+      ).toMatchObject({ aliasPath: 'm1.m0', isCycleStub: true, hasChildren: false });
+    });
+
+    it('returns the full graph plus joinPathMode full at or below the limit', async () => {
+      for (const relationships of [mixedGraph(), chain()]) {
+        const { service } = build({ relationships });
+
+        const full = await service.run(command());
+        const lazy = await service.run(lazyCommand('a'));
+
+        expect(lazy).toEqual({ ...full, joinPathMode: 'full' });
+      }
+    });
+
+    it('gives each level the same flags as the full walk', async () => {
+      const full = await build({ relationships: mixedGraph() }).service.run(command());
+      const { service } = build({ relationships: mixedGraph(), joinPathLimit: 1 });
+
+      for (const path of ['', 'draft', 'a']) {
+        const level = await service.run(lazyCommand(path));
+        const depth = path ? path.split('.').length + 1 : 1;
+        const expected = full.nodes.filter(
+          node => node.depth === depth && node.aliasPath.startsWith(path ? `${path}.` : '')
+        );
+        expect(level.joinPathMode).toBe('lazy');
+        expect(level.nodes.map(({ hasChildren: _, ...node }) => node)).toEqual(expected);
+      }
+    });
+
+    it('sets hasChildren only when the target has relationships', async () => {
+      const { service } = build({ relationships: chain(), joinPathLimit: 2 });
+
+      const level = await service.run(lazyCommand('a.b'));
+
+      expect(level.nodes).toEqual([
+        expect.objectContaining({ aliasPath: 'a.b.c', depth: 3, hasChildren: false }),
+      ]);
+    });
+
+    it('reads access and user projections only for the requested level', async () => {
+      const { service, accessDecisionService, userProjectionsFetcherService } = build({
+        relationships: chain(),
+        joinPathLimit: 2,
+      });
+
+      await service.run(lazyCommand('a'));
+
+      const ids = accessDecisionService.canAccessMany.mock.calls[0][3] as string[];
+      expect(new Set(ids)).toEqual(new Set(['dm-root', 'dm-a', 'dm-b']));
+      const fetched = userProjectionsFetcherService.fetchRelevantUserProjections.mock
+        .calls[0][0] as Array<{ id: string }>;
+      expect(fetched.map(rel => rel.id)).toEqual(['rel-2']);
+    });
+
+    it('hides every level below an inaccessible node when asked to omit it', async () => {
+      const { service } = build({
+        relationships: chain(),
+        joinPathLimit: 2,
+        accessMap: new Map([
+          ['dm-root', true],
+          ['dm-a', false],
+          ['dm-b', true],
+          ['dm-c', true],
+        ]),
+      });
+
+      expect((await service.run(lazyCommand('a', 'dm-root', true))).nodes).toEqual([]);
+      expect((await service.run(lazyCommand('a.b', 'dm-root', true))).nodes).toEqual([]);
+      expect((await service.run(lazyCommand('', 'dm-root', true))).nodes).toEqual([]);
+      expect((await service.run(lazyCommand('a'))).nodes.map(node => node.aliasPath)).toEqual([
+        'a.b',
+      ]);
+    });
+
+    it('rejects an unknown path or a path through a cycle stub', async () => {
+      const { service } = build({ relationships: completeGraph(), rootId: 'dm-0' });
+
+      await expect(service.run(lazyCommand('m9', 'dm-0'))).rejects.toThrow(NotFoundException);
+      await expect(service.run(lazyCommand('m1.m0', 'dm-0'))).rejects.toThrow(NotFoundException);
+    });
   });
 });

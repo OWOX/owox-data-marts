@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseBoolPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth, AuthContext, AuthorizationContext, Role, Strategy } from '../../idp';
 import { CreateRelationshipRequestApiDto } from '../dto/presentation/create-relationship-request-api.dto';
@@ -46,9 +57,11 @@ export class DataMartRelationshipController {
   @GetRelationshipGraphSpec()
   async getGraph(
     @AuthContext() context: AuthorizationContext,
-    @Param('dataMartId') dataMartId: string
+    @Param('dataMartId') dataMartId: string,
+    @Query('lazy', new ParseBoolPipe({ optional: true })) lazy = false,
+    @Query('path') path = ''
   ): Promise<RelationshipGraphResponseApiDto> {
-    const command = this.mapper.toGetRelationshipGraphCommand(dataMartId, context);
+    const command = this.mapper.toGetRelationshipGraphCommand(dataMartId, context, lazy, path);
     const result = await this.graphService.run(command);
     return this.mapper.toGraphResponse(result);
   }

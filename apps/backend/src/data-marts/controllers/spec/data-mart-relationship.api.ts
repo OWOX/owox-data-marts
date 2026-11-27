@@ -6,6 +6,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { RelationshipResponseApiDto } from '../../dto/presentation/relationship-response-api.dto';
 import { RelationshipGraphResponseApiDto } from '../../dto/presentation/relationship-graph-response-api.dto';
@@ -31,6 +32,19 @@ export function GetRelationshipGraphSpec() {
         'Get the full relationship graph rooted at this data mart (single SEE check on root)',
     }),
     ApiParam({ name: 'dataMartId', description: 'Root data mart ID' }),
+    ApiQuery({
+      name: 'lazy',
+      required: false,
+      schema: { type: 'boolean', default: false },
+      description:
+        'Opt in to lazy mode. On a large relationship graph the response holds only the nodes one level below path and sets joinPathMode to lazy; without it such a graph is rejected with TOO_MANY_JOIN_PATHS.',
+    }),
+    ApiQuery({
+      name: 'path',
+      required: false,
+      description:
+        'Lazy mode only: alias path of the parent node; empty for the root data mart. An unknown path gives 404.',
+    }),
     ApiOkResponse({
       description: 'Flat list of relationship nodes with aliasPath, depth, cycle and blocked flags',
       type: RelationshipGraphResponseApiDto,

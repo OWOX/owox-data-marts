@@ -200,6 +200,19 @@ describe('Lazy join paths (e2e)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('reads the relationship graph one level at a time with the opt-in', async () => {
+    const graphUrl = `/api/data-marts/${denseMain()}/relationships/graph`;
+    const plain = await agent.get(graphUrl).set(AUTH_HEADER);
+    expect(plain.status).toBe(400);
+    expect(JSON.stringify(plain.body)).toContain('TOO_MANY_JOIN_PATHS');
+
+    const lazy = await agent.get(`${graphUrl}?lazy=true`).set(AUTH_HEADER);
+    expect(lazy.status).toBe(200);
+    expect(lazy.body.joinPathMode).toBe('lazy');
+    expect(lazy.body.nodes).toHaveLength(7);
+    for (const node of lazy.body.nodes) expect(node).toMatchObject({ depth: 1, hasChildren: true });
+  });
+
   it('returns the full body plus joinPathMode full on a small graph', async () => {
     const plain = await agent.get(schemaUrl(seed.small.mainDataMartId)).set(AUTH_HEADER);
     const lazy = await agent

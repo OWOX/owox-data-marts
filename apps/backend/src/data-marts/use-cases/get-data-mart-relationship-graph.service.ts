@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  NotFoundException,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -29,6 +30,7 @@ interface CollectedNode {
   depth: number;
   isCycleStub: boolean;
   isBlocked: boolean;
+  hasChildren?: boolean;
 }
 
 interface WalkContext {
@@ -90,21 +92,46 @@ export class GetDataMartRelationshipGraphService {
       else bySource.set(rel.sourceDataMart.id, [rel]);
     }
 
+    const rootFrame: WalkFrame = {
+      dmId: rootDataMart.id,
+      aliasPath: '',
+      depth: 1,
+      ancestors: new Set([rootDataMart.id]),
+      parentBlocked: rootDataMart.status === DataMartStatus.DRAFT,
+    };
     const collected: CollectedNode[] = [];
-    const rootIsDraft = rootDataMart.status === DataMartStatus.DRAFT;
-    this.walk(
-      { bySource, out: collected },
-      {
-        dmId: rootDataMart.id,
-        aliasPath: '',
-        depth: 1,
-        ancestors: new Set([rootDataMart.id]),
-        parentBlocked: rootIsDraft,
-      }
-    );
+    if (this.walk({ bySource, out: collected }, rootFrame)) {
+      const graph: RelationshipGraphDto = {
+        rootDataMartId: rootDataMart.id,
+        nodes: await this.present(command, rootDataMart.id, [], collected),
+      };
+      if (command.lazy) graph.joinPathMode = 'full';
+      return graph;
+    }
+    if (!command.lazy) throwTooManyJoinPathsError();
 
-    const involvedDataMartIds = new Set<string>([rootDataMart.id]);
-    for (const node of collected) {
+    const { chain, frame } = this.resolvePath(bySource, rootFrame, command.path);
+    const level = (bySource.get(frame.dmId) ?? []).map(rel => {
+      const node = this.toNode(frame, rel);
+      return { ...node, hasChildren: !node.isCycleStub && bySource.has(rel.targetDataMart.id) };
+    });
+    return {
+      rootDataMartId: rootDataMart.id,
+      nodes: await this.present(command, rootDataMart.id, chain, level),
+      joinPathMode: 'lazy',
+    };
+  }
+
+  // `chain` holds the nodes above `nodes`, so a hidden chain node hides the level below it.
+  private async present(
+    command: GetRelationshipGraphCommand,
+    rootDataMartId: string,
+    chain: CollectedNode[],
+    nodes: CollectedNode[]
+  ): Promise<RelationshipGraphNodeDto[]> {
+    const all = [...chain, ...nodes];
+    const involvedDataMartIds = new Set<string>([rootDataMartId]);
+    for (const node of all) {
       involvedDataMartIds.add(node.relationship.sourceDataMart.id);
       if (!node.isCycleStub) {
         involvedDataMartIds.add(node.relationship.targetDataMart.id);
@@ -121,12 +148,12 @@ export class GetDataMartRelationshipGraphService {
         command.projectId
       ),
       this.userProjectionsFetcherService.fetchRelevantUserProjections(
-        collected.map(n => n.relationship)
+        nodes.map(n => n.relationship)
       ),
     ]);
 
     const hiddenPaths = command.omitInaccessible
-      ? collected
+      ? all
           .filter(
             node =>
               !accessByDataMartId.get(node.relationship.sourceDataMart.id) ||
@@ -134,56 +161,69 @@ export class GetDataMartRelationshipGraphService {
           )
           .map(node => node.aliasPath)
       : [];
-    const visible = collected.filter(
+    const visible = nodes.filter(
       node =>
         !hiddenPaths.some(path => node.aliasPath === path || node.aliasPath.startsWith(`${path}.`))
     );
-    const nodes: RelationshipGraphNodeDto[] = this.mapper
+    return this.mapper
       .toDomainDtoList(
         visible.map(n => n.relationship),
         userProjectionsList,
         accessByDataMartId
       )
-      .map((relationship, i) => ({
-        relationship,
-        aliasPath: visible[i].aliasPath,
-        depth: visible[i].depth,
-        isCycleStub: visible[i].isCycleStub,
-        isBlocked: visible[i].isBlocked,
-      }));
-
-    return { rootDataMartId: rootDataMart.id, nodes };
+      .map((relationship, i) => ({ ...visible[i], relationship }));
   }
 
-  private walk(ctx: WalkContext, frame: WalkFrame): void {
-    const rels = ctx.bySource.get(frame.dmId) ?? [];
-    for (const rel of rels) {
-      const aliasPath = frame.aliasPath ? `${frame.aliasPath}.${rel.targetAlias}` : rel.targetAlias;
-      const targetId = rel.targetDataMart.id;
-      const isJoinNotConfigured = !rel.joinConditions || rel.joinConditions.length === 0;
-      const isDraft = rel.targetDataMart.status === DataMartStatus.DRAFT;
-      const isCycleStub = frame.ancestors.has(targetId);
-
-      ctx.out.push({
-        relationship: rel,
-        aliasPath,
-        depth: frame.depth,
-        isCycleStub,
-        isBlocked: frame.parentBlocked,
-      });
-      if (ctx.out.length > this.joinPathLimit) throwTooManyJoinPathsError();
-
-      if (isCycleStub) continue;
-
-      const childAncestors = new Set(frame.ancestors);
-      childAncestors.add(targetId);
-      this.walk(ctx, {
-        dmId: targetId,
-        aliasPath,
-        depth: frame.depth + 1,
-        ancestors: childAncestors,
-        parentBlocked: frame.parentBlocked || isDraft || isJoinNotConfigured,
-      });
+  /** Returns false as soon as it has collected more nodes than the join path limit. */
+  private walk(ctx: WalkContext, frame: WalkFrame): boolean {
+    for (const rel of ctx.bySource.get(frame.dmId) ?? []) {
+      const node = this.toNode(frame, rel);
+      ctx.out.push(node);
+      if (ctx.out.length > this.joinPathLimit) return false;
+      if (!node.isCycleStub && !this.walk(ctx, this.childFrame(frame, node))) return false;
     }
+    return true;
+  }
+
+  private resolvePath(
+    bySource: ReadonlyMap<string, DataMartRelationship[]>,
+    rootFrame: WalkFrame,
+    path: string
+  ): { chain: CollectedNode[]; frame: WalkFrame } {
+    const chain: CollectedNode[] = [];
+    let frame = rootFrame;
+    for (const segment of path ? path.split('.') : []) {
+      const rel = bySource.get(frame.dmId)?.find(r => r.targetAlias === segment);
+      const node = rel && this.toNode(frame, rel);
+      if (!node || node.isCycleStub) throw new NotFoundException('Join path not found');
+      chain.push(node);
+      frame = this.childFrame(frame, node);
+    }
+    return { chain, frame };
+  }
+
+  private toNode(frame: WalkFrame, rel: DataMartRelationship): CollectedNode {
+    return {
+      relationship: rel,
+      aliasPath: frame.aliasPath ? `${frame.aliasPath}.${rel.targetAlias}` : rel.targetAlias,
+      depth: frame.depth,
+      isCycleStub: frame.ancestors.has(rel.targetDataMart.id),
+      isBlocked: frame.parentBlocked,
+    };
+  }
+
+  private childFrame(frame: WalkFrame, node: CollectedNode): WalkFrame {
+    const { joinConditions, targetDataMart } = node.relationship;
+    const isJoinNotConfigured = !joinConditions || joinConditions.length === 0;
+    return {
+      dmId: targetDataMart.id,
+      aliasPath: node.aliasPath,
+      depth: frame.depth + 1,
+      ancestors: new Set([...frame.ancestors, targetDataMart.id]),
+      parentBlocked:
+        frame.parentBlocked ||
+        targetDataMart.status === DataMartStatus.DRAFT ||
+        isJoinNotConfigured,
+    };
   }
 }

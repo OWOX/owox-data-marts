@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { RelationshipResponseApiDto } from './relationship-response-api.dto';
 
 export class RelationshipGraphNodeResponseApiDto {
@@ -27,6 +27,12 @@ export class RelationshipGraphNodeResponseApiDto {
       'Cumulative flag: true when any ancestor in the path is DRAFT or has no join conditions configured',
   })
   isBlocked: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Lazy mode only: whether the graph has nodes one level below this node. False for a cycle stub.',
+  })
+  hasChildren?: boolean;
 }
 
 export class RelationshipGraphResponseApiDto {
@@ -35,4 +41,11 @@ export class RelationshipGraphResponseApiDto {
 
   @ApiProperty({ type: [RelationshipGraphNodeResponseApiDto] })
   nodes: RelationshipGraphNodeResponseApiDto[];
+
+  @ApiPropertyOptional({
+    enum: ['full', 'lazy'],
+    description:
+      'Set only with the lazy query parameter. `full` — nodes hold the whole graph. `lazy` — the graph has more nodes than the join path limit, so nodes hold only the level below the requested path.',
+  })
+  joinPathMode?: 'full' | 'lazy';
 }
