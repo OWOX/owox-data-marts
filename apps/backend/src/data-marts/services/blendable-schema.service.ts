@@ -8,7 +8,7 @@ import {
 import { DataMartRelationshipService } from './data-mart-relationship.service';
 import { DataMartService } from './data-mart.service';
 import { AccessDecisionService, Action, EntityType } from './access-decision';
-import { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
+import { DataMartSchema, DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import {
   brokenJoinedReferencesOf,
   brokenReferencesOf,
@@ -77,7 +77,7 @@ const DEFAULT_CONFIG: BlendedFieldsConfig = {
 // The main Data Mart's formulas join the paths they read, so the scope must hold those fields.
 function withMainFormulaReferences(
   scope: BlendableSchemaScope,
-  mainSchemaFields: DataMartSchema['fields']
+  mainSchemaFields: readonly DataMartSchemaField[]
 ): BlendableSchemaScope {
   const referenced = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
     try {
@@ -164,10 +164,11 @@ export class BlendableSchemaService {
     let scope: BlendableSchemaScope | undefined;
     if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
       if (!options.scope) throwTooManyJoinPathsError();
-      scope = withMainFormulaReferences(
-        options.scope,
-        options.unsavedMainSchemaFields ?? rawSchemaFields
-      );
+      // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
+      scope = withMainFormulaReferences(options.scope, [
+        ...rawSchemaFields,
+        ...(options.unsavedMainSchemaFields ?? []),
+      ]);
     }
 
     const {

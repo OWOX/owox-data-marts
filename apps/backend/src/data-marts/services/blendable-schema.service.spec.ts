@@ -1662,6 +1662,30 @@ describe('BlendableSchemaService', () => {
           expect(lazy.blendedFields.map(f => f.name)).toEqual(['orders_items__qty']);
         });
 
+        it('reads the saved formulas too when an unsaved schema is given', async () => {
+          const main = mart('dm-main', [
+            metric('roi', 'SUM({{ref path="orders" field="amount"}})'),
+          ]);
+          const fixture: ScopedFixture = {
+            main,
+            relationships: [
+              join(main, 'orders', mart('dm-orders', [{ name: 'amount', type: 'FLOAT' }])),
+              join(main, 'users', mart('dm-users', [{ name: 'age', type: 'INTEGER' }])),
+            ],
+            options: {
+              unsavedMainSchemaFields: [
+                { name: 'id', type: 'STRING' },
+                metric('aov', 'SUM({{ref path="users" field="age"}})'),
+              ] as never,
+            },
+          };
+
+          const { full, lazy } = await computeBoth(fixture, EMPTY_SCOPE);
+
+          expect(lazy.calculatedFieldIssues).toEqual(full.calculatedFieldIssues);
+          expect(lazy.availableSources.map(s => s.aliasPath)).toEqual(['orders', 'users']);
+        });
+
         it('resolves a joined Unique Count name to its source', async () => {
           const { lazy } = await computeBoth(scopedFixtures['nested field'](), {
             columnNames: ['orders_items__unique_count'],
