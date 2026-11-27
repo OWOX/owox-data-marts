@@ -1856,7 +1856,7 @@ describe('BlendableSchemaService', () => {
             limit: NaN,
           });
 
-          expect(page.hits.length).toBeGreaterThan(0);
+          expect(page.hits).toHaveLength(100);
         });
 
         it('returns the root level without a scope when lazyRootLevel is set', async () => {
@@ -1874,6 +1874,36 @@ describe('BlendableSchemaService', () => {
           expect(result.availableSources).toEqual(level.availableSources);
           expect(result.blendedFields).toEqual(level.blendedFields);
           expect(result.availableSources.every(s => s.depth === 1)).toBe(true);
+        });
+
+        it('keeps the formula issues and hidden names of the root level', async () => {
+          const { dataMarts } = useCompleteGraph(6, 2);
+          const mainFields = (dataMarts[0].schema as { fields: object[] }).fields;
+          mainFields.push(
+            { name: 'own_secret', type: 'STRING', isHiddenForReporting: true },
+            {
+              name: 'roi',
+              type: 'FLOAT',
+              calculated: { formula: 'SUM({{ref path="m1.m2.m3" field="f1"}})', level: 'metric' },
+            }
+          );
+          (dataMarts[1].schema as { fields: object[] }).fields.push({
+            name: 'secret',
+            type: 'STRING',
+            isHiddenForReporting: true,
+          });
+          const lazy = await serviceWithLimit(0);
+
+          const result = await lazy.computeBlendableSchema('dm-0', 'project-1', defaultAccessor, {
+            lazyRootLevel: true,
+          });
+
+          expect(result.availableSources.every(s => s.depth === 1)).toBe(true);
+          expect(result.calculatedFieldIssues).toEqual([]);
+          expect(result.hiddenFieldNames).toEqual(
+            expect.arrayContaining(['own_secret', 'm1__secret'])
+          );
+          expect(result.hiddenFieldNames.every(name => !name.startsWith('m1_m2'))).toBe(true);
         });
 
         it('marks the full result when lazyRootLevel is set on a small graph', async () => {
