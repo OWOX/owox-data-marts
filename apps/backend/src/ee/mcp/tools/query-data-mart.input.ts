@@ -514,14 +514,19 @@ function isUniqueCountFieldShape(field: string): boolean {
  * unable to act; naming the sources that DO offer one gives it a next step (#6792).
  */
 export class UnmatchedUniqueCountFieldError extends Error {
-  constructor(unmatched: string[], available: McpUniqueCountSourceDto[]) {
+  constructor(unmatched: string[], available: McpUniqueCountSourceDto[], lazy = false) {
     super(
       `Unknown field(s) in this data mart: ${unmatched.join(', ')}. ` +
-        (available.length > 0
-          ? `Joined source(s) that DO offer a Unique Count field: ${available
-              .map(s => `${s.name} (${s.displayName})`)
-              .join(', ')}. Copy the exact name into "fields".`
-          : 'No joined source in this data mart currently offers a Unique Count field.')
+        // On a large join graph `available` holds only the requested names, not every source.
+        (lazy
+          ? 'A joined Unique Count field is named <alias path with _>__unique_count, for example ' +
+            'orders_items__unique_count for the join path orders.items. Find the joined source ' +
+            'with search_joined_fields.'
+          : available.length > 0
+            ? `Joined source(s) that DO offer a Unique Count field: ${available
+                .map(s => `${s.name} (${s.displayName})`)
+                .join(', ')}. Copy the exact name into "fields".`
+            : 'No joined source in this data mart currently offers a Unique Count field.')
     );
     this.name = 'UnmatchedUniqueCountFieldError';
   }
@@ -594,7 +599,8 @@ export function collectRealFieldNames(details: {
 export function splitUniqueCountFields(
   fields: string[],
   availableSources: McpUniqueCountSourceDto[],
-  realFieldNames: ReadonlySet<string>
+  realFieldNames: ReadonlySet<string>,
+  lazy = false
 ): { columns: string[]; uniqueCountConfig?: string[]; matchedNames: string[] } {
   // Not `new Map(...)`: that resolves a duplicated name to whichever source came last, and the
   // request then counts the wrong Data Mart with nothing to show for it. The producer already
@@ -629,7 +635,7 @@ export function splitUniqueCountFields(
   }
 
   if (unmatched.length > 0) {
-    throw new UnmatchedUniqueCountFieldError(unmatched, availableSources);
+    throw new UnmatchedUniqueCountFieldError(unmatched, availableSources, lazy);
   }
 
   // The cap belongs to the value, not to the transport that carried it — and a `string[]` has no

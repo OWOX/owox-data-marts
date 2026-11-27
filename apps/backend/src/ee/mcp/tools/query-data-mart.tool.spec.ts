@@ -704,6 +704,32 @@ describe('QueryDataMartTool', () => {
       expect(msg).toContain('bogus__unique_count');
     });
 
+    // On a large join graph the details hold only the requested names, so "no source offers one"
+    // would be a claim about sources nobody looked at.
+    it('names the Unique Count name form and the search tool on a large join graph', async () => {
+      facade.getDataMartDetails.mockResolvedValue({
+        id: 'dm1',
+        name: 'Orders',
+        description: '',
+        fields: [],
+        joinedFields: [],
+        uniqueCountSources: [],
+        joinPathMode: 'lazy',
+      });
+
+      const result = await tool.handler(
+        { data_mart_id: 'dm1', fields: ['bogus__unique_count'] },
+        AUTH_CTX as never
+      );
+
+      expect(result.structuredContent).toMatchObject({ error_code: 'field_not_found' });
+      const msg = (result.structuredContent as { message?: string }).message ?? '';
+      expect(msg).toContain('bogus__unique_count');
+      expect(msg).toContain('__unique_count');
+      expect(msg).toContain('search_joined_fields');
+      expect(msg).not.toContain('No joined source');
+    });
+
     it('queries a REAL native field whose name ends in the pseudo-field suffix (#6792)', async () => {
       facade.getDataMartDetails.mockResolvedValue({
         id: 'dm1',

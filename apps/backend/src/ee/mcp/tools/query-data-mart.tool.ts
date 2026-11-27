@@ -223,7 +223,8 @@ Slices or filters (both apply BEFORE the aggregations you request):
         const split = splitUniqueCountFields(
           parsed.fields,
           details.uniqueCountSources,
-          collectRealFieldNames(details)
+          collectRealFieldNames(details),
+          details.joinPathMode === 'lazy'
         );
         fields = split.columns;
         uniqueCountConfig = split.uniqueCountConfig;

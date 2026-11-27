@@ -54,9 +54,9 @@ export class McpDataMartModelFacadeImpl implements McpDataMartModelFacade {
     });
   }
 
-  async listRelationships(actor: AuthorizationContext, dataMartId: string) {
+  async listRelationships(actor: AuthorizationContext, dataMartId: string, path?: string) {
     return this.safely('Unable to list Data Mart relationships', async () =>
-      this.mapper.toGraph(await this.graph.run(this.mapper.toListCommand(actor, dataMartId)))
+      this.mapper.toGraph(await this.graph.run(this.mapper.toListCommand(actor, dataMartId, path)))
     );
   }
 

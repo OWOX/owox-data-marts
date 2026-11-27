@@ -92,6 +92,8 @@ describe('McpDataMartModelFacadeImpl', () => {
         userId: 'user',
         roles: ['editor'],
         omitInaccessible: true,
+        lazy: true,
+        path: '',
       })
     );
     expect(result.nodes[0]).toMatchObject({
@@ -105,6 +107,32 @@ describe('McpDataMartModelFacadeImpl', () => {
       },
     });
     expect(JSON.stringify(result)).not.toMatch(/never|private-user/);
+  });
+
+  it('reads one level below a path and passes the lazy flags through', async () => {
+    const f = fixture();
+    f.graph.run.mockResolvedValue({
+      rootDataMartId: 'source',
+      nodes: [
+        {
+          relationship,
+          aliasPath: 'orders.items',
+          depth: 2,
+          isCycleStub: false,
+          isBlocked: false,
+          hasChildren: true,
+        },
+      ],
+      joinPathMode: 'lazy',
+    });
+
+    const result = await f.facade.listRelationships(actor, 'source', 'orders');
+
+    expect(f.graph.run).toHaveBeenCalledWith(
+      expect.objectContaining({ omitInaccessible: true, lazy: true, path: 'orders' })
+    );
+    expect(result.joinPathMode).toBe('lazy');
+    expect(result.nodes[0]).toMatchObject({ aliasPath: 'orders.items', hasChildren: true });
   });
 
   it('preserves draft joins and maps creation context into the existing shared use case', async () => {

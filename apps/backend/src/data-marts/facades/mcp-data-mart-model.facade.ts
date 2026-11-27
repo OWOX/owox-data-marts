@@ -42,7 +42,9 @@ export interface McpRelationshipGraphDto {
     depth: number;
     isCycleStub: boolean;
     isBlocked: boolean;
+    hasChildren?: boolean;
   }>;
+  joinPathMode?: 'full' | 'lazy';
 }
 
 export interface McpCreateRelationshipInput {
@@ -69,7 +71,8 @@ export interface McpDataMartModelFacade {
   ): Promise<BlendedFieldsConfig | null>;
   listRelationships(
     actor: AuthorizationContext,
-    dataMartId: string
+    dataMartId: string,
+    path?: string
   ): Promise<McpRelationshipGraphDto>;
   createRelationship(
     actor: AuthorizationContext,

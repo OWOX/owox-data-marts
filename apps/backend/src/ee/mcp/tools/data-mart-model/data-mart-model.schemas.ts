@@ -87,8 +87,10 @@ export const graphOutputSchema = {
       depth: z.number().int(),
       isCycleStub: z.boolean(),
       isBlocked: z.boolean(),
+      hasChildren: z.boolean().optional(),
     })
   ),
+  joinPathMode: z.enum(['full', 'lazy']).optional(),
 };
 export const previewOutputSchema = {
   columns: z.array(

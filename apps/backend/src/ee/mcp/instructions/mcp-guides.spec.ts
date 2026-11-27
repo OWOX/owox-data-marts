@@ -49,6 +49,12 @@ describe('MCP guides', () => {
     }
   });
 
+  it('explains how to reach joined fields on a large join graph', () => {
+    expect(MCP_GUIDES.reporting).toContain('one level');
+    expect(MCP_GUIDES.reporting).toContain('path');
+    expect(MCP_GUIDES.reporting).toContain('search_joined_fields');
+  });
+
   it('instructs the assistant to use add_report automatic-run outcomes safely', () => {
     const reporting = MCP_GUIDES.reporting;
     expect(reporting).toContain('add_report runs');

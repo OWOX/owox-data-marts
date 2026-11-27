@@ -35,8 +35,21 @@ const inputSchema = z
       .describe(
         'Use native (default) for fields on this Data Mart. Use with_joined_fields to get joined fields and their full join paths.'
       ),
+    path: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'The alias path of a join (a "joins" aliasPath, such as orders or orders.items) whose next level of joined fields to list. Implies with_joined_fields. Use it when joinPathMode is lazy.'
+      ),
   })
   .strict();
+
+const LAZY_JOINED_FIELDS_HINT =
+  'This Data Mart has too many join paths to list at once, so joined_fields and joins hold one ' +
+  'level only. To list the level below a join, call get_data_mart_details_by_id again with path ' +
+  'set to its aliasPath. To find a joined field by name, call search_joined_fields.';
 
 type GetDataMartDetailsInput = z.infer<typeof inputSchema>;
 
@@ -242,6 +255,16 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
       .describe(
         'How the joined data marts relate to this one — one entry per join edge (populated only when joined_fields_included is true): the matched key fields plus, when set, the business meaning of the relationship. Read these before interpreting joined_fields.'
       ),
+    joinPathMode: z
+      .literal('lazy')
+      .optional()
+      .describe(
+        'Present when the join graph is too large to list at once: joined_fields and joins hold one level. Read joinedFieldsHint.'
+      ),
+    joinedFieldsHint: z
+      .string()
+      .optional()
+      .describe('How to reach deeper joined fields. Present when joinPathMode is lazy.'),
     operators_by_category: z
       .record(z.string(), z.array(z.string()))
       .describe(
@@ -268,7 +291,8 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
 
   async handler(input: GetDataMartDetailsInput, context: McpAuthContext): Promise<McpToolResult> {
     const parsed = this.parseInput(input);
-    const includeJoinedFields = parsed.detail_level === 'with_joined_fields';
+    const includeJoinedFields =
+      parsed.detail_level === 'with_joined_fields' || parsed.path !== undefined;
 
     const result = await this.dataMarts.getDataMartDetails({
       projectId: context.projectId,
@@ -277,6 +301,7 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
       dataMartId: parsed.data_mart_id,
       includeJoinedFields,
       includeGrainCaveats: true,
+      joinedPath: parsed.path,
     });
 
     const categories = new Set<FieldTypeCategory>();
@@ -316,6 +341,9 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
       joined_fields_included: includeJoinedFields,
       joined_fields: joinedFields,
       joins: result.joins,
+      ...(result.joinPathMode === 'lazy'
+        ? { joinPathMode: result.joinPathMode, joinedFieldsHint: LAZY_JOINED_FIELDS_HINT }
+        : {}),
       operators_by_category: operatorsByCategory,
     };
 
