@@ -318,4 +318,14 @@ export class BlendableSchemaDto {
       'disconnected is left out: it really is gone.',
   })
   hiddenFieldNames: string[];
+
+  @ApiPropertyOptional({
+    enum: ['full', 'lazy'],
+    description:
+      'How the schema covers the join graph. `full` — every join path. `lazy` — the graph has ' +
+      'more join paths than the limit, so `availableSources`, `blendedFields` and the joined ' +
+      'part of `hiddenFieldNames` hold only the requested paths and their ancestors. Absent in ' +
+      'full mode unless the caller asks for the mode.',
+  })
+  joinPathMode?: 'full' | 'lazy';
 }

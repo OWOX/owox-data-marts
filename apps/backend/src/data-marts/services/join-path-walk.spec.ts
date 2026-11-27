@@ -1,5 +1,6 @@
-import { countJoinPaths } from './join-path-walk';
-import { buildJoinGraph, rootHopState } from './join-path-hop';
+import { countJoinPaths, resolveScope } from './join-path-walk';
+import { buildJoinGraph, JoinGraph, rootHopState } from './join-path-hop';
+import { BlendableSchemaScope } from './blendable-schema.service';
 import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
@@ -36,5 +37,66 @@ describe('countJoinPaths', () => {
 
     expect(() => countJoinPaths(graph, root, 5000)).toThrow(BusinessViolationException);
     expect(() => countJoinPaths(graph, root, 5000)).toThrow(/relationship.+rel-broken.+deleted/i);
+  });
+});
+
+describe('resolveScope', () => {
+  const graph = graphOf(makeCompleteGraph(12, 3).relationships);
+  const root = rootHopState('dm-0', []);
+  const resolve = (scope: Partial<BlendableSchemaScope>, on: JoinGraph = graph) =>
+    resolveScope(on, root, { columnNames: [], aliasPaths: [], ...scope }).map(({ hop, order }) => [
+      hop.source.aliasPath,
+      order,
+    ]);
+
+  it('returns the path of a name and its ancestors with their order', () => {
+    expect(resolve({ columnNames: ['m1_m2_m3__f1'] })).toEqual([
+      ['m1', [0]],
+      ['m1.m2', [0, 0]],
+      ['m1.m2.m3', [0, 0, 0]],
+    ]);
+  });
+
+  it('keeps the depth-first order of the full walk', () => {
+    expect(resolve({ columnNames: ['m2__f0', 'm1_m3__f0'] })).toEqual([
+      ['m1', [0]],
+      ['m1.m3', [0, 1]],
+      ['m2', [1]],
+    ]);
+  });
+
+  it('resolves an alias path segment by segment', () => {
+    expect(resolve({ aliasPaths: ['m3.m1'] })).toEqual([
+      ['m3', [2]],
+      ['m3.m1', [2, 0]],
+    ]);
+  });
+
+  it('resolves a joined Unique Count name to its source', () => {
+    expect(resolve({ columnNames: ['m1_m2__unique_count'] })).toEqual([
+      ['m1', [0]],
+      ['m1.m2', [0, 0]],
+    ]);
+  });
+
+  it('resolves an unknown segment to nothing', () => {
+    expect(resolve({ columnNames: ['zz__f0', 'm1_m1__f0'], aliasPaths: ['m1.zz'] })).toEqual([]);
+  });
+
+  it('expands only the paths that a scoped name can reach', () => {
+    const expanded: string[] = [];
+    const counting: JoinGraph = {
+      ...graph,
+      relationshipsBySource: {
+        get: (id: string) => {
+          expanded.push(id);
+          return graph.relationshipsBySource.get(id);
+        },
+      } as JoinGraph['relationshipsBySource'],
+    };
+
+    resolve({ columnNames: ['m1_m2_m3__f1'] }, counting);
+
+    expect(expanded).toEqual(['dm-0', 'dm-1', 'dm-2', 'dm-3']);
   });
 });

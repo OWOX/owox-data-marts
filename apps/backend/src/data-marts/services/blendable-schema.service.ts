@@ -39,13 +39,20 @@ import {
   rootHopState,
   traversableRelationships,
 } from './join-path-hop';
-import { countJoinPaths } from './join-path-walk';
+import { countJoinPaths, resolveScope } from './join-path-walk';
+import { liveFormulaReferences } from '../calculated-fields/formula-live-reference';
+import { buildBlendedFieldUnifiedName } from './blended-field-name';
 
 export { flattenSchemaFields } from './join-path-hop';
 
 export interface BlendableSchemaAccessor {
   userId: string;
   roles: string[];
+}
+
+export interface BlendableSchemaScope {
+  readonly columnNames: readonly string[];
+  readonly aliasPaths: readonly string[];
 }
 
 export async function resolveBlendableSchemaAccessor(
@@ -66,6 +73,23 @@ export async function resolveBlendableSchemaAccessor(
 const DEFAULT_CONFIG: BlendedFieldsConfig = {
   sources: [],
 };
+
+// The main Data Mart's formulas join the paths they read, so the scope must hold those fields.
+function withMainFormulaReferences(
+  scope: BlendableSchemaScope,
+  mainSchemaFields: DataMartSchema['fields']
+): BlendableSchemaScope {
+  const referenced = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
+    try {
+      return liveFormulaReferences(field.calculated.formula)
+        .filter(ref => ref.path !== '')
+        .map(ref => buildBlendedFieldUnifiedName(ref.path, ref.field));
+    } catch {
+      return [];
+    }
+  });
+  return { ...scope, columnNames: [...scope.columnNames, ...referenced] };
+}
 
 @Injectable()
 export class BlendableSchemaService {
@@ -95,6 +119,8 @@ export class BlendableSchemaService {
        * nothing (`withHiddenFieldsShown`), and joined Data Marts are not affected.
        */
       showHiddenFields?: readonly string[];
+      /** Above the join path limit, the schema holds only these paths and their ancestors. */
+      scope?: BlendableSchemaScope;
     } = {}
   ): Promise<BlendableSchemaDto> {
     const dataMart = await this.dataMartService.getByIdAndProjectId(dataMartId, projectId);
@@ -135,37 +161,31 @@ export class BlendableSchemaService {
       options.includeDraftTargets === true
     );
     const root = rootHopState(dataMartId, mainPrimaryKey);
+    let scope: BlendableSchemaScope | undefined;
     if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
-      throwTooManyJoinPathsError();
+      if (!options.scope) throwTooManyJoinPathsError();
+      scope = withMainFormulaReferences(
+        options.scope,
+        options.unsavedMainSchemaFields ?? rawSchemaFields
+      );
     }
 
-    const blendedFields: BlendedFieldDto[] = [];
-    const availableSources: AvailableSourceDto[] = [];
-    const hiddenBlendedFieldNames: string[] = [];
-
-    this.collectBlendedFields(graph, root, {
+    const {
       result: blendedFields,
       availableSources,
       hiddenFieldNames: hiddenBlendedFieldNames,
-    });
+    } = this.walk(graph, root, scope);
 
     await this.applyReportingAccess(availableSources, projectId, accessor);
 
     let issueSources = availableSources;
     let issueFields = blendedFields;
     if (options.includeDraftTargets === true) {
-      const publishedSources: AvailableSourceDto[] = [];
-      const publishedFields: BlendedFieldDto[] = [];
-      this.collectBlendedFields({ ...graph, includeDraftTargets: false }, root, {
-        result: publishedFields,
-        availableSources: publishedSources,
-        // Discarded: this pass exists only to tell draft targets from published ones, and the
-        // names it would collect are the same ones the pass above already has.
-        hiddenFieldNames: [],
-      });
-      const publishedPaths = new Set(publishedSources.map(source => source.aliasPath));
+      // Only tells draft targets from published ones: its hidden names are the same as above.
+      const published = this.walk({ ...graph, includeDraftTargets: false }, root, scope);
+      const publishedPaths = new Set(published.availableSources.map(source => source.aliasPath));
       issueSources = availableSources.filter(source => publishedPaths.has(source.aliasPath));
-      issueFields = publishedFields;
+      issueFields = published.result;
     }
 
     // Draft fields may be returned for relationship editing, but formulas remain report-safe: the
@@ -175,7 +195,7 @@ export class BlendableSchemaService {
       blendedFields: issueFields,
     });
 
-    return {
+    const schema: BlendableSchemaDto = {
       nativeFields,
       nativeDescription: dataMart.description ?? undefined,
       blendedFields,
@@ -215,6 +235,8 @@ export class BlendableSchemaService {
         ...hiddenBlendedFieldNames,
       ],
     };
+    if (scope) schema.joinPathMode = 'lazy';
+    return schema;
   }
 
   private async applyReportingAccess(
@@ -247,6 +269,25 @@ export class BlendableSchemaService {
     for (const source of availableSources) {
       source.isAccessibleForReporting = accessibleByAliasPath.get(source.aliasPath) ?? false;
     }
+  }
+
+  private walk(graph: JoinGraph, root: HopState, scope: BlendableSchemaScope | undefined) {
+    const out = {
+      result: [] as BlendedFieldDto[],
+      availableSources: [] as AvailableSourceDto[],
+      hiddenFieldNames: [] as string[],
+    };
+    if (!scope) {
+      this.collectBlendedFields(graph, root, out);
+      return out;
+    }
+    const names = new Set(scope.columnNames);
+    for (const { hop } of resolveScope(graph, root, scope)) {
+      out.availableSources.push(hop.source);
+      out.result.push(...hop.fields.filter(field => names.has(field.name)));
+      out.hiddenFieldNames.push(...hop.hiddenNames.filter(name => names.has(name)));
+    }
+    return out;
   }
 
   private collectBlendedFields(
