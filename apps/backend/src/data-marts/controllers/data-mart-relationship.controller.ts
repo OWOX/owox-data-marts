@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { SingleQuery } from '../../common/decorators/single-query.decorator';
 import { Auth, AuthContext, AuthorizationContext, Role, Strategy } from '../../idp';
 import { CreateRelationshipRequestApiDto } from '../dto/presentation/create-relationship-request-api.dto';
 import { RelationshipResponseApiDto } from '../dto/presentation/relationship-response-api.dto';
@@ -59,7 +60,7 @@ export class DataMartRelationshipController {
     @AuthContext() context: AuthorizationContext,
     @Param('dataMartId') dataMartId: string,
     @Query('lazy', new ParseBoolPipe({ optional: true })) lazy = false,
-    @Query('path') path = ''
+    @SingleQuery('path') path = ''
   ): Promise<RelationshipGraphResponseApiDto> {
     const command = this.mapper.toGetRelationshipGraphCommand(dataMartId, context, lazy, path);
     const result = await this.graphService.run(command);

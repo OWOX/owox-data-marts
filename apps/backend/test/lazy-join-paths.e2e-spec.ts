@@ -213,6 +213,20 @@ describe('Lazy join paths (e2e)', () => {
     for (const node of lazy.body.nodes) expect(node).toMatchObject({ depth: 1, hasChildren: true });
   });
 
+  it('rejects a repeated query parameter on the join path routes', async () => {
+    const [, a, b] = seed.dense.aliases;
+    const urls = {
+      graph: `/api/data-marts/${denseMain()}/relationships/graph?lazy=true&path=${a}&path=${b}`,
+      children: `${schemaUrl(denseMain())}/children?path=${a}&path=${b}`,
+      search: `${schemaUrl(denseMain())}/search?q=ab&q=cd`,
+    };
+    const statuses: Record<string, number> = {};
+    for (const [name, url] of Object.entries(urls)) {
+      statuses[name] = (await agent.get(url).set(AUTH_HEADER)).status;
+    }
+    expect(statuses).toEqual({ graph: 400, children: 400, search: 400 });
+  });
+
   it('returns the full body plus joinPathMode full on a small graph', async () => {
     const plain = await agent.get(schemaUrl(seed.small.mainDataMartId)).set(AUTH_HEADER);
     const lazy = await agent

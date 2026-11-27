@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth, AuthContext, AuthorizationContext, Role, Strategy, ViewOnlySafe } from '../../idp';
+import { SingleQuery } from '../../common/decorators/single-query.decorator';
 import {
   BlendableSchemaDto,
   JoinPathLevelDto,
@@ -539,7 +540,7 @@ export class DataMartController {
   async getJoinPathChildren(
     @AuthContext() context: AuthorizationContext,
     @Param('id') dataMartId: string,
-    @Query('path') path = '',
+    @SingleQuery('path') path = '',
     @Query('includeDraftTargets', new ParseBoolPipe({ optional: true }))
     includeDraftTargets = false
   ): Promise<JoinPathLevelDto> {
@@ -568,8 +569,8 @@ export class DataMartController {
   async searchJoinPaths(
     @AuthContext() context: AuthorizationContext,
     @Param('id') dataMartId: string,
-    @Query('q') query?: string,
-    @Query('cursor') cursor?: string,
+    @SingleQuery('q') query?: string,
+    @SingleQuery('cursor') cursor?: string,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
     @Query('includeDraftTargets', new ParseBoolPipe({ optional: true }))
     includeDraftTargets = false
