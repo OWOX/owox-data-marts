@@ -270,7 +270,7 @@ Combine it with the other filters. For example, **Relationships** _With relation
 
 - **Same storage.** All Data Marts in a chain must live on the same storage type and connection. Cross-storage joins are not supported.
 - **No self-reference.** A Data Mart cannot be joined to itself.
-- **At most 5,000 join paths per Data Mart.** Relationships that repeat a path, such as reverse relationships, can go above this limit. See [Too many join paths](#too-many-join-paths).
+- **At most 5,000 join paths per Data Mart.** Relationships that repeat a path, such as reverse relationships, can go above this limit. Some features still work above it. See [Too many join paths](#too-many-join-paths).
 - **Type-compatible join keys.** Mismatched types on a join condition are rejected at save.
 - **Dedup trade-offs.** `STRING_AGG` keeps every text value but produces long values on high-fanout joins. Switch to `ANY_VALUE` when the relationship is effectively 1-to-1, or when reports should aggregate the joined rows themselves — see [Choosing a Dedup](#choosing-a-dedup).
 - **Athena array serialization.** Joined array rollup requires every element and nested field to support casting to JSON. Athena/Trino does not currently support date, time, timestamp, or binary values in this cast path.
@@ -291,9 +291,16 @@ A Data Mart further upstream in the chain is in Draft status or has a relationsh
 
 ### Too many join paths
 
-A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, the column picker, the data preview, the Graph view, report runs, HTTP Data and the MCP tools can return this error for the Data Mart:
+A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, the column picker, the data preview and the Graph view show this error for the Data Mart:
 
 > The relationships of this storage give this Data Mart more than 5000 join paths.
+
+These still work above 5,000 join paths:
+
+- Report runs.
+- HTTP Data with named columns. `columns=**` works while it reads at most 10,000 joined columns and at most 10,000 join paths. Above that, the request fails with the code `TOO_MANY_WILDCARD_COLUMNS`. Name the columns you need instead.
+- Looker Studio.
+- The MCP tools. `get_data_mart_details_by_id` returns one level of join paths, and you can pass a `path` to open the next level. `list_data_mart_relationships` also takes a `path`. `search_joined_fields` finds joined fields by name.
 
 The usual cause is reverse relationships, for example `Orders → Customers` together with `Customers → Orders`. A path can then go back through other Data Marts, and the number of paths grows very quickly: when 8 Data Marts all join each other in both directions, each of them has 13,699 join paths.
 

@@ -677,6 +677,17 @@ from the rows:
   joined fields, read ``ctx.owox.getJson(`/api/data-marts/${id}/blendable-schema`)``:
   `blendedFields[].name` is the column name to request, and `availableSources[].aliasPath`
   identifies a joined source. A `pre-join` filter may reference only a joined source's columns.
+  A Data Mart with more than 5,000 join paths fails this request with `TOO_MANY_JOIN_PATHS`. To
+  read such a Data Mart, add `?lazyJoinPaths=true`. The response then has `joinPathMode: 'lazy'`
+  and lists only the first level of joined sources. A source with `hasChildren: true` has more
+  sources below it. Read them with
+  ``ctx.owox.getJson(`/api/data-marts/${id}/blendable-schema/children?path=${aliasPath}`)``.
+  Send an empty `path` for the first level. To get the schema of chosen columns, `POST` their
+  `columnNames` and `aliasPaths` to `/api/data-marts/${id}/blendable-schema/resolve`. To find a
+  joined source or field by name, call `GET /api/data-marts/${id}/blendable-schema/search` with `q`
+  of at least 2 characters. Page through the hits with `cursor`, from `nextCursor` of the
+  previous page, and `limit` (default 100, maximum 200). A plugin that does not send
+  `lazyJoinPaths` keeps the current behavior.
 - **Grand totals.** Rows do not carry them. OWOX computes totals for the read's metrics in a
   separate query and records them on the run. The run exists when `traverseData` returns,
   if OWOX can record it. Read
