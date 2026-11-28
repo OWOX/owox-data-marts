@@ -291,16 +291,17 @@ A Data Mart further upstream in the chain is in Draft status or has a relationsh
 
 ### Too many join paths
 
-A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, the column picker, the data preview and the Graph view show this error for the Data Mart:
+A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, the column picker and the Graph view show this error for the Data Mart:
 
 > The relationships of this storage give this Data Mart more than 5000 join paths.
 
 These still work above 5,000 join paths:
 
 - Report runs.
+- The data preview.
 - HTTP Data with named columns. `columns=**` works while it reads at most 10,000 joined columns and at most 10,000 join paths. Above that, the request fails with the code `TOO_MANY_WILDCARD_COLUMNS`. Name the columns you need instead.
 - Looker Studio.
-- The MCP tools. `get_data_mart_details_by_id` returns one level of join paths, and you can pass a `path` to open the next level. `list_data_mart_relationships` also takes a `path`. `search_joined_fields` finds joined fields by name.
+- The MCP tools. Above 5,000 join paths, `get_data_mart_details_by_id` returns one level of join paths. Pass a `path` to open the next level. `list_data_mart_relationships` also takes a `path`. `search_joined_fields` finds joined fields by name.
 
 The usual cause is reverse relationships, for example `Orders → Customers` together with `Customers → Orders`. A path can then go back through other Data Marts, and the number of paths grows very quickly: when 8 Data Marts all join each other in both directions, each of them has 13,699 join paths.
 

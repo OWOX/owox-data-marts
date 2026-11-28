@@ -158,6 +158,8 @@ Use repeatable `--column` flags for exact column names. `--column '*'` and `--co
 
 `--columns '**'` cannot be combined with `--column`. `--columns '*'` can be combined with explicit `--column` values, and overlaps are de-duplicated by the server.
 
+On a Data Mart with more than 5,000 join paths, `--columns '**'` reads at most 10,000 joined columns from at most 10,000 join paths. Above that, the command fails with `TOO_MANY_WILDCARD_COLUMNS`. Name the columns with `--column` instead.
+
 Use `--filter` and `--sort` with JSON arrays. Column names inside filter and sort rules are ordinary JSON string fields, so values can contain spaces, commas, equals signs, and other symbols.
 
 For normal filters on the streamed output, omit `placement` or use `"placement":"post-join"`.
