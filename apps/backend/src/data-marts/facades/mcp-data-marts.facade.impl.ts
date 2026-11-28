@@ -24,7 +24,7 @@ import type { DataMart } from '../entities/data-mart.entity';
 import { GetDataMartCommand } from '../dto/domain/get-data-mart.command';
 import { ListDataMartsCommand } from '../dto/domain/list-data-marts.command';
 import { SummarizeMcpDataCatalogCommand } from '../dto/domain/summarize-mcp-data-catalog.command';
-import type { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
+import type { BlendableSchemaDto, BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { formatBlendedFieldDisplayName } from '../services/blended-field-display-name';
 import { buildJoinedUniqueCountColumnName } from '../services/blended-field-name';
@@ -163,16 +163,24 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       { userId: request.userId, roles: request.roles },
       { query: request.query, cursor: request.cursor }
     );
-    // The same gate as the details menu: nothing of a source the caller may not report on.
+    const needle = request.query.trim().toLowerCase();
+    const isVisible = (field: BlendedFieldDto) => !field.isHidden && !field.isCalculated;
+    // The details menu gate, and no hit found only through hidden or calculated fields.
     return {
       hits: hits
-        .filter(({ source }) => source.isIncluded && source.isAccessibleForReporting)
+        .filter(
+          ({ source, fields }) =>
+            source.isIncluded &&
+            source.isAccessibleForReporting &&
+            (fields.some(isVisible) ||
+              [source.title, source.defaultAlias, source.aliasPath].some(value =>
+                value?.toLowerCase().includes(needle)
+              ))
+        )
         .map(({ source, fields }) => ({
           path: source.aliasPath,
           title: source.title,
-          fields: fields
-            .filter(f => !f.isHidden && !f.isCalculated)
-            .map(({ name, alias, type }) => ({ name, alias, type })),
+          fields: fields.filter(isVisible).map(({ name, alias, type }) => ({ name, alias, type })),
         })),
       nextCursor,
     };

@@ -1142,6 +1142,37 @@ describe('McpDataMartsFacadeImpl', () => {
       });
     });
 
+    it('drops a hit that matched only hidden or calculated fields', async () => {
+      const { facade, blendableSchemaService } = searchFacade();
+      const source = (aliasPath: string, title: string) => ({
+        aliasPath,
+        title,
+        isIncluded: true,
+        isAccessibleForReporting: true,
+      });
+      blendableSchemaService.searchJoinPaths.mockResolvedValue({
+        hits: [
+          {
+            source: source('notes', 'Notes'),
+            fields: [field('notes__order_ref', { isHidden: true })],
+          },
+          {
+            source: source('margins', 'Margins'),
+            fields: [field('margins__order_margin', { isCalculated: true })],
+          },
+          {
+            source: source('refs', 'Order refs'),
+            fields: [field('refs__order', { isHidden: true })],
+          },
+        ],
+        nextCursor: null,
+      });
+
+      const result = await facade.searchJoinedFields(request);
+
+      expect(result.hits).toEqual([{ path: 'refs', title: 'Order refs', fields: [] }]);
+    });
+
     it('does not search a draft Data Mart', async () => {
       const { facade, blendableSchemaService } = searchFacade(DataMartStatus.DRAFT);
 
