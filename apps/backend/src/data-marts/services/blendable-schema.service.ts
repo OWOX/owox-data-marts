@@ -111,16 +111,21 @@ function withMainFormulaReferences(
   scope: BlendableSchemaScope,
   mainSchemaFields: readonly DataMartSchemaField[]
 ): BlendableSchemaScope {
-  const referenced = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
+  const references = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
     try {
-      return liveFormulaReferences(field.calculated.formula)
-        .filter(ref => ref.path !== '')
-        .map(ref => buildBlendedFieldUnifiedName(ref.path, ref.field));
+      return liveFormulaReferences(field.calculated.formula).filter(ref => ref.path !== '');
     } catch {
       return [];
     }
   });
-  return { ...scope, columnNames: [...scope.columnNames, ...referenced] };
+  // The path too: a reference to a missing field of an existing join must still find its source.
+  return {
+    columnNames: [
+      ...scope.columnNames,
+      ...references.map(ref => buildBlendedFieldUnifiedName(ref.path, ref.field)),
+    ],
+    aliasPaths: [...scope.aliasPaths, ...references.map(ref => ref.path)],
+  };
 }
 
 @Injectable()

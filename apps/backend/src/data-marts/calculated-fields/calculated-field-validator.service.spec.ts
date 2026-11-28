@@ -379,7 +379,7 @@ describe('CalculatedFieldValidatorService', () => {
       expect(result.warehouseValidation).toBe('passed');
     });
 
-    it('checks a new joined reference on a large graph', async () => {
+    const validatorOnCompleteGraph = (joinPathLimit?: number) => {
       const { dataMarts, relationships } = makeCompleteGraph(3, 2);
       const blendableSchemaService = new BlendableSchemaService(
         { findByStorageId: jest.fn().mockResolvedValue(relationships) } as never,
@@ -389,16 +389,18 @@ describe('CalculatedFieldValidatorService', () => {
             async (_userId, _roles, _type, ids: string[]) => new Map(ids.map(id => [id, true]))
           ),
         } as never,
-        0
+        joinPathLimit
       );
-      const v = new CalculatedFieldValidatorService(
+      return new CalculatedFieldValidatorService(
         createFormulaFunctionDialectRegistry(),
         { composeMetricsOnly: jest.fn().mockResolvedValue({ sql: 'SELECT 1' }) } as never,
         { execute: jest.fn().mockResolvedValue(SqlDryRunResult.success()) } as never,
         blendableSchemaService
       );
+    };
 
-      const result = await v.validate(
+    it('checks a new joined reference on a large graph', async () => {
+      const result = await validatorOnCompleteGraph(0).validate(
         metric('COUNT({{ref path="m1.m2" field="f1"}})'),
         DataStorageType.GOOGLE_BIGQUERY,
         buildCtx(),
@@ -406,6 +408,22 @@ describe('CalculatedFieldValidatorService', () => {
       );
 
       expect(result.errors).toEqual([]);
+    });
+
+    it.each([
+      ['a small', undefined],
+      ['a large', 0],
+    ])('refuses an unknown field of an existing join on %s graph', async (_, limit) => {
+      const result = await validatorOnCompleteGraph(limit).validate(
+        metric('COUNT({{ref path="m1.m2" field="typo"}})'),
+        DataStorageType.GOOGLE_BIGQUERY,
+        buildCtx(),
+        { dataMartId: 'dm-0', projectId: 'project-1', accessor }
+      );
+
+      expect(result.errors).toEqual([
+        expect.objectContaining({ code: 'FORMULA_JOINED_FIELD_NOT_AVAILABLE' }),
+      ]);
     });
 
     it('refuses a path that names no joined source', async () => {
