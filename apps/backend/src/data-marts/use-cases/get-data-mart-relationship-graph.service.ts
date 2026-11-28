@@ -122,7 +122,7 @@ export class GetDataMartRelationshipGraphService {
     };
   }
 
-  // `chain` holds the nodes above `nodes`, so a hidden chain node hides the level below it.
+  // `chain` holds the nodes above `nodes`, so a hidden chain node makes the path unknown.
   private async present(
     command: GetRelationshipGraphCommand,
     rootDataMartId: string,

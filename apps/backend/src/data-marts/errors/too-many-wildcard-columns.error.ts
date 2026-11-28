@@ -1,6 +1,6 @@
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 
-// No warehouse runs a query this wide: BigQuery stops at 10,000 columns.
+// BigQuery returns at most 10,000 columns in a query result.
 export const MAX_WILDCARD_COLUMNS = 10000;
 
 export function throwTooManyWildcardColumnsError(cap: number): never {
