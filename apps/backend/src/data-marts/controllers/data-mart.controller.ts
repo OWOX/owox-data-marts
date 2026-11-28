@@ -550,6 +550,7 @@ export class DataMartController {
   }
 
   @Auth(Role.viewer(Strategy.PARSE))
+  @ViewOnlySafe()
   @Post(':id/blendable-schema/resolve')
   @HttpCode(200)
   @ResolveJoinPathsSpec()
