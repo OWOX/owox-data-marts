@@ -1,5 +1,5 @@
 jest.mock('typeorm-transactional', () => ({ Transactional: () => () => undefined }));
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, NotFoundException } from '@nestjs/common';
 import type { AuthorizationContext } from '../../idp';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { McpDataMartModelFacadeImpl } from './mcp-data-mart-model.facade.impl';
@@ -133,6 +133,28 @@ describe('McpDataMartModelFacadeImpl', () => {
     );
     expect(result.joinPathMode).toBe('lazy');
     expect(result.nodes[0]).toMatchObject({ aliasPath: 'orders.items', hasChildren: true });
+  });
+
+  it('omits joinPathMode from a full graph', async () => {
+    const f = fixture();
+    f.graph.run.mockResolvedValue({ rootDataMartId: 'source', nodes: [], joinPathMode: 'full' });
+
+    const result = await f.facade.listRelationships(actor, 'source');
+
+    expect(result).not.toHaveProperty('joinPathMode');
+  });
+
+  it.each([
+    ['Join path not found', 'Join path not found'],
+    ['DataMart with id dm-x not found', 'Unable to list Data Mart relationships'],
+  ])('maps the not-found error "%s" to "%s"', async (thrown, message) => {
+    const f = fixture();
+    f.graph.run.mockRejectedValue(new NotFoundException(thrown));
+
+    await expect(f.facade.listRelationships(actor, 'source', 'nope')).rejects.toMatchObject({
+      message,
+      status: 404,
+    });
   });
 
   it('preserves draft joins and maps creation context into the existing shared use case', async () => {

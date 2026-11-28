@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthorizationContext } from '../../idp';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { GetDataMartRelationshipGraphService } from '../use-cases/get-data-mart-relationship-graph.service';
@@ -118,7 +118,13 @@ export class McpDataMartModelFacadeImpl implements McpDataMartModelFacade {
           : error instanceof BusinessViolationException
             ? 400
             : 500;
-      throw new HttpException(safeMcpDataMartErrorMessage(error) ?? message, status);
+      // A fixed text that lets the agent correct a wrong `path`.
+      const joinPathNotFound =
+        error instanceof NotFoundException && error.message === 'Join path not found';
+      throw new HttpException(
+        safeMcpDataMartErrorMessage(error) ?? (joinPathNotFound ? error.message : message),
+        status
+      );
     }
   }
 }

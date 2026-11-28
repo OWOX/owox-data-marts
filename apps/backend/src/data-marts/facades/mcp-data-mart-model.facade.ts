@@ -44,7 +44,7 @@ export interface McpRelationshipGraphDto {
     isBlocked: boolean;
     hasChildren?: boolean;
   }>;
-  joinPathMode?: 'full' | 'lazy';
+  joinPathMode?: 'lazy';
 }
 
 export interface McpCreateRelationshipInput {

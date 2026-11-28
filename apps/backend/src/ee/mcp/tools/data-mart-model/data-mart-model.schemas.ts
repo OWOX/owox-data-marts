@@ -90,7 +90,7 @@ export const graphOutputSchema = {
       hasChildren: z.boolean().optional(),
     })
   ),
-  joinPathMode: z.enum(['full', 'lazy']).optional(),
+  joinPathMode: z.literal('lazy').optional(),
 };
 export const previewOutputSchema = {
   columns: z.array(

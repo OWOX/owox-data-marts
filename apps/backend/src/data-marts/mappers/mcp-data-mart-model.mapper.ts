@@ -99,7 +99,7 @@ export class McpDataMartModelMapper {
         isBlocked: node.isBlocked,
         ...(node.hasChildren === undefined ? {} : { hasChildren: node.hasChildren }),
       })),
-      ...(result.joinPathMode ? { joinPathMode: result.joinPathMode } : {}),
+      ...(result.joinPathMode === 'lazy' ? { joinPathMode: result.joinPathMode } : {}),
     };
   }
 
