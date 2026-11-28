@@ -40,6 +40,7 @@ export class ResolveJoinPathsService {
       {
         includeDraftTargets: command.includeDraftTargets,
         scope: { columnNames: command.columnNames, aliasPaths: command.aliasPaths },
+        scopeInFullMode: true,
       }
     );
     schema.joinPathMode ??= 'full';

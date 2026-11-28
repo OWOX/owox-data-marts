@@ -158,6 +158,8 @@ export class BlendableSchemaService {
       showHiddenFields?: readonly string[];
       /** Above the join path limit, the schema holds only these paths and their ancestors. */
       scope?: BlendableSchemaScope;
+      /** Apply `scope` at or below the join path limit too. */
+      scopeInFullMode?: boolean;
       /** Above the join path limit, with no scope: the main Data Mart's first level, not an error. */
       lazyRootLevel?: boolean;
       /** Above the join path limit, the scope also gets every column `columns=**` reads, up to the cap. */
@@ -193,7 +195,10 @@ export class BlendableSchemaService {
 
     let scope: BlendableSchemaScope | undefined;
     const rootLevelOnly = !options.scope && options.lazyRootLevel === true;
-    if (countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit) {
+    // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
+    const mainFormulaFields = [...rawSchemaFields, ...(options.unsavedMainSchemaFields ?? [])];
+    const lazy = countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit;
+    if (lazy) {
       if (!options.scope && !rootLevelOnly) throwTooManyJoinPathsError();
       scope = options.scope ?? { columnNames: [], aliasPaths: [] };
       if (options.wildcardColumns) {
@@ -206,11 +211,9 @@ export class BlendableSchemaService {
           ],
         };
       }
-      // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
-      scope = withMainFormulaReferences(scope, [
-        ...rawSchemaFields,
-        ...(options.unsavedMainSchemaFields ?? []),
-      ]);
+      scope = withMainFormulaReferences(scope, mainFormulaFields);
+    } else if (options.scope && options.scopeInFullMode) {
+      scope = withMainFormulaReferences(options.scope, mainFormulaFields);
     }
 
     const {
@@ -240,7 +243,7 @@ export class BlendableSchemaService {
 
     // The formula-scoped walk above only feeds the issues; the client gets the first level.
     const rootLevel =
-      scope && rootLevelOnly
+      lazy && rootLevelOnly
         ? await this.levelOf(graph, joinPathChildren(graph, root, '')!, projectId, accessor)
         : undefined;
 
@@ -284,7 +287,7 @@ export class BlendableSchemaService {
         ...(rootLevel?.hiddenFieldNames ?? hiddenBlendedFieldNames),
       ],
     };
-    if (scope) schema.joinPathMode = 'lazy';
+    if (lazy) schema.joinPathMode = 'lazy';
     else if (options.lazyRootLevel) schema.joinPathMode = 'full';
     return schema;
   }

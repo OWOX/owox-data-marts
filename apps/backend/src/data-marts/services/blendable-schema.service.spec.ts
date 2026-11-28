@@ -1779,6 +1779,44 @@ describe('BlendableSchemaService', () => {
           expect('joinPathMode' in scoped).toBe(false);
         });
 
+        it('applies the scope at or below the join path limit with scopeInFullMode', async () => {
+          const main = mart('dm-main');
+          const fixture: ScopedFixture = {
+            main,
+            relationships: [
+              ...joinChain(
+                ['', main],
+                ['orders', mart('dm-orders', [{ name: 'amount', type: 'FLOAT' }])],
+                ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+              ),
+              join(main, 'users', mart('dm-users', [{ name: 'age', type: 'INTEGER' }])),
+              join(main, 'shops', mart('dm-shops')),
+            ],
+          };
+          const scope = { columnNames: ['orders_items__qty', 'users__age'], aliasPaths: [] };
+          const { full } = await computeBoth(fixture, EMPTY_SCOPE);
+
+          const scoped = await service.computeBlendableSchema(
+            'dm-main',
+            'project-1',
+            defaultAccessor,
+            { scope, scopeInFullMode: true }
+          );
+
+          expect(scoped.availableSources.map(s => s.aliasPath)).toEqual([
+            'orders',
+            'orders.items',
+            'users',
+          ]);
+          expect(scoped.availableSources).toEqual(
+            full.availableSources.filter(s => s.aliasPath !== 'shops')
+          );
+          expect(scoped.blendedFields).toEqual(
+            full.blendedFields.filter(f => scope.columnNames.includes(f.name))
+          );
+          expect('joinPathMode' in scoped).toBe(false);
+        });
+
         it('resolves a deep name on a huge graph', async () => {
           const { dataMarts, relationships } = makeCompleteGraph(12, 3);
           dataMartService.getByIdAndProjectId.mockResolvedValue(dataMarts[0]);

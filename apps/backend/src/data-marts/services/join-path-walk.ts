@@ -2,6 +2,10 @@ import type { BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { buildJoinedUniqueCountColumnName } from './blended-field-name';
 import { throwTooManyWildcardColumnsError } from '../errors/too-many-wildcard-columns.error';
 import {
+  MAX_JOIN_PATH_CANDIDATES,
+  throwTooManyJoinPathCandidatesError,
+} from '../errors/too-many-join-paths.error';
+import {
   BlendableSchemaScope,
   buildHop,
   childPath,
@@ -67,6 +71,7 @@ export function resolveScope(
 ): ResolvedHop[] {
   const names = new Set(scope.columnNames);
   const aliasPaths = new Set(scope.aliasPaths);
+  let built = 0;
   const visit = (
     state: HopState,
     order: readonly number[],
@@ -81,6 +86,8 @@ export function resolveScope(
       const childPaths = paths.filter(p => p === path || p.startsWith(`${path}.`));
       if (childNames.length === 0 && childPaths.length === 0) return [];
 
+      // An alias with `_` lets one name match many paths: `a_a__f` is `a_a` and `a.a`.
+      if (++built > MAX_JOIN_PATH_CANDIDATES) throwTooManyJoinPathCandidatesError();
       const hop = buildHop(graph, state, rel);
       const resolved: ResolvedHop = { hop, order: [...order, index] };
       const below = visit(hop.next, resolved.order, childNames, childPaths);

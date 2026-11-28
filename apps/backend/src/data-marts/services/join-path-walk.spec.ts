@@ -108,6 +108,31 @@ describe('resolveScope', () => {
 
     expect(expanded).toEqual(['dm-0', 'dm-1', 'dm-2', 'dm-3']);
   });
+
+  it('throws TOO_MANY_JOIN_PATH_CANDIDATES when one name matches too many paths', () => {
+    const aliases = (count: number) => 'a_'.repeat(count).slice(0, -1);
+    const { relationships } = makeCompleteGraph(12, 1);
+    for (const rel of relationships) {
+      Object.assign(rel, { targetAlias: aliases(Number(rel.targetDataMart.id.slice(3))) });
+    }
+    // 112,639 paths match the prefix of this name.
+    const scope = { columnNames: [`${aliases(30)}__f0`], aliasPaths: [] };
+
+    const started = Date.now();
+    let error: unknown;
+    try {
+      resolveScope(graphOf(relationships), root, scope);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(error).toBeInstanceOf(BusinessViolationException);
+    expect(error).toMatchObject({
+      code: 'TOO_MANY_JOIN_PATH_CANDIDATES',
+      errorDetails: { maxJoinPathCandidates: 20000 },
+    });
+  });
 });
 
 describe('joinPathChildren', () => {
