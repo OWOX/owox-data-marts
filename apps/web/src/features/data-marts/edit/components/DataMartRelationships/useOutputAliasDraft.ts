@@ -5,6 +5,7 @@ import type { SourceEntry } from './source-entries';
 export interface OutputAliasDraft {
   /** The alias as saved, for labels that must not follow every keystroke. */
   savedValue: string;
+  placeholder: string;
   value: string;
   onChange: (next: string) => void;
   onBlur: () => void;
@@ -21,17 +22,17 @@ export function useOutputAliasDraft(
   onAliasChange: (source: SourceEntry, alias: string) => void
 ): OutputAliasDraft {
   const savedAlias = source?.alias ?? '';
-  const savedValue = savedAlias || fallbackAlias;
-  const [localAlias, setLocalAlias] = useState(savedValue);
+  const [localAlias, setLocalAlias] = useState(savedAlias);
   const debouncedAlias = useDebounce(localAlias, 500);
   const lastSavedAlias = useRef(savedAlias);
   const isDirtyRef = useRef(false);
 
   useEffect(() => {
-    setLocalAlias(savedValue);
+    if (savedAlias === lastSavedAlias.current) return;
+    setLocalAlias(savedAlias);
     lastSavedAlias.current = savedAlias;
     isDirtyRef.current = false;
-  }, [savedAlias, savedValue]);
+  }, [savedAlias]);
 
   useEffect(() => {
     if (!source) return;
@@ -66,15 +67,13 @@ export function useOutputAliasDraft(
   );
 
   return {
-    savedValue,
+    savedValue: savedAlias || fallbackAlias,
+    placeholder: fallbackAlias,
     value: localAlias,
     onChange: next => {
       setLocalAlias(next);
       isDirtyRef.current = true;
     },
-    onBlur: () => {
-      saveNow();
-      if (localAlias === '') setLocalAlias(fallbackAlias);
-    },
+    onBlur: saveNow,
   };
 }

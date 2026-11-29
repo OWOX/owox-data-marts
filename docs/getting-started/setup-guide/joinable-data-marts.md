@@ -95,7 +95,7 @@ The **Output Alias** at the top of the tab controls how the joined Data Mart is 
 
 The position follows the surface that renders the label, not the report. Reading a Google Sheets report through the HTTP data endpoint therefore returns `orders revenue`, even though its sheet shows `revenue (orders)`. Match columns on the technical field name — it is identical everywhere.
 
-Rename it to anything that reads well in reports — by default it inherits the target Data Mart title.
+By default, the **Output Alias** follows the target Data Mart title. Enter an alias to use a fixed name in reports. Clear the alias to follow the title again.
 
 ### Per-field overrides
 
