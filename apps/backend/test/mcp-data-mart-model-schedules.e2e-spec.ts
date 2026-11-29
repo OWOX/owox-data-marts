@@ -424,6 +424,26 @@ describe('Data Mart model and connector schedules through MCP', () => {
     expect((await call(client, 'get_data_mart_setup', input)).blended_fields_config).toBeNull();
   });
 
+  it('reads stored join settings with and without an Output Alias through HTTP and MCP', async () => {
+    const id = await mart('Orders');
+    const config = {
+      sources: [
+        { path: 'billing.region', fields: { code: { alias: 'Billing code' } } },
+        { path: 'shipping.region', alias: 'Shipping region', isExcluded: true },
+      ],
+    };
+    // Write the stored JSON directly to exercise the reader independently of the current writer.
+    await database.query('UPDATE data_mart SET blendedFieldsConfig = ? WHERE id = ?', [
+      JSON.stringify(config),
+      id,
+    ]);
+
+    const { body } = await agent.get(`/api/data-marts/${id}`).set(browser).expect(200);
+    expect(body.blendedFieldsConfig).toEqual(config);
+    const setup = await call(await connect(), 'get_data_mart_setup', { data_mart_id: id });
+    expect(setup.blended_fields_config).toEqual(config);
+  });
+
   it('omits inaccessible graph branches and their otherwise readable descendants', async () => {
     const source = await mart('Visible root');
     const hidden = await mart('Private target');
