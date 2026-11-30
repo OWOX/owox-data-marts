@@ -45,6 +45,63 @@ describe('GlobalLoader', () => {
     expect(barWidth(container)).toBeGreaterThan(50);
 
     rerender(<GlobalLoader isLoading={false} />);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
     expect(barWidth(container)).toBe(100);
+  });
+
+  it('continues the same bar when loading resumes right after it stopped', () => {
+    const { container, rerender } = render(<GlobalLoader isLoading />);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    const estimate = barWidth(container);
+    const bar = container.firstElementChild?.firstElementChild;
+
+    rerender(<GlobalLoader isLoading={false} />);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(barWidth(container)).toBe(estimate);
+
+    rerender(<GlobalLoader isLoading />);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(barWidth(container)).toBeGreaterThan(estimate);
+    expect(container.firstElementChild?.firstElementChild).toBe(bar);
+  });
+
+  it('starts a new bar from 0 once the previous one has finished', () => {
+    const { container, rerender } = render(<GlobalLoader isLoading />);
+    const bar = container.firstElementChild?.firstElementChild;
+
+    rerender(<GlobalLoader isLoading={false} />);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(barWidth(container)).toBe(100);
+
+    rerender(<GlobalLoader isLoading />);
+    expect(barWidth(container)).toBe(0);
+    expect(container.firstElementChild?.firstElementChild).not.toBe(bar);
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(container.firstElementChild?.className).not.toContain('opacity-0');
+  });
+
+  it('starts a new bar when loading resumes after the progress was complete', () => {
+    const { container, rerender } = render(<GlobalLoader isLoading progress={1} />);
+    expect(barWidth(container)).toBe(100);
+
+    rerender(<GlobalLoader isLoading={false} />);
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    rerender(<GlobalLoader isLoading />);
+    expect(barWidth(container)).toBe(0);
   });
 });

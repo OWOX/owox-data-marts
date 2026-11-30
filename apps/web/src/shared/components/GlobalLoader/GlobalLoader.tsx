@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { cn } from '@owox/ui/lib/utils';
 
+const FINISH_GRACE_MS = 300;
+
 interface GlobalLoaderProps {
   isLoading: boolean;
   /** A fraction from 0 to 1. The bar shows it once it passes the estimate, and stops estimating. */
@@ -14,16 +16,22 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
   // The interval reads the latest value without restarting when it changes.
   const reportedRef = useRef(reported);
   reportedRef.current = reported;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const runningRef = useRef(false);
+  // A new run remounts the bar, so it starts at 0 without animating back from 100.
+  const [run, setRun] = useState(0);
 
   useEffect(() => {
-    let progressInterval: NodeJS.Timeout;
-    let hideTimeout: NodeJS.Timeout;
-
     if (isLoading) {
-      setVisible(true);
-      setProgress(0);
+      if (!runningRef.current) {
+        runningRef.current = true;
+        setRun(prevRun => prevRun + 1);
+        setProgress(0);
+        setVisible(true);
+      }
 
-      progressInterval = setInterval(() => {
+      const progressInterval = setInterval(() => {
         setProgress(prevProgress => {
           if (reportedRef.current === undefined && prevProgress < 90) {
             return prevProgress + (90 - prevProgress) / 10;
@@ -31,16 +39,31 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
           return prevProgress;
         });
       }, 200);
-    } else {
-      setProgress(100);
 
-      hideTimeout = setTimeout(() => {
-        setVisible(false);
-      }, 300);
+      return () => {
+        clearInterval(progressInterval);
+      };
     }
 
+    if (!runningRef.current) return;
+
+    let hideTimeout: NodeJS.Timeout;
+    // Loading that resumes within the grace period continues the same bar instead of restarting it.
+    // A bar already reported as complete has nothing to continue, so it finishes at once.
+    const finishTimeout = setTimeout(
+      () => {
+        runningRef.current = false;
+        setProgress(100);
+
+        hideTimeout = setTimeout(() => {
+          setVisible(false);
+        }, 300);
+      },
+      progressRef.current >= 100 ? 0 : FINISH_GRACE_MS
+    );
+
     return () => {
-      clearInterval(progressInterval);
+      clearTimeout(finishTimeout);
       clearTimeout(hideTimeout);
     };
   }, [isLoading]);
@@ -62,6 +85,7 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
       )}
     >
       <div
+        key={run}
         className='bg-primary h-full transition-all duration-300 ease-out'
         style={{ width: `${progress.toString()}%` }}
       />
