@@ -391,6 +391,7 @@ export function DataMartDefinitionSettings({
           initialDefinitionType={initialDefinitionType}
           saveDataMartDefinition={handleFormSubmit}
           sqlReferences={sqlReferences}
+          isOwoxStorage={Boolean(owoxStorage)}
         />
         {definitionType !== DataMartDefinitionType.CONNECTOR && (
           <div className='flex items-center gap-4'>

@@ -25,6 +25,7 @@ interface DataMartDefinitionFormProps {
   ) => void;
   /** Lets a SQL query reference other Data Marts; absent where references are not supported. */
   sqlReferences?: SqlReferencesContext;
+  isOwoxStorage?: boolean;
 }
 
 export function DataMartDefinitionForm({
@@ -38,6 +39,7 @@ export function DataMartDefinitionForm({
   initialDefinitionType,
   saveDataMartDefinition,
   sqlReferences,
+  isOwoxStorage,
 }: DataMartDefinitionFormProps) {
   const { control } = useFormContext<DataMartDefinitionFormData>();
   const [shouldAutoOpenConnector, setShouldAutoOpenConnector] = useState(false);
@@ -69,7 +71,11 @@ export function DataMartDefinitionForm({
   return (
     <div className='space-y-2'>
       {definitionType === DataMartDefinitionType.SQL && (
-        <SqlDefinitionField control={control} references={sqlReferences} />
+        <SqlDefinitionField
+          control={control}
+          references={sqlReferences}
+          isOwoxStorage={isOwoxStorage}
+        />
       )}
 
       {definitionType === DataMartDefinitionType.TABLE && (
