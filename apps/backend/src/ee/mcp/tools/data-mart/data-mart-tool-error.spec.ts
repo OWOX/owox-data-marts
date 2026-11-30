@@ -5,8 +5,20 @@ import { DataMartValidationCode } from '../../../../data-marts/data-storage-type
 import { dataMartToolCall } from './data-mart-tool-error';
 import { dataMartExecutionToolCall } from '../data-mart-execution/data-mart-execution-tool-error';
 import { parseManualBackfillRange } from '../../../../data-marts/utils/manual-backfill-range';
+import { OwoxStorageSettingUpException } from '../../../../data-marts/owox-storage/owox-storage.exceptions';
 
 describe('Data Mart diagnostics', () => {
+  it('tells the agent that a new OWOX Storage is still setting up its access', async () => {
+    const error = await dataMartToolCall(async () => {
+      throw new OwoxStorageSettingUpException();
+    }).catch(value => value);
+
+    expect(error.getStatus()).toBe(400);
+    expect(error.message).toBe(
+      'This OWOX Storage is still setting up access. This usually takes 1 to 5 minutes after it is created or restored. Try again in a minute.'
+    );
+  });
+
   it('turns the stale-page error into MCP recovery steps without exposing details', async () => {
     const error = await dataMartToolCall(async () => {
       throw new BadRequestException({

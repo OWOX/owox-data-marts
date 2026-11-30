@@ -39,11 +39,13 @@ export class OwoxStorageTableDeleteException extends BusinessViolationException 
   }
 }
 
+export const OWOX_STORAGE_SETTING_UP_CODE = 'OWOX_STORAGE_SETTING_UP';
+export const OWOX_STORAGE_SETTING_UP_MESSAGE =
+  'This OWOX Storage is still setting up access. This usually takes 1 to 5 minutes after it is created or restored. Try again in a minute.';
+
 /** IAM has not applied the grants of a new or restored storage yet. */
 export class OwoxStorageSettingUpException extends BusinessViolationException {
   constructor() {
-    super(
-      'This OWOX Storage is still setting up access. This usually takes 1 to 5 minutes after it is created or restored. Try again in a minute.'
-    );
+    super(OWOX_STORAGE_SETTING_UP_MESSAGE, undefined, OWOX_STORAGE_SETTING_UP_CODE);
   }
 }

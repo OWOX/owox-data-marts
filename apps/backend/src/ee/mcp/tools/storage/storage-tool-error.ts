@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
+import { OWOX_STORAGE_SETTING_UP_CODE } from '../../../../data-marts/facades/mcp-storage-management.facade';
 import { logMcpToolError } from '../../observability/log-mcp-tool-error';
 
 const SAFE_BAD_REQUEST_MESSAGES = new Set([
@@ -35,6 +36,13 @@ export async function storageToolCall<T>(
     return await execute();
   } catch (error) {
     const status = error instanceof HttpException ? error.getStatus() : undefined;
+    // A new OWOX Storage: the agent can retry the same call in a minute.
+    if (
+      error instanceof BusinessViolationException &&
+      error.code === OWOX_STORAGE_SETTING_UP_CODE
+    ) {
+      throw new BadRequestException(error.message);
+    }
     if (error instanceof BadRequestException && SAFE_BAD_REQUEST_MESSAGES.has(error.message)) {
       // Rebuild the exception to discard extra fields in its response.
       throw new BadRequestException(error.message);

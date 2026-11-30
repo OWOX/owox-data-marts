@@ -8,6 +8,10 @@ import {
 import type { FormulaViolation } from '../calculated-fields/formula-violations';
 import { DATA_MART_ERROR_MESSAGES } from '../errors/data-mart-error-messages';
 import { MIN_MANUAL_BACKFILL_START_DATE } from '../utils/manual-backfill-range';
+import {
+  OWOX_STORAGE_SETTING_UP_CODE,
+  OWOX_STORAGE_SETTING_UP_MESSAGE,
+} from '../owox-storage/owox-storage.exceptions';
 
 const SAFE_MESSAGES = new Set<string>([
   DATA_MART_ERROR_MESSAGES.ALREADY_PUBLISHED,
@@ -45,6 +49,7 @@ const SAFE_MESSAGES = new Set<string>([
 ]);
 
 const CODE_MESSAGES: Readonly<Record<string, string>> = {
+  [OWOX_STORAGE_SETTING_UP_CODE]: OWOX_STORAGE_SETTING_UP_MESSAGE,
   SOURCE_CREDENTIAL_UNAVAILABLE:
     'The saved Credential is unavailable. Check it on the Credentials page in OWOX or select another saved Credential.',
   [DataMartValidationCode.DEFINITION_NOT_FOUND]:
