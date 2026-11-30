@@ -91,7 +91,7 @@ export function OutputAliasField({
           outputAlias.onChange(e.target.value);
         }}
         onBlur={outputAlias.onBlur}
-        placeholder='e.g. campaign_performance'
+        placeholder={outputAlias.placeholder}
         className='bg-background h-8 text-sm dark:bg-white/5'
       />
     </FormItem>
