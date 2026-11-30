@@ -112,6 +112,21 @@ describe('GlobalLoader', () => {
     expect(container.firstElementChild?.className).not.toContain('opacity-0');
   });
 
+  it('hides the bar once loading has stopped for good', () => {
+    const { container, rerender } = render(<GlobalLoader isLoading />);
+
+    rerender(<GlobalLoader isLoading={false} />);
+    act(() => {
+      vi.advanceTimersByTime(599);
+    });
+    expect(container.firstElementChild?.className).not.toContain('opacity-0');
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(container.firstElementChild?.className).toContain('opacity-0');
+  });
+
   it('starts a new bar when loading resumes after the progress was complete', () => {
     const { container, rerender } = render(<GlobalLoader isLoading progress={1} />);
     expect(barWidth(container)).toBe(100);
