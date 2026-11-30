@@ -431,7 +431,12 @@ export function ResolveJoinPathsSpec() {
     }),
     ApiParam({ name: 'id', description: 'DataMart ID' }),
     ApiBody({ type: ResolveJoinPathsRequestApiDto }),
-    ApiOkResponse({ type: BlendableSchemaDto })
+    ApiOkResponse({ type: BlendableSchemaDto }),
+    ApiResponse({
+      status: 400,
+      description:
+        'TOO_MANY_JOIN_PATH_CANDIDATES: the column names match more than 20,000 join paths. Rename the relationship aliases that make one column name match many join paths.',
+    })
   );
 }
 
