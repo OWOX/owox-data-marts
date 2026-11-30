@@ -96,12 +96,20 @@ describe('OwoxStorageReadinessService', () => {
       expect(createQueryJob).toHaveBeenCalledWith({ query: 'SELECT 1', dryRun: true });
     });
 
-    it('passes other errors through', async () => {
+    it('leaves other errors to the caller and logs only their code', async () => {
       const { service, getAccessToken } = setup();
-      const failure = googleError(500);
-      getAccessToken.mockRejectedValue(failure);
+      getAccessToken.mockRejectedValue(
+        Object.assign(new Error(`internal error for ${EMAIL} in owox-process`), { code: 500 })
+      );
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
-      await expect(service.assertReady(record())).rejects.toBe(failure);
+      await expect(service.assertReady(record())).resolves.toBeUndefined();
+
+      const logged = warn.mock.calls.flat().join(' ');
+      expect(logged).toContain('owox_us_abcdef012345');
+      expect(logged).toContain('code 500');
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain('owox-process');
     });
 
     it('checks a storage once per generation on a pod', async () => {
@@ -164,13 +172,14 @@ describe('OwoxStorageReadinessService', () => {
       expect(sleep).not.toHaveBeenCalled();
     });
 
-    it('lets the run go on after another error', async () => {
+    it('lets the run go on after another error and logs only its code', async () => {
       const { service, getAccessToken, sleep } = setup();
       getAccessToken.mockRejectedValue(googleError(500));
-      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
       await expect(service.waitUntilReady('storage-1')).resolves.toBeUndefined();
       expect(sleep).not.toHaveBeenCalled();
+      expect(warn.mock.calls.flat().join(' ')).not.toContain(EMAIL);
     });
   });
 });

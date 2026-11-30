@@ -1,10 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { castError } from '@owox/internal-helpers';
 import { ManagedStorage } from '../entities/managed-storage.entity';
 import { ManagedStorageService } from './managed-storage.service';
 import { OwoxStorageIdentity } from './owox-storage-identity.service';
 import { OwoxStorageSettingUpException } from './owox-storage.exceptions';
-import { withoutServiceAccount } from './without-service-account';
+import { describeGoogleError } from './engine/bigquery-managed-storage.engine';
 
 // Google applies IAM changes in up to 7 minutes; a create or a restore sets `modifiedAt`.
 export const OWOX_STORAGE_SETUP_WINDOW_MS = 10 * 60_000;
@@ -32,10 +31,20 @@ export class OwoxStorageReadinessService {
     private readonly managedStorages: ManagedStorageService
   ) {}
 
-  /** Throws OwoxStorageSettingUpException while IAM still refuses the account of a new storage. */
+  /**
+   * Throws OwoxStorageSettingUpException while IAM still refuses the account of a new storage.
+   * Other errors are left to the caller's own access, which reports them as before.
+   */
   async assertReady(managed: ManagedStorage): Promise<void> {
     if (!this.mustCheck(managed)) return;
-    if (!(await this.check(managed))) throw new OwoxStorageSettingUpException();
+    let ready: boolean;
+    try {
+      ready = await this.check(managed);
+    } catch (error) {
+      this.logCheckFailure(managed, error);
+      return;
+    }
+    if (!ready) throw new OwoxStorageSettingUpException();
   }
 
   /** For runs: waits until ODM can use the account, or the setup window ends. */
@@ -47,9 +56,7 @@ export class OwoxStorageReadinessService {
         if (await this.check(managed)) return;
       } catch (error) {
         // Not an IAM refusal: the run goes on and reports its own error.
-        this.logger.warn(
-          `OWOX Storage ${managed.datasetId}: access check failed (${withoutServiceAccount(castError(error).message)})`
-        );
+        this.logCheckFailure(managed, error);
         return;
       }
       if (shouldStop()) return;
@@ -60,6 +67,13 @@ export class OwoxStorageReadinessService {
         `OWOX Storage ${managed.datasetId}: access is not ready after the setup window`
       );
     }
+  }
+
+  // Google's message can name the account and the project: log the code and status only.
+  private logCheckFailure(managed: ManagedStorage, error: unknown): void {
+    this.logger.warn(
+      `OWOX Storage ${managed.datasetId}: access check failed${describeGoogleError(error)}`
+    );
   }
 
   private mustCheck(managed: ManagedStorage): boolean {
