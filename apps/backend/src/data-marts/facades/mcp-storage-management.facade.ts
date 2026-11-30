@@ -61,6 +61,7 @@ export interface McpStorageValidationDto {
     | 'invalid_configuration'
     | 'reauthorization_required'
     | 'credential_unavailable'
+    | 'setting_up'
     | 'validation_failed';
   message: string;
 }

@@ -69,4 +69,13 @@ describe('McpStorageMapper', () => {
       'reauthorization_required'
     );
   });
+
+  it('maps OWOX_STORAGE_SETTING_UP to setting_up', () => {
+    expect(mapper.toValidation(ValidationResult.owoxStorageSettingUp('setting up'))).toEqual({
+      valid: false,
+      state: 'setting_up',
+      message:
+        'Access to this OWOX Storage is still being set up. This usually takes 1 to 5 minutes after it is created or restored. Call validate_storage_access again in a minute.',
+    });
+  });
 });

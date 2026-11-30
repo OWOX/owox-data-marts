@@ -186,6 +186,11 @@ export const storageOutputSchema = {
   modified_at: z.string(),
   owox_storage: storageSummaryOutputSchema.owox_storage,
 };
+export const createOwoxStorageOutputSchema = {
+  ...storageOutputSchema,
+  access_status: z.literal('setting_up'),
+  next_step: z.string(),
+};
 export const storageValidationOutputSchema = {
   storage_id: z.string(),
   valid: z.boolean(),
@@ -195,6 +200,7 @@ export const storageValidationOutputSchema = {
     'invalid_configuration',
     'reauthorization_required',
     'credential_unavailable',
+    'setting_up',
     'validation_failed',
   ]),
   message: z.string(),

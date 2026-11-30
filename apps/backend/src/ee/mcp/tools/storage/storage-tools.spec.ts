@@ -135,6 +135,19 @@ describe('Storage MCP tools', () => {
     expect(api.getOwoxStorageOffer).toHaveBeenCalledWith(actor);
   });
 
+  it('tells the agent that the access of a new OWOX Storage is setting up', async () => {
+    const tool = new CreateOwoxStorageTool(facade() as never, publicOrigin as never);
+
+    const output = z
+      .object(tool.outputSchema)
+      .parse((await tool.handler({ location: 'EU' } as never, context)).structuredContent);
+
+    expect(output.access_status).toBe('setting_up');
+    expect(output.next_step).toContain('Runs wait until access is ready.');
+    expect(output.next_step).toContain('validate_storage_access');
+    expect(tool.description).not.toContain('ready for Data Marts at once');
+  });
+
   it('creates an OWOX Storage in the location and with the title that the agent gives', async () => {
     const api = facade();
     const tool = new CreateOwoxStorageTool(api as never, publicOrigin as never);
