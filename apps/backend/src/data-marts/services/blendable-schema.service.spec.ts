@@ -1304,6 +1304,7 @@ describe('BlendableSchemaService', () => {
           options?: {
             includeDraftTargets?: boolean;
             unsavedMainSchemaFields?: DataMartSchema['fields'];
+            showHiddenFields?: string[];
           };
           inaccessible?: string[];
           /** Joined names that the main Data Mart's formulas read: lazy mode adds them to the scope. */
@@ -1746,6 +1747,24 @@ describe('BlendableSchemaService', () => {
             'orders_items__id',
             'orders_items__sku',
           ]);
+        });
+
+        it('shows a named hidden own column in both modes, also with wildcardColumns', async () => {
+          const fixture = {
+            ...scopedFixtures['field hidden in the target schema'](),
+            options: { showHiddenFields: ['own_secret'] },
+          };
+          const { full, lazy } = await computeBoth(
+            fixture,
+            { columnNames: ['own_secret'], aliasPaths: [] },
+            true
+          );
+
+          expect(lazy.nativeFields.map(field => field.name)).toEqual(['id', 'own_secret']);
+          expect(lazy.nativeFields).toEqual(full.nativeFields);
+          expect(full.hiddenFieldNames).toEqual(['orders__secret']);
+          expect(lazy.hiddenFieldNames).not.toContain('own_secret');
+          expect(implicitAllBlendedColumnNames(lazy)).toEqual(implicitAllBlendedColumnNames(full));
         });
 
         it('resolves a joined Unique Count name to its source', async () => {

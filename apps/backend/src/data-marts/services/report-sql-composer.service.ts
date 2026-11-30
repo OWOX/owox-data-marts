@@ -442,7 +442,7 @@ export class ReportSqlComposerService {
         report.dataMart.id,
         report.dataMart.projectId,
         accessor,
-        { scope: collectReportScope(report) }
+        { showHiddenFields: shownHiddenFieldsOf(report), scope: collectReportScope(report) }
       );
       await this.outputControlsValidator.validateForReport({
         storageType: report.dataMart.storage.type,

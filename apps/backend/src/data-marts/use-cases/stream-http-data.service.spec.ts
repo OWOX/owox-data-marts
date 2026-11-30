@@ -451,7 +451,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: ['obligation_id'] }
+        expect.objectContaining({ showHiddenFields: ['obligation_id'] })
       );
       const [readPlan] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
       const plan = readPlan as ReportLikeReadPlan;
@@ -499,7 +499,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: [] }
+        expect.objectContaining({ showHiddenFields: [] })
       );
       const [readPlan] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
       expect((readPlan as ReportLikeReadPlan).shownHiddenFields).toBeUndefined();
@@ -515,7 +515,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: [] }
+        expect.objectContaining({ showHiddenFields: [] })
       );
     });
   });
@@ -545,7 +545,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: [] }
+        expect.objectContaining({ showHiddenFields: [] })
       );
       const [readPlan] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
       expect((readPlan as ReportLikeReadPlan).shownHiddenFields).toBeUndefined();
@@ -566,7 +566,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: ['profile'] }
+        expect.objectContaining({ showHiddenFields: ['profile'] })
       );
       const [, columns] = columnResolver.resolve.mock.calls.at(-1)!;
       expect(columns.native).toEqual(['date', 'profile']);
@@ -585,7 +585,7 @@ describe('StreamHttpDataService', () => {
         'dm-1',
         'proj-1',
         expect.anything(),
-        { showHiddenFields: [] }
+        expect.objectContaining({ showHiddenFields: [] })
       );
     });
 
@@ -623,8 +623,12 @@ describe('StreamHttpDataService', () => {
       const [, columns] = columnResolver.resolve.mock.calls.at(-1)!;
       expect(columns.native).toEqual(['date']);
       expect(columns.blended).toEqual([]);
-      const [readPlan] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
+      const [readPlan, , decisionSchema] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
       expect((readPlan as ReportLikeReadPlan).shownHiddenFields).toBeUndefined();
+      // The decision reuses the schema, so it is loaded again with only what the plan shows.
+      const { calls, results } = blendableSchema.computeBlendableSchema.mock;
+      expect(calls.map(call => call[3]?.showHiddenFields)).toEqual([['orders__amount'], []]);
+      expect(decisionSchema).toBe(await results[1].value);
     });
 
     describe('a projection the result row cannot tell apart', () => {
@@ -2000,6 +2004,7 @@ describe('StreamHttpDataService', () => {
         'proj-1',
         { userId: 'user-1', roles: ['viewer'] },
         {
+          showHiddenFields: [],
           scope: {
             columnNames: [
               'date',
@@ -2026,6 +2031,7 @@ describe('StreamHttpDataService', () => {
       await service.stream(fakeCommand(), mockResponse());
 
       expect(blendableSchema.computeBlendableSchema.mock.calls[0][3]).toEqual({
+        showHiddenFields: [],
         scope: { columnNames: ['orders__secret', 'users__age'], aliasPaths: [] },
         wildcardColumns: true,
       });

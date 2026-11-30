@@ -192,10 +192,11 @@ describe('ReportSqlComposerService', () => {
   // steps reload the schema by id — so the list of shown columns has to travel with them, or the
   // totals of a read that named a hidden key fail validation and are silently dropped.
   it('carries the hidden columns a read shows into the Totals plan and its validation', async () => {
-    const { service, outputControlsValidator, blendedReportDataService } = createService({
-      needsBlending: false,
-      columnFilter: ['revenue'],
-    });
+    const { service, outputControlsValidator, blendedReportDataService, blendableSchemaService } =
+      createService({
+        needsBlending: false,
+        columnFilter: ['revenue'],
+      });
     const readPlan = {
       ...buildReport({
         columnConfig: ['obligation_id', 'revenue'],
@@ -220,6 +221,12 @@ describe('ReportSqlComposerService', () => {
     const totals = await service.composeTotals(readPlan, { userId: 'user-1', roles: ['admin'] });
 
     expect(totals).not.toBeNull();
+    expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+      'dm-1',
+      'project-1',
+      expect.anything(),
+      expect.objectContaining({ showHiddenFields: ['obligation_id'] })
+    );
     expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
       expect.objectContaining({ showHiddenFields: ['obligation_id'] })
     );
