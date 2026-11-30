@@ -98,9 +98,6 @@ describe('GlobalLoader', () => {
     expect(barWidth(container)).toBe(100);
 
     rerender(<GlobalLoader isLoading={false} />);
-    act(() => {
-      vi.advanceTimersByTime(0);
-    });
     rerender(<GlobalLoader isLoading />);
     expect(barWidth(container)).toBe(0);
   });

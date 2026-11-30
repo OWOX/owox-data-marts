@@ -47,20 +47,24 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
 
     if (!runningRef.current) return;
 
+    let finishTimeout: NodeJS.Timeout | undefined;
     let hideTimeout: NodeJS.Timeout;
+    const finish = () => {
+      runningRef.current = false;
+      setProgress(100);
+
+      hideTimeout = setTimeout(() => {
+        setVisible(false);
+      }, 300);
+    };
+
     // Loading that resumes within the grace period continues the same bar instead of restarting it.
     // A bar already reported as complete has nothing to continue, so it finishes at once.
-    const finishTimeout = setTimeout(
-      () => {
-        runningRef.current = false;
-        setProgress(100);
-
-        hideTimeout = setTimeout(() => {
-          setVisible(false);
-        }, 300);
-      },
-      progressRef.current >= 100 ? 0 : FINISH_GRACE_MS
-    );
+    if (progressRef.current >= 100) {
+      finish();
+    } else {
+      finishTimeout = setTimeout(finish, FINISH_GRACE_MS);
+    }
 
     return () => {
       clearTimeout(finishTimeout);
