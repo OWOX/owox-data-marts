@@ -40,4 +40,43 @@ describe('data storage health status cache', () => {
     expect(getCachedDataStorageHealthStatus('storage-1')).toBeUndefined();
     expect(getCachedDataStorageHealthStatus('storage-2')).toBeDefined();
   });
+
+  it('rechecks a storage that is setting up its access after 15 s, and stops when it is valid', async () => {
+    vi.useFakeTimers();
+    try {
+      const {
+        fetchAndCacheDataStorageHealthStatus,
+        getCachedDataStorageHealthStatus,
+        DataStorageHealthStatus,
+      } = await import('./data-storage-health-status.service');
+      mocks.validateAccess.mockResolvedValueOnce({
+        valid: false,
+        code: 'OWOX_STORAGE_SETTING_UP',
+        errorMessage: 'This OWOX Storage is still setting up access.',
+      });
+
+      fetchAndCacheDataStorageHealthStatus('storage-new');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getCachedDataStorageHealthStatus('storage-new')).toEqual({
+        status: DataStorageHealthStatus.SETTING_UP,
+        errorMessage: 'This OWOX Storage is still setting up access.',
+      });
+
+      // The cache entry goes, so a mounted indicator asks again.
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(getCachedDataStorageHealthStatus('storage-new')).toBeDefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getCachedDataStorageHealthStatus('storage-new')).toBeUndefined();
+
+      fetchAndCacheDataStorageHealthStatus('storage-new');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getCachedDataStorageHealthStatus('storage-new')?.status).toBe(
+        DataStorageHealthStatus.VALID
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getCachedDataStorageHealthStatus('storage-new')).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

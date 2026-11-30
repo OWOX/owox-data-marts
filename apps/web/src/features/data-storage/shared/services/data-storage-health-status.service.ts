@@ -13,6 +13,7 @@ export enum DataStorageHealthStatus {
   INVALID = 'invalid',
   UNCONFIGURED = 'unconfigured',
   REAUTH_REQUIRED = 'reauth_required',
+  SETTING_UP = 'setting_up',
 }
 
 /**
@@ -21,8 +22,12 @@ export enum DataStorageHealthStatus {
  */
 const UNCONFIGURED_CODE: DataStorageValidationCode = 'UNCONFIGURED';
 const OAUTH_REAUTH_REQUIRED_CODE: DataStorageValidationCode = 'OAUTH_REAUTH_REQUIRED';
+const OWOX_STORAGE_SETTING_UP_CODE: DataStorageValidationCode = 'OWOX_STORAGE_SETTING_UP';
+// IAM applies the grants of a new OWOX Storage in 1 to 5 minutes: ask again until it is valid.
+export const SETTING_UP_RECHECK_MS = 15_000;
 
 export const UNCONFIGURED_STATUS_LABEL = 'Complete setup to activate Storage';
+export const SETTING_UP_STATUS_LABEL = 'Setting up access… This usually takes 1 to 5 minutes.';
 export const OAUTH_REAUTH_REQUIRED_STATUS_LABEL =
   'Google authorization could not be refreshed. Reconnect the Credential on the Credentials page to restore access.';
 
@@ -123,6 +128,11 @@ function processQueue(): void {
           status = DataStorageHealthStatus.UNCONFIGURED;
         } else if (response.code === OAUTH_REAUTH_REQUIRED_CODE) {
           status = DataStorageHealthStatus.REAUTH_REQUIRED;
+        } else if (response.code === OWOX_STORAGE_SETTING_UP_CODE) {
+          status = DataStorageHealthStatus.SETTING_UP;
+          setTimeout(() => {
+            invalidateDataStorageHealthStatus(storageId);
+          }, SETTING_UP_RECHECK_MS);
         } else {
           status = DataStorageHealthStatus.INVALID;
         }

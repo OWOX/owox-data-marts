@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/too
 import { useDataStorageHealthStatus } from '../../model/hooks/useDataStorageHealthStatus';
 import {
   DataStorageHealthStatus,
+  SETTING_UP_STATUS_LABEL,
   UNCONFIGURED_STATUS_LABEL,
 } from '../../services/data-storage-health-status.service';
 import type { StorageCredentialSummary } from '../../model/types';
@@ -61,6 +62,11 @@ const HEALTH_STATUS_CONFIG: Record<DataStorageHealthStatus, HealthStatusDisplayC
     text: 'Reconnect the Credential',
     dotClass: 'bg-red-500',
     ringClass: 'ring-red-500/50',
+  },
+  [DataStorageHealthStatus.SETTING_UP]: {
+    text: SETTING_UP_STATUS_LABEL,
+    dotClass: 'bg-warning',
+    ringClass: 'ring-warning/50',
   },
 };
 const HEALTH_STATUS_NOT_FETCHED: HealthStatusDisplayConfig = {

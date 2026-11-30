@@ -2,6 +2,7 @@ import { CircleCheck, CircleDashed, TriangleAlert } from 'lucide-react';
 import {
   DataStorageHealthStatus,
   OAUTH_REAUTH_REQUIRED_STATUS_LABEL,
+  SETTING_UP_STATUS_LABEL,
   UNCONFIGURED_STATUS_LABEL,
 } from '../../services/data-storage-health-status.service';
 
@@ -35,6 +36,15 @@ export function DataStorageHealthStatusView({ status, errorMessage, isLoading }:
       <div className='text-muted-foreground flex items-center gap-2 text-sm'>
         <CircleDashed className='size-4' />
         <span>{UNCONFIGURED_STATUS_LABEL}</span>
+      </div>
+    );
+  }
+
+  if (status === DataStorageHealthStatus.SETTING_UP) {
+    return (
+      <div className='text-warning flex items-center gap-2 text-sm'>
+        <CircleDashed className='size-4 animate-pulse' />
+        <span>{SETTING_UP_STATUS_LABEL}</span>
       </div>
     );
   }

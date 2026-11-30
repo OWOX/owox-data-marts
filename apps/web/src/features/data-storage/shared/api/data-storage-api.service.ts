@@ -23,7 +23,8 @@ export type DataStorageValidationCode =
   | 'UNCONFIGURED'
   | 'INVALID_CONFIGURATION'
   | 'CREDENTIAL_UNAVAILABLE'
-  | 'OAUTH_REAUTH_REQUIRED';
+  | 'OAUTH_REAUTH_REQUIRED'
+  | 'OWOX_STORAGE_SETTING_UP';
 
 export interface DataStorageValidationResponseDto {
   valid: boolean;

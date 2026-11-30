@@ -82,7 +82,8 @@ function BulkCreateFromStorageDialogInner({
   const isUnhealthyStorage =
     isHealthKnownForStorage &&
     (healthStatus === DataStorageHealthStatus.UNCONFIGURED ||
-      healthStatus === DataStorageHealthStatus.INVALID);
+      healthStatus === DataStorageHealthStatus.INVALID ||
+      healthStatus === DataStorageHealthStatus.SETTING_UP);
 
   const eligibleStorages = useMemo(
     () => dataStorages.filter(s => BULK_CREATE_SUPPORTED_STORAGE_TYPES.has(s.type)),
