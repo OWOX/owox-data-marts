@@ -21,6 +21,8 @@ Click **OWOX Storage**. The storage settings panel opens.
 
 Click **Save**. OWOX creates the storage and its dataset.
 
+Then OWOX sets up access to the storage. This usually takes 1 to 5 minutes. Until then, the storage shows **Setting up access**, and a run that you start waits for it.
+
 An AI agent that connects to OWOX Data Marts over [MCP](../../getting-started/setup-guide/mcp.md) can also create an OWOX Storage. The agent asks you for the location.
 
 The settings of a saved storage show its **Project ID**, **Location** and **Dataset**. You cannot change them. Use the project ID and the dataset in the fully qualified name of a table: `<Project ID>.<Dataset>.<table>`.
