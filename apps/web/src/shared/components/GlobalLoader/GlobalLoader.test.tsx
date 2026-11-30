@@ -70,7 +70,26 @@ describe('GlobalLoader', () => {
       vi.advanceTimersByTime(200);
     });
     expect(barWidth(container)).toBeGreaterThan(estimate);
+    expect(barWidth(container)).toBeLessThan(100);
     expect(container.firstElementChild?.firstElementChild).toBe(bar);
+  });
+
+  it('keeps estimating across short loading phases that follow each other', () => {
+    const { container, rerender } = render(<GlobalLoader isLoading />);
+
+    for (let phase = 0; phase < 6; phase++) {
+      rerender(<GlobalLoader isLoading />);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      rerender(<GlobalLoader isLoading={false} />);
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    }
+
+    expect(barWidth(container)).toBeGreaterThan(30);
+    expect(barWidth(container)).toBeLessThan(100);
   });
 
   it('starts a new bar from 0 once the previous one has finished', () => {

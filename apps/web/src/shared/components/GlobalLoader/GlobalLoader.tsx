@@ -31,18 +31,7 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
         setVisible(true);
       }
 
-      const progressInterval = setInterval(() => {
-        setProgress(prevProgress => {
-          if (reportedRef.current === undefined && prevProgress < 90) {
-            return prevProgress + (90 - prevProgress) / 10;
-          }
-          return prevProgress;
-        });
-      }, 200);
-
-      return () => {
-        clearInterval(progressInterval);
-      };
+      return;
     }
 
     if (!runningRef.current) return;
@@ -72,7 +61,25 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
     };
   }, [isLoading]);
 
-  // Declared after the effect above, so a reset to 0 on a new start comes first.
+  // The estimate runs for as long as the bar is shown, so short loading phases of one run add up.
+  useEffect(() => {
+    if (!visible) return;
+
+    const progressInterval = setInterval(() => {
+      setProgress(prevProgress => {
+        if (reportedRef.current === undefined && prevProgress < 90) {
+          return prevProgress + (90 - prevProgress) / 10;
+        }
+        return prevProgress;
+      });
+    }, 200);
+
+    return () => {
+      clearInterval(progressInterval);
+    };
+  }, [visible]);
+
+  // Declared after the first effect, so a reset to 0 on a new start comes first.
   useEffect(() => {
     if (isLoading && reported !== undefined) {
       // Forward only: a fraction below the estimate holds the bar instead of pulling it back.
