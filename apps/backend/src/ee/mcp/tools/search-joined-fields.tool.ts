@@ -29,7 +29,7 @@ type SearchJoinedFieldsInput = z.infer<typeof inputSchema>;
 export class SearchJoinedFieldsTool implements McpToolDefinition<SearchJoinedFieldsInput> {
   readonly name = 'search_joined_fields';
   readonly description =
-    'Find joined sources and joined fields of a published OWOX Data Mart by text, at any join depth, shallow joins first. Use it when get_data_mart_details_by_id returns joinPathMode lazy and the field you need is not in the listed level. Copy a field name verbatim into query_data_mart. For the full field details of a hit, call get_data_mart_details_by_id with path set to the parent of the hit path (orders for orders.items; omit path for a top-level hit). When nextCursor is not null, call again with it to get more hits; a page can have fewer hits and still have a next page.';
+    'Find joined sources and joined fields of a published OWOX Data Mart by text, at any join depth, shallow joins first. Use it when get_data_mart_details_by_id returns joinPathMode lazy and the field you need is not in the listed level. Copy a field name verbatim into query_data_mart. For the full field details of a hit, call get_data_mart_details_by_id with path set to the parent of the hit path (orders for orders.items). For a top-level hit, call get_data_mart_details_by_id with detail_level=with_joined_fields and no path. When nextCursor is not null, call again with it to get more hits; a page can have fewer hits and still have a next page.';
   readonly zodSchema = inputSchema.shape;
   readonly outputSchema = {
     hits: z

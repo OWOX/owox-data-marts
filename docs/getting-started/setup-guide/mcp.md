@@ -628,7 +628,7 @@ The search looks at all join depths and returns shallow join paths first. It ret
 | `hits`       | The matches, shallow join paths first. Each hit has the `path` of the joined source, such as `orders.items`, its `title`, and the `fields` that match. `fields` is empty when only the source matches |
 | `nextCursor` | Send it as `cursor` to get the next page. It is `null` when the search is complete. A page can have fewer hits, or no hits, and still have a next page                                                |
 
-To get all details of a hit, call `get_data_mart_details_by_id` with `path` set to the parent of the hit path, for example `orders` for `orders.items`. For a top-level hit, omit `path`. Copy a field `name` into `query_data_mart` without changes.
+To get all details of a hit, call `get_data_mart_details_by_id` with `path` set to the parent of the hit path, for example `orders` for `orders.items`. For a top-level hit, call `get_data_mart_details_by_id` with `detail_level` set to `with_joined_fields` and no `path`. Copy a field `name` into `query_data_mart` without changes.
 
 ### `query_data_mart` (requires `mcp:read` and `mcp:write`)
 
