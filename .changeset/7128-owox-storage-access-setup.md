@@ -8,5 +8,6 @@ When you created an OWOX Storage, you waited about a minute with no feedback. Af
 
 - Until the access is ready, an action that reads the storage, for example a save of a Data Mart on it, asks you to try again in a minute. A run that starts in this time waits for the access.
 - An AI agent on MCP gets the same information: `create_owox_storage` says that OWOX sets up the access, its other tools return the same message, and `validate_storage_access` returns `setting_up` until the access is ready.
+- The SQL editor of a Data Mart on an OWOX Storage says that the query is in GoogleSQL, and links to the syntax and functions.
 
 See [OWOX Storage](../../docs/storages/supported-storages/owox-storage.md).
