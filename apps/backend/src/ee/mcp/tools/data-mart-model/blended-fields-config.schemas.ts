@@ -49,22 +49,26 @@ const sourceSettings = z.strictObject({
     ),
 });
 
-export const blendedFieldsConfigSchema = z
-  .strictObject({
-    sources: z
-      .array(sourceSettings)
-      .describe('Saved settings by join path. Paths without an entry use their defaults.'),
-  })
-  .nullable()
-  .describe(
-    'Complete settings saved on the root Data Mart, including settings for unavailable paths. Null means there are no saved settings.'
-  );
+function configSchemaFor<T extends z.ZodObject>(sourceSchema: T) {
+  return z
+    .strictObject({
+      sources: z
+        .array(sourceSchema)
+        .describe('Saved settings by join path. Paths without an entry use their defaults.'),
+    })
+    .nullable()
+    .describe(
+      'Complete settings saved on the root Data Mart, including settings for unavailable paths. Null means there are no saved settings.'
+    );
+}
+
+export const blendedFieldsConfigSchema = configSchemaFor(sourceSettings.partial({ alias: true }));
 
 export const updateBlendedConfigSchema = dataMartTargetSchema.extend({
   data_mart_id: dataMartTargetSchema.shape.data_mart_id.describe(
     'ID of the root Data Mart that owns the settings for these joined fields.'
   ),
-  blended_fields_config: blendedFieldsConfigSchema
+  blended_fields_config: configSchemaFor(sourceSettings)
     .refine(
       config =>
         config === null ||

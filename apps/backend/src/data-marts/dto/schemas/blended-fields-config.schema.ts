@@ -38,9 +38,11 @@ export const BlendedSourceSchema = z.object({
   ),
   fields: z.record(z.string(), BlendedFieldOverrideSchema).optional(),
 });
-export type BlendedSource = z.infer<typeof BlendedSourceSchema>;
+// A newer writer can omit an inherited Output Alias in a stored source.
+const storedSourceSchema = BlendedSourceSchema.partial({ alias: true });
+export type BlendedSource = z.infer<typeof storedSourceSchema>;
 
 export const BlendedFieldsConfigSchema = z.object({
-  sources: z.array(BlendedSourceSchema),
+  sources: z.array(storedSourceSchema),
 });
 export type BlendedFieldsConfig = z.infer<typeof BlendedFieldsConfigSchema>;
