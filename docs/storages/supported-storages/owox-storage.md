@@ -4,6 +4,8 @@ OWOX Storage is a data storage that OWOX hosts for you. You need no data warehou
 
 OWOX Storage is available in OWOX Cloud only. It is not offered in self-hosted deployments.
 
+OWOX Storage is a public preview. During the preview, OWOX does not bill for the data you store or query, the limits below are the same on every plan, and OWOX deletes no storage on its own: a storage is removed only when a member deletes it.
+
 ## 1. Go to the Storages Page
 
 In the OWOX Data Marts web application, navigate to **Storages** from the main navigation pane and click **+ New Storage**.
