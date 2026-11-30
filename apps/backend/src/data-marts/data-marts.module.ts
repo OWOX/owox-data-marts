@@ -136,6 +136,7 @@ import { StorageOwner } from './entities/storage-owner.entity';
 import { ManagedStorage } from './entities/managed-storage.entity';
 import { ManagedStorageService } from './owox-storage/managed-storage.service';
 import { OwoxStorageIdentity } from './owox-storage/owox-storage-identity.service';
+import { OwoxStorageReadinessService } from './owox-storage/owox-storage-readiness.service';
 import { OwoxStorageProvisioningClient } from './owox-storage/engine/owox-storage-provisioning.client';
 import { BigQueryManagedStorageEngine } from './owox-storage/engine/bigquery-managed-storage.engine';
 import { MANAGED_STORAGE_ENGINE } from './owox-storage/engine/managed-storage-engine';
@@ -711,6 +712,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     },
     ManagedStorageService,
     OwoxStorageIdentity,
+    OwoxStorageReadinessService,
     OwoxStorageProvisioningClient,
     { provide: MANAGED_STORAGE_ENGINE, useClass: BigQueryManagedStorageEngine },
     OwoxStorageUsageService,

@@ -54,8 +54,6 @@ function setup() {
     identity as never
   );
   engine.newShortId = () => 'abcdef012345';
-  const sleep = jest.fn((_ms: number) => Promise.resolve());
-  engine.sleep = sleep;
   return {
     engine,
     client,
@@ -65,7 +63,6 @@ function setup() {
     ownDataset,
     getAccessToken,
     createQueryJob,
-    sleep,
     dataset,
     table,
     del,
@@ -82,85 +79,16 @@ describe('BigQueryManagedStorageEngine', () => {
     expect(client.provision).toHaveBeenCalledWith('p1', 'owox_us_abcdef012345', 'US');
   });
 
-  it('asks Integrated Backend for the datasets with a new dataset id', async () => {
-    const { engine, client, identity, getAccessToken, sleep } = setup();
+  it('asks Integrated Backend for the datasets with a new dataset id and does not wait for IAM', async () => {
+    const { engine, client, identity, getAccessToken, createQueryJob } = setup();
     const result = await engine.provision({ projectId: 'p1', location: 'EU' });
 
     expect(client.provision).toHaveBeenCalledWith('p1', 'owox_eu_abcdef012345', 'EU');
     expect(result).toEqual({ engine: 'bigquery', projectId: 'p1', ...CREATED });
-    expect(identity.impersonate).toHaveBeenCalledWith(EMAIL);
-    expect(getAccessToken).toHaveBeenCalledTimes(1);
-    expect(sleep).not.toHaveBeenCalled();
-  });
-
-  describe('waiting until ODM can use the new account', () => {
-    // roles/bigquery.jobUser comes after the token creator grant, and a project IAM change can apply later.
-    it('waits until the account can run jobs', async () => {
-      const { engine, identity, createQueryJob, sleep } = setup();
-      createQueryJob.mockRejectedValueOnce(
-        Object.assign(new Error('Access Denied: bigquery.jobs.create'), { code: 403 })
-      );
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-
-      await engine.provision({ projectId: 'p1', location: 'EU' });
-
-      // The jobs of a storage run in the process project, not in the project of its datasets.
-      expect(identity.bigQueryAs).toHaveBeenCalledWith(EMAIL, 'owox-gcp-process', 'EU');
-      expect(createQueryJob).toHaveBeenCalledWith({ query: 'SELECT 1', dryRun: true });
-      expect(createQueryJob).toHaveBeenCalledTimes(2);
-      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
-      expect(warn).not.toHaveBeenCalled();
-    });
-
-    it.each([403, 404])('waits while the token call answers %s, then returns', async status => {
-      const { engine, getAccessToken, sleep } = setup();
-      getAccessToken
-        .mockRejectedValueOnce(googleError(status))
-        .mockRejectedValueOnce(googleError(status))
-        .mockRejectedValueOnce(googleError(status));
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-
-      const result = await engine.provision({ projectId: 'p1', location: 'EU' });
-
-      expect(result.serviceAccountEmail).toBe(EMAIL);
-      expect(getAccessToken).toHaveBeenCalledTimes(4);
-      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000]);
-      expect(warn).not.toHaveBeenCalled();
-    });
-
-    it('gives up after about 45 s, logs without the email and still returns', async () => {
-      const { engine, client, getAccessToken, sleep } = setup();
-      getAccessToken.mockRejectedValue(googleError(403));
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-
-      const result = await engine.provision({ projectId: 'p1', location: 'EU' });
-
-      expect(result).toEqual({ engine: 'bigquery', projectId: 'p1', ...CREATED });
-      const waited = sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
-      expect(waited).toBeLessThanOrEqual(45_000);
-      expect(waited).toBeGreaterThanOrEqual(30_000);
-      expect(getAccessToken).toHaveBeenCalledTimes(sleep.mock.calls.length + 1);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls.flat().join(' ')).toContain('owox_eu_abcdef012345');
-      expect(warn.mock.calls.flat().join(' ')).not.toContain(EMAIL);
-      expect(client.deprovision).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['a server error', googleError(500)],
-      ['a bad request', googleError(400)],
-      ["a failure of ODM's own credentials", new Error('metadata server not ready')],
-    ])('does not wait after %s', async (_name, error) => {
-      const { engine, getAccessToken, sleep } = setup();
-      getAccessToken.mockRejectedValue(error);
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-
-      await expect(engine.provision({ projectId: 'p1', location: 'EU' })).resolves.toBeDefined();
-
-      expect(getAccessToken).toHaveBeenCalledTimes(1);
-      expect(sleep).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledTimes(1);
-    });
+    // OwoxStorageReadinessService reports the time until IAM applies the grants.
+    expect(identity.impersonate).not.toHaveBeenCalled();
+    expect(getAccessToken).not.toHaveBeenCalled();
+    expect(createQueryJob).not.toHaveBeenCalled();
   });
 
   it('generates a 12-character hex short id by default', () => {
@@ -196,21 +124,17 @@ describe('BigQueryManagedStorageEngine', () => {
 
   const stored = { engine: 'bigquery' as const, projectId: 'p1', ...CREATED };
 
-  it('restore drops the cached token, deletes leftovers, recreates the storage and waits for it', async () => {
+  it('restore drops the cached token, deletes leftovers and recreates the storage without a wait for IAM', async () => {
     const { engine, client, identity, getAccessToken } = setup();
     await engine.restore(stored, 'p1', true);
 
     expect(identity.forget).toHaveBeenCalledWith(EMAIL);
     expect(client.deprovision).toHaveBeenCalledWith('p1', 'owox_eu_abcdef012345');
     expect(client.provision).toHaveBeenCalledWith('p1', 'owox_eu_abcdef012345', 'EU');
-    expect(identity.impersonate).toHaveBeenCalledWith(EMAIL);
-    const order = [
-      identity.forget,
-      client.deprovision,
-      client.provision,
-      identity.impersonate,
-      getAccessToken,
-    ].map(fn => fn.mock.invocationCallOrder[0]);
+    expect(getAccessToken).not.toHaveBeenCalled();
+    const order = [identity.forget, client.deprovision, client.provision].map(
+      fn => fn.mock.invocationCallOrder[0]
+    );
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
@@ -220,16 +144,6 @@ describe('BigQueryManagedStorageEngine', () => {
 
     expect(client.deprovision).not.toHaveBeenCalled();
     expect(client.provision).toHaveBeenCalledWith('p1', 'owox_eu_abcdef012345', 'EU');
-  });
-
-  it('restore waits until ODM can use the recreated account', async () => {
-    const { engine, getAccessToken, sleep } = setup();
-    getAccessToken.mockRejectedValueOnce(googleError(403));
-
-    await engine.restore(stored, 'p1', true);
-
-    expect(getAccessToken).toHaveBeenCalledTimes(2);
-    expect(sleep).toHaveBeenCalledTimes(1);
   });
 
   it('restore does not recreate the storage when deleting the leftovers fails', async () => {

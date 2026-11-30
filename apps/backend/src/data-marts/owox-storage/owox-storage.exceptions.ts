@@ -38,3 +38,12 @@ export class OwoxStorageTableDeleteException extends BusinessViolationException 
     super('The table could not be deleted. Try again later.');
   }
 }
+
+/** IAM has not applied the grants of a new or restored storage yet. */
+export class OwoxStorageSettingUpException extends BusinessViolationException {
+  constructor() {
+    super(
+      'This OWOX Storage is still setting up access. This usually takes 1 to 5 minutes after it is created or restored. Try again in a minute.'
+    );
+  }
+}
