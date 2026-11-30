@@ -27,6 +27,7 @@ import { DataStorageType } from './enums/data-storage-type.enum';
 import { resolveDuckDbDatabasePath } from './duckdb/utils/duckdb-path.utils';
 import { ManagedStorageService } from '../owox-storage/managed-storage.service';
 import { OwoxStorageIdentity } from '../owox-storage/owox-storage-identity.service';
+import { OwoxStorageReadinessService } from '../owox-storage/owox-storage-readiness.service';
 
 @Injectable()
 export class DataStorageCredentialsResolver {
@@ -37,7 +38,8 @@ export class DataStorageCredentialsResolver {
     private readonly legacy: LegacyStorageCredentialReader,
     private readonly configService: ConfigService,
     private readonly managedStorages: ManagedStorageService,
-    private readonly identity: OwoxStorageIdentity
+    private readonly identity: OwoxStorageIdentity,
+    private readonly readiness: OwoxStorageReadinessService
   ) {}
 
   /** True when the Storage has a bound Credential or an old credentials row. */
@@ -93,6 +95,7 @@ export class DataStorageCredentialsResolver {
           'This OWOX Storage and its data were deleted. Restore the storage on its page to continue.'
         );
       }
+      await this.readiness.assertReady(managed);
       return {
         type: BIGQUERY_MANAGED_TYPE,
         // A restore changes the record, so a recreated account gets a new client on every pod.
