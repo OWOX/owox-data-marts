@@ -12,7 +12,7 @@ When you join Data Marts, the Graph view of the Joinable Data Marts block on Dat
 
 The trigger, report and relationship counts need access to the Data Mart's Storage; without it, the cards show everything else.
 
-![The Graph view of the Joinable Data Marts block with three cards: Companies, the tinted source card, joins Customers, which joins Orders; every card shows its input source, relationship count and the quality, freshness and sharing footer, and the two joined cards also show their SQL Alias and field count](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/9a1a5bae-5105-4514-6252-e812edf61400/w=800)
+![The Graph view of the Joinable Data Marts block with three cards: Companies, the tinted source card, joins Customers, which joins Orders; every card shows its input source, relationship count and the quality, freshness and sharing footer, and the two joined cards also show their SQL Alias and field count](https://cdn.owox.com/9a1a5bae-5105-4514-6252-e812edf61400/w=800)
 
 A draft, a loop or a join that is not configured is still named above its card. The graph settings offer the Models canvas options, with Triggers, Reports, Relationships and Quality and sharing added and Status removed.
 

@@ -8,7 +8,7 @@ A new calculated field starts with the type `STRING`. When its formula returned 
 
 **When you edit a calculated field that Reports use, its type can change. A number becomes a metric, so the aggregations a Report may use and the Report output can change.** A calculated field saved earlier keeps its type until you edit its formula or its type.
 
-![The Output Schema after Save: the calculated field is_large_order with the formula IF(amount > 50, TRUE, FALSE) has the type BOOLEAN, and a warning says that OWOX changed its type from STRING to BOOLEAN](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/e2e85140-9f60-4765-95fa-66201e1c3b00/public)
+![The Output Schema after Save: the calculated field is_large_order with the formula IF(amount > 50, TRUE, FALSE) has the type BOOLEAN, and a warning says that OWOX changed its type from STRING to BOOLEAN](https://cdn.owox.com/e2e85140-9f60-4765-95fa-66201e1c3b00/public)
 
 - The save shows a warning that names the field, its old type and its new type.
 - A numeric type you chose stays when the formula also returns a number. `FLOAT`, `NUMERIC` and `BIGNUMERIC` also stay over a text formula, because OWOX casts the value to them in filters and aggregations.
