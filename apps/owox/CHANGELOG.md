@@ -4,6 +4,15 @@
 
 ### Minor Changes 0.46.0
 
+<https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe>
+
+[0:14](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=15s) - Start Without a Data Warehouse\
+[0:28](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=28.9s) - Create, Load, and Query\
+[0:48](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=49s) - LinkedIn Ads by Company and Role\
+[1:09](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=69.3s) - Facebook Ads: Post-Click and Post-View\
+[1:24](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=85.2s) - And a Few More Things\
+[1:42](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/00e8ad57d17a3c8a47687ebdcfda0872/iframe?startTime=102.9s) - For Cloud Users and Builders
+
 - 734c3c4: **Start in OWOX Cloud without a data warehouse: OWOX Storage**
 
   **Custom connectors cannot declare the parameters `ImpersonateServiceAccount` and `DestinationDatasetExists` any more, because OWOX sets them.**
