@@ -41,19 +41,23 @@ describe('data storage health status cache', () => {
     expect(getCachedDataStorageHealthStatus('storage-2')).toBeDefined();
   });
 
-  it('rechecks a storage that is setting up its access after 15 s, and stops when it is valid', async () => {
+  it('rechecks a storage that is setting up its access every 15 s without a gap, and stops when it is valid', async () => {
     vi.useFakeTimers();
     try {
       const {
         fetchAndCacheDataStorageHealthStatus,
         getCachedDataStorageHealthStatus,
+        subscribeToDataStorageHealthStatusUpdates,
         DataStorageHealthStatus,
       } = await import('./data-storage-health-status.service');
-      mocks.validateAccess.mockResolvedValueOnce({
-        valid: false,
-        code: 'OWOX_STORAGE_SETTING_UP',
-        errorMessage: 'This OWOX Storage is still setting up access.',
-      });
+      mocks.validateAccess.mockReset();
+      mocks.validateAccess
+        .mockResolvedValueOnce({
+          valid: false,
+          code: 'OWOX_STORAGE_SETTING_UP',
+          errorMessage: 'This OWOX Storage is still setting up access.',
+        })
+        .mockResolvedValueOnce({ valid: true });
 
       fetchAndCacheDataStorageHealthStatus('storage-new');
       await vi.advanceTimersByTimeAsync(0);
@@ -62,19 +66,23 @@ describe('data storage health status cache', () => {
         errorMessage: 'This OWOX Storage is still setting up access.',
       });
 
-      // The cache entry goes, so a mounted indicator asks again.
+      // The indicator keeps its status while it asks again: no grey "Validating" gap.
+      const seen: unknown[] = [];
+      const stop = subscribeToDataStorageHealthStatusUpdates(() => {
+        seen.push(getCachedDataStorageHealthStatus('storage-new')?.status);
+      });
       await vi.advanceTimersByTimeAsync(14_999);
-      expect(getCachedDataStorageHealthStatus('storage-new')).toBeDefined();
+      expect(mocks.validateAccess).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
-      expect(getCachedDataStorageHealthStatus('storage-new')).toBeUndefined();
-
-      fetchAndCacheDataStorageHealthStatus('storage-new');
-      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.validateAccess).toHaveBeenCalledTimes(2);
       expect(getCachedDataStorageHealthStatus('storage-new')?.status).toBe(
         DataStorageHealthStatus.VALID
       );
+      expect(seen).not.toContain(undefined);
+
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(getCachedDataStorageHealthStatus('storage-new')).toBeDefined();
+      expect(mocks.validateAccess).toHaveBeenCalledTimes(2);
+      stop();
     } finally {
       vi.useRealTimers();
     }

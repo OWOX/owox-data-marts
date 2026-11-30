@@ -96,6 +96,28 @@ export function invalidateDataStorageHealthStatus(storageId: string): void {
   notifySubscribers();
 }
 
+// Storages that are setting up their access: asked again while their entry stays in the cache.
+const rechecking = new Set<string>();
+const recheckTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Asks again for a storage that is setting up its access. The SETTING_UP entry stays until the
+ * answer replaces it, so the indicator does not flicker. One timer per storage; the server
+ * stops answering SETTING_UP after its setup window, which ends the rechecks.
+ */
+function scheduleRecheck(storageId: string): void {
+  clearTimeout(recheckTimers.get(storageId));
+  recheckTimers.set(
+    storageId,
+    setTimeout(() => {
+      recheckTimers.delete(storageId);
+      rechecking.add(storageId);
+      if (!pendingQueue.includes(storageId)) pendingQueue.push(storageId);
+      processQueue();
+    }, SETTING_UP_RECHECK_MS)
+  );
+}
+
 /**
  * Processes the next items in the pending queue, respecting concurrency limit.
  */
@@ -107,7 +129,10 @@ function processQueue(): void {
       break;
     }
 
-    if (healthStatusCache.has(storageId) || inFlightRequests.has(storageId)) {
+    if (
+      (healthStatusCache.has(storageId) && !rechecking.has(storageId)) ||
+      inFlightRequests.has(storageId)
+    ) {
       continue;
     }
 
@@ -130,9 +155,7 @@ function processQueue(): void {
           status = DataStorageHealthStatus.REAUTH_REQUIRED;
         } else if (response.code === OWOX_STORAGE_SETTING_UP_CODE) {
           status = DataStorageHealthStatus.SETTING_UP;
-          setTimeout(() => {
-            invalidateDataStorageHealthStatus(storageId);
-          }, SETTING_UP_RECHECK_MS);
+          scheduleRecheck(storageId);
         } else {
           status = DataStorageHealthStatus.INVALID;
         }
@@ -155,6 +178,7 @@ function processQueue(): void {
       })
       .finally(() => {
         inFlightRequests.delete(storageId);
+        rechecking.delete(storageId);
         activeRequestCount--;
         processQueue();
       });
