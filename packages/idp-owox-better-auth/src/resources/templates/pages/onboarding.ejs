@@ -72,9 +72,6 @@ const storageIcons = {
   .onboarding-warehouse-card {
     max-width: 21.25rem;
   }
-  .owox-cloud-modal-card {
-    max-width: 28rem;
-  }
 </style>
 
 <div id="onboarding-container" class="onboarding-container relative w-full transition-all duration-300">
@@ -434,36 +431,6 @@ const storageIcons = {
   </div>
 </div>
 
-<div
-  id="owox-cloud-modal"
-  class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="owox-cloud-modal-title"
-  aria-hidden="true"
->
-  <div class="owox-cloud-modal-card bg-background border border-border rounded-lg shadow-lg w-full p-6">
-    <div class="flex gap-3">
-      <svg class="shrink-0 w-8 h-8 mt-0.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" stroke="#199EE3" stroke-width="1.75" />
-        <path d="M12 8v5M12 16h.01" stroke="#199EE3" stroke-width="1.75" stroke-linecap="round" />
-      </svg>
-      <div class="min-w-0">
-        <h3 id="owox-cloud-modal-title" class="text-base font-semibold text-foreground">OWOX Cloud is coming soon</h3>
-        <p class="text-sm text-muted-foreground mt-3">We're still building our managed storage.</p>
-        <p class="text-sm text-muted-foreground mt-2">We'll reach out as soon as it's available. In the meantime, feel free to select one of the supported warehouses to get started.</p>
-      </div>
-    </div>
-    <button
-      type="button"
-      id="owox-cloud-modal-ok"
-      class="mt-6 w-full inline-flex justify-center items-center py-2.5 px-4 rounded-md text-sm font-medium text-primary-foreground bg-primary hover:bg-primary/90 transition-colors"
-    >
-      Got it
-    </button>
-  </div>
-</div>
-
 <script>
 (function () {
   const TOTAL_STEPS = 4;
@@ -506,36 +473,6 @@ const storageIcons = {
   const btnBack = document.getElementById('btn-back');
   const btnNext = document.getElementById('btn-next');
   const errorEl = document.getElementById('onboarding-error');
-  const owoxCloudModal = document.getElementById('owox-cloud-modal');
-  const owoxCloudModalOk = document.getElementById('owox-cloud-modal-ok');
-
-  const OWOX_CLOUD_STORAGE_VALUES = new Set(['owox_cloud_eu', 'owox_cloud_us']);
-  let owoxModalPreviousFocus = null;
-
-  function isOwoxCloudModalOpen() {
-    return owoxCloudModal && !owoxCloudModal.classList.contains('hidden');
-  }
-
-  function openOwoxCloudModal() {
-    if (!owoxCloudModal || !owoxCloudModalOk) return;
-    owoxModalPreviousFocus = document.activeElement;
-    owoxCloudModal.classList.remove('hidden');
-    owoxCloudModal.classList.add('flex');
-    owoxCloudModal.setAttribute('aria-hidden', 'false');
-    owoxCloudModalOk.focus();
-  }
-
-  function closeOwoxCloudModal() {
-    if (!owoxCloudModal) return;
-    owoxCloudModal.classList.add('hidden');
-    owoxCloudModal.classList.remove('flex');
-    owoxCloudModal.setAttribute('aria-hidden', 'true');
-    const prev = owoxModalPreviousFocus;
-    owoxModalPreviousFocus = null;
-    if (prev && typeof prev.focus === 'function') {
-      prev.focus();
-    }
-  }
 
   // Validate redirect is a safe relative path
   const urlParams = new URLSearchParams(window.location.search);
@@ -803,29 +740,12 @@ const storageIcons = {
     }
   }
 
-  if (owoxCloudModalOk) {
-    owoxCloudModalOk.addEventListener('click', () => {
-      closeOwoxCloudModal();
-      submitAnswers();
-    });
-  }
-
   btnNext.addEventListener('click', () => {
     if (!validateStep(currentStep)) return;
     if (currentStep < TOTAL_STEPS - 1) {
       showStep(currentStep + 1);
     } else {
-      const storageChecked = document.querySelector('#q-primary-storage input[type="radio"]:checked');
-      if (
-        storageChecked &&
-        OWOX_CLOUD_STORAGE_VALUES.has(storageChecked.value) &&
-        owoxCloudModal &&
-        owoxCloudModalOk
-      ) {
-        openOwoxCloudModal();
-      } else {
-        submitAnswers();
-      }
+      submitAnswers();
     }
   });
 
@@ -835,13 +755,7 @@ const storageIcons = {
 
   // Keyboard navigation — skip when focus is in a text input (let it behave normally)
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isOwoxCloudModalOpen()) {
-      e.preventDefault();
-      closeOwoxCloudModal();
-      return;
-    }
     if (e.key === 'Enter' && !e.shiftKey) {
-      if (isOwoxCloudModalOpen()) return;
       if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') return;
       e.preventDefault();
       btnNext.click();
