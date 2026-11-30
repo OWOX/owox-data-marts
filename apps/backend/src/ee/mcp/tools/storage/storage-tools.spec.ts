@@ -145,6 +145,9 @@ describe('Storage MCP tools', () => {
     expect(output.access_status).toBe('setting_up');
     expect(output.next_step).toContain('Runs wait until access is ready.');
     expect(output.next_step).toContain('validate_storage_access');
+    // Saving a definition reads the storage, so it waits for the access too.
+    expect(output.next_step).toContain('update_data_mart_definition');
+    expect(output.next_step).not.toContain('You can create Data Marts on it now');
     expect(tool.description).not.toContain('ready for Data Marts at once');
   });
 
