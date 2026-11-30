@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
 import { LoadingSpinner } from '@owox/ui/components/common/loading-spinner';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import {
   CollapsibleCard,
   CollapsibleCardContent,
@@ -294,14 +295,12 @@ export function OverviewTab() {
         </CollapsibleCardContent>
         <CollapsibleCardFooter
           left={
-            <a
+            <ExternalAnchor
               href={appHelpLinks.projectSettings}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary text-sm hover:underline'
+              className='max-w-full text-sm [&>span]:whitespace-normal'
             >
               Learn more about project settings
-            </a>
+            </ExternalAnchor>
           }
         />
       </CollapsibleCard>
@@ -410,14 +409,12 @@ export function OverviewTab() {
                 For a single-project setup, use the published OWOX MCP server in Claude, Codex,
                 ChatGPT, and similar tools. For multi-project workflows, use this project-specific
                 URL as a custom MCP server. See the{' '}
-                <a
+                <ExternalAnchor
                   href='https://docs.owox.com/docs/getting-started/setup-guide/mcp/'
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary hover:underline'
+                  variant='inline'
                 >
                   MCP setup guide
-                </a>
+                </ExternalAnchor>
                 .
               </p>
               <div className='flex items-center gap-2'>

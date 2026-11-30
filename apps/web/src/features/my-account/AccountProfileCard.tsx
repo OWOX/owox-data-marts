@@ -1,5 +1,6 @@
 import { useRef, type SubmitEvent } from 'react';
 import { Button } from '@owox/ui/components/button';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import { AppForm, FormActions, FormItem, FormLayout } from '@owox/ui/components/form';
 import { Input } from '@owox/ui/components/input';
 import { Label } from '@owox/ui/components/label';
@@ -137,23 +138,16 @@ export function AccountProfileCard({
             })}
             <p className='text-muted-foreground text-sm leading-relaxed'>
               Need help?{' '}
-              <a
-                href={appHelpLinks.profileSettings}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='text-primary hover:underline'
-              >
+              <ExternalAnchor href={appHelpLinks.profileSettings} variant='inline'>
                 Learn more about profile settings
-              </a>{' '}
+              </ExternalAnchor>{' '}
               and{' '}
-              <a
+              <ExternalAnchor
                 href='https://support.google.com/accounts/answer/19870'
-                target='_blank'
-                rel='noopener noreferrer'
-                className='text-primary hover:underline'
+                variant='inline'
               >
                 how to change profile email
-              </a>
+              </ExternalAnchor>
               .
             </p>
             {error && (

@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { Button } from '@owox/ui/components/button';
 import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
 import { Badge } from '@owox/ui/components/badge';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import {
   Select,
   SelectContent,
@@ -260,14 +261,12 @@ export function RequestAccessPage() {
                     </Button>
                   )}
                 </div>
-                <a
+                <ExternalAnchor
                   href={appHelpLinks.requestAccess}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary self-start text-sm hover:underline'
+                  className='max-w-full self-start text-sm [&>span]:whitespace-normal'
                 >
                   Learn how project access requests work
-                </a>
+                </ExternalAnchor>
               </section>
             </div>
           )}

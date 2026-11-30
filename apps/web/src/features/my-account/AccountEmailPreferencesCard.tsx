@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
 import { Button } from '@owox/ui/components/button';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import { LoadingSpinner } from '@owox/ui/components/common/loading-spinner';
 import { appHelpLinks } from '../../shared/constants/app-help-links';
 import {
@@ -71,14 +72,12 @@ export function AccountEmailPreferencesCard({
           Could not update your email preference. Try again.
         </p>
       )}
-      <a
+      <ExternalAnchor
         href={appHelpLinks.profileSettings}
-        target='_blank'
-        rel='noopener noreferrer'
-        className='text-primary self-start text-sm hover:underline'
+        className='max-w-full self-start text-sm [&>span]:whitespace-normal'
       >
         Learn about email preferences
-      </a>
+      </ExternalAnchor>
     </section>
   );
 }
