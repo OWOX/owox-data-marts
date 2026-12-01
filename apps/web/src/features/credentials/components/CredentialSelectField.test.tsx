@@ -48,6 +48,12 @@ function credential(
   } as Credential;
 }
 
+// Two, so the field shows the combobox and picks nothing for the user.
+const twoChatRooms = () => [
+  credential('room-1', 'Team room', 'google-chat-webhook'),
+  credential('room-2', 'Ops room', 'google-chat-webhook'),
+];
+
 function renderField(props: Partial<Parameters<typeof CredentialSelectField>[0]> = {}) {
   const onChange = vi.fn();
   const onCreated = vi.fn();
@@ -117,6 +123,7 @@ describe('CredentialSelectField', () => {
   });
 
   it('opens the create sheet with the allowed definitions, not shared', () => {
+    credentialsState.credentials = twoChatRooms();
     renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Credential' }));
@@ -131,6 +138,7 @@ describe('CredentialSelectField', () => {
   });
 
   it('selects the created Credential and reports it', () => {
+    credentialsState.credentials = twoChatRooms();
     const { onChange, onCreated } = renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
     fireEvent.click(screen.getByRole('combobox', { name: 'Credential' }));
     fireEvent.click(screen.getByRole('option', { name: '+ Create new Credential' }));
@@ -138,7 +146,7 @@ describe('CredentialSelectField', () => {
     const created = credential('new', 'Chat room', 'google-chat-webhook');
     sheet.props?.onCreated?.(created);
 
-    expect(onCreated).toHaveBeenCalledWith(created);
+    expect(onCreated).toHaveBeenCalledWith(created, 'sheet');
     expect(onChange).toHaveBeenCalledWith('new', 'created');
   });
 

@@ -29,6 +29,8 @@ interface GoogleOAuthCredentialConnectProps {
   onConnected: (credential: Credential) => void;
   /** 'quick-connect' is the standalone Google Sheets page: no help, inline errors, the email field. */
   variant?: 'default' | 'quick-connect';
+  /** 'light' drops the card of each item, for a block inside a host form field. */
+  itemVariant?: 'default' | 'light';
 }
 
 export function GoogleOAuthCredentialConnect({
@@ -39,6 +41,7 @@ export function GoogleOAuthCredentialConnect({
   draft,
   onConnected,
   variant = 'default',
+  itemVariant,
 }: GoogleOAuthCredentialConnectProps) {
   const quick = variant === 'quick-connect';
   const available = useGoogleOAuthAvailable(client);
@@ -121,7 +124,7 @@ export function GoogleOAuthCredentialConnect({
   const labelNode = quick ? label : <div className='mb-4'>{label}</div>;
 
   return (
-    <FormItem>
+    <FormItem variant={itemVariant}>
       {labelNode}
       {(available === true || connected || (quick && available === undefined)) && (
         <GoogleOAuthButton

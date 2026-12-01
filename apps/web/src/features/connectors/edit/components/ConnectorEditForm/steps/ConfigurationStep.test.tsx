@@ -12,6 +12,7 @@ import {
   credentialsService,
   type CredentialConfigSheetProps,
 } from '../../../../../credentials';
+import type { CredentialInlineCreateProps } from '../../../../../credentials/components/CredentialInlineCreate';
 import { DataMartContext } from '../../../../../data-marts/edit/model/context/context';
 import { dataMartService } from '../../../../../data-marts/shared/services/data-mart.service';
 import type { DataMartResponseDto } from '../../../../../data-marts/shared/types/api';
@@ -67,6 +68,19 @@ vi.mock('../../../../../credentials/components/CredentialConfigSheet', () => ({
     sheet.props = props;
     sheet.pickSpreadsheet = useContext(ConnectPickedSpreadsheetContext);
     return null;
+  },
+}));
+
+// The block has its own spec; here it only hands over what it created.
+const inline = vi.hoisted(() => ({
+  props: null as null | CredentialInlineCreateProps,
+  pickSpreadsheet: null as null | ((credentialId: string, spreadsheetId: string) => void),
+}));
+vi.mock('../../../../../credentials/components/CredentialInlineCreate', () => ({
+  CredentialInlineCreate: (props: CredentialInlineCreateProps) => {
+    inline.props = props;
+    inline.pickSpreadsheet = useContext(ConnectPickedSpreadsheetContext);
+    return <div data-testid='inlineCreate' />;
   },
 }));
 
@@ -184,6 +198,8 @@ beforeEach(() => {
   definitionsState.definitions = definitions;
   sheet.props = null;
   sheet.pickSpreadsheet = null;
+  inline.props = null;
+  inline.pickSpreadsheet = null;
   builderApi.credentialRequirement.mockReset();
   builderApi.fittingCredentials.mockReset();
 });
@@ -1022,6 +1038,26 @@ describe('ConfigurationStep Google Sheets Credential', () => {
     });
   });
 
+  it('a Credential connected in the create block keeps the spreadsheet its Connect picked', async () => {
+    const spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/picked/edit';
+    credentialsState.credentials = [];
+    const onConfigurationChange = renderNewSheets();
+
+    await screen.findByTestId('inlineCreate');
+    act(() => {
+      inline.pickSpreadsheet?.('sheets-new', spreadsheetUrl);
+      inline.props?.onCreated(
+        credential('sheets-new', 'source:GoogleSheets:oauth2', 'New sheets') as never
+      );
+    });
+
+    expect(onConfigurationChange).toHaveBeenLastCalledWith({
+      AuthType: { oauth2: {} },
+      _credential_id: 'sheets-new',
+      SpreadsheetId: spreadsheetUrl,
+    });
+  });
+
   it('a member who cannot see the Credential still gets the spreadsheet list', async () => {
     vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue([
       { value: 'sheet-1', label: 'Goals' },
@@ -1280,7 +1316,8 @@ describe('ConfigurationStep Credential', () => {
   it('a connector with key fields shows a Credential field instead of its auth fields', () => {
     render(inDataMart(<Harness />));
 
-    expect(screen.getByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+    // No Credential fits yet, so the field is the create block.
+    expect(screen.getByRole('group', { name: 'Credential' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Customer ID *' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Service Account' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Service Account Key/)).not.toBeInTheDocument();
@@ -1377,7 +1414,7 @@ describe('ConfigurationStep Credential', () => {
       ]);
     });
 
-    it('+ Create new Credential for a custom connector is prefilled from the backend requirement', async () => {
+    it('the create block of a custom connector is prefilled from the backend requirement', async () => {
       builderApi.credentialRequirement.mockImplementation(requirementFor);
       builderApi.fittingCredentials.mockResolvedValue([]);
 
@@ -1392,17 +1429,14 @@ describe('ConfigurationStep Credential', () => {
         )
       );
 
-      await screen.findByRole('combobox', { name: 'Credential' });
-      await openCredentialOptions();
-      fireEvent.click(
-        within(document.body).getByRole('option', { name: '+ Create new Credential' })
-      );
+      await screen.findByTestId('inlineCreate');
       expect(builderApi.credentialRequirement).toHaveBeenCalledWith({
         connectorName: 'MyApi',
         version: 3,
         selection: 'oauth',
       });
-      expect(sheet.props?.customConnectorPrefill).toEqual({
+      expect(inline.props?.allowedDefinitionIds).toEqual(['custom-connector']);
+      expect(inline.props?.customConnectorPrefill).toEqual({
         hosts: ['api.example.com', 'auth.example.com'],
         fieldList: [
           { key: 'ClientId', label: 'Client ID', secret: false, required: true },
@@ -1429,13 +1463,9 @@ describe('ConfigurationStep Credential', () => {
           />
         )
       );
-      await screen.findByRole('combobox', { name: 'Credential' });
-      await openCredentialOptions();
-      fireEvent.click(
-        within(document.body).getByRole('option', { name: '+ Create new Credential' })
-      );
+      await screen.findByTestId('inlineCreate');
       act(() => {
-        sheet.props?.onCreated?.(credential('cc-new', 'custom-connector', 'New key') as never);
+        inline.props?.onCreated(credential('cc-new', 'custom-connector', 'New key') as never);
       });
       await act(async () => {
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -1647,7 +1677,22 @@ describe('ConfigurationStep Credential', () => {
               specification={customSpecification}
               initial={{ _id: 'cfg-1', Mode: 'oauth', Account: 'acc-1', _credential_id: 'cc-fit' }}
               onChange={onChange}
-            />
+            />,
+            // The Data Mart names the bound Credential, so the field still shows it once it no longer fits.
+            [
+              {
+                configId: 'cfg-1',
+                summary: {
+                  access: 'visible',
+                  id: 'cc-fit',
+                  title: 'Fitting key',
+                  definitionId: 'custom-connector',
+                  providerName: 'Custom connector',
+                  identity: null,
+                  state: 'ready',
+                },
+              },
+            ]
           )
         );
         await screen.findByRole('combobox', { name: 'Credential' });
@@ -1680,7 +1725,7 @@ describe('ConfigurationStep Credential', () => {
         )
       );
 
-      await screen.findByRole('combobox', { name: 'Credential' });
+      await screen.findByRole('group', { name: 'Credential' });
       fireEvent.change(screen.getByRole('textbox', { name: 'Mode *' }), {
         target: { value: 'basic' },
       });
@@ -1709,7 +1754,7 @@ describe('ConfigurationStep Credential', () => {
         )
       );
 
-      await screen.findByRole('combobox', { name: 'Credential' });
+      await screen.findByRole('group', { name: 'Credential' });
       expect(builderApi.credentialRequirement).toHaveBeenCalledTimes(1);
     });
 
@@ -1735,12 +1780,12 @@ describe('ConfigurationStep Credential', () => {
       expect(alert).toHaveTextContent('Could not load Credentials.');
       expect(screen.queryByRole('textbox', { name: 'API Token *' })).not.toBeInTheDocument();
       expect(screen.queryByRole('textbox', { name: 'Client ID *' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('combobox', { name: 'Credential' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Credential' })).not.toBeInTheDocument();
       expect(onValidationChange).not.toHaveBeenCalledWith(true);
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+      expect(await screen.findByRole('group', { name: 'Credential' })).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Account *' })).toBeInTheDocument();
       expect(screen.queryByRole('textbox', { name: 'API Token *' })).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -1774,7 +1819,7 @@ describe('ConfigurationStep Credential', () => {
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+      expect(await screen.findByRole('group', { name: 'Credential' })).toBeInTheDocument();
     });
 
     it('shows why the server refused the fitting Credentials, and offers to try again', async () => {
@@ -1801,7 +1846,7 @@ describe('ConfigurationStep Credential', () => {
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+      expect(await screen.findByRole('group', { name: 'Credential' })).toBeInTheDocument();
       expect(builderApi.fittingCredentials).toHaveBeenCalledTimes(2);
     });
 
@@ -1823,11 +1868,11 @@ describe('ConfigurationStep Credential', () => {
 
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('Could not load Credentials.');
-      expect(screen.queryByRole('combobox', { name: 'Credential' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Credential' })).not.toBeInTheDocument();
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+      expect(await screen.findByRole('group', { name: 'Credential' })).toBeInTheDocument();
       expect(builderApi.fittingCredentials).toHaveBeenCalledTimes(2);
     });
   });
@@ -1848,6 +1893,10 @@ describe('ConfigurationStep Credential', () => {
         requiredType: RequiredType.STRING,
         required: true,
       },
+    ];
+    credentialsState.credentials = [
+      credential('repo-1', 'github', 'Repo token'),
+      credential('repo-2', 'github', 'Org token'),
     ];
     const onChange = vi.fn();
     render(

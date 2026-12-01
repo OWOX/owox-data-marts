@@ -91,6 +91,9 @@ vi.mock('../../../../credentials/useCredentials', async importOriginal => ({
 vi.mock('../../../../credentials/components/CredentialConfigSheet', () => ({
   CredentialConfigSheet: () => null,
 }));
+vi.mock('../../../../credentials/components/CredentialInlineCreate', () => ({
+  CredentialInlineCreate: () => <button type='button'>Add Credential</button>,
+}));
 
 // The field has its own spec; this stub reports a choice and shows the props the form hands it.
 vi.mock('../../../../credentials/components/ConsumerCredentialField', async importOriginal => {
@@ -370,11 +373,12 @@ describe('DataStorageForm — Credential', () => {
     });
 
     it.each([
-      [0, 'No Credentials yet'],
-      [2, 'Select a Credential'],
-    ])(
+      // With none fitting, the inline create block stands in for the combobox.
+      [0, 'group', 'Add Credential'],
+      [2, 'combobox', 'Select a Credential'],
+    ] as const)(
       'saves a Storage still on its own key with %i fitting Credentials without picking one',
-      async (count, placeholder) => {
+      async (count, fieldRole, shown) => {
         fieldProps.credentials = Array.from({ length: count }, (_, index) => ({
           id: `cred-${String(index)}`,
           title: `Key ${String(index)}`,
@@ -386,7 +390,7 @@ describe('DataStorageForm — Credential', () => {
         const onSubmit = vi.fn().mockResolvedValue(undefined);
         renderForm(onSubmit, storage({ access: 'pending', state: 'ready' }));
 
-        expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveTextContent(placeholder);
+        expect(screen.getByRole(fieldRole, { name: 'Credential' })).toHaveTextContent(shown);
         fireEvent.change(screen.getByPlaceholderText('Storage title'), {
           target: { value: 'Renamed' },
         });

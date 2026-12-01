@@ -476,8 +476,11 @@ function CredentialFormBody({
     });
   };
 
+  // Inside a host form field the field is the card, so the block's items drop theirs.
+  const itemVariant = layout === 'inline' ? 'light' : 'default';
   const fieldsInputs = (
     <CredentialFieldsInputs
+      itemVariant={itemVariant}
       definitionId={selectedDefinition?.id}
       fields={definitionFields}
       values={fieldValues}
@@ -511,6 +514,7 @@ function CredentialFormBody({
 
   const authentication = isOAuth ? (
     <GoogleOAuthCredentialConnect
+      itemVariant={itemVariant}
       credential={credential}
       definitionId={selectedDefinition?.id ?? ''}
       client={auth.client}
@@ -528,6 +532,7 @@ function CredentialFormBody({
     <>
       {isCustomConnector && (
         <CustomConnectorCredentialFields
+          itemVariant={itemVariant}
           hosts={form.watch('customHosts')}
           fieldList={customFieldList}
           editable={!fixedCustom && !isEditMode}
@@ -542,6 +547,7 @@ function CredentialFormBody({
       {sourceVariant ? (
         <SourceOAuthCredentialConnect
           key={selectedDefinition?.id}
+          itemVariant={itemVariant}
           connectorName={sourceVariant.connectorName}
           providerName={(selectedDefinition ?? credential?.definition)?.displayName ?? ''}
           variant={sourceVariant.variant}
@@ -611,7 +617,7 @@ function CredentialFormBody({
       control={form.control}
       name='secret'
       render={({ field }) => (
-        <FormItem>
+        <FormItem variant={itemVariant}>
           <FormLabel tooltip={secretHelp?.tooltip}>{secretLabel}</FormLabel>
           <FormControl>
             {selectedDefinition?.auth?.type === 'google-service-account' ? (

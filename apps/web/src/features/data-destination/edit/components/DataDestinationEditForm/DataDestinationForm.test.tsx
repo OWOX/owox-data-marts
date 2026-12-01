@@ -52,6 +52,9 @@ vi.mock('../../../../credentials/useCredentials', async importOriginal => ({
 vi.mock('../../../../credentials/components/CredentialConfigSheet', () => ({
   CredentialConfigSheet: () => null,
 }));
+vi.mock('../../../../credentials/components/CredentialInlineCreate', () => ({
+  CredentialInlineCreate: () => null,
+}));
 
 const trackEvent = vi.hoisted(() => vi.fn());
 vi.mock('../../../../../utils/data-layer', () => ({

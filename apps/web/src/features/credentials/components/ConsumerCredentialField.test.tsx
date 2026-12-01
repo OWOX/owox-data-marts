@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Credential, CredentialSummary } from '../types';
 import type { CredentialConfigSheetProps } from './CredentialConfigSheet';
+import type { CredentialInlineCreateProps } from './CredentialInlineCreate';
 import { ConsumerCredentialField } from './ConsumerCredentialField';
 
 const credentialsState = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const definitionsState = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 const sheet = vi.hoisted(() => ({ props: null as null | CredentialConfigSheetProps }));
+const inline = vi.hoisted(() => ({ props: null as null | CredentialInlineCreateProps }));
 // The real state mark, plus the summaries the field hands it as the binding it keeps.
 const stateMark = vi.hoisted(() => ({ summaries: [] as unknown[] }));
 
@@ -51,6 +53,13 @@ vi.mock('./CredentialConfigSheet', () => ({
       </form>,
       document.body
     );
+  },
+}));
+
+vi.mock('./CredentialInlineCreate', () => ({
+  CredentialInlineCreate: (props: CredentialInlineCreateProps) => {
+    inline.props = props;
+    return <div data-testid='inlineCreate' />;
   },
 }));
 
@@ -94,6 +103,12 @@ async function openOptions() {
   return within(document.body).findAllByRole('option');
 }
 
+// Two, so the combobox shows and nothing is picked for the user.
+const twoFitting = (definitionId = 'google-service-account') => [
+  credential({ id: 'fit-1', title: 'First key', definitionId }),
+  credential({ id: 'fit-2', title: 'Second key', definitionId }),
+];
+
 const visibleSummary: CredentialSummary = {
   access: 'visible',
   id: 'cred-1',
@@ -121,6 +136,7 @@ describe('ConsumerCredentialField', () => {
     definitionsState.isError = false;
     definitionsState.refetch = vi.fn();
     sheet.props = null;
+    inline.props = null;
     stateMark.summaries = [];
     trackEvent.mockReset();
   });
@@ -286,15 +302,71 @@ describe('ConsumerCredentialField', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('says there are no Credentials yet and offers to create one', async () => {
+  it('shows the inline create block in place of the field when no Credential fits', () => {
     renderField({ isNew: true });
 
-    expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveTextContent(
-      'No Credentials yet'
+    expect(screen.getByTestId('inlineCreate')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Credential' })).toBeNull();
+    expect(inline.props!.allowedDefinitionIds).toEqual(['google-service-account', 'google-oauth']);
+  });
+
+  it('names the block Credential and gives it the id and description the form gives the field', () => {
+    renderField({ isNew: true, id: 'storageCredential', 'aria-describedby': 'credentialMessage' });
+
+    const block = screen.getByRole('group', { name: 'Credential' });
+    expect(block).toHaveAttribute('id', 'storageCredential');
+    expect(block).toHaveAttribute('aria-describedby', 'credentialMessage');
+    expect(block).toContainElement(screen.getByTestId('inlineCreate'));
+  });
+
+  it('selects and tracks a Credential created in the block, then shows the combobox', async () => {
+    const onChange = renderField({ isNew: true, id: 'storageCredential' });
+
+    act(() => {
+      inline.props!.onCreated(credential({ id: 'cred-new' }));
+    });
+
+    expect(onChange).toHaveBeenCalledWith('cred-new', 'created');
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+    expect(screen.queryByTestId('inlineCreate')).toBeNull();
+    expect(trackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'storage_credential_created', surface: 'inline' })
     );
-    expect((await openOptions()).map(option => option.textContent)).toEqual([
-      '+ Create new Credential',
-    ]);
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveFocus();
+    });
+  });
+
+  it('keeps the Restricted Credential combobox for a restricted binding', () => {
+    renderField({ summary: { access: 'restricted', state: 'ready' } });
+
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveTextContent(
+      'Restricted Credential'
+    );
+    expect(screen.queryByTestId('inlineCreate')).toBeNull();
+  });
+
+  it('keeps the combobox when no definition fits the consumer', () => {
+    renderField({ consumerType: 'NO_CREDENTIAL_TYPE' });
+
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+    expect(screen.queryByTestId('inlineCreate')).toBeNull();
+  });
+
+  it('shows the block for a custom connector when Credentials exist but none fits', () => {
+    definitionsState.definitions.push({
+      id: 'custom-connector',
+      auth: { type: 'custom-connector' },
+    });
+    credentialsState.credentials = [credential({ id: 'other', definitionId: 'custom-connector' })];
+    renderField({
+      consumer: 'connector-config',
+      consumerType: 'my-connector',
+      allowedCredentialIds: [],
+    });
+
+    expect(screen.getByTestId('inlineCreate')).toBeInTheDocument();
+    expect(inline.props!.allowedDefinitionIds).toEqual(['custom-connector']);
   });
 
   it('says the list failed instead of offering a first Credential, and picks one once it loads', () => {
@@ -326,6 +398,7 @@ describe('ConsumerCredentialField', () => {
   });
 
   it('takes the id and invalid state the form gives it', () => {
+    credentialsState.credentials = twoFitting();
     render(
       <ConsumerCredentialField
         consumer='storage'
@@ -365,6 +438,7 @@ describe('ConsumerCredentialField', () => {
   });
 
   it('creates a Credential in a second Sheet and selects it', async () => {
+    credentialsState.credentials = twoFitting();
     const onChange = renderField();
 
     fireEvent.click((await openOptions()).at(-1)!);
@@ -387,10 +461,13 @@ describe('ConsumerCredentialField', () => {
       label: 'GOOGLE_BIGQUERY',
       context: null,
       value: null,
+      surface: 'sheet',
+      details: JSON.stringify({ surface: 'sheet' }),
     });
   });
 
   it('presets the provider when only one fits', async () => {
+    credentialsState.credentials = twoFitting('databricks-token');
     renderField({ consumerType: 'DATABRICKS' });
 
     fireEvent.click((await openOptions()).at(-1)!);
@@ -402,6 +479,7 @@ describe('ConsumerCredentialField', () => {
   });
 
   it('does not select a Credential whose Sheet the user closed before it was created', async () => {
+    credentialsState.credentials = twoFitting();
     const onChange = renderField();
     fireEvent.click((await openOptions()).at(-1)!);
     const { onClose, onCreated } = sheet.props!;
@@ -417,6 +495,7 @@ describe('ConsumerCredentialField', () => {
   });
 
   it('ignores a late create and close from a Sheet that is no longer the open one', async () => {
+    credentialsState.credentials = twoFitting();
     const onChange = renderField();
     fireEvent.click((await openOptions()).at(-1)!);
     const first = sheet.props!;
@@ -438,6 +517,7 @@ describe('ConsumerCredentialField', () => {
   // The Sheet takes focus when it opens; the list closing alone would hand it back to the field.
   describe('focus after the create Sheet', () => {
     async function openSheetWithFocusInside() {
+      credentialsState.credentials = twoFitting();
       renderField({ id: 'storageCredential' });
       fireEvent.click((await openOptions()).at(-1)!);
       await waitFor(() => {
@@ -565,6 +645,7 @@ describe('ConsumerCredentialField for a Destination', () => {
     definitionsState.isLoading = false;
     definitionsState.isError = false;
     sheet.props = null;
+    inline.props = null;
     trackEvent.mockReset();
   });
 
@@ -599,6 +680,7 @@ describe('ConsumerCredentialField for a Destination', () => {
   });
 
   it('creates a fitting Credential, reports it for the Destination type and hands it over', async () => {
+    credentialsState.credentials = twoFitting();
     const { onChange, onCreated } = renderDestinationField('GOOGLE_SHEETS');
 
     fireEvent.click((await openOptions()).at(-1)!);
@@ -621,6 +703,8 @@ describe('ConsumerCredentialField for a Destination', () => {
       label: 'GOOGLE_SHEETS',
       context: null,
       value: null,
+      surface: 'sheet',
+      details: JSON.stringify({ surface: 'sheet' }),
     });
   });
 });
@@ -638,10 +722,12 @@ describe('ConsumerCredentialField for a Data Mart configuration', () => {
     definitionsState.isLoading = false;
     definitionsState.isError = false;
     sheet.props = null;
+    inline.props = null;
     trackEvent.mockReset();
   });
 
   it('creating from a Data Mart tracks consumer connector-config', async () => {
+    credentialsState.credentials = twoFitting('source:FacebookMarketing:oauth2');
     const onChange = renderField({
       consumer: 'connector-config',
       consumerType: 'FacebookMarketing',
@@ -668,6 +754,8 @@ describe('ConsumerCredentialField for a Data Mart configuration', () => {
       label: 'FacebookMarketing',
       context: 'data-mart',
       value: null,
+      surface: 'sheet',
+      details: JSON.stringify({ surface: 'sheet' }),
     });
   });
 

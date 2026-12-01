@@ -25,6 +25,8 @@ interface SourceOAuthCredentialConnectProps {
   onConnectShownChange?: (shown: boolean) => void;
   /** The definition's fields: shown when the connector's sign-in is not configured, or on Manually. */
   children: ReactNode;
+  /** 'light' drops the card of each item, for a block inside a host form field. */
+  itemVariant?: 'default' | 'light';
 }
 
 /** Connect through the connector's own sign-in, as on a Data Mart; the exchange saves the Credential. */
@@ -38,6 +40,7 @@ export function SourceOAuthCredentialConnect({
   onConnected,
   onConnectShownChange,
   children,
+  itemVariant,
 }: SourceOAuthCredentialConnectProps) {
   const actions = useCredentialActions();
   const onSpreadsheetPicked = useContext(ConnectPickedSpreadsheetContext);
@@ -98,7 +101,7 @@ export function SourceOAuthCredentialConnect({
   // The card stays mounted while hidden: its renderer reports whether Connect is configured.
   return (
     <>
-      <FormItem className={managed ? undefined : 'hidden'}>
+      <FormItem variant={itemVariant} className={managed ? undefined : 'hidden'}>
         <div className='mb-4'>
           <HelpLabel>Connect with {providerName}</HelpLabel>
         </div>

@@ -21,6 +21,8 @@ interface CredentialFieldsInputsProps {
   setSecretKeys?: readonly string[];
   onToggleRemove?: (key: string) => void;
   onChange: (key: string, value: string) => void;
+  /** 'light' drops the card of each item, for a block inside a host form field. */
+  itemVariant?: 'default' | 'light';
 }
 
 export function CredentialFieldsInputs({
@@ -33,6 +35,7 @@ export function CredentialFieldsInputs({
   setSecretKeys = [],
   onToggleRemove,
   onChange,
+  itemVariant,
 }: CredentialFieldsInputsProps) {
   return (
     <div className='flex flex-col gap-4' data-testid='credentialFields'>
@@ -58,7 +61,7 @@ export function CredentialFieldsInputs({
           maxLength: 32_768,
         };
         return (
-          <FormItem key={field.key}>
+          <FormItem key={field.key} variant={itemVariant}>
             <HelpLabel htmlFor={id} tooltip={help?.tooltip}>
               {field.label}
             </HelpLabel>

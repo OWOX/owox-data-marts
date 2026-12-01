@@ -1784,6 +1784,14 @@ describe('CredentialForm', () => {
       }
     });
 
+    it('renders its fields without the card of a form item, as the host field is the card', () => {
+      renderForm({ layout: 'inline', definitions: [fieldsDefinition] });
+
+      expect(screen.getByLabelText('User name').closest('[data-slot="form-item"]')).not.toHaveClass(
+        'bg-white'
+      );
+    });
+
     it('creates with the provider name as the title on Add Credential', async () => {
       const onSubmit = vi.fn().mockResolvedValue(undefined);
       renderForm({ layout: 'inline', definitions: [googleDefinition], onSubmit });
