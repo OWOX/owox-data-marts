@@ -38,8 +38,8 @@ import {
 //        -> CreateViewExecutorFacade -> DuckDbCreateViewExecutor (Task 1: transient
 //        READ_WRITE open, lock-retried inside DuckDbApiAdapter.conn()) creates a real
 //        DuckDB VIEW
-//     -> QueryDataMartService.run() reads the SQL mart back THROUGH that view (Task 4/5
-//        query builder + Task 3 clause renderer)
+//     -> QueryDataMartService.run() reads the SQL mart back as a derived table of its SQL
+//        (Task 4/5 query builder + Task 3 clause renderer)
 //     -> SqlRunService.runBatches() (Task 2) streams the mart's own SQL directly, batched
 //     -> a second QueryDataMartService.run() with a dateTrunc + non-UTC timeZone proves the
 //        Task 4 `AT TIME ZONE` bucketing shifts real values out of UTC.
@@ -230,11 +230,10 @@ describe('DuckDB storage — write/DDL surface (e2e)', () => {
     }
 
     // ============================================================================
-    // Leg 1b -- create-view (through the product read path): a SUBSEQUENT
-    // QueryDataMartService.run() over the SQL mart must return rows READ THROUGH the
-    // view (ReportSqlComposerService resolves mainTableReference via the same
-    // ensureSqlViewIsUpToDate chain whenever any output control -- here, `limit`, which
-    // QueryDataMartService.run always sets -- is present).
+    // Leg 1b -- the product read path: a SUBSEQUENT QueryDataMartService.run() over the
+    // SQL mart must return the same rows. With any output control -- here, `limit`, which
+    // QueryDataMartService.run always sets -- ReportSqlComposerService reads the mart's SQL
+    // as a derived table, not through the view.
     // ============================================================================
     const plainResult = await queryDataMartService.run(
       new QueryDataMartCommand({

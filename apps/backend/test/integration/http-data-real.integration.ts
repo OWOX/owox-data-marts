@@ -1246,14 +1246,13 @@ describeIfSnowflakeCredentials('HTTP Data API real-data (live Snowflake)', () =>
 });
 
 // =============================================================================
-// Scenario #3 — SQL-defined data mart + output controls (real CreateView path)
+// Scenario #3 — SQL-defined data mart + output controls (derived table)
 //
-// Unlike the TABLE-def block above, this uses a SQL definition so output
-// controls exercise the real CreateViewService -> creates a real view in
-// Athena (CREATE OR REPLACE VIEW view_<dataMartId>), then filters against it.
+// Unlike the TABLE-def block above, this uses a SQL definition, so output
+// controls filter a derived table of the mart's SQL on live Athena.
 // =============================================================================
 
-describeIfCredentials('HTTP Data API — real Athena SQL-def + output controls (CreateView)', () => {
+describeIfCredentials('HTTP Data API — real Athena SQL-def + output controls', () => {
   let sqlDataMartId: string;
 
   let adapter: AthenaApiAdapter;
@@ -1264,10 +1263,6 @@ describeIfCredentials('HTTP Data API — real Athena SQL-def + output controls (
 
   const TEST_TABLE_SUFFIX = `http_data_real_sql_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const TEST_S3_PREFIX = `integration-test/${TEST_TABLE_SUFFIX}/`;
-
-  // view name CreateViewService computes is `view_<dataMartId with - -> _>`,
-  // created in the Athena default database (no DB context is set on the DDL).
-  const computeViewName = (id: string) => `view_${id.replace(/-/g, '_')}`;
 
   beforeAll(async () => {
     credentials = {
@@ -1366,26 +1361,6 @@ AS SELECT * FROM (VALUES
   }, 180000);
 
   afterAll(async () => {
-    // Drop the view CreateView produced. The DDL is run without a Database
-    // context, so the view lands in the Athena `default` database. Try the
-    // default-qualified name first, then unqualified as a fallback.
-    if (sqlDataMartId) {
-      const viewName = computeViewName(sqlDataMartId);
-      for (const target of [`"default"."${viewName}"`, `"${viewName}"`]) {
-        try {
-          const { queryExecutionId } = await adapter.executeQuery(
-            `DROP VIEW IF EXISTS ${target}`,
-            config.outputBucket,
-            `${TEST_S3_PREFIX}drop-view/`
-          );
-          await adapter.waitForQueryToComplete(queryExecutionId);
-          break;
-        } catch (error) {
-          console.warn(`Failed to drop view ${target} during teardown:`, error);
-        }
-      }
-    }
-
     try {
       const { queryExecutionId } = await adapter.executeQuery(
         `DROP TABLE IF EXISTS \`${database}\`.\`${TEST_TABLE_SUFFIX}\``,
@@ -1399,7 +1374,7 @@ AS SELECT * FROM (VALUES
 
     try {
       // Single scoped sweep of this run's unique root (data, ctas, cleanup, drop,
-      // drop-view, query results all live under TEST_S3_PREFIX).
+      // query results all live under TEST_S3_PREFIX).
       await s3Adapter.cleanupOutputFiles(config.outputBucket, TEST_S3_PREFIX);
     } catch (error) {
       console.warn('Failed to clean up S3 output files:', error);
@@ -1424,9 +1399,9 @@ AS SELECT * FROM (VALUES
 
   const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
-  it('applies output controls on a SQL-def mart via real CreateView on live Athena', async () => {
-    // Output controls present -> composer resolves the SQL mart to a real view
-    // (CreateViewService creates it in Athena), then filters against that view.
+  it('applies output controls on a SQL-def mart on live Athena', async () => {
+    // Output controls present -> composer reads the SQL mart as a derived table
+    // and filters it; no view DDL runs.
     const rows = await fetchSqlNdjson(
       `column=id&column=name&filter=${b64([{ column: 'name', operator: 'eq', value: 'alpha' }])}`
     );

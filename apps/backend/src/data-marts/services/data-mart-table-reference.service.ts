@@ -33,10 +33,10 @@ export type TableReferenceMemo = Map<string, Promise<string>>;
 
 export interface ResolveTableNameOptions {
   /**
-   * Read a SQL Data Mart that references other Data Marts as a derived table holding its resolved
-   * SQL, instead of through its technical view, so a composed query shows its SQL down to the
+   * Read a SQL Data Mart as a derived table holding its resolved SQL, instead of through its
+   * technical view, so the read runs no view DDL and a composed query shows its SQL down to the
    * warehouse tables (Report SQL preview, Run History). Where that is not possible the view is
-   * used as before. Data Marts without references always keep the view.
+   * used as before.
    *
    * Only for callers that place the result in a FROM clause; the returned value is then a derived
    * table, not a table name.
