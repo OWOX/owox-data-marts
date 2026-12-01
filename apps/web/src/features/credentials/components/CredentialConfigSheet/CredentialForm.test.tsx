@@ -1724,4 +1724,142 @@ describe('CredentialForm', () => {
       within(promo.previousElementSibling as HTMLElement).getByRole('button', { name: 'Cancel' })
     ).toBeInTheDocument();
   });
+
+  describe('inline layout', () => {
+    const googleOAuthDefinition: CredentialDefinition = {
+      ...googleDefinition,
+      id: 'google-oauth',
+      displayName: 'Google OAuth',
+      category: 'google',
+      auth: { type: 'oauth', provider: 'google', client: 'storage' },
+    };
+    const fieldsDefinition: CredentialDefinition = {
+      ...googleDefinition,
+      id: 'test-fields',
+      displayName: 'Test Fields',
+      auth: {
+        type: 'fields',
+        fields: [
+          {
+            key: 'user',
+            label: 'User name',
+            input: 'text',
+            secret: false,
+            required: true,
+            identity: false,
+          },
+        ],
+      },
+    };
+
+    it('shows provider tabs with OAuth first and no Name, sections or Cancel', () => {
+      renderForm({ layout: 'inline', definitions: [googleDefinition, googleOAuthDefinition] });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Google OAuth',
+        'BigQuery Service Account',
+      ]);
+      expect(screen.getByRole('tab', { name: 'Google OAuth' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      expect(screen.queryByLabelText('Name')).toBeNull();
+      expect(screen.queryByText('Ownership')).toBeNull();
+      expect(screen.queryByText('Sharing')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(document.querySelector('form')).toBeNull();
+    });
+
+    it('shows the Service Account fields without tabs when OAuth is not available', () => {
+      mocks.oauthAvailable = false;
+      try {
+        renderForm({ layout: 'inline', definitions: [googleDefinition, googleOAuthDefinition] });
+
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(
+          screen.getByRole('textbox', { name: 'Service account key (JSON)' })
+        ).toBeInTheDocument();
+      } finally {
+        mocks.oauthAvailable = true;
+      }
+    });
+
+    it('creates with the provider name as the title on Add Credential', async () => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      renderForm({ layout: 'inline', definitions: [googleDefinition], onSubmit });
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Service account key (JSON)' }), {
+        target: { value: '{"type":"service_account"}' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add Credential' }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'BigQuery Service Account',
+            definitionId: 'google-service-account',
+            secret: { value: '{"type":"service_account"}' },
+          })
+        );
+      });
+    });
+
+    it('runs its own create on Enter in a single-line input, not the host form', async () => {
+      const hostSubmit = vi.fn((event: React.SyntheticEvent) => {
+        event.preventDefault();
+      });
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(
+        <MemoryRouter>
+          <form onSubmit={hostSubmit}>
+            <CredentialForm
+              layout='inline'
+              credential={null}
+              definitions={[fieldsDefinition]}
+              isSaving={false}
+              onSubmit={onSubmit}
+            />
+            <button type='submit'>Host save</button>
+          </form>
+        </MemoryRouter>
+      );
+      const input = screen.getByLabelText('User name');
+      fireEvent.change(input, { target: { value: 'loader' } });
+
+      // happy-dom has no implicit submission, so the proof is the prevented default plus our own create.
+      expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ fields: { user: 'loader' } })
+        );
+      });
+      expect(hostSubmit).not.toHaveBeenCalled();
+    });
+
+    it('focuses its own missing field, not an invalid field of the host form', async () => {
+      const onSubmit = vi.fn();
+      render(
+        <MemoryRouter>
+          <form>
+            <input aria-label='Host title' aria-invalid='true' />
+            <CredentialForm
+              layout='inline'
+              credential={null}
+              definitions={[fieldsDefinition]}
+              isSaving={false}
+              onSubmit={onSubmit}
+            />
+          </form>
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add Credential' }));
+
+      expect(await screen.findByText('User name is required')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByLabelText('User name')).toHaveFocus();
+      });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+  });
 });
