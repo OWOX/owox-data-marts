@@ -84,6 +84,8 @@ import {
   BlendableSchemaService,
 } from '../services/blendable-schema.service';
 import { DataMartRunService } from '../services/data-mart-run.service';
+import { collectReportScope } from '../services/report-scope.util';
+import { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
 import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 import {
   HTTP_DATA_SCHEMA_EXPIRES_AFTER_MS,
@@ -131,7 +133,12 @@ function toStreamFailureOutcome(error: unknown): {
 
 // Distinguishes Data Mart reads from saved-report reads and their projection metadata.
 export type ExecuteStreamPlan =
-  | { kind: 'data-mart'; readPlan: ReportLikeReadPlan; columns: string[] }
+  | {
+      kind: 'data-mart';
+      readPlan: ReportLikeReadPlan;
+      columns: string[];
+      blendableSchema: BlendableSchemaDto;
+    }
   | {
       kind: 'report';
       readPlan: ReportLikeReadPlan;
@@ -169,6 +176,8 @@ interface StreamPlanContext {
    * history entry claims no aggregation beside the executed SQL that shows one.
    */
   autoApplied: AutoAppliedOutputConfig | undefined;
+  /** The schema the plan was built from; the decision, totals and row count reuse it. */
+  blendableSchema: BlendableSchemaDto | undefined;
 }
 
 /**
@@ -197,6 +206,7 @@ export function deriveStreamPlanContext(plan: ExecuteStreamPlan): StreamPlanCont
         projectsByResolvedHeaders: false,
         degradesStaleSort: false,
         autoApplied: undefined,
+        blendableSchema: plan.blendableSchema,
       };
     case 'report':
       return {
@@ -205,6 +215,7 @@ export function deriveStreamPlanContext(plan: ExecuteStreamPlan): StreamPlanCont
         projectsByResolvedHeaders: true,
         degradesStaleSort: true,
         autoApplied: plan.autoApplied,
+        blendableSchema: undefined,
       };
     default:
       return assertNever(plan);
@@ -289,20 +300,41 @@ export class StreamHttpDataService {
         // sees it hidden. See `hiddenFieldsNamedBy`.
         const storedFields = storedDataMart.schema?.fields ?? [];
         const namedHiddenFields = hiddenFieldsNamedBy(storedFields, query);
-        const blendableSchema = await this.blendableSchemaService.computeBlendableSchema(
-          storedDataMart.id,
-          storedDataMart.projectId,
-          accessor,
-          { showHiddenFields: namedHiddenFields }
-        );
+        const schemaShowing = (showHiddenFields: readonly string[]) =>
+          this.blendableSchemaService.computeBlendableSchema(
+            storedDataMart.id,
+            storedDataMart.projectId,
+            accessor,
+            {
+              showHiddenFields,
+              scope: collectReportScope({
+                columnConfig:
+                  query.columnSelector.mode === 'allBlendable' ? [] : query.columnSelector.explicit,
+                filterConfig: query.filter,
+                sortConfig: query.sort,
+                aggregationConfig: query.aggregation,
+                dateTruncConfig: query.dateTrunc,
+                uniqueCountConfig: query.uniqueCount,
+                havingGroupBy: query.havingGroupBy,
+              }),
+              wildcardColumns: query.columnSelector.mode === 'allBlendable',
+            }
+          );
+        const namedSchema = await schemaShowing(namedHiddenFields);
         // A joined column may carry the same name as a hidden one of the Data Mart's own
         // (`orders__amount`). The blended SQL binds that name to the joined column, so showing
         // the own column would let validation accept a name the query reads from elsewhere. Such
         // a name stays bound to the joined column alone, exactly as before it was named.
         // `isSelectable` below keeps the own column out of `native`; the joined Data Marts do not
-        // depend on which main fields are shown, so the schema above needs no second load.
-        const joinedNames = new Set(blendableSchema.blendedFields.map(field => field.name));
+        // depend on which main fields are shown, so the column checks can read `namedSchema`.
+        const joinedNames = new Set(namedSchema.blendedFields.map(field => field.name));
         const shownHiddenFields = namedHiddenFields.filter(name => !joinedNames.has(name));
+        // The decision, Totals and the row count reuse this schema, so it must show exactly the
+        // fields the plan shows.
+        const blendableSchema =
+          shownHiddenFields.length === namedHiddenFields.length
+            ? namedSchema
+            : await schemaShowing(shownHiddenFields);
         const currentDataMart = withHiddenFieldsShownOn(storedDataMart, shownHiddenFields);
         // Only what was shown by name becomes selectable. A shown RECORD stops hiding its subtree
         // in the schema above, but a field under it is still a nested hidden path, which no read
@@ -311,13 +343,13 @@ export class StreamHttpDataService {
         const hiddenPaths = new Set(collectHiddenForReportingPaths(storedFields));
         const isSelectable = (name: string) => !hiddenPaths.has(name) || shownNames.has(name);
         const reportingColumns: ReportingColumns = {
-          native: nativeColumnNames(blendableSchema).filter(isSelectable),
-          implicitAllNative: implicitAllNativeColumnNames(blendableSchema).filter(
+          native: nativeColumnNames(namedSchema).filter(isSelectable),
+          implicitAllNative: implicitAllNativeColumnNames(namedSchema).filter(
             name => !hiddenPaths.has(name)
           ),
-          blended: visibleBlendedColumnNames(blendableSchema),
-          implicitAllBlended: implicitAllBlendedColumnNames(blendableSchema),
-          reportableSources: reportableSourcePaths(blendableSchema),
+          blended: visibleBlendedColumnNames(namedSchema),
+          implicitAllBlended: implicitAllBlendedColumnNames(namedSchema),
+          reportableSources: reportableSourcePaths(namedSchema),
         };
         const columns = this.columnResolver.resolve(query.columnSelector, reportingColumns);
         this.columnValidator.validate(
@@ -359,7 +391,7 @@ export class StreamHttpDataService {
           ...(shownHiddenFields.length > 0 ? { shownHiddenFields } : {}),
         };
 
-        return { kind: 'data-mart', readPlan, columns };
+        return { kind: 'data-mart', readPlan, columns, blendableSchema };
       },
     });
   }
@@ -513,7 +545,8 @@ export class StreamHttpDataService {
       const plan = await buildPlan(dataMart);
       const { readPlan } = plan;
       const planContext = deriveStreamPlanContext(plan);
-      const { metadataColumns, projectsByResolvedHeaders, degradesStaleSort } = planContext;
+      const { metadataColumns, projectsByResolvedHeaders, degradesStaleSort, blendableSchema } =
+        planContext;
       autoApplied = planContext.autoApplied;
       reportId = planContext.reportId ?? reportId;
 
@@ -539,7 +572,7 @@ export class StreamHttpDataService {
       const decision = await this.blendedReportDataService.resolveBlendingDecision(
         readPlan,
         accessor,
-        undefined,
+        blendableSchema,
         tableReferences,
         // See StreamPlanContext.degradesStaleSort: on for a stored report's read only. The ad-hoc
         // read named its Unique Count sources itself, so an unusable one is its own mistake (400),
@@ -635,9 +668,22 @@ export class StreamHttpDataService {
       // BEFORE streamRows: NDJSON headers cannot change once the first chunk is flushed. BEST-EFFORT.
       // The count runs with the totals, so the two waits do not add up before the first byte.
       const [{ totals, totalsError }, count] = await Promise.all([
-        this.computeTotalsBestEffort(readPlan, accessor, dataMart, tableReferences),
+        this.computeTotalsBestEffort(
+          readPlan,
+          accessor,
+          dataMart,
+          tableReferences,
+          blendableSchema
+        ),
         includeTotalRowCount
-          ? this.computeRowCountBestEffort(readPlan, accessor, dataMart, tableReferences, res)
+          ? this.computeRowCountBestEffort(
+              readPlan,
+              accessor,
+              dataMart,
+              tableReferences,
+              res,
+              blendableSchema
+            )
           : undefined,
       ]);
       // In the base metadata, so a read that fails later keeps the totals the client saw.
@@ -855,7 +901,8 @@ export class StreamHttpDataService {
     readPlan: ReportLikeReadPlan,
     accessor: BlendableSchemaAccessor,
     dataMart: DataMart,
-    tableReferences: TableReferenceMemo
+    tableReferences: TableReferenceMemo,
+    blendableSchema: BlendableSchemaDto | undefined
   ): Promise<{ totals: ReportTotals | null; totalsError?: string }> {
     try {
       return {
@@ -865,7 +912,8 @@ export class StreamHttpDataService {
           dataMart.storage.type,
           undefined,
           undefined,
-          tableReferences
+          tableReferences,
+          blendableSchema
         ),
       };
     } catch (err) {
@@ -884,7 +932,8 @@ export class StreamHttpDataService {
     accessor: BlendableSchemaAccessor,
     dataMart: DataMart,
     tableReferences: TableReferenceMemo,
-    res: Response
+    res: Response,
+    blendableSchema: BlendableSchemaDto | undefined
   ): Promise<{ totalRowCount?: number; totalRowCountError?: string }> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
@@ -896,7 +945,8 @@ export class StreamHttpDataService {
         dataMart.storage.type,
         HTTP_DATA_TOTAL_ROW_COUNT_TIMEOUT_MS,
         controller.signal,
-        tableReferences
+        tableReferences,
+        blendableSchema
       );
       // A guard only: Promise.race already handles a late rejection.
       count.catch(() => undefined);

@@ -136,7 +136,15 @@ describe('PreviewDataMartService', () => {
       projectBilling as never,
       overrides.deadlineMs ?? 3_600_000
     );
-    return { service, composer, reader, readerResolver, errorMapper, projectBilling };
+    return {
+      service,
+      blendableSchemaService,
+      composer,
+      reader,
+      readerResolver,
+      errorMapper,
+      projectBilling,
+    };
   };
 
   it('reads the default 10 rows (+1 to detect more) from a DRAFT Data Mart', async () => {
@@ -396,6 +404,21 @@ describe('PreviewDataMartService', () => {
       expect.anything(),
       undefined,
       expect.objectContaining({ nativeFields: expect.any(Array) })
+    );
+  });
+
+  it('scopes the schema to the columns its filters and sort name', async () => {
+    const { service, blendableSchemaService } = createService();
+    const filters = [{ column: 'orders__status', operator: 'eq', value: 'paid' }];
+    const sort = [{ column: 'revenue', direction: 'desc' }];
+
+    await service.run(command({ filters, sort }));
+
+    expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+      'dm1',
+      'p1',
+      { userId: 'user-1', roles: [] },
+      { scope: { columnNames: ['orders__status', 'revenue'], aliasPaths: [] } }
     );
   });
 

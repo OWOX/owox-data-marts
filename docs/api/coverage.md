@@ -18,7 +18,7 @@ means the dimension has not been evaluated and does not imply a gap.
 
 | API-key endpoints | Fully covered | OpenAPI covered | API client covered | Unassessed |
 | ----------------: | ------------: | ---------------: | -----------------: | ---------: |
-|               142 |  16/142 (11%) |    16/142 (11%) |       16/142 (11%) |        126 |
+|               145 |  16/145 (11%) |    16/145 (11%) |       16/145 (11%) |        129 |
 
 Fully covered means both OpenAPI and API client coverage are complete. All
 percentages use the complete endpoint inventory below as their denominator.
@@ -112,6 +112,9 @@ as API-client coverage.
 | `GET /api/data-marts/{id}` | Unassessed | Unassessed |
 | `PUT /api/data-marts/{id}/availability` | Unassessed | Unassessed |
 | `GET /api/data-marts/{id}/blendable-schema` | Unassessed | Unassessed |
+| `GET /api/data-marts/{id}/blendable-schema/children` | Unassessed | Unassessed |
+| `POST /api/data-marts/{id}/blendable-schema/resolve` | Unassessed | Unassessed |
+| `GET /api/data-marts/{id}/blendable-schema/search` | Unassessed | Unassessed |
 | `PUT /api/data-marts/{id}/blended-fields-config` | Unassessed | Unassessed |
 | `GET /api/data-marts/{id}/connector-target-conflict` | Unassessed | Unassessed |
 | `PUT /api/data-marts/{id}/contexts` | Unassessed | Unassessed |

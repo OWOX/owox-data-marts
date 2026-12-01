@@ -219,11 +219,13 @@ Slices or filters (both apply BEFORE the aggregations you request):
           roles: context.roles,
           dataMartId: parsed.data_mart_id,
           includeJoinedFields: true,
+          fieldNames: parsed.fields,
         });
         const split = splitUniqueCountFields(
           parsed.fields,
           details.uniqueCountSources,
-          collectRealFieldNames(details)
+          collectRealFieldNames(details),
+          details.joinPathMode === 'lazy'
         );
         fields = split.columns;
         uniqueCountConfig = split.uniqueCountConfig;

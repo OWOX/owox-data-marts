@@ -63,6 +63,7 @@ import {
 } from '../calculated-fields/calculated-field.utils';
 import { partitionCalculatedPlans } from '../calculated-fields/calculated-plan-grain';
 import { filtersAndRestrictionOf } from './having-group-by.util';
+import { collectReportScope } from './report-scope.util';
 import {
   buildFormulaOwnerPlan,
   type FormulaOwnerAnalysis,
@@ -143,18 +144,25 @@ export class BlendedReportDataService {
     // resolves below anyway.
     const degradeStaleSort = options?.degradeStaleSort === true;
     let blendableSchema = precomputedBlendableSchema;
+    const scope = collectReportScope(report);
+    const loadBlendableSchema = async (): Promise<BlendableSchemaDto> =>
+      (blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
+        dataMart.id,
+        dataMart.projectId,
+        accessor,
+        { showHiddenFields, scope }
+      ));
+    // One schema for the validator and for every step below that reads one.
+    if (columnConfig != null || scope.columnNames.length > 0 || scope.aliasPaths.length > 0) {
+      await loadBlendableSchema();
+    }
     let sortConfig = report.sortConfig ?? null;
     // `sort` travels only on a degraded decision, so a reader can tell "apply this in place of
     // the stored rules" from "the stored rules stand" — an empty pruned list is a real answer.
     const withDegradedSort = <T extends BlendingDecision>(decision: T): T =>
       degradeStaleSort ? { ...decision, sort: sortConfig } : decision;
     if (degradeStaleSort && sortConfig && sortConfig.length > 0) {
-      blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
-        dataMart.id,
-        dataMart.projectId,
-        accessor,
-        { showHiddenFields }
-      );
+      blendableSchema = await loadBlendableSchema();
       const hasActualizedSchema =
         blendableSchema.nativeFields.length > 0 || blendableSchema.blendedFields.length > 0;
       if (hasActualizedSchema) {
@@ -232,12 +240,7 @@ export class BlendedReportDataService {
         return withDegradedSort({ needsBlending: false, primaryKeyColumns });
       }
 
-      blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
-        dataMart.id,
-        dataMart.projectId,
-        accessor,
-        { showHiddenFields }
-      );
+      blendableSchema = await loadBlendableSchema();
       const blendedFieldsByName = new Map(blendableSchema.blendedFields.map(f => [f.name, f]));
       const blendedRefs = [...postJoinFilterColumns, ...sortColumns, ...restrictionColumns].filter(
         c => blendedFieldsByName.has(c)
@@ -256,12 +259,7 @@ export class BlendedReportDataService {
       );
     }
 
-    blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
-      dataMart.id,
-      dataMart.projectId,
-      accessor,
-      { showHiddenFields }
-    );
+    blendableSchema = await loadBlendableSchema();
 
     const fieldIndex = buildBlendedFieldIndex(blendableSchema);
     const preJoinAliasPaths = new Set<string>(

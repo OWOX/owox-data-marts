@@ -251,6 +251,7 @@ describe('MCP tool providers', () => {
           'create_data_mart_relationship',
           'delete_data_mart_relationship',
           'list_data_mart_relationships',
+          'search_joined_fields',
           'preview_data_mart',
           'update_data_mart_blended_fields_config',
           'update_data_mart_relationship',
@@ -326,6 +327,7 @@ describe('MCP tool providers', () => {
         list_project_members: 'viewer',
         get_project_settings: 'viewer',
         update_project_description: 'admin',
+        search_joined_fields: 'viewer',
       });
 
       const factory = new McpSdkServerFactory(

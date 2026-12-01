@@ -50,7 +50,7 @@ describe('GetBlendableSchemaService', () => {
         userId: 'user-1',
         roles: ['viewer'],
       },
-      { includeDraftTargets: true }
+      { includeDraftTargets: true, lazyRootLevel: false }
     );
     expect(result).toBe(blendableSchema);
   });
@@ -64,7 +64,22 @@ describe('GetBlendableSchemaService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { includeDraftTargets: false }
+      { includeDraftTargets: false, lazyRootLevel: false }
+    );
+  });
+
+  it('asks for the root level only when the client opts in', async () => {
+    const { service, blendableSchemaService } = createService(true);
+
+    await service.run(
+      new GetBlendableSchemaCommand('dm-1', 'proj-1', 'user-1', ['viewer'], false, true)
+    );
+
+    expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+      'dm-1',
+      'proj-1',
+      { userId: 'user-1', roles: ['viewer'] },
+      { includeDraftTargets: false, lazyRootLevel: true }
     );
   });
 

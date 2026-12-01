@@ -81,6 +81,23 @@ describe('ReportTotalsService', () => {
     expect(reportSqlComposerService.composeTotals.mock.calls[0][2]).toBe(memo);
   });
 
+  it('passes the given blendable schema to composeTotals', async () => {
+    const { service, reportSqlComposerService } = createService();
+    const schema = { nativeFields: [], blendedFields: [], availableSources: [] } as never;
+
+    await service.computeTotals(
+      buildReport(),
+      {} as never,
+      DataStorageType.GOOGLE_BIGQUERY,
+      undefined,
+      undefined,
+      undefined,
+      schema
+    );
+
+    expect(reportSqlComposerService.composeTotals.mock.calls[0][3]).toBe(schema);
+  });
+
   it('non-aggregated report (composeTotals → null) returns null and never resolves a reader', async () => {
     const composeTotals = jest.fn().mockResolvedValue(null);
     const { service, readerResolver } = createService({ composeTotals });
@@ -141,7 +158,12 @@ describe('ReportTotalsService', () => {
       memo
     );
 
-    expect(reportSqlComposerService.composeTotals).toHaveBeenCalledWith(report, accessor, memo);
+    expect(reportSqlComposerService.composeTotals).toHaveBeenCalledWith(
+      report,
+      accessor,
+      memo,
+      undefined
+    );
   });
 
   it('forwards composeTotals blendedDataHeaders to the reader so joined-numeric totals resolve a type', async () => {
@@ -290,7 +312,7 @@ describe('ReportTotalsService', () => {
       const result = await service.computeRowCount(plan, accessor, DataStorageType.GOOGLE_BIGQUERY);
 
       expect(result).toBe(12);
-      expect(composeRowCount).toHaveBeenCalledWith(plan, accessor, undefined);
+      expect(composeRowCount).toHaveBeenCalledWith(plan, accessor, undefined, undefined);
       expect(reader.prepareReportData).toHaveBeenCalledWith(
         plan,
         expect.objectContaining({
@@ -316,6 +338,23 @@ describe('ReportTotalsService', () => {
       );
 
       expect(composeRowCount.mock.calls[0][2]).toBe(memo);
+    });
+
+    it('passes the given blendable schema to the composer', async () => {
+      const { service, composeRowCount } = setup(1);
+      const schema = { nativeFields: [], blendedFields: [], availableSources: [] } as never;
+
+      await service.computeRowCount(
+        plan,
+        {} as never,
+        DataStorageType.GOOGLE_BIGQUERY,
+        undefined,
+        undefined,
+        undefined,
+        schema
+      );
+
+      expect(composeRowCount.mock.calls[0][3]).toBe(schema);
     });
 
     it.each([

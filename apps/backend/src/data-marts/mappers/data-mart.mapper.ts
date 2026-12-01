@@ -34,6 +34,10 @@ import { UpdateDataMartDefinitionCommand } from '../dto/domain/update-data-mart-
 import { ConnectorTargetConflictDto } from '../dto/domain/connector-target-conflict.dto';
 import { ConnectorTargetConflictResponseApiDto } from '../dto/presentation/connector-target-conflict-api.dto';
 import { GetBlendableSchemaCommand } from '../dto/domain/get-blendable-schema.command';
+import { GetJoinPathChildrenCommand } from '../dto/domain/get-join-path-children.command';
+import { ResolveJoinPathsCommand } from '../dto/domain/resolve-join-paths.command';
+import { SearchJoinPathsCommand } from '../dto/domain/search-join-paths.command';
+import { ResolveJoinPathsRequestApiDto } from '../dto/presentation/resolve-join-paths-request-api.dto';
 import { GetConnectorTargetConflictCommand } from '../dto/domain/get-connector-target-conflict.command';
 import { UpdateBlendedFieldsConfigCommand } from '../dto/domain/update-blended-fields-config.command';
 import { UpdateDataMartDescriptionCommand } from '../dto/domain/update-data-mart-description.command';
@@ -590,13 +594,67 @@ export class DataMartMapper {
   toGetBlendableSchemaCommand(
     dataMartId: string,
     context: AuthorizationContext,
-    includeDraftTargets = false
+    includeDraftTargets = false,
+    lazyJoinPaths = false
   ): GetBlendableSchemaCommand {
     return new GetBlendableSchemaCommand(
       dataMartId,
       context.projectId,
       context.userId,
       context.roles ?? [],
+      includeDraftTargets,
+      lazyJoinPaths
+    );
+  }
+
+  toGetJoinPathChildrenCommand(
+    dataMartId: string,
+    context: AuthorizationContext,
+    path: string,
+    includeDraftTargets = false
+  ): GetJoinPathChildrenCommand {
+    return new GetJoinPathChildrenCommand(
+      dataMartId,
+      context.projectId,
+      context.userId,
+      context.roles ?? [],
+      path,
+      includeDraftTargets
+    );
+  }
+
+  toResolveJoinPathsCommand(
+    dataMartId: string,
+    context: AuthorizationContext,
+    dto: ResolveJoinPathsRequestApiDto
+  ): ResolveJoinPathsCommand {
+    return new ResolveJoinPathsCommand(
+      dataMartId,
+      context.projectId,
+      context.userId,
+      context.roles ?? [],
+      dto.columnNames,
+      dto.aliasPaths,
+      dto.includeDraftTargets ?? false
+    );
+  }
+
+  toSearchJoinPathsCommand(
+    dataMartId: string,
+    context: AuthorizationContext,
+    query: string,
+    cursor?: string,
+    limit?: number,
+    includeDraftTargets = false
+  ): SearchJoinPathsCommand {
+    return new SearchJoinPathsCommand(
+      dataMartId,
+      context.projectId,
+      context.userId,
+      context.roles ?? [],
+      query,
+      cursor,
+      limit,
       includeDraftTargets
     );
   }

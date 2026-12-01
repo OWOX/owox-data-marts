@@ -234,9 +234,10 @@ describe('Connector controller — viewer guards (Credential access checked in t
 });
 
 describe('View-only safe POST routes', () => {
-  it('allows only the read-semantics Data Mart health endpoint', () => {
+  it('allows only the read-semantics Data Mart health and join path resolve endpoints', () => {
     expect(extractViewOnlySafeMethods(readController('data-mart.controller.ts'))).toEqual([
       'getBatchHealthStatus',
+      'resolveJoinPaths',
     ]);
   });
 

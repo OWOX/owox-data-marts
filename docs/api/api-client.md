@@ -472,7 +472,7 @@ of these controls.
 Column selection uses two separate fields:
 
 - `columns: '*'` selects all current Data Mart output columns.
-- `columns: '**'` selects all columns available to Reports, including joined fields.
+- `columns: '**'` selects all columns available to Reports, including joined fields. On a Data Mart with more than 5,000 join paths, it reads at most 10,000 joined columns from at most 10,000 join paths. Above that, the read fails with `TOO_MANY_WILDCARD_COLUMNS`. Name the columns with `column` instead.
 - `column: ['Event Date (local)', 'Revenue: net = USD']` selects exact column names.
 - `column: ['*', '**']` selects literal columns named `*` and `**`.
 

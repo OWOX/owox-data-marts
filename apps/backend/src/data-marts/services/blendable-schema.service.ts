@@ -1,17 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   AvailableSourceDto,
   BlendableSchemaDto,
   BlendedFieldDto,
   CalculatedFieldIssueDto,
-  MainGrainCollapse,
-  MainGrainMultiplication,
+  JoinPathLevelDto,
+  JoinPathSearchDto,
+  JoinPathSearchHitDto,
 } from '../dto/domain/blendable-schema.dto';
 import { DataMartRelationshipService } from './data-mart-relationship.service';
 import { DataMartService } from './data-mart.service';
 import { AccessDecisionService, Action, EntityType } from './access-decision';
-import { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
-import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
+import { DataMartSchema, DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import {
   brokenJoinedReferencesOf,
   brokenReferencesOf,
@@ -19,36 +19,45 @@ import {
   calculatedFieldLevelOf,
   calculatedFieldsOf,
   isCalculatedField,
-  type CalculatedFieldConfig,
 } from '../calculated-fields/calculated-field.utils';
 import {
-  classifyJoinedUniqueCountAvailability,
   collectHiddenForReportingPaths,
-  collectPrimaryKeyRowIdentity,
   declaredPrimaryKeyFields,
-  getReportFieldType,
   getMainUniqueCountKeyFields,
   withHiddenFieldsShown,
 } from '../data-storage-types/data-mart-schema.utils';
-import { BigQueryFieldMode } from '../data-storage-types/bigquery/enums/bigquery-field-mode.enum';
-import {
-  isArrayFieldType,
-  isDateOrTimeFieldType,
-  isNumericFieldType,
-} from '../data-storage-types/field-type-compatibility';
-import { BlendedFieldsConfig, BlendedSource } from '../dto/schemas/blended-fields-config.schema';
-import { JoinCondition } from '../dto/schemas/join-condition.schema';
-import { AggregateFunction } from '../dto/schemas/aggregate-function.schema';
-import { resolveFieldGovernance } from '../dto/schemas/field-aggregation-governance';
+import { BlendedFieldsConfig } from '../dto/schemas/blended-fields-config.schema';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
-import { MAX_JOIN_PATHS, throwTooManyJoinPathsError } from '../errors/too-many-join-paths.error';
-import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
-import { DataMartStatus } from '../enums/data-mart-status.enum';
+import {
+  JOIN_PATH_LIMIT,
+  MAX_JOIN_PATHS,
+  throwTooManyJoinPathsError,
+} from '../errors/too-many-join-paths.error';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
+import {
+  BlendableSchemaScope,
+  buildHop,
+  buildJoinGraph,
+  Hop,
+  HopState,
+  JoinGraph,
+  rootHopState,
+  traversableRelationships,
+} from './join-path-hop';
+import { MAX_WILDCARD_COLUMNS } from '../errors/too-many-wildcard-columns.error';
+import {
+  collectWildcardColumns,
+  countJoinPaths,
+  joinPathChildren,
+  JoinPathCursor,
+  resolveScope,
+  searchJoinPathPage,
+} from './join-path-walk';
+import { liveFormulaReferences } from '../calculated-fields/formula-live-reference';
 import { buildBlendedFieldUnifiedName } from './blended-field-name';
-import { computeEffectiveType } from '../data-storage-types/field-aggregation';
-import { StorageFieldType } from '../dto/domain/storage-field-type';
-import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
+
+export { flattenSchemaFields } from './join-path-hop';
+export type { BlendableSchemaScope } from './join-path-hop';
 
 export interface BlendableSchemaAccessor {
   userId: string;
@@ -74,164 +83,48 @@ const DEFAULT_CONFIG: BlendedFieldsConfig = {
   sources: [],
 };
 
-function getDefaultAggregateFunction(rawFieldType: string): AggregateFunction {
-  if (isNumericFieldType(rawFieldType)) return 'SUM';
-  if (isDateOrTimeFieldType(rawFieldType)) return 'MAX';
-  return 'STRING_AGG';
-}
+const SEARCH_HOP_BUDGET = 20_000;
+const SEARCH_DEFAULT_LIMIT = 100;
+const SEARCH_MAX_LIMIT = 200;
 
-interface RawSchemaField {
-  name: string;
-  type: string;
-  status?: string;
-  alias?: string;
-  description?: string;
-  mode?: BigQueryFieldMode;
-  fields?: RawSchemaField[];
-  calculated?: CalculatedFieldConfig;
-}
-
-interface FlatSchemaField {
-  name: string;
-  type: string;
-  alias?: string;
-  description?: string;
-  /** A formula, not a warehouse column — see `BlendedFieldDto.isCalculated` for who reads this. */
-  isCalculated?: boolean;
-}
-
-export function flattenSchemaFields(
-  fields: RawSchemaField[],
-  prefix = '',
-  includeDisconnectedFields = false
-): FlatSchemaField[] {
-  const result: FlatSchemaField[] = [];
-  for (const field of fields) {
-    // A calculated field carries a warehouse-derived status that means nothing for it; skipping it
-    // here would hide it from HTTP Data's ad-hoc column sets and the MCP facade.
+function decodeJoinPathCursor(cursor: string): JoinPathCursor {
+  try {
+    const { depth, after, deeper } = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     if (
-      !includeDisconnectedFields &&
-      !field.calculated &&
-      field.status === DataMartSchemaFieldStatus.DISCONNECTED
-    )
-      continue;
-    const fullName = prefix ? `${prefix}.${field.name}` : field.name;
-    const reportType = getReportFieldType(field);
-    if (field.fields && field.fields.length > 0 && !isArrayFieldType(reportType)) {
-      result.push(...flattenSchemaFields(field.fields, fullName, includeDisconnectedFields));
-    } else {
-      result.push({
-        name: fullName,
-        type: reportType,
-        alias: field.alias,
-        description: field.description,
-        isCalculated: field.calculated !== undefined,
-      });
+      typeof deeper === 'boolean' &&
+      Number.isInteger(depth) &&
+      depth >= 1 &&
+      Array.isArray(after) &&
+      after.length <= depth &&
+      after.every(index => Number.isInteger(index) && index >= 0)
+    ) {
+      return { depth, after, deeper };
     }
+  } catch {
+    // Falls through to the error below.
   }
-  return result;
+  throw new BusinessViolationException('Invalid join path search cursor', { cursor });
 }
 
-interface CollectContext {
-  sourceId: string;
-  parentPath: string;
-  sourcesByPath: Map<string, BlendedSource>;
-  relationshipsBySource: Map<string, DataMartRelationship[]>;
-  result: BlendedFieldDto[];
-  availableSources: AvailableSourceDto[];
-  /** Joined column names withheld from `result` because someone hid them — see `hiddenFieldNames`. */
-  hiddenFieldNames: string[];
-  branchDmIds: Set<string>;
-  depth: number;
-  storageType: DataStorageType;
-  includeDraftTargets: boolean;
-  /** The PARENT's declared primary key, for deciding whether this hop's key is unique on it. */
-  parentPrimaryKey: readonly string[];
-  /** The verdict accumulated from the main Data Mart down to the parent. */
-  parentGrain: GrainVerdict;
-}
-
-/**
- * Both sides of every hop from the main Data Mart down to a source. A non-DISTINCT joined `COUNT`
- * is read off the joined Data Mart collapsed to one row per key and LEFT JOINed to main rows, so it
- * counts main rows with a match: it equals the joined rows only when every hop is one-to-one.
- * `multiplication` is the parent side (one joined row on several main rows, the count comes out
- * higher), `collapse` the target side (several joined rows on one match, it comes out lower).
- */
-interface GrainVerdict {
-  multiplication: MainGrainMultiplication;
-  keyFields: readonly string[];
-  unprovenAt?: string;
-  multipliedAt?: string;
-  collapse: MainGrainCollapse;
-  collapsedAt?: string;
-}
-
-const CLEAN_GRAIN: GrainVerdict = { multiplication: 'none', keyFields: [], collapse: 'none' };
-
-/**
- * A chain is only as clean as its worst hop, per side, and the verdict closest to the main Data
- * Mart wins: 'unknown' must never soften a proven 'multiplies' above it — a mart with no primary key
- * anywhere would otherwise quietly downgrade every verdict beneath it, which is the one direction
- * this answer must not fail in.
- */
-function worseGrain(parent: GrainVerdict, hop: GrainVerdict): GrainVerdict {
-  const parentSide = (): Omit<GrainVerdict, 'collapse' | 'collapsedAt'> => {
-    const pick =
-      parent.multiplication === 'multiplies'
-        ? parent
-        : hop.multiplication === 'multiplies'
-          ? hop
-          : parent.multiplication === 'unknown'
-            ? parent
-            : hop;
-    const { multiplication, keyFields, unprovenAt, multipliedAt } = pick;
-    return { multiplication, keyFields, unprovenAt, multipliedAt };
-  };
-  const collapsing = parent.collapse === 'collapses' ? parent : hop;
+// The main Data Mart's formulas join the paths they read, so the scope must hold those fields.
+function withMainFormulaReferences(
+  scope: BlendableSchemaScope,
+  mainSchemaFields: readonly DataMartSchemaField[]
+): BlendableSchemaScope {
+  const references = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
+    try {
+      return liveFormulaReferences(field.calculated.formula).filter(ref => ref.path !== '');
+    } catch {
+      return [];
+    }
+  });
+  // The path too: a reference to a missing field of an existing join must still find its source.
   return {
-    ...parentSide(),
-    collapse: collapsing.collapse,
-    collapsedAt: collapsing.collapsedAt,
-  };
-}
-
-// Covered means EVERY declared primary-key component is in the key: a partial cover still leaves
-// several rows per key value, and so does a nested component, which no join key can name.
-const covers = (key: readonly string[], primaryKey: readonly string[]): boolean =>
-  primaryKey.length > 0 && primaryKey.every(component => key.includes(component));
-
-function hopGrain(
-  parentPrimaryKey: readonly string[],
-  targetPrimaryKey: readonly string[],
-  joinConditions: readonly JoinCondition[],
-  parentPath: string,
-  aliasPath: string
-): GrainVerdict {
-  const parentKey = joinConditions.map(c => c.sourceFieldName);
-  const targetKey = joinConditions.map(c => c.targetFieldName);
-  // No primary key on the target is not "unknown" here: the message that comes of it says rows
-  // CAN share a key, which is true either way, and has no key to name.
-  const collapse: Pick<GrainVerdict, 'collapse' | 'collapsedAt'> = covers(
-    targetKey,
-    targetPrimaryKey
-  )
-    ? { collapse: 'none' }
-    : { collapse: 'collapses', collapsedAt: aliasPath };
-
-  if (parentPrimaryKey.length === 0) {
-    return { multiplication: 'unknown', keyFields: [], unprovenAt: parentPath, ...collapse };
-  }
-  if (covers(parentKey, parentPrimaryKey)) {
-    return { multiplication: 'none', keyFields: [], ...collapse };
-  }
-  // `aliasPath` travels with the key because `worseGrain` hands this whole verdict DOWN the chain
-  // unchanged: without it a descendant carries an ancestor's key and nothing says whose it is.
-  return {
-    multiplication: 'multiplies',
-    keyFields: parentKey,
-    multipliedAt: aliasPath,
-    ...collapse,
+    columnNames: [
+      ...scope.columnNames,
+      ...references.map(ref => buildBlendedFieldUnifiedName(ref.path, ref.field)),
+    ],
+    aliasPaths: [...scope.aliasPaths, ...references.map(ref => ref.path)],
   };
 }
 
@@ -240,7 +133,8 @@ export class BlendableSchemaService {
   constructor(
     private readonly relationshipService: DataMartRelationshipService,
     private readonly dataMartService: DataMartService,
-    private readonly accessDecisionService: AccessDecisionService
+    private readonly accessDecisionService: AccessDecisionService,
+    @Optional() @Inject(JOIN_PATH_LIMIT) private readonly joinPathLimit: number = MAX_JOIN_PATHS
   ) {}
 
   async computeBlendableSchema(
@@ -262,16 +156,26 @@ export class BlendableSchemaService {
        * nothing (`withHiddenFieldsShown`), and joined Data Marts are not affected.
        */
       showHiddenFields?: readonly string[];
+      /** Above the join path limit, the schema holds only these paths and their ancestors. */
+      scope?: BlendableSchemaScope;
+      /** Apply `scope` at or below the join path limit too. */
+      scopeInFullMode?: boolean;
+      /** Above the join path limit, with no scope: the main Data Mart's first level, not an error. */
+      lazyRootLevel?: boolean;
+      /** Above the join path limit, the scope also gets every column `columns=**` reads, up to the cap. */
+      wildcardColumns?: boolean;
     } = {}
   ): Promise<BlendableSchemaDto> {
-    const dataMart = await this.dataMartService.getByIdAndProjectId(dataMartId, projectId);
+    const { dataMart, graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true,
+      options.unsavedMainSchemaFields
+    );
     const rawSchemaFields = withHiddenFieldsShown(
       dataMart.schema?.fields ?? [],
       options.showHiddenFields ?? []
     ) as DataMartSchema['fields'];
-    const mainPrimaryKey = declaredPrimaryKeyFields(
-      options.unsavedMainSchemaFields ?? rawSchemaFields
-    );
     // A calculated field is handed out with its EFFECTIVE level, not the persisted one: the stored
     // level is a cache the actualization does not maintain, so a field saved as row-level can
     // aggregate by now through its own text or a dependency (`calculatedFieldLevelOf`). The
@@ -289,68 +193,45 @@ export class BlendableSchemaService {
           : f
       ) as DataMartSchema['fields'];
 
-    const config: BlendedFieldsConfig = dataMart.blendedFieldsConfig ?? DEFAULT_CONFIG;
-    const sourcesByPath = new Map(config.sources.map(s => [s.path, s]));
-
-    const allStorageRelationships = await this.relationshipService.findByStorageId(
-      dataMart.storage.id,
-      projectId
-    );
-    const relationshipsBySource = new Map<string, DataMartRelationship[]>();
-    for (const rel of allStorageRelationships) {
-      const list = relationshipsBySource.get(rel.sourceDataMart.id);
-      if (list) list.push(rel);
-      else relationshipsBySource.set(rel.sourceDataMart.id, [rel]);
+    let scope: BlendableSchemaScope | undefined;
+    const rootLevelOnly = !options.scope && options.lazyRootLevel === true;
+    // Saved formulas for `calculatedFieldIssues`, unsaved ones for the checks of a schema save.
+    const mainFormulaFields = [...rawSchemaFields, ...(options.unsavedMainSchemaFields ?? [])];
+    const lazy = countJoinPaths(graph, root, this.joinPathLimit) > this.joinPathLimit;
+    if (lazy) {
+      if (!options.scope && !rootLevelOnly) throwTooManyJoinPathsError();
+      scope = options.scope ?? { columnNames: [], aliasPaths: [] };
+      if (options.wildcardColumns) {
+        const isAccessible = await this.directAccessOf(graph, projectId, accessor);
+        scope = {
+          ...scope,
+          columnNames: [
+            ...scope.columnNames,
+            ...collectWildcardColumns(graph, root, isAccessible, MAX_WILDCARD_COLUMNS),
+          ],
+        };
+      }
+      scope = withMainFormulaReferences(scope, mainFormulaFields);
+    } else if (options.scope && options.scopeInFullMode) {
+      scope = withMainFormulaReferences(options.scope, mainFormulaFields);
     }
 
-    const blendedFields: BlendedFieldDto[] = [];
-    const availableSources: AvailableSourceDto[] = [];
-    const hiddenBlendedFieldNames: string[] = [];
-    const branchDmIds = new Set<string>([dataMartId]);
-
-    this.collectBlendedFields({
-      sourceId: dataMartId,
-      parentPath: '',
-      sourcesByPath,
-      relationshipsBySource,
+    const {
       result: blendedFields,
       availableSources,
       hiddenFieldNames: hiddenBlendedFieldNames,
-      branchDmIds,
-      depth: 1,
-      storageType: dataMart.storage.type,
-      includeDraftTargets: options.includeDraftTargets === true,
-      parentPrimaryKey: mainPrimaryKey,
-      parentGrain: CLEAN_GRAIN,
-    });
+    } = this.walk(graph, root, scope);
 
     await this.applyReportingAccess(availableSources, projectId, accessor);
 
     let issueSources = availableSources;
     let issueFields = blendedFields;
     if (options.includeDraftTargets === true) {
-      const publishedSources: AvailableSourceDto[] = [];
-      const publishedFields: BlendedFieldDto[] = [];
-      this.collectBlendedFields({
-        sourceId: dataMartId,
-        parentPath: '',
-        sourcesByPath,
-        relationshipsBySource,
-        result: publishedFields,
-        availableSources: publishedSources,
-        // Discarded: this pass exists only to tell draft targets from published ones, and the
-        // names it would collect are the same ones the pass above already has.
-        hiddenFieldNames: [],
-        branchDmIds,
-        depth: 1,
-        storageType: dataMart.storage.type,
-        includeDraftTargets: false,
-        parentPrimaryKey: mainPrimaryKey,
-        parentGrain: CLEAN_GRAIN,
-      });
-      const publishedPaths = new Set(publishedSources.map(source => source.aliasPath));
+      // Only tells draft targets from published ones: its hidden names are the same as above.
+      const published = this.walk({ ...graph, includeDraftTargets: false }, root, scope);
+      const publishedPaths = new Set(published.availableSources.map(source => source.aliasPath));
       issueSources = availableSources.filter(source => publishedPaths.has(source.aliasPath));
-      issueFields = publishedFields;
+      issueFields = published.result;
     }
 
     // Draft fields may be returned for relationship editing, but formulas remain report-safe: the
@@ -360,11 +241,17 @@ export class BlendableSchemaService {
       blendedFields: issueFields,
     });
 
-    return {
+    // The formula-scoped walk above only feeds the issues; the client gets the first level.
+    const rootLevel =
+      lazy && rootLevelOnly
+        ? await this.levelOf(graph, joinPathChildren(graph, root, '')!, projectId, accessor)
+        : undefined;
+
+    const schema: BlendableSchemaDto = {
       nativeFields,
       nativeDescription: dataMart.description ?? undefined,
-      blendedFields,
-      availableSources,
+      blendedFields: rootLevel?.blendedFields ?? blendedFields,
+      availableSources: rootLevel?.availableSources ?? availableSources,
       // From the RAW schema, not `nativeFields`: a key column hidden for reporting is stripped from
       // that list but is still counted, so deriving it there reports "no key" for a key that works.
       mainUniqueCountKeyFields: getMainUniqueCountKeyFields(rawSchemaFields).map(f => f.name),
@@ -397,9 +284,167 @@ export class BlendableSchemaService {
       // dotted path (`metrics.cost`), a joined one is prefixed (`orders__internal_id`).
       hiddenFieldNames: [
         ...collectHiddenForReportingPaths(rawSchemaFields),
-        ...hiddenBlendedFieldNames,
+        ...(rootLevel?.hiddenFieldNames ?? hiddenBlendedFieldNames),
       ],
     };
+    if (lazy) schema.joinPathMode = 'lazy';
+    else if (options.lazyRootLevel) schema.joinPathMode = 'full';
+    return schema;
+  }
+
+  /** The joined sources one level below `path`; `''` is the main Data Mart. Works in both modes. */
+  async getJoinPathChildren(
+    dataMartId: string,
+    projectId: string,
+    accessor: BlendableSchemaAccessor,
+    options: {
+      path: string;
+      includeDraftTargets?: boolean;
+      /** A path through a join the caller may not report on answers like an unknown path. */
+      omitInaccessible?: boolean;
+    }
+  ): Promise<JoinPathLevelDto> {
+    const { graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true
+    );
+    const level = joinPathChildren(graph, root, options.path);
+    if (!level) throw new NotFoundException('Join path not found');
+    if (options.omitInaccessible) {
+      const chain = level.chain.map(hop => hop.source);
+      await this.applyReportingAccess(chain, projectId, accessor);
+      if (chain.some(source => !source.isAccessibleForReporting)) {
+        throw new NotFoundException('Join path not found');
+      }
+    }
+
+    return this.levelOf(graph, level, projectId, accessor);
+  }
+
+  private async levelOf(
+    graph: JoinGraph,
+    level: { chain: Hop[]; children: Hop[] },
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<JoinPathLevelDto> {
+    const dto = new JoinPathLevelDto();
+    dto.availableSources = await this.lazySources(
+      graph,
+      level.children.map(hop => [...level.chain, hop]),
+      projectId,
+      accessor
+    );
+    dto.blendedFields = level.children.flatMap(hop => hop.fields);
+    dto.hiddenFieldNames = level.children.flatMap(hop => hop.hiddenNames);
+    return dto;
+  }
+
+  /** Joined sources and fields that contain `query`, shallow paths first. Works in both modes. */
+  async searchJoinPaths(
+    dataMartId: string,
+    projectId: string,
+    accessor: BlendableSchemaAccessor,
+    options: { query: string; cursor?: string; limit?: number; includeDraftTargets?: boolean }
+  ): Promise<JoinPathSearchDto> {
+    const query = options.query.trim();
+    if (query.length < 2) {
+      throw new BusinessViolationException('A join path search needs at least 2 characters', {
+        query: options.query,
+      });
+    }
+    const cursor =
+      options.cursor === undefined
+        ? { depth: 1, after: [], deeper: false }
+        : decodeJoinPathCursor(options.cursor);
+    const requested = Number.isFinite(options.limit) ? options.limit! : SEARCH_DEFAULT_LIMIT;
+    const limit = Math.min(Math.max(requested, 1), SEARCH_MAX_LIMIT);
+
+    const { graph, root } = await this.loadJoinGraph(
+      dataMartId,
+      projectId,
+      options.includeDraftTargets === true
+    );
+    const page = searchJoinPathPage(graph, root, query, cursor, limit, SEARCH_HOP_BUDGET);
+    const sources = await this.lazySources(
+      graph,
+      page.matches.map(match => match.chain),
+      projectId,
+      accessor
+    );
+
+    const dto = new JoinPathSearchDto();
+    dto.hits = page.matches.map((match, i) => {
+      const hit = new JoinPathSearchHitDto();
+      hit.source = sources[i];
+      hit.fields = match.fields;
+      return hit;
+    });
+    dto.nextCursor = page.next && Buffer.from(JSON.stringify(page.next)).toString('base64url');
+    return dto;
+  }
+
+  private async loadJoinGraph(
+    dataMartId: string,
+    projectId: string,
+    includeDraftTargets: boolean,
+    unsavedMainSchemaFields?: DataMartSchema['fields']
+  ) {
+    const dataMart = await this.dataMartService.getByIdAndProjectId(dataMartId, projectId);
+    const relationships = await this.relationshipService.findByStorageId(
+      dataMart.storage.id,
+      projectId
+    );
+    const graph = buildJoinGraph(
+      relationships,
+      dataMart.blendedFieldsConfig ?? DEFAULT_CONFIG,
+      dataMart.storage.type,
+      includeDraftTargets
+    );
+    const mainPrimaryKey = declaredPrimaryKeyFields(
+      unsavedMainSchemaFields ?? dataMart.schema?.fields ?? []
+    );
+    return { dataMart, graph, root: rootHopState(dataMartId, mainPrimaryKey) };
+  }
+
+  /** The last source of each chain; its ancestors give `applyReportingAccess` the parent rule. */
+  private async lazySources(
+    graph: JoinGraph,
+    chains: readonly (readonly Hop[])[],
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<AvailableSourceDto[]> {
+    await this.applyReportingAccess(
+      chains.flatMap(chain => chain.map(hop => hop.source)),
+      projectId,
+      accessor
+    );
+    return chains.map(chain => {
+      const { source, next } = chain[chain.length - 1];
+      source.hasChildren = traversableRelationships(graph, next).length > 0;
+      return source;
+    });
+  }
+
+  /** One access decision for every target of the graph; the walk applies the parent rule. */
+  private async directAccessOf(
+    graph: JoinGraph,
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<(dataMartId: string) => boolean> {
+    const ids = new Set<string>();
+    for (const relationships of graph.relationshipsBySource.values()) {
+      for (const rel of relationships) if (rel.targetDataMart) ids.add(rel.targetDataMart.id);
+    }
+    const access = await this.accessDecisionService.canAccessMany(
+      accessor.userId,
+      accessor.roles,
+      EntityType.DATA_MART,
+      [...ids],
+      Action.USE,
+      projectId
+    );
+    return dataMartId => access.get(dataMartId) ?? false;
   }
 
   private async applyReportingAccess(
@@ -434,175 +479,42 @@ export class BlendableSchemaService {
     }
   }
 
-  private collectBlendedFields(ctx: CollectContext): void {
-    const relationships = ctx.relationshipsBySource.get(ctx.sourceId) ?? [];
+  private walk(graph: JoinGraph, root: HopState, scope: BlendableSchemaScope | undefined) {
+    const out = {
+      result: [] as BlendedFieldDto[],
+      availableSources: [] as AvailableSourceDto[],
+      hiddenFieldNames: [] as string[],
+    };
+    if (!scope) {
+      this.collectBlendedFields(graph, root, out);
+      return out;
+    }
+    const names = new Set(scope.columnNames);
+    for (const { hop } of resolveScope(graph, root, scope)) {
+      out.availableSources.push(hop.source);
+      out.result.push(...hop.fields.filter(field => names.has(field.name)));
+      out.hiddenFieldNames.push(...hop.hiddenNames.filter(name => names.has(name)));
+    }
+    return out;
+  }
 
-    for (const rel of relationships) {
-      // Skip relationships that don't have join conditions configured yet. They — and any
-      // relationships they transitively expose — must not surface in the reporting column
-      // picker, since without a JOIN there is no valid SQL to produce their rows.
-      if (!rel.joinConditions || rel.joinConditions.length === 0) continue;
-
-      // TypeORM eager join silently drops soft-deleted DMs, leaving targetDataMart undefined.
-      // Surface this as a clear, actionable error so report-run failures point to the broken
-      // relationship rather than collapsing into a generic "cannot read 'schema' of undefined".
-      if (!rel.targetDataMart) {
-        throw new BusinessViolationException(
-          `Relationship "${rel.targetAlias ?? rel.id}" (id=${rel.id}) targets a data mart that has been deleted. ` +
-            `Remove this relationship or restore the target data mart before running reports that depend on it.`,
-          { relationshipId: rel.id, targetAlias: rel.targetAlias }
-        );
-      }
-
-      // Reports cannot join against an unfinalized schema. The relationship editor opts in so an
-      // analyst can configure a draft from its saved output schema before publishing it.
-      if (!ctx.includeDraftTargets && rel.targetDataMart.status !== DataMartStatus.PUBLISHED)
-        continue;
-
-      if (ctx.branchDmIds.has(rel.targetDataMart.id)) continue;
-
-      const currentPath = ctx.parentPath ? `${ctx.parentPath}.${rel.targetAlias}` : rel.targetAlias;
-
-      const sourceConfig = ctx.sourcesByPath.get(currentPath);
-      const isExcluded = sourceConfig?.isExcluded === true;
-
-      const rawTargetFields = rel.targetDataMart.schema?.fields ?? [];
-      const targetSchemaFields = rawTargetFields.filter(f => !f.isHiddenForReporting);
-      // The draft-target opt-in identifies the relationship editor's configuration payload, which
-      // also keeps disconnected fields available for overrides without exposing them to reports.
-      const flatTargetFields = flattenSchemaFields(targetSchemaFields, '', ctx.includeDraftTargets);
-      // The unified names the line above just withheld. Built by the same flattening and the same
-      // name builder as the fields below, so what a report stored before the field was hidden
-      // matches here byte for byte — otherwise this surface keeps calling a hidden joined column
-      // disconnected, which is the one thing this list exists to prevent.
-      for (const field of flattenSchemaFields(
-        rawTargetFields.filter(f => f.isHiddenForReporting),
-        '',
-        ctx.includeDraftTargets
-      )) {
-        ctx.hiddenFieldNames.push(buildBlendedFieldUnifiedName(currentPath, field.name));
-      }
-
-      // Each `targetAlias` segment in `currentPath` is validated against
-      // `^[a-z0-9_]+$` in the Join Settings form, so the SQL-safe prefix
-      // derived inside `buildBlendedFieldUnifiedName` is safe. `displayPrefix`
-      // is free-form and must never flow into SQL identifiers.
-      const displayPrefix = sourceConfig?.alias ?? rel.targetDataMart.title;
-
-      const availableSource = new AvailableSourceDto();
-      availableSource.aliasPath = currentPath;
-      availableSource.title = rel.targetDataMart.title;
-      availableSource.description = rel.targetDataMart.description ?? undefined;
-      // Effective join description: the per-node override wins, the relationship-level
-      // description is the inherited default — same resolution rule as `alias` above.
-      availableSource.joinDescription = sourceConfig?.description ?? rel.description ?? undefined;
-      availableSource.defaultAlias = displayPrefix;
-      availableSource.depth = ctx.depth;
-      availableSource.fieldCount = flatTargetFields.length;
-      availableSource.isIncluded = !isExcluded;
-      availableSource.relationshipId = rel.id;
-      availableSource.dataMartId = rel.targetDataMart.id;
-      // RAW schema, not targetSchemaFields: a hidden PK component still counts as a usable key.
-      availableSource.uniqueCountAvailability = classifyJoinedUniqueCountAvailability(
-        rel.targetDataMart.schema?.fields ?? []
-      );
-      // The same predicate the classifier and the sleeve read, so what the picker NAMES as the
-      // counted key can never disagree with what the query counts by.
-      availableSource.uniqueCountKeyFields = collectPrimaryKeyRowIdentity(
-        rel.targetDataMart.schema?.fields ?? []
-      );
-      const targetPrimaryKey = declaredPrimaryKeyFields(rel.targetDataMart.schema?.fields ?? []);
-      const grain = worseGrain(
-        ctx.parentGrain,
-        hopGrain(
-          ctx.parentPrimaryKey,
-          targetPrimaryKey,
-          rel.joinConditions,
-          ctx.parentPath,
-          currentPath
-        )
-      );
-      availableSource.mainGrainMultiplication = grain.multiplication;
-      availableSource.mainGrainKeyFields = [...grain.keyFields];
-      if (grain.unprovenAt !== undefined) availableSource.mainGrainUnprovenAt = grain.unprovenAt;
-      if (grain.multipliedAt !== undefined) {
-        availableSource.mainGrainMultipliedAt = grain.multipliedAt;
-      }
-      availableSource.mainGrainCollapse = grain.collapse;
-      if (grain.collapsedAt !== undefined) availableSource.mainGrainCollapsedAt = grain.collapsedAt;
-      ctx.availableSources.push(availableSource);
-      if (ctx.availableSources.length > MAX_JOIN_PATHS) throwTooManyJoinPathsError();
-
-      for (const field of flatTargetFields) {
-        const fieldOverride = sourceConfig?.fields?.[field.name];
-        const isArray = isArrayFieldType(field.type);
-
-        const dto = new BlendedFieldDto();
-        dto.name = buildBlendedFieldUnifiedName(currentPath, field.name);
-        dto.aliasPath = currentPath;
-        dto.outputPrefix = displayPrefix;
-        dto.sourceRelationshipId = rel.id;
-        dto.sourceDataMartId = rel.targetDataMart.id;
-        dto.sourceDataMartTitle = rel.targetDataMart.title;
-        dto.targetAlias = rel.targetAlias;
-        dto.originalFieldName = field.name;
-        // Arrays use the dialect's JSON rollup, regardless of stale scalar overrides.
-        const dedupFunction = isArray
-          ? 'STRING_AGG'
-          : (fieldOverride?.aggregateFunction ?? getDefaultAggregateFunction(field.type));
-        // A joined field's value in the blended result is its DEDUP (pre-join) output, so its
-        // effective type — and thus which report-level aggregations are legal/offered — follows
-        // the dedup function, not the raw source type. E.g. COUNT_DISTINCT on a STRING
-        // hitId yields a per-key INTEGER count → SUM/AVG/MIN/MAX become available (SUM default).
-        // For the default dedups the effective type is type-PRESERVING for numeric (→SUM) and
-        // date (→MAX), so it equals the raw type; but `other` (→STRING_AGG) intentionally
-        // recategorizes to string, since the STRING_AGG output genuinely IS a string.
-        const effectiveType = computeEffectiveType(
-          field.type as StorageFieldType,
-          dedupFunction,
-          ctx.storageType
-        );
-        // Carry the RAW type BEFORE overwriting `type` with the effective type, so the web can
-        // recompute effective types for type-preserving dedups off the true base.
-        dto.sourceFieldType = field.type;
-        dto.type = effectiveType;
-        dto.alias = fieldOverride?.alias ?? field.alias ?? '';
-        dto.description = field.description ?? '';
-        dto.isHidden = fieldOverride?.isHidden ?? false;
-        // Hidden in Join Settings rather than in the joined Data Mart's own schema. Different
-        // switch, same fact for a report that selected the column: it is still there, and the
-        // person who hid it can show it again.
-        if (dto.isHidden) ctx.hiddenFieldNames.push(dto.name);
-        dto.isCalculated = field.isCalculated === true;
-        dto.aggregateFunction = dedupFunction;
-        // Arrays cannot be aggregated after the join. For other values, no override → the
-        // effective-type governance default; explicit `[]` = none allowed. An explicit override
-        // may only NARROW the effective type's SUPPORTED set: it used to be carried verbatim, so a
-        // stored config could offer a function the type cannot run. The validator's type floor
-        // catches the obvious ones (SUM/AVG on a non-number, COUNT_DISTINCT/STRING_AGG on a
-        // non-scalar) but NOT percentiles — `P50` on a text field passed save-time validation and
-        // only failed at the warehouse. Clamping here fixes it for every consumer at once: this
-        // menu feeds the validator, the MCP field list and the web column picker.
-        dto.postJoinAggregations = isArray
-          ? []
-          : resolveFieldGovernance(effectiveType, {
-              allowedAggregations: fieldOverride?.postJoinAggregations,
-            }).allowedAggregations;
-        dto.transitiveDepth = ctx.depth;
-
-        ctx.result.push(dto);
-      }
-
-      this.collectBlendedFields({
-        ...ctx,
-        sourceId: rel.targetDataMart.id,
-        parentPath: currentPath,
-        parentPrimaryKey: targetPrimaryKey,
-        parentGrain: grain,
-        hiddenFieldNames: ctx.hiddenFieldNames,
-        branchDmIds: new Set([...ctx.branchDmIds, rel.targetDataMart.id]),
-        depth: ctx.depth + 1,
-      });
+  private collectBlendedFields(
+    graph: JoinGraph,
+    state: HopState,
+    out: {
+      result: BlendedFieldDto[];
+      availableSources: AvailableSourceDto[];
+      /** Joined column names withheld from `result` because someone hid them — see `hiddenFieldNames`. */
+      hiddenFieldNames: string[];
+    }
+  ): void {
+    for (const rel of traversableRelationships(graph, state)) {
+      const hop = buildHop(graph, state, rel);
+      out.availableSources.push(hop.source);
+      if (out.availableSources.length > this.joinPathLimit) throwTooManyJoinPathsError();
+      out.hiddenFieldNames.push(...hop.hiddenNames);
+      out.result.push(...hop.fields);
+      this.collectBlendedFields(graph, hop.next, out);
     }
   }
 }

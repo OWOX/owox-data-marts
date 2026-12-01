@@ -399,7 +399,7 @@ export class CalculatedFieldValidatorService {
       joinTree.dataMartId,
       joinTree.projectId,
       joinTree.accessor,
-      { unsavedMainSchemaFields: schemaFields }
+      { unsavedMainSchemaFields: schemaFields, scope: { columnNames: [], aliasPaths: [] } }
     );
 
     return { schema: blendable, index: buildJoinedReferenceIndex(blendable) };

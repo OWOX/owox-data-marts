@@ -1,4 +1,11 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { GetRelationshipGraphCommand } from '../dto/domain/get-relationship-graph.command';
 import {
   RelationshipGraphDto,
@@ -6,7 +13,11 @@ import {
 } from '../dto/domain/relationship-graph.dto';
 import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
-import { MAX_JOIN_PATHS, throwTooManyJoinPathsError } from '../errors/too-many-join-paths.error';
+import {
+  JOIN_PATH_LIMIT,
+  MAX_JOIN_PATHS,
+  throwTooManyJoinPathsError,
+} from '../errors/too-many-join-paths.error';
 import { RelationshipMapper } from '../mappers/relationship.mapper';
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { DataMartRelationshipService } from '../services/data-mart-relationship.service';
@@ -41,7 +52,8 @@ export class GetDataMartRelationshipGraphService {
     private readonly dataMartService: DataMartService,
     private readonly mapper: RelationshipMapper,
     private readonly userProjectionsFetcherService: UserProjectionsFetcherService,
-    private readonly accessDecisionService: AccessDecisionService
+    private readonly accessDecisionService: AccessDecisionService,
+    @Optional() @Inject(JOIN_PATH_LIMIT) private readonly joinPathLimit: number = MAX_JOIN_PATHS
   ) {}
 
   async run(command: GetRelationshipGraphCommand): Promise<RelationshipGraphDto> {
@@ -79,24 +91,56 @@ export class GetDataMartRelationshipGraphService {
       else bySource.set(rel.sourceDataMart.id, [rel]);
     }
 
+    const rootFrame: WalkFrame = {
+      dmId: rootDataMart.id,
+      aliasPath: '',
+      depth: 1,
+      ancestors: new Set([rootDataMart.id]),
+      parentBlocked: rootDataMart.status === DataMartStatus.DRAFT,
+    };
     const collected: CollectedNode[] = [];
-    const rootIsDraft = rootDataMart.status === DataMartStatus.DRAFT;
-    this.walk(
-      { bySource, out: collected },
-      {
-        dmId: rootDataMart.id,
-        aliasPath: '',
-        depth: 1,
-        ancestors: new Set([rootDataMart.id]),
-        parentBlocked: rootIsDraft,
-      }
-    );
+    const isFull = this.walk({ bySource, out: collected }, rootFrame);
+    if (!isFull && !command.lazy) throwTooManyJoinPathsError();
 
-    const involvedDataMartIds = new Set<string>([rootDataMart.id]);
-    for (const node of collected) {
+    const graph: RelationshipGraphDto = { rootDataMartId: rootDataMart.id, nodes: [] };
+    if (command.lazy) graph.joinPathMode = isFull ? 'full' : 'lazy';
+    if (isFull && !command.path) {
+      graph.nodes = await this.present(command, rootDataMart.id, [], collected);
+      return graph;
+    }
+
+    // A path gives one level in both modes, so a wrong path is 404 whatever the graph size.
+    const { chain, frame } = this.resolvePath(bySource, rootFrame, command.path);
+    const level = (bySource.get(frame.dmId) ?? []).map(rel => this.toNode(frame, rel));
+    graph.nodes = await this.present(command, rootDataMart.id, chain, level, bySource);
+    return graph;
+  }
+
+  /**
+   * `chain` holds the nodes above `nodes`, so a hidden chain node makes the path unknown.
+   * With `bySource`, `nodes` is one level and each node gets `hasChildren`.
+   */
+  private async present(
+    command: GetRelationshipGraphCommand,
+    rootDataMartId: string,
+    chain: CollectedNode[],
+    nodes: CollectedNode[],
+    bySource?: ReadonlyMap<string, DataMartRelationship[]>
+  ): Promise<RelationshipGraphNodeDto[]> {
+    const all = [...chain, ...nodes];
+    const childrenOf = (node: CollectedNode) =>
+      node.isCycleStub ? [] : (bySource?.get(node.relationship.targetDataMart.id) ?? []);
+    const involvedDataMartIds = new Set<string>([rootDataMartId]);
+    for (const node of all) {
       involvedDataMartIds.add(node.relationship.sourceDataMart.id);
       if (!node.isCycleStub) {
         involvedDataMartIds.add(node.relationship.targetDataMart.id);
+      }
+    }
+    // A child is hidden when its target is: its source is the visible node's target.
+    if (command.omitInaccessible) {
+      for (const child of nodes.flatMap(childrenOf)) {
+        involvedDataMartIds.add(child.targetDataMart.id);
       }
     }
 
@@ -110,12 +154,12 @@ export class GetDataMartRelationshipGraphService {
         command.projectId
       ),
       this.userProjectionsFetcherService.fetchRelevantUserProjections(
-        collected.map(n => n.relationship)
+        nodes.map(n => n.relationship)
       ),
     ]);
 
     const hiddenPaths = command.omitInaccessible
-      ? collected
+      ? all
           .filter(
             node =>
               !accessByDataMartId.get(node.relationship.sourceDataMart.id) ||
@@ -123,56 +167,81 @@ export class GetDataMartRelationshipGraphService {
           )
           .map(node => node.aliasPath)
       : [];
-    const visible = collected.filter(
+    // Answers like an unknown path, so a hidden alias is not revealed.
+    if (chain.some(node => hiddenPaths.includes(node.aliasPath))) {
+      throw new NotFoundException('Join path not found');
+    }
+    const visible = nodes.filter(
       node =>
         !hiddenPaths.some(path => node.aliasPath === path || node.aliasPath.startsWith(`${path}.`))
     );
-    const nodes: RelationshipGraphNodeDto[] = this.mapper
+    return this.mapper
       .toDomainDtoList(
         visible.map(n => n.relationship),
         userProjectionsList,
         accessByDataMartId
       )
-      .map((relationship, i) => ({
-        relationship,
-        aliasPath: visible[i].aliasPath,
-        depth: visible[i].depth,
-        isCycleStub: visible[i].isCycleStub,
-        isBlocked: visible[i].isBlocked,
-      }));
-
-    return { rootDataMartId: rootDataMart.id, nodes };
+      .map((relationship, i) => {
+        const node: RelationshipGraphNodeDto = { ...visible[i], relationship };
+        if (bySource) {
+          node.hasChildren = childrenOf(visible[i]).some(
+            child => !command.omitInaccessible || accessByDataMartId.get(child.targetDataMart.id)
+          );
+        }
+        return node;
+      });
   }
 
-  private walk(ctx: WalkContext, frame: WalkFrame): void {
-    const rels = ctx.bySource.get(frame.dmId) ?? [];
-    for (const rel of rels) {
-      const aliasPath = frame.aliasPath ? `${frame.aliasPath}.${rel.targetAlias}` : rel.targetAlias;
-      const targetId = rel.targetDataMart.id;
-      const isJoinNotConfigured = !rel.joinConditions || rel.joinConditions.length === 0;
-      const isDraft = rel.targetDataMart.status === DataMartStatus.DRAFT;
-      const isCycleStub = frame.ancestors.has(targetId);
-
-      ctx.out.push({
-        relationship: rel,
-        aliasPath,
-        depth: frame.depth,
-        isCycleStub,
-        isBlocked: frame.parentBlocked,
-      });
-      if (ctx.out.length > MAX_JOIN_PATHS) throwTooManyJoinPathsError();
-
-      if (isCycleStub) continue;
-
-      const childAncestors = new Set(frame.ancestors);
-      childAncestors.add(targetId);
-      this.walk(ctx, {
-        dmId: targetId,
-        aliasPath,
-        depth: frame.depth + 1,
-        ancestors: childAncestors,
-        parentBlocked: frame.parentBlocked || isDraft || isJoinNotConfigured,
-      });
+  /** Returns false as soon as it has collected more nodes than the join path limit. */
+  private walk(ctx: WalkContext, frame: WalkFrame): boolean {
+    for (const rel of ctx.bySource.get(frame.dmId) ?? []) {
+      const node = this.toNode(frame, rel);
+      ctx.out.push(node);
+      if (ctx.out.length > this.joinPathLimit) return false;
+      if (!node.isCycleStub && !this.walk(ctx, this.childFrame(frame, node))) return false;
     }
+    return true;
+  }
+
+  private resolvePath(
+    bySource: ReadonlyMap<string, DataMartRelationship[]>,
+    rootFrame: WalkFrame,
+    path: string
+  ): { chain: CollectedNode[]; frame: WalkFrame } {
+    const chain: CollectedNode[] = [];
+    let frame = rootFrame;
+    for (const segment of path ? path.split('.') : []) {
+      const rel = bySource.get(frame.dmId)?.find(r => r.targetAlias === segment);
+      const node = rel && this.toNode(frame, rel);
+      if (!node || node.isCycleStub) throw new NotFoundException('Join path not found');
+      chain.push(node);
+      frame = this.childFrame(frame, node);
+    }
+    return { chain, frame };
+  }
+
+  private toNode(frame: WalkFrame, rel: DataMartRelationship): CollectedNode {
+    return {
+      relationship: rel,
+      aliasPath: frame.aliasPath ? `${frame.aliasPath}.${rel.targetAlias}` : rel.targetAlias,
+      depth: frame.depth,
+      isCycleStub: frame.ancestors.has(rel.targetDataMart.id),
+      isBlocked: frame.parentBlocked,
+    };
+  }
+
+  private childFrame(frame: WalkFrame, node: CollectedNode): WalkFrame {
+    const { joinConditions, targetDataMart } = node.relationship;
+    const isJoinNotConfigured = !joinConditions || joinConditions.length === 0;
+    return {
+      dmId: targetDataMart.id,
+      aliasPath: node.aliasPath,
+      depth: frame.depth + 1,
+      ancestors: new Set([...frame.ancestors, targetDataMart.id]),
+      parentBlocked:
+        frame.parentBlocked ||
+        targetDataMart.status === DataMartStatus.DRAFT ||
+        isJoinNotConfigured,
+    };
   }
 }

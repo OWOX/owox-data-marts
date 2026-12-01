@@ -4,6 +4,7 @@ import { DATA_STORAGE_REPORT_READER_RESOLVER } from '../data-storage-types/data-
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataStorageReportReader } from '../data-storage-types/interfaces/data-storage-report-reader.interface';
 import { ReportLike, ReportLikeReadPlan } from '../dto/domain/report-like-read-plan';
+import { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
 import { BlendableSchemaAccessor } from './blendable-schema.service';
 import { ReportSqlComposerService } from './report-sql-composer.service';
 import type { TableReferenceMemo } from './data-mart-table-reference.service';
@@ -45,12 +46,14 @@ export class ReportTotalsService {
     storageType: DataStorageType,
     queryTimeoutMs?: number,
     signal?: AbortSignal,
-    tableReferences?: TableReferenceMemo
+    tableReferences?: TableReferenceMemo,
+    precomputedBlendableSchema?: BlendableSchemaDto
   ): Promise<ReportTotals | null> {
     const totals = await this.reportSqlComposerService.composeTotals(
       report,
       accessor,
-      tableReferences
+      tableReferences,
+      precomputedBlendableSchema
     );
     if (!totals) {
       return null;
@@ -104,12 +107,14 @@ export class ReportTotalsService {
     storageType: DataStorageType,
     queryTimeoutMs?: number,
     signal?: AbortSignal,
-    tableReferences?: TableReferenceMemo
+    tableReferences?: TableReferenceMemo,
+    precomputedBlendableSchema?: BlendableSchemaDto
   ): Promise<number> {
     const count = await this.reportSqlComposerService.composeRowCount(
       plan,
       accessor,
-      tableReferences
+      tableReferences,
+      precomputedBlendableSchema
     );
     // Some readers ignore the signal, so a count that timed out must not start its query.
     signal?.throwIfAborted();

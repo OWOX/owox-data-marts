@@ -88,13 +88,18 @@ export class RelationshipMapper {
 
   toGetRelationshipGraphCommand(
     rootDataMartId: string,
-    context: AuthorizationContext
+    context: AuthorizationContext,
+    lazy: boolean,
+    path: string
   ): GetRelationshipGraphCommand {
     return new GetRelationshipGraphCommand(
       rootDataMartId,
       context.projectId,
       context.userId,
-      context.roles ?? []
+      context.roles ?? [],
+      false,
+      lazy,
+      path
     );
   }
 
@@ -163,7 +168,9 @@ export class RelationshipMapper {
         depth: node.depth,
         isCycleStub: node.isCycleStub,
         isBlocked: node.isBlocked,
+        hasChildren: node.hasChildren,
       })),
+      joinPathMode: dto.joinPathMode,
     };
   }
 

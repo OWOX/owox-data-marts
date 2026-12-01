@@ -17,13 +17,15 @@ import type {
 
 @Injectable()
 export class McpDataMartModelMapper {
-  toListCommand(actor: AuthorizationContext, dataMartId: string) {
+  toListCommand(actor: AuthorizationContext, dataMartId: string, path = '') {
     return new GetRelationshipGraphCommand(
       dataMartId,
       actor.projectId,
       actor.userId,
       actor.roles ?? [],
-      true
+      true,
+      true,
+      path
     );
   }
 
@@ -95,7 +97,9 @@ export class McpDataMartModelMapper {
         depth: node.depth,
         isCycleStub: node.isCycleStub,
         isBlocked: node.isBlocked,
+        ...(node.hasChildren === undefined ? {} : { hasChildren: node.hasChildren }),
       })),
+      ...(result.joinPathMode === 'lazy' ? { joinPathMode: result.joinPathMode } : {}),
     };
   }
 

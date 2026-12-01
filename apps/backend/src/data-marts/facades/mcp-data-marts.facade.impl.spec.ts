@@ -626,7 +626,8 @@ describe('McpDataMartsFacadeImpl', () => {
       {
         userId: 'user-1',
         roles: ['viewer'],
-      }
+      },
+      { scope: { columnNames: [], aliasPaths: [] } }
     );
   });
 
@@ -903,6 +904,281 @@ describe('McpDataMartsFacadeImpl', () => {
     expect(result.uniqueCountSources).toEqual([
       { aliasPath: 'orders', name: 'orders__unique_count', displayName: 'Orders Unique Count' },
     ]);
+  });
+
+  describe('on a lazy blendable schema', () => {
+    const orders = {
+      aliasPath: 'orders',
+      title: 'Orders',
+      defaultAlias: 'Orders',
+      isIncluded: true,
+      isAccessibleForReporting: true,
+      uniqueCountAvailability: 'available',
+      relationshipId: 'rel-orders',
+    };
+    const ordersTotal = {
+      name: 'orders__total',
+      type: 'FLOAT',
+      description: '',
+      sourceDataMartTitle: 'Orders',
+      aliasPath: 'orders',
+      isHidden: false,
+    };
+    const ordersRelationship = {
+      id: 'rel-orders',
+      sourceDataMart: { title: 'blended_events' },
+      targetDataMart: { title: 'Orders' },
+      joinConditions: [{ sourceFieldName: 'order_id', targetFieldName: 'id' }],
+    };
+    const lazyFacade = () => {
+      const blendableSchemaService = {
+        computeBlendableSchema: jest.fn().mockResolvedValue({
+          nativeFields: [],
+          blendedFields: [],
+          availableSources: [orders],
+          joinPathMode: 'lazy',
+        }),
+        getJoinPathChildren: jest.fn().mockResolvedValue({
+          availableSources: [orders],
+          blendedFields: [ordersTotal],
+          hiddenFieldNames: [],
+        }),
+      } as unknown as jest.Mocked<BlendableSchemaService>;
+      const facade = new McpDataMartsFacadeImpl(
+        createListDataMartsService([]),
+        createGetDataMartService(),
+        createDataMartService({
+          id: 'dm_1',
+          title: 'blended_events',
+          description: '',
+          schema: { type: BigQueryDataMartSchemaType, fields: [] },
+        }),
+        createQueryDataMartService(),
+        blendableSchemaService,
+        createRelationshipService(1, [ordersRelationship]),
+        createSummarizeMcpDataCatalogService(),
+        createFormulaFunctionDialectRegistry()
+      );
+      return { facade, blendableSchemaService };
+    };
+    const accessor = { userId: 'user-1', roles: ['viewer'] };
+    const request = {
+      projectId: 'project-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      dataMartId: 'dm_1',
+      includeJoinedFields: true,
+    };
+
+    it('resolves the joined Unique Count a query names', async () => {
+      const { facade, blendableSchemaService } = lazyFacade();
+
+      const result = await facade.getDataMartDetails({
+        ...request,
+        fieldNames: ['orders__unique_count'],
+      });
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm_1',
+        'project-1',
+        { userId: 'user-1', roles: ['viewer'] },
+        { scope: { columnNames: ['orders__unique_count'], aliasPaths: [] } }
+      );
+      expect(result.uniqueCountSources).toEqual([
+        { aliasPath: 'orders', name: 'orders__unique_count', displayName: 'Orders Unique Count' },
+      ]);
+      expect(result.joinPathMode).toBe('lazy');
+      expect(blendableSchemaService.getJoinPathChildren).not.toHaveBeenCalled();
+    });
+
+    it('lists the root level for the details menu', async () => {
+      const { facade, blendableSchemaService } = lazyFacade();
+
+      const result = await facade.getDataMartDetails(request);
+
+      expect(blendableSchemaService.getJoinPathChildren).toHaveBeenCalledWith(
+        'dm_1',
+        'project-1',
+        accessor,
+        { path: '', omitInaccessible: true }
+      );
+      expect(result.joinPathMode).toBe('lazy');
+      expect(result.joinedFields.map(field => field.name)).toEqual([
+        'orders__total',
+        'orders__unique_count',
+      ]);
+      expect(result.joins).toEqual([
+        {
+          aliasPath: 'orders',
+          sourceDataMart: 'blended_events',
+          targetDataMart: 'Orders',
+          joinConditions: [{ sourceFieldName: 'order_id', targetFieldName: 'id' }],
+        },
+      ]);
+      expect(result.uniqueCountSources).toEqual([
+        { aliasPath: 'orders', name: 'orders__unique_count', displayName: 'Orders Unique Count' },
+      ]);
+    });
+
+    it('lists the level below a path without computing the blendable schema', async () => {
+      const { facade, blendableSchemaService } = lazyFacade();
+
+      const result = await facade.getDataMartDetails({ ...request, joinedPath: 'customers' });
+
+      expect(blendableSchemaService.getJoinPathChildren).toHaveBeenCalledWith(
+        'dm_1',
+        'project-1',
+        accessor,
+        { path: 'customers', omitInaccessible: true }
+      );
+      expect(blendableSchemaService.computeBlendableSchema).not.toHaveBeenCalled();
+      expect(result.joinedFields.map(field => field.name)).toEqual([
+        'orders__total',
+        'orders__unique_count',
+      ]);
+      expect(result.joins.map(join => join.aliasPath)).toEqual(['orders']);
+    });
+
+    it('reports an unknown or locked path instead of an empty level', async () => {
+      const { facade, blendableSchemaService } = lazyFacade();
+      blendableSchemaService.getJoinPathChildren.mockRejectedValue(
+        new NotFoundException('Join path not found')
+      );
+
+      await expect(facade.getDataMartDetails({ ...request, joinedPath: 'nope' })).rejects.toThrow(
+        'Join path not found'
+      );
+    });
+  });
+
+  describe('searchJoinedFields', () => {
+    const request = {
+      projectId: 'project-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      dataMartId: 'dm_1',
+      query: 'order',
+    };
+    const field = (name: string, extra: Record<string, unknown> = {}) => ({
+      name,
+      alias: '',
+      type: 'STRING',
+      isHidden: false,
+      isCalculated: false,
+      ...extra,
+    });
+    const searchFacade = (status = DataMartStatus.PUBLISHED) => {
+      const blendableSchemaService = {
+        searchJoinPaths: jest.fn().mockResolvedValue({
+          hits: [
+            {
+              source: {
+                aliasPath: 'orders',
+                title: 'Orders',
+                isIncluded: true,
+                isAccessibleForReporting: true,
+              },
+              fields: [
+                field('orders__order_id', { alias: 'Order', type: 'INTEGER' }),
+                field('orders__order_note', { isHidden: true }),
+                field('orders__order_margin', { isCalculated: true }),
+              ],
+            },
+            {
+              source: {
+                aliasPath: 'orders.items',
+                title: 'Order items',
+                isIncluded: true,
+                isAccessibleForReporting: false,
+              },
+              fields: [field('orders_items__order_line')],
+            },
+            {
+              source: {
+                aliasPath: 'refunds',
+                title: 'Refund orders',
+                isIncluded: false,
+                isAccessibleForReporting: true,
+              },
+              fields: [],
+            },
+          ],
+          nextCursor: 'next-page',
+        }),
+      } as unknown as jest.Mocked<BlendableSchemaService>;
+      const facade = new McpDataMartsFacadeImpl(
+        createListDataMartsService([]),
+        createGetDataMartService(status),
+        createDataMartService(),
+        createQueryDataMartService(),
+        blendableSchemaService,
+        createRelationshipService(),
+        createSummarizeMcpDataCatalogService(),
+        createFormulaFunctionDialectRegistry()
+      );
+      return { facade, blendableSchemaService };
+    };
+
+    it('returns only the sources and fields the caller may report on', async () => {
+      const { facade, blendableSchemaService } = searchFacade();
+
+      const result = await facade.searchJoinedFields({ ...request, cursor: 'page-2' });
+
+      expect(blendableSchemaService.searchJoinPaths).toHaveBeenCalledWith(
+        'dm_1',
+        'project-1',
+        { userId: 'user-1', roles: ['viewer'] },
+        { query: 'order', cursor: 'page-2' }
+      );
+      expect(result).toEqual({
+        hits: [
+          {
+            path: 'orders',
+            title: 'Orders',
+            fields: [{ name: 'orders__order_id', alias: 'Order', type: 'INTEGER' }],
+          },
+        ],
+        nextCursor: 'next-page',
+      });
+    });
+
+    it('drops a hit that matched only hidden or calculated fields', async () => {
+      const { facade, blendableSchemaService } = searchFacade();
+      const source = (aliasPath: string, title: string) => ({
+        aliasPath,
+        title,
+        isIncluded: true,
+        isAccessibleForReporting: true,
+      });
+      blendableSchemaService.searchJoinPaths.mockResolvedValue({
+        hits: [
+          {
+            source: source('notes', 'Notes'),
+            fields: [field('notes__order_ref', { isHidden: true })],
+          },
+          {
+            source: source('margins', 'Margins'),
+            fields: [field('margins__order_margin', { isCalculated: true })],
+          },
+          {
+            source: source('refs', 'Order refs'),
+            fields: [field('refs__order', { isHidden: true })],
+          },
+        ],
+        nextCursor: null,
+      });
+
+      const result = await facade.searchJoinedFields(request);
+
+      expect(result.hits).toEqual([{ path: 'refs', title: 'Order refs', fields: [] }]);
+    });
+
+    it('does not search a draft Data Mart', async () => {
+      const { facade, blendableSchemaService } = searchFacade(DataMartStatus.DRAFT);
+
+      await expect(facade.searchJoinedFields(request)).rejects.toThrow(NotFoundException);
+      expect(blendableSchemaService.searchJoinPaths).not.toHaveBeenCalled();
+    });
   });
 
   // `a.b` and a top-level `a_b` build ONE name. Advertising both lets the splitter resolve it to

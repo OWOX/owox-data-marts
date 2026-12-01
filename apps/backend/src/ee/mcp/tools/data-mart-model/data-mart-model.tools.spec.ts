@@ -137,6 +137,11 @@ describe('Data Mart model tools through MCP SDK', () => {
         })
       ).structuredContent
     ).toEqual({ rootDataMartId: 'source', nodes: [] });
+    expect(facade.listRelationships).toHaveBeenCalledWith(
+      { projectId: 'project-1', userId: 'user-1', roles: ['admin'] },
+      'source',
+      undefined
+    );
     const result = await client.callTool({
       name: 'create_data_mart_relationship',
       arguments: {
@@ -157,6 +162,25 @@ describe('Data Mart model tools through MCP SDK', () => {
         description: undefined,
       }
     );
+  });
+
+  it('lists the level below a path and rejects an empty path', async () => {
+    const client = await open();
+    await client.callTool({
+      name: 'list_data_mart_relationships',
+      arguments: { data_mart_id: 'source', path: 'orders' },
+    });
+    expect(facade.listRelationships).toHaveBeenCalledWith(
+      { projectId: 'project-1', userId: 'user-1', roles: ['admin'] },
+      'source',
+      'orders'
+    );
+    const rejected = await client.callTool({
+      name: 'list_data_mart_relationships',
+      arguments: { data_mart_id: 'source', path: '' },
+    });
+    expect(rejected.isError).toBe(true);
+    expect(facade.listRelationships).toHaveBeenCalledTimes(1);
   });
 
   it('keeps nullable descriptions and maps strict join fields for update', async () => {

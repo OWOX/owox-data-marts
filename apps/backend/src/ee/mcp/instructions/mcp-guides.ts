@@ -27,6 +27,7 @@ export const MCP_GUIDES: Record<McpGuideTopic, string> = {
 - When add_report returns initial_run.status="queued" or update_report returns run.status="queued", poll get_report_run_status with the report_id and run_id until should_poll is false. Do not call run_report for that run.
 - When add_report returns initial_run.status="failed_to_queue", the report already exists. Never call add_report again; retry with run_report using the returned report_id. The same applies to update_report and run.status="failed_to_queue".
 - After run_report, poll get_report_run_status until should_poll is false.
+- On a large join graph, get_data_mart_details_by_id lists the joined fields of one level only. Pass a join's aliasPath as path to list the level below it, and use search_joined_fields to find a joined field by name.
 - Never put a joined Unique Count field (for example "orders__unique_count") in add_report/update_report fields. A report carries that metric only when a person turns it on in the OWOX Data Marts UI.
 - For email, Slack, Microsoft Teams and Google Chat, the first run sends the message to every recipient or channel. Confirm the recipients and the message with the user before add_report.
 - To create a Google Sheets Destination, follow the storages_destinations guide.`,

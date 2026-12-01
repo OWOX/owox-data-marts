@@ -678,6 +678,21 @@ from the rows:
   joined fields, read ``ctx.owox.getJson(`/api/data-marts/${id}/blendable-schema`)``:
   `blendedFields[].name` is the column name to request, and `availableSources[].aliasPath`
   identifies a joined source. A `pre-join` filter may reference only a joined source's columns.
+  A Data Mart with more than 5,000 join paths fails this request with `TOO_MANY_JOIN_PATHS`. To
+  read such a Data Mart, add `?lazyJoinPaths=true`. The response then has `joinPathMode: 'lazy'`
+  and lists only the first level of joined sources. A source with `hasChildren: true` has more
+  sources below it. Read them with
+  ``ctx.owox.getJson(`/api/data-marts/${id}/blendable-schema/children?path=${aliasPath}`)``.
+  Send an empty `path` for the first level. To get the schema of chosen columns, `POST` their
+  `columnNames` and `aliasPaths` to `/api/data-marts/${id}/blendable-schema/resolve`. The response
+  holds the chosen columns and their joined sources. When the names match more than 20,000 join
+  paths, this request fails with `TOO_MANY_JOIN_PATH_CANDIDATES`. To find a joined source or field
+  by name, call `GET /api/data-marts/${id}/blendable-schema/search` with the query `q`. It must
+  have at least 2 characters. To get the next page of hits, send `nextCursor` of the previous page
+  as `cursor`. Set the page size with `limit` (default 100, maximum 200). A page can be empty and
+  still have a `nextCursor`. Read pages until `nextCursor` is `null`. The children, resolve and
+  search requests also work on a Data Mart with 5,000 join paths or fewer. A plugin that does not
+  send `lazyJoinPaths` keeps the current behavior.
 - **Grand totals.** Rows do not carry them. OWOX computes totals for the read's metrics in a
   separate query and records them on the run. The run exists when `traverseData` returns,
   if OWOX can record it. Read

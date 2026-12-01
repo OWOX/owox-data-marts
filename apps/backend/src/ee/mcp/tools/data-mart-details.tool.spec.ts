@@ -149,6 +149,57 @@ describe('GetDataMartDetailsTool', () => {
     expect(facade.getDataMartDetails).toHaveBeenCalledWith(
       expect.objectContaining({ includeJoinedFields: false })
     );
+    expect(result.structuredContent).not.toHaveProperty('joinPathMode');
+    expect(result.structuredContent).not.toHaveProperty('joinedFieldsHint');
+  });
+
+  describe('on a large join graph', () => {
+    const details = {
+      id: 'dm_1',
+      name: 'Orders',
+      description: '',
+      fields: [],
+      joinedFields: [],
+      joins: [],
+    };
+
+    it('asks for the level below path, with joined fields', async () => {
+      const facade = {
+        getDataMartDetails: jest.fn().mockResolvedValue(details),
+      } as unknown as jest.Mocked<McpDataMartsFacade>;
+      const tool = new GetDataMartDetailsTool(facade, publicOrigin);
+
+      const result = await tool.handler({ data_mart_id: 'dm_1', path: 'orders' }, context);
+
+      expect(facade.getDataMartDetails).toHaveBeenCalledWith(
+        expect.objectContaining({ includeJoinedFields: true, joinedPath: 'orders' })
+      );
+      expect(result.structuredContent).toMatchObject({ joined_fields_included: true });
+    });
+
+    it('marks a lazy schema and tells the agent how to go deeper', async () => {
+      const facade = {
+        getDataMartDetails: jest.fn().mockResolvedValue({ ...details, joinPathMode: 'lazy' }),
+      } as unknown as jest.Mocked<McpDataMartsFacade>;
+      const tool = new GetDataMartDetailsTool(facade, publicOrigin);
+
+      const result = await tool.handler(
+        { data_mart_id: 'dm_1', detail_level: 'with_joined_fields' },
+        context
+      );
+
+      const sc = result.structuredContent as { joinPathMode?: string; joinedFieldsHint?: string };
+      expect(sc.joinPathMode).toBe('lazy');
+      expect(sc.joinedFieldsHint).toContain('path');
+      expect(sc.joinedFieldsHint).toContain('search_joined_fields');
+    });
+
+    it('rejects an empty path', () => {
+      const tool = new GetDataMartDetailsTool({} as McpDataMartsFacade, publicOrigin);
+
+      expect(() => tool.parseInput({ data_mart_id: 'dm_1', path: '' })).toThrow();
+      expect(() => tool.parseInput({ data_mart_id: 'dm_1', path: '  ' })).toThrow();
+    });
   });
 
   it('narrows a field with an explicit allowedAggregations override and enriches nested fields', async () => {

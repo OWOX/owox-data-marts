@@ -6,13 +6,19 @@ import {
   HttpCode,
   Param,
   ParseBoolPipe,
+  ParseIntPipe,
   Post,
   Put,
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth, AuthContext, AuthorizationContext, Role, Strategy, ViewOnlySafe } from '../../idp';
-import { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
+import { SingleQuery } from '../../common/decorators/single-query.decorator';
+import {
+  BlendableSchemaDto,
+  JoinPathLevelDto,
+  JoinPathSearchDto,
+} from '../dto/domain/blendable-schema.dto';
 import { BatchDataMartHealthStatusRequestApiDto } from '../dto/presentation/batch-data-mart-health-status-request-api.dto';
 import { BatchDataMartHealthStatusResponseApiDto } from '../dto/presentation/batch-data-mart-health-status-response-api.dto';
 import { CreateDataMartRequestApiDto } from '../dto/presentation/create-data-mart-request-api.dto';
@@ -64,6 +70,10 @@ import {
   ConnectorTargetConflictResponseApiDto,
 } from '../dto/presentation/connector-target-conflict-api.dto';
 import { GetBlendableSchemaService } from '../use-cases/get-blendable-schema.service';
+import { GetJoinPathChildrenService } from '../use-cases/get-join-path-children.service';
+import { ResolveJoinPathsService } from '../use-cases/resolve-join-paths.service';
+import { SearchJoinPathsService } from '../use-cases/search-join-paths.service';
+import { ResolveJoinPathsRequestApiDto } from '../dto/presentation/resolve-join-paths-request-api.dto';
 import { UpdateBlendedFieldsConfigService } from '../use-cases/update-blended-fields-config.service';
 import { UpdateDataMartSchemaService } from '../use-cases/update-data-mart-schema.service';
 import { UpdateDataMartOwnersService } from '../use-cases/update-data-mart-owners.service';
@@ -87,6 +97,9 @@ import {
   CreateDataMartSpec,
   DeleteDataMartSpec,
   GetBlendableSchemaSpec,
+  GetJoinPathChildrenSpec,
+  ResolveJoinPathsSpec,
+  SearchJoinPathsSpec,
   GetConnectorTargetConflictSpec,
   GetMemberOwnershipWarningsSpec,
   GetDataMartRunByIdSpec,
@@ -141,6 +154,9 @@ export class DataMartController {
     private readonly updateAvailabilityService: UpdateAvailabilityService,
     private readonly memberOwnershipWarningsService: MemberOwnershipWarningsService,
     private readonly getBlendableSchemaService: GetBlendableSchemaService,
+    private readonly getJoinPathChildrenService: GetJoinPathChildrenService,
+    private readonly resolveJoinPathsService: ResolveJoinPathsService,
+    private readonly searchJoinPathsService: SearchJoinPathsService,
     private readonly getConnectorTargetConflictService: GetConnectorTargetConflictService,
     private readonly updateBlendedFieldsConfigService: UpdateBlendedFieldsConfigService,
     private readonly contextAccessService: ContextAccessService,
@@ -505,14 +521,71 @@ export class DataMartController {
     @AuthContext() context: AuthorizationContext,
     @Param('id') dataMartId: string,
     @Query('includeDraftTargets', new ParseBoolPipe({ optional: true }))
-    includeDraftTargets = false
+    includeDraftTargets = false,
+    @Query('lazyJoinPaths', new ParseBoolPipe({ optional: true }))
+    lazyJoinPaths = false
   ): Promise<BlendableSchemaDto> {
     const command = this.mapper.toGetBlendableSchemaCommand(
       dataMartId,
       context,
-      includeDraftTargets
+      includeDraftTargets,
+      lazyJoinPaths
     );
     return this.getBlendableSchemaService.run(command);
+  }
+
+  @Auth(Role.viewer(Strategy.PARSE))
+  @Get(':id/blendable-schema/children')
+  @GetJoinPathChildrenSpec()
+  async getJoinPathChildren(
+    @AuthContext() context: AuthorizationContext,
+    @Param('id') dataMartId: string,
+    @SingleQuery('path') path = '',
+    @Query('includeDraftTargets', new ParseBoolPipe({ optional: true }))
+    includeDraftTargets = false
+  ): Promise<JoinPathLevelDto> {
+    return this.getJoinPathChildrenService.run(
+      this.mapper.toGetJoinPathChildrenCommand(dataMartId, context, path, includeDraftTargets)
+    );
+  }
+
+  @Auth(Role.viewer(Strategy.PARSE))
+  @ViewOnlySafe()
+  @Post(':id/blendable-schema/resolve')
+  @HttpCode(200)
+  @ResolveJoinPathsSpec()
+  async resolveJoinPaths(
+    @AuthContext() context: AuthorizationContext,
+    @Param('id') dataMartId: string,
+    @Body() dto: ResolveJoinPathsRequestApiDto
+  ): Promise<BlendableSchemaDto> {
+    return this.resolveJoinPathsService.run(
+      this.mapper.toResolveJoinPathsCommand(dataMartId, context, dto)
+    );
+  }
+
+  @Auth(Role.viewer(Strategy.PARSE))
+  @Get(':id/blendable-schema/search')
+  @SearchJoinPathsSpec()
+  async searchJoinPaths(
+    @AuthContext() context: AuthorizationContext,
+    @Param('id') dataMartId: string,
+    @SingleQuery('q') query?: string,
+    @SingleQuery('cursor') cursor?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('includeDraftTargets', new ParseBoolPipe({ optional: true }))
+    includeDraftTargets = false
+  ): Promise<JoinPathSearchDto> {
+    return this.searchJoinPathsService.run(
+      this.mapper.toSearchJoinPathsCommand(
+        dataMartId,
+        context,
+        query ?? '',
+        cursor || undefined,
+        limit,
+        includeDraftTargets
+      )
+    );
   }
 
   @Auth(Role.editor(Strategy.INTROSPECT))

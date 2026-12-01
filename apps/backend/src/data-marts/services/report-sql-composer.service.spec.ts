@@ -70,6 +70,7 @@ describe('ReportSqlComposerService', () => {
       tableReferenceService,
       capabilityService,
       outputControlsValidator,
+      blendableSchemaService,
     };
   };
 
@@ -191,10 +192,11 @@ describe('ReportSqlComposerService', () => {
   // steps reload the schema by id — so the list of shown columns has to travel with them, or the
   // totals of a read that named a hidden key fail validation and are silently dropped.
   it('carries the hidden columns a read shows into the Totals plan and its validation', async () => {
-    const { service, outputControlsValidator, blendedReportDataService } = createService({
-      needsBlending: false,
-      columnFilter: ['revenue'],
-    });
+    const { service, outputControlsValidator, blendedReportDataService, blendableSchemaService } =
+      createService({
+        needsBlending: false,
+        columnFilter: ['revenue'],
+      });
     const readPlan = {
       ...buildReport({
         columnConfig: ['obligation_id', 'revenue'],
@@ -219,6 +221,12 @@ describe('ReportSqlComposerService', () => {
     const totals = await service.composeTotals(readPlan, { userId: 'user-1', roles: ['admin'] });
 
     expect(totals).not.toBeNull();
+    expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+      'dm-1',
+      'project-1',
+      expect.anything(),
+      expect.objectContaining({ showHiddenFields: ['obligation_id'] })
+    );
     expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
       expect.objectContaining({ showHiddenFields: ['obligation_id'] })
     );
@@ -302,6 +310,95 @@ describe('ReportSqlComposerService', () => {
       expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
         expect.objectContaining({ havingGroupBy: { column: ['status'] } })
       );
+    });
+  });
+
+  describe('the schema of the composition that started totals and row count', () => {
+    const accessor = { userId: 'user-1', roles: ['admin'] };
+    const dataMart = {
+      id: 'dm-1',
+      projectId: 'project-1',
+      definition: { sqlQuery: 'SELECT 1' },
+      storage: { id: 'storage-1', type: 'GOOGLE_BIGQUERY' },
+      schema: { fields: [{ name: 'country', type: 'STRING', status: 'CONNECTED' }] },
+    };
+    const report = () =>
+      buildReport({ columnConfig: ['country', 'orders__amount'], dataMart } as never);
+    const schema = {
+      nativeFields: [],
+      availableSources: [],
+      blendedFields: [{ name: 'orders__amount', type: 'FLOAT', isHidden: false }],
+    } as never;
+
+    it('totals reuse the composition schema', async () => {
+      const { service, blendedReportDataService, blendableSchemaService } = createService({
+        needsBlending: false,
+        columnFilter: ['orders__amount'],
+      });
+
+      await service.composeTotals(report(), accessor, undefined, schema);
+
+      expect(blendableSchemaService.computeBlendableSchema).not.toHaveBeenCalled();
+      expect(blendedReportDataService.resolveBlendingDecision.mock.calls[0][2]).toBe(schema);
+    });
+
+    it('totals without one compute a schema scoped to the report', async () => {
+      const { service, blendableSchemaService } = createService({
+        needsBlending: false,
+        columnFilter: ['orders__amount'],
+      });
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+
+      await service.composeTotals(report(), accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm-1',
+        'project-1',
+        accessor,
+        {
+          showHiddenFields: [],
+          scope: { columnNames: ['country', 'orders__amount'], aliasPaths: [] },
+        }
+      );
+    });
+
+    it('totals behind a HAVING restriction compute the schema once', async () => {
+      const { service, blendedReportDataService, blendableSchemaService, outputControlsValidator } =
+        createService({ needsBlending: false, columnFilter: ['amount'] });
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const havingReport = buildReport({
+        columnConfig: ['country', 'amount'],
+        aggregationConfig: [{ column: 'amount', function: 'SUM' }],
+        filterConfig: [{ column: 'amount', function: 'SUM', operator: 'gt', value: 10 }],
+        dataMart: {
+          ...dataMart,
+          schema: {
+            fields: [
+              { name: 'country', type: 'STRING', status: 'CONNECTED' },
+              { name: 'amount', type: 'FLOAT', status: 'CONNECTED' },
+            ],
+          },
+        },
+      } as never);
+
+      await service.composeTotals(havingReport, accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
+        expect.objectContaining({ precomputedBlendableSchema: schema })
+      );
+      expect(blendedReportDataService.resolveBlendingDecision.mock.calls[0][2]).toBe(schema);
+    });
+
+    it('row count reuses the composition schema', async () => {
+      const { service, blendedReportDataService } = createService({
+        needsBlending: false,
+        columnFilter: ['country'],
+      });
+
+      await service.composeRowCount(report() as never, accessor, undefined, schema);
+
+      expect(blendedReportDataService.resolveBlendingDecision.mock.calls[0][2]).toBe(schema);
     });
   });
 

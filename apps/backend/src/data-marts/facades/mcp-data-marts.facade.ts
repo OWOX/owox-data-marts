@@ -46,6 +46,28 @@ export interface McpGetDataMartDetailsRequest {
    * blendable schema — so only a caller that shows the result asks for it.
    */
   includeGrainCaveats?: boolean;
+  /** The fields a query names. Above the join path limit, the joined fields hold only these. */
+  fieldNames?: string[];
+  /** The alias path whose next level of joined fields to list, in both join path modes. */
+  joinedPath?: string;
+}
+
+export interface McpSearchJoinedFieldsRequest {
+  projectId: string;
+  userId: string;
+  roles: string[];
+  dataMartId: string;
+  query: string;
+  cursor?: string;
+}
+
+export interface McpSearchJoinedFieldsResponse {
+  hits: Array<{
+    path: string;
+    title: string;
+    fields: Array<{ name: string; alias: string; type: string }>;
+  }>;
+  nextCursor: string | null;
 }
 
 export interface McpDataMartListItem {
@@ -120,6 +142,8 @@ export interface McpDataMartDetailsResponse {
    * field is still selectable, and the sentence is for the reader to pass on with the number.
    */
   grainCaveats?: Record<string, string>;
+  /** `lazy` when the join graph is above the join path limit and the joined fields hold one level. */
+  joinPathMode?: 'lazy';
 }
 
 export interface McpQueryDataMartRequest {
@@ -187,6 +211,7 @@ export interface McpDataCatalogSummaryResponse {
 export interface McpDataMartsFacade {
   listDataMarts(request: McpListDataMartsRequest): Promise<McpListDataMartsResponse>;
   getDataMartDetails(request: McpGetDataMartDetailsRequest): Promise<McpDataMartDetailsResponse>;
+  searchJoinedFields(request: McpSearchJoinedFieldsRequest): Promise<McpSearchJoinedFieldsResponse>;
   queryDataMart(
     request: McpQueryDataMartRequest,
     signal?: AbortSignal

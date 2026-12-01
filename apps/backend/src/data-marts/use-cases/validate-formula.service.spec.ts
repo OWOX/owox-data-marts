@@ -760,7 +760,7 @@ describe('ValidateFormulaService', () => {
       'target-1',
       'project-1',
       { userId: 'user-9', roles: ['editor'] },
-      { unsavedMainSchemaFields: expect.any(Array) }
+      { unsavedMainSchemaFields: expect.any(Array), scope: { columnNames: [], aliasPaths: [] } }
     );
   });
 

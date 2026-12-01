@@ -24,10 +24,11 @@ import type { DataMart } from '../entities/data-mart.entity';
 import { GetDataMartCommand } from '../dto/domain/get-data-mart.command';
 import { ListDataMartsCommand } from '../dto/domain/list-data-marts.command';
 import { SummarizeMcpDataCatalogCommand } from '../dto/domain/summarize-mcp-data-catalog.command';
-import type { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
+import type { BlendableSchemaDto, BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { formatBlendedFieldDisplayName } from '../services/blended-field-display-name';
 import { buildJoinedUniqueCountColumnName } from '../services/blended-field-name';
+import { joinPathSearchMatcher } from '../services/join-path-walk';
 import { UNIQUE_COUNT_LABEL } from '../dto/schemas/aggregation-labels';
 import { DataMartRelationshipService } from '../services/data-mart-relationship.service';
 import { DataMartService } from '../services/data-mart.service';
@@ -47,6 +48,8 @@ import {
   McpListDataMartsResponse,
   McpQueryDataMartRequest,
   McpQueryDataMartResponse,
+  McpSearchJoinedFieldsRequest,
+  McpSearchJoinedFieldsResponse,
   McpSummarizeDataCatalogRequest,
   McpUniqueCountSourceDto,
 } from './mcp-data-marts.facade';
@@ -132,7 +135,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       ? await this.grainCaveats(request, dataMart, publishedNames, blendable)
       : undefined;
 
-    const { joinedFields, joins, uniqueCountSources } = request.includeJoinedFields
+    const { joinedFields, joins, uniqueCountSources, joinPathMode } = request.includeJoinedFields
       ? await this.resolveJoinedFields(request, publishedNames, blendable)
       : { joinedFields: [], joins: [], uniqueCountSources: [] };
 
@@ -146,6 +149,38 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       joins,
       uniqueCountSources,
       ...(grainCaveats === undefined ? {} : { grainCaveats }),
+      ...(joinPathMode ? { joinPathMode } : {}),
+    };
+  }
+
+  async searchJoinedFields(
+    request: McpSearchJoinedFieldsRequest
+  ): Promise<McpSearchJoinedFieldsResponse> {
+    await this.ensurePublishedDataMartAccessible(request);
+
+    const { hits, nextCursor } = await this.blendableSchemaService.searchJoinPaths(
+      request.dataMartId,
+      request.projectId,
+      { userId: request.userId, roles: request.roles },
+      { query: request.query, cursor: request.cursor }
+    );
+    const sourceMatches = joinPathSearchMatcher(request.query).source;
+    const isVisible = (field: BlendedFieldDto) => !field.isHidden && !field.isCalculated;
+    // The details menu gate, and no hit found only through hidden or calculated fields.
+    return {
+      hits: hits
+        .filter(
+          ({ source, fields }) =>
+            source.isIncluded &&
+            source.isAccessibleForReporting &&
+            (fields.some(isVisible) || sourceMatches(source))
+        )
+        .map(({ source, fields }) => ({
+          path: source.aliasPath,
+          title: source.title,
+          fields: fields.filter(isVisible).map(({ name, alias, type }) => ({ name, alias, type })),
+        })),
+      nextCursor,
     };
   }
 
@@ -163,7 +198,8 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       pending ??= this.blendableSchemaService.computeBlendableSchema(
         request.dataMartId,
         request.projectId,
-        { userId: request.userId, roles: request.roles }
+        { userId: request.userId, roles: request.roles },
+        { scope: { columnNames: request.fieldNames ?? [], aliasPaths: [] } }
       );
       return pending;
     };
@@ -187,6 +223,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
     joinedFields: McpJoinedFieldDto[];
     joins: McpJoinDto[];
     uniqueCountSources: McpUniqueCountSourceDto[];
+    joinPathMode?: 'lazy';
   }> {
     try {
       // No outgoing relationships → no blended fields; skip the heavier blendable-schema
@@ -194,24 +231,35 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       const relationships = await this.relationshipService.findBySourceDataMartId(
         request.dataMartId
       );
-      if (relationships.length === 0) {
+      if (relationships.length === 0 && request.joinedPath === undefined) {
         return { joinedFields: [], joins: [], uniqueCountSources: [] };
       }
 
-      const blendable = await blendableSchema();
+      const blendable = request.joinedPath === undefined ? await blendableSchema() : undefined;
+      const lazy = blendable?.joinPathMode === 'lazy';
+      // Above the join path limit the menu lists one level; a query's names come from the scope.
+      const level =
+        blendable && !(lazy && request.fieldNames === undefined)
+          ? blendable
+          : await this.blendableSchemaService.getJoinPathChildren(
+              request.dataMartId,
+              request.projectId,
+              { userId: request.userId, roles: request.roles },
+              { path: request.joinedPath ?? '', omitInaccessible: true }
+            );
 
       // Expose only fields from included sources the caller may report on — mirror the report
       // UI's gate (isIncluded + isAccessibleForReporting). computeBlendableSchema resolves access
       // per source but leaves it on availableSources; without this filter we would leak the
       // schema of joined data marts the caller has no reporting access to.
-      const accessibleSources = blendable.availableSources.filter(
+      const accessibleSources = level.availableSources.filter(
         s => s.isIncluded && s.isAccessibleForReporting
       );
       const accessiblePaths = new Set(accessibleSources.map(s => s.aliasPath));
 
       const joins = await this.resolveJoins(accessibleSources);
 
-      const visibleBlendedFields = blendable.blendedFields.filter(
+      const visibleBlendedFields = level.blendedFields.filter(
         f => !f.isHidden && accessiblePaths.has(f.aliasPath)
       );
 
@@ -294,8 +342,15 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
         });
       }
 
-      return { joinedFields: [...blendedFields, ...uniqueCountFields], joins, uniqueCountSources };
+      return {
+        joinedFields: [...blendedFields, ...uniqueCountFields],
+        joins,
+        uniqueCountSources,
+        ...(lazy ? { joinPathMode: 'lazy' as const } : {}),
+      };
     } catch (err) {
+      // An unknown path is the agent's to fix; an empty level would read as a join without fields.
+      if (request.joinedPath !== undefined) throw err;
       this.logger.warn(
         `resolveJoinedFields failed; returning no joined fields: ${err instanceof Error ? err.message : String(err)}`
       );

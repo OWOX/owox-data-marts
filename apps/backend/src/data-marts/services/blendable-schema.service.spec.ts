@@ -1,6 +1,8 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BlendableSchemaAccessor,
+  BlendableSchemaScope,
   BlendableSchemaService,
   flattenSchemaFields,
   resolveBlendableSchemaAccessor,
@@ -14,10 +16,25 @@ import { BlendedFieldsConfig } from '../dto/schemas/blended-fields-config.schema
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
-import { buildBlendedFieldUnifiedName } from './blended-field-name';
+import {
+  buildBlendedFieldUnifiedName,
+  buildJoinedUniqueCountColumnName,
+} from './blended-field-name';
+import { buildBlendedFieldIndex } from './blended-field-index';
+import { collectHiddenForReportingPaths } from '../data-storage-types/data-mart-schema.utils';
+import { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
-import { AvailableSourceDto } from '../dto/domain/blendable-schema.dto';
+import {
+  AvailableSourceDto,
+  BlendableSchemaDto,
+  JoinPathSearchHitDto,
+} from '../dto/domain/blendable-schema.dto';
+import { JOIN_PATH_LIMIT, MAX_JOIN_PATHS } from '../errors/too-many-join-paths.error';
+import { buildJoinGraph, rootHopState } from './join-path-hop';
+import { countJoinPaths } from './join-path-walk';
+import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
+import { implicitAllBlendedColumnNames } from './http-data/http-data-column-sets.util';
 
 const defaultAccessor: BlendableSchemaAccessor = { userId: 'user-1', roles: ['admin'] };
 
@@ -1177,6 +1194,914 @@ describe('BlendableSchemaService', () => {
       await expect(
         service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor)
       ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+    });
+
+    describe('join path mode', () => {
+      const chain = (...ids: string[]) =>
+        ids.slice(1).map((target, i) =>
+          makeRelationship({
+            id: `rel-${ids[i]}-${target}`,
+            targetAlias: target.replace('dm-', ''),
+            sourceDataMart: makeDataMart({ id: ids[i] }),
+            targetDataMart: makeDataMart({
+              id: target,
+              schema: makeSchema([{ name: 'id', type: 'STRING' }]),
+            }),
+          })
+        );
+
+      const serviceWithLimit = async (limit: number) => {
+        const module = await Test.createTestingModule({
+          providers: [
+            BlendableSchemaService,
+            { provide: DataMartRelationshipService, useValue: relationshipService },
+            { provide: DataMartService, useValue: dataMartService },
+            { provide: AccessDecisionService, useValue: accessDecisionService },
+            { provide: JOIN_PATH_LIMIT, useValue: limit },
+          ],
+        }).compile();
+        return module.get(BlendableSchemaService);
+      };
+
+      const fixtures: Record<string, () => DataMartRelationship[]> = {
+        'draft target': () => {
+          const [ab, bc] = chain('dm-a', 'dm-b', 'dm-c');
+          ab.targetDataMart.status = DataMartStatus.DRAFT;
+          return [ab, bc];
+        },
+        'unconfigured join': () => {
+          const [ab, bc] = chain('dm-a', 'dm-b', 'dm-c');
+          ab.joinConditions = [];
+          return [ab, bc];
+        },
+        cycle: () => chain('dm-a', 'dm-b', 'dm-c', 'dm-a'),
+      };
+
+      it.each(
+        Object.keys(fixtures).flatMap(name => [
+          [name, false],
+          [name, true],
+        ])
+      )(
+        'countJoinPaths agrees with the full walk (%s, includeDraftTargets %s)',
+        async (name, includeDraftTargets) => {
+          const relationships = fixtures[name as string]();
+          dataMartService.getByIdAndProjectId.mockResolvedValue(makeDataMart({ id: 'dm-a' }));
+          relationshipService.findByStorageId.mockResolvedValue(relationships);
+
+          const result = await service.computeBlendableSchema(
+            'dm-a',
+            'project-1',
+            defaultAccessor,
+            { includeDraftTargets: includeDraftTargets as boolean }
+          );
+          const graph = buildJoinGraph(
+            relationships,
+            { sources: [] },
+            DataStorageType.GOOGLE_BIGQUERY,
+            includeDraftTargets as boolean
+          );
+
+          expect(countJoinPaths(graph, rootHopState('dm-a', []), MAX_JOIN_PATHS)).toBe(
+            result.availableSources.length
+          );
+        }
+      );
+
+      it('throws TOO_MANY_JOIN_PATHS early on a huge graph', async () => {
+        const { dataMarts, relationships } = makeCompleteGraph(12, 3);
+        dataMartService.getByIdAndProjectId.mockResolvedValue(dataMarts[0]);
+        relationshipService.findByStorageId.mockResolvedValue(relationships);
+        const walk = jest.spyOn(service as never, 'collectBlendedFields');
+
+        const started = Date.now();
+        await expect(
+          service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor)
+        ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+        expect(Date.now() - started).toBeLessThan(2000);
+        expect(walk).not.toHaveBeenCalled();
+      });
+
+      it('uses the injected limit', async () => {
+        dataMartService.getByIdAndProjectId.mockResolvedValue(makeDataMart({ id: 'dm-a' }));
+        relationshipService.findByStorageId.mockResolvedValue(
+          chain('dm-a', 'dm-b', 'dm-c', 'dm-d')
+        );
+
+        await expect(
+          (await serviceWithLimit(2)).computeBlendableSchema('dm-a', 'project-1', defaultAccessor)
+        ).rejects.toMatchObject({ code: 'TOO_MANY_JOIN_PATHS' });
+        const result = await (
+          await serviceWithLimit(3)
+        ).computeBlendableSchema('dm-a', 'project-1', defaultAccessor);
+        expect(result.availableSources).toHaveLength(3);
+      });
+
+      describe('scoped schema', () => {
+        interface ScopedFixture {
+          main: DataMart;
+          relationships: DataMartRelationship[];
+          options?: {
+            includeDraftTargets?: boolean;
+            unsavedMainSchemaFields?: DataMartSchema['fields'];
+            showHiddenFields?: string[];
+          };
+          inaccessible?: string[];
+          /** Joined names that the main Data Mart's formulas read: lazy mode adds them to the scope. */
+          formulaNames?: string[];
+        }
+
+        const mart = (id: string, fields: object[] = [], overrides: Partial<DataMart> = {}) =>
+          makeDataMart({
+            id,
+            title: id,
+            schema: makeSchema([{ name: 'id', type: 'STRING' }, ...fields] as never),
+            ...overrides,
+          });
+        const join = (source: DataMart, targetAlias: string, target: DataMart) =>
+          makeRelationship({
+            id: `rel-${source.id}-${targetAlias}`,
+            targetAlias,
+            joinConditions: [{ sourceFieldName: 'id', targetFieldName: 'id' }],
+            sourceDataMart: source,
+            targetDataMart: target,
+          });
+        const metric = (name: string, formula: string) => ({
+          name,
+          type: 'FLOAT',
+          calculated: { formula, level: 'metric' },
+        });
+        const joinChain = (...marts: Array<[string, DataMart]>) =>
+          marts.slice(1).map(([alias, target], i) => join(marts[i][1], alias, target));
+
+        const draftFixture = (includeDraftTargets: boolean): ScopedFixture => {
+          const main = mart('dm-main', [
+            metric(
+              'roi',
+              'SUM({{ref path="orders.items" field="qty"}}) / SUM({{ref path="users" field="age"}})'
+            ),
+          ]);
+          const orders = mart('dm-orders', [], { status: DataMartStatus.DRAFT });
+          return {
+            main,
+            relationships: [
+              ...joinChain(
+                ['', main],
+                ['orders', orders],
+                ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+              ),
+              join(main, 'users', mart('dm-users', [{ name: 'age', type: 'INTEGER' }])),
+            ],
+            options: { includeDraftTargets },
+            formulaNames: ['orders_items__qty', 'users__age'],
+          };
+        };
+
+        const scopedFixtures: Record<string, () => ScopedFixture> = {
+          'alias collision': () => {
+            const main = mart('dm-main');
+            const left = mart('dm-left');
+            const right = mart('dm-right');
+            const onlyX = { schema: makeSchema([{ name: 'x', type: 'STRING' }]) };
+            return {
+              main,
+              relationships: [
+                join(main, 'a_', left),
+                join(left, 'b', mart('dm-left-b', [], onlyX)),
+                join(main, 'a', right),
+                join(right, '_b', mart('dm-right-b', [], onlyX)),
+              ],
+            };
+          },
+          'alias collision inside an alias': () => {
+            const main = mart('dm-main');
+            return {
+              main,
+              relationships: [
+                join(main, 'a__b', mart('dm-left', [{ name: 'x', type: 'STRING' }])),
+                join(main, 'a', mart('dm-right', [{ name: 'b__x', type: 'STRING' }])),
+              ],
+            };
+          },
+          'nested field': () => {
+            const main = mart('dm-main');
+            return {
+              main,
+              relationships: joinChain(
+                ['', main],
+                ['orders', mart('dm-orders')],
+                [
+                  'items',
+                  mart('dm-items', [
+                    { name: 'meta', type: 'RECORD', fields: [{ name: 'channel', type: 'STRING' }] },
+                  ]),
+                ]
+              ),
+            };
+          },
+          'excluded source': () => {
+            const main = mart('dm-main', [], {
+              blendedFieldsConfig: {
+                sources: [{ path: 'orders', alias: 'Orders', isExcluded: true }],
+              },
+            });
+            return {
+              main,
+              relationships: joinChain(
+                ['', main],
+                ['orders', mart('dm-orders', [{ name: 'amount', type: 'FLOAT' }])],
+                ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+              ),
+            };
+          },
+          'field hidden in the target schema': () => {
+            const main = mart('dm-main', [
+              { name: 'own_secret', type: 'STRING', isHiddenForReporting: true },
+            ]);
+            return {
+              main,
+              relationships: joinChain(
+                ['', main],
+                [
+                  'orders',
+                  mart('dm-orders', [
+                    { name: 'amount', type: 'FLOAT' },
+                    { name: 'secret', type: 'STRING', isHiddenForReporting: true },
+                  ]),
+                ]
+              ),
+            };
+          },
+          'field hidden in Join Settings': () => {
+            const main = mart('dm-main', [], {
+              blendedFieldsConfig: {
+                sources: [
+                  { path: 'orders.items', alias: 'Items', fields: { qty: { isHidden: true } } },
+                ],
+              } as never,
+            });
+            return {
+              main,
+              relationships: joinChain(
+                ['', main],
+                ['orders', mart('dm-orders')],
+                [
+                  'items',
+                  mart('dm-items', [
+                    { name: 'qty', type: 'INTEGER' },
+                    { name: 'sku', type: 'STRING' },
+                  ]),
+                ]
+              ),
+            };
+          },
+          'draft target, drafts included': () => draftFixture(true),
+          'draft target, drafts excluded': () => draftFixture(false),
+          'inaccessible middle Data Mart': () => {
+            const main = mart('dm-main', [
+              metric('roi', 'SUM({{ref path="orders.items" field="qty"}})'),
+            ]);
+            return {
+              main,
+              relationships: [
+                ...joinChain(
+                  ['', main],
+                  ['orders', mart('dm-orders')],
+                  ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+                ),
+                join(main, 'users', mart('dm-users')),
+              ],
+              inaccessible: ['dm-orders'],
+              formulaNames: ['orders_items__qty'],
+            };
+          },
+          'formula on a depth-3 joined field': () => {
+            const main = mart('dm-main', [
+              metric(
+                'roi',
+                'SUM({{ref path="orders.items.lines" field="qty"}}) + SUM({{ref path="orders.gone" field="x"}})'
+              ),
+            ]);
+            return {
+              main,
+              relationships: [
+                ...joinChain(
+                  ['', main],
+                  ['orders', mart('dm-orders')],
+                  ['items', mart('dm-items')],
+                  ['lines', mart('dm-lines', [{ name: 'qty', type: 'INTEGER' }])]
+                ),
+                join(main, 'users', mart('dm-users')),
+              ],
+              formulaNames: ['orders_items_lines__qty', 'orders_gone__x'],
+            };
+          },
+          'unsaved formula with a new reference': () => {
+            const main = mart('dm-main');
+            return {
+              main,
+              relationships: [
+                ...joinChain(
+                  ['', main],
+                  ['orders', mart('dm-orders')],
+                  ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+                ),
+                join(main, 'users', mart('dm-users')),
+              ],
+              options: {
+                unsavedMainSchemaFields: [
+                  { name: 'id', type: 'STRING' },
+                  metric('aov', 'SUM({{ref path="orders.items" field="qty"}})'),
+                ] as never,
+              },
+              formulaNames: ['orders_items__qty'],
+            };
+          },
+        };
+
+        const EMPTY_SCOPE: BlendableSchemaScope = { columnNames: [], aliasPaths: [] };
+
+        const computeBoth = async (
+          fixture: ScopedFixture,
+          scope: BlendableSchemaScope,
+          wildcardColumns?: boolean
+        ) => {
+          dataMartService.getByIdAndProjectId.mockResolvedValue(fixture.main);
+          relationshipService.findByStorageId.mockResolvedValue(fixture.relationships);
+          accessDecisionService.canAccessMany.mockImplementation(
+            async (_userId, _roles, _type, ids) =>
+              new Map(ids.map(id => [id, !fixture.inaccessible?.includes(id)] as const))
+          );
+          const compute = async (target: BlendableSchemaService) =>
+            target.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
+              ...fixture.options,
+              scope,
+              wildcardColumns,
+            });
+          return { full: await compute(service), lazy: await compute(await serviceWithLimit(0)) };
+        };
+
+        const sqlPrefix = (path: string) => path.replace(/\./g, '_');
+
+        // From the full result, not from the resolver: the paths the scope hits and their ancestors.
+        const resolvedPathsOf = (full: BlendableSchemaDto, scope: BlendableSchemaScope) => {
+          const names = new Set(scope.columnNames);
+          const paths = full.availableSources.map(source => source.aliasPath);
+          const hits = paths.filter(
+            path =>
+              scope.aliasPaths.includes(path) ||
+              names.has(buildJoinedUniqueCountColumnName(path)) ||
+              full.blendedFields.some(f => f.aliasPath === path && names.has(f.name)) ||
+              full.hiddenFieldNames.some(
+                name => names.has(name) && name.startsWith(`${sqlPrefix(path)}__`)
+              )
+          );
+          return new Set(
+            paths.filter(path => hits.some(hit => hit === path || hit.startsWith(`${path}.`)))
+          );
+        };
+
+        const scopesOf = (full: BlendableSchemaDto): BlendableSchemaScope[] => {
+          const names = [
+            ...new Set([
+              ...full.blendedFields.map(field => field.name),
+              ...full.hiddenFieldNames,
+              ...full.availableSources.map(s => buildJoinedUniqueCountColumnName(s.aliasPath)),
+            ]),
+          ];
+          return [
+            { columnNames: names, aliasPaths: [] },
+            ...names.map(name => ({ columnNames: [name], aliasPaths: [] })),
+            ...full.availableSources.map(s => ({ columnNames: [], aliasPaths: [s.aliasPath] })),
+          ];
+        };
+
+        it.each(Object.keys(scopedFixtures))(
+          'matches the full walk on the referenced paths (%s)',
+          async name => {
+            const fixture = scopedFixtures[name]();
+            const { full } = await computeBoth(fixture, EMPTY_SCOPE);
+            const ownHidden = collectHiddenForReportingPaths(fixture.main.schema?.fields ?? []);
+
+            for (const scope of scopesOf(full)) {
+              const { lazy } = await computeBoth(fixture, scope);
+              const expected = {
+                ...scope,
+                columnNames: [...scope.columnNames, ...(fixture.formulaNames ?? [])],
+              };
+              const names = new Set(expected.columnNames);
+              const paths = resolvedPathsOf(full, expected);
+
+              expect(full.joinPathMode).toBeUndefined();
+              expect(lazy.joinPathMode).toBe('lazy');
+              expect(lazy.availableSources).toEqual(
+                full.availableSources.filter(source => paths.has(source.aliasPath))
+              );
+              expect(lazy.blendedFields).toEqual(
+                full.blendedFields.filter(field => names.has(field.name))
+              );
+              expect(lazy.hiddenFieldNames).toEqual(
+                full.hiddenFieldNames.filter(n => ownHidden.includes(n) || names.has(n))
+              );
+              expect(lazy.nativeFields).toEqual(full.nativeFields);
+              expect(lazy.nativeDescription).toEqual(full.nativeDescription);
+              expect(lazy.mainUniqueCountKeyFields).toEqual(full.mainUniqueCountKeyFields);
+              expect(lazy.calculatedFieldIssues).toEqual(full.calculatedFieldIssues);
+            }
+          }
+        );
+
+        const errorOf = (run: () => unknown): BusinessViolationException => {
+          try {
+            run();
+          } catch (error) {
+            return error as BusinessViolationException;
+          }
+          throw new Error('expected an error');
+        };
+
+        const collisions = ['alias collision', 'alias collision inside an alias'];
+
+        it.each(collisions)(
+          'refuses a referenced ambiguous name with the error of the full walk (%s)',
+          async name => {
+            const { full, lazy } = await computeBoth(scopedFixtures[name](), {
+              columnNames: ['a__b__x'],
+              aliasPaths: [],
+            });
+
+            const expected = errorOf(() => buildBlendedFieldIndex(full));
+            const actual = errorOf(() => buildBlendedFieldIndex(lazy));
+            expect(actual.message).toMatch(/^Ambiguous blended column name "a__b__x"/);
+            expect(actual.message).toBe(expected.message);
+            expect(actual.errorDetails).toEqual(expected.errorDetails);
+          }
+        );
+
+        it.each(collisions)(
+          'does not refuse an ambiguous name that the scope does not reference (%s)',
+          async name => {
+            const { lazy } = await computeBoth(scopedFixtures[name](), {
+              columnNames: ['a__id'],
+              aliasPaths: [],
+            });
+
+            expect(() => buildBlendedFieldIndex(lazy)).not.toThrow();
+          }
+        );
+
+        it('marks the descendants of an inaccessible Data Mart inaccessible', async () => {
+          const { lazy } = await computeBoth(scopedFixtures['inaccessible middle Data Mart'](), {
+            columnNames: ['orders_items__id', 'users__id'],
+            aliasPaths: [],
+          });
+
+          expect(lazy.availableSources.map(s => [s.aliasPath, s.isAccessibleForReporting])).toEqual(
+            [
+              ['orders', false],
+              ['orders.items', false],
+              ['users', true],
+            ]
+          );
+        });
+
+        it('adds the joined fields that the main formulas read', async () => {
+          const { lazy } = await computeBoth(
+            scopedFixtures['formula on a depth-3 joined field'](),
+            EMPTY_SCOPE
+          );
+
+          expect(lazy.availableSources.map(s => s.aliasPath)).toEqual([
+            'orders',
+            'orders.items',
+            'orders.items.lines',
+          ]);
+          expect(lazy.blendedFields.map(f => f.name)).toEqual(['orders_items_lines__qty']);
+          expect(lazy.calculatedFieldIssues).toEqual([
+            { field: 'roi', missing: ['orders.gone.x'] },
+          ]);
+        });
+
+        it('reads the formulas of the unsaved schema', async () => {
+          const { lazy } = await computeBoth(
+            scopedFixtures['unsaved formula with a new reference'](),
+            EMPTY_SCOPE
+          );
+
+          expect(lazy.availableSources.map(s => s.aliasPath)).toEqual(['orders', 'orders.items']);
+          expect(lazy.blendedFields.map(f => f.name)).toEqual(['orders_items__qty']);
+        });
+
+        it('reads the saved formulas too when an unsaved schema is given', async () => {
+          const main = mart('dm-main', [
+            metric('roi', 'SUM({{ref path="orders" field="amount"}})'),
+          ]);
+          const fixture: ScopedFixture = {
+            main,
+            relationships: [
+              join(main, 'orders', mart('dm-orders', [{ name: 'amount', type: 'FLOAT' }])),
+              join(main, 'users', mart('dm-users', [{ name: 'age', type: 'INTEGER' }])),
+            ],
+            options: {
+              unsavedMainSchemaFields: [
+                { name: 'id', type: 'STRING' },
+                metric('aov', 'SUM({{ref path="users" field="age"}})'),
+              ] as never,
+            },
+          };
+
+          const { full, lazy } = await computeBoth(fixture, EMPTY_SCOPE);
+
+          expect(lazy.calculatedFieldIssues).toEqual(full.calculatedFieldIssues);
+          expect(lazy.availableSources.map(s => s.aliasPath)).toEqual(['orders', 'users']);
+        });
+
+        it.each(Object.keys(scopedFixtures))(
+          'reads the ** set of the full walk with wildcardColumns (%s)',
+          async name => {
+            const fixture = scopedFixtures[name]();
+            const { full, lazy } = await computeBoth(fixture, EMPTY_SCOPE, true);
+
+            expect(lazy.joinPathMode).toBe('lazy');
+            expect(implicitAllBlendedColumnNames(lazy)).toEqual(
+              implicitAllBlendedColumnNames(full)
+            );
+            expect(full).toStrictEqual((await computeBoth(fixture, EMPTY_SCOPE)).full);
+          }
+        );
+
+        it('keeps a filter on a hidden joined field with wildcardColumns', async () => {
+          const scope = { columnNames: ['orders_items__qty'], aliasPaths: [] };
+          const { full, lazy } = await computeBoth(
+            scopedFixtures['field hidden in Join Settings'](),
+            scope,
+            true
+          );
+          const qtyOf = (schema: BlendableSchemaDto) =>
+            schema.blendedFields.find(field => field.name === 'orders_items__qty');
+
+          expect(qtyOf(lazy)).toMatchObject({ isHidden: true });
+          expect(qtyOf(lazy)).toEqual(qtyOf(full));
+          expect(implicitAllBlendedColumnNames(lazy)).toEqual([
+            'orders__id',
+            'orders_items__id',
+            'orders_items__sku',
+          ]);
+        });
+
+        it('shows a named hidden own column in both modes, also with wildcardColumns', async () => {
+          const fixture = {
+            ...scopedFixtures['field hidden in the target schema'](),
+            options: { showHiddenFields: ['own_secret'] },
+          };
+          const { full, lazy } = await computeBoth(
+            fixture,
+            { columnNames: ['own_secret'], aliasPaths: [] },
+            true
+          );
+
+          expect(lazy.nativeFields.map(field => field.name)).toEqual(['id', 'own_secret']);
+          expect(lazy.nativeFields).toEqual(full.nativeFields);
+          expect(full.hiddenFieldNames).toEqual(['orders__secret']);
+          expect(lazy.hiddenFieldNames).not.toContain('own_secret');
+          expect(implicitAllBlendedColumnNames(lazy)).toEqual(implicitAllBlendedColumnNames(full));
+        });
+
+        it('resolves a joined Unique Count name to its source', async () => {
+          const { lazy } = await computeBoth(scopedFixtures['nested field'](), {
+            columnNames: ['orders_items__unique_count'],
+            aliasPaths: [],
+          });
+
+          expect(lazy.availableSources.map(s => s.aliasPath)).toEqual(['orders', 'orders.items']);
+          expect(lazy.blendedFields).toEqual([]);
+        });
+
+        it('ignores the scope at or below the join path limit', async () => {
+          const fixture = scopedFixtures['nested field']();
+          dataMartService.getByIdAndProjectId.mockResolvedValue(fixture.main);
+          relationshipService.findByStorageId.mockResolvedValue(fixture.relationships);
+
+          const scoped = await service.computeBlendableSchema(
+            'dm-main',
+            'project-1',
+            defaultAccessor,
+            { scope: { columnNames: ['orders__id'], aliasPaths: [] } }
+          );
+          const unscoped = await service.computeBlendableSchema(
+            'dm-main',
+            'project-1',
+            defaultAccessor
+          );
+
+          expect(scoped).toStrictEqual(unscoped);
+          expect('joinPathMode' in scoped).toBe(false);
+        });
+
+        it('applies the scope at or below the join path limit with scopeInFullMode', async () => {
+          const main = mart('dm-main');
+          const fixture: ScopedFixture = {
+            main,
+            relationships: [
+              ...joinChain(
+                ['', main],
+                ['orders', mart('dm-orders', [{ name: 'amount', type: 'FLOAT' }])],
+                ['items', mart('dm-items', [{ name: 'qty', type: 'INTEGER' }])]
+              ),
+              join(main, 'users', mart('dm-users', [{ name: 'age', type: 'INTEGER' }])),
+              join(main, 'shops', mart('dm-shops')),
+            ],
+          };
+          const scope = { columnNames: ['orders_items__qty', 'users__age'], aliasPaths: [] };
+          const { full } = await computeBoth(fixture, EMPTY_SCOPE);
+
+          const scoped = await service.computeBlendableSchema(
+            'dm-main',
+            'project-1',
+            defaultAccessor,
+            { scope, scopeInFullMode: true }
+          );
+
+          expect(scoped.availableSources.map(s => s.aliasPath)).toEqual([
+            'orders',
+            'orders.items',
+            'users',
+          ]);
+          expect(scoped.availableSources).toEqual(
+            full.availableSources.filter(s => s.aliasPath !== 'shops')
+          );
+          expect(scoped.blendedFields).toEqual(
+            full.blendedFields.filter(f => scope.columnNames.includes(f.name))
+          );
+          expect('joinPathMode' in scoped).toBe(false);
+        });
+
+        it('resolves a deep name on a huge graph', async () => {
+          const { dataMarts, relationships } = makeCompleteGraph(12, 3);
+          dataMartService.getByIdAndProjectId.mockResolvedValue(dataMarts[0]);
+          relationshipService.findByStorageId.mockResolvedValue(relationships);
+
+          const started = Date.now();
+          const result = await service.computeBlendableSchema(
+            'dm-0',
+            'project-1',
+            defaultAccessor,
+            { scope: { columnNames: ['m1_m2_m3__f1'], aliasPaths: [] } }
+          );
+
+          expect(Date.now() - started).toBeLessThan(2000);
+          expect(result.joinPathMode).toBe('lazy');
+          expect(result.availableSources.map(s => s.aliasPath)).toEqual([
+            'm1',
+            'm1.m2',
+            'm1.m2.m3',
+          ]);
+          expect(result.blendedFields.map(f => f.name)).toEqual(['m1_m2_m3__f1']);
+        });
+      });
+
+      describe('lazy operations', () => {
+        const parentOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf('.'), 0));
+        const sqlPrefix = (path: string) => path.replace(/\./g, '_');
+
+        const useCompleteGraph = (
+          n: number,
+          fieldsPerMart: number,
+          inaccessible: string[] = []
+        ) => {
+          const graph = makeCompleteGraph(n, fieldsPerMart);
+          dataMartService.getByIdAndProjectId.mockResolvedValue(graph.dataMarts[0]);
+          relationshipService.findByStorageId.mockResolvedValue(graph.relationships);
+          accessDecisionService.canAccessMany.mockImplementation(
+            async (_userId, _roles, _type, ids) =>
+              new Map(ids.map(id => [id, !inaccessible.includes(id)] as const))
+          );
+          return graph;
+        };
+
+        it('children of every path match the full schema', async () => {
+          const { dataMarts } = useCompleteGraph(4, 2, ['dm-2']);
+          (dataMarts[3].schema as { fields: object[] }).fields.push({
+            name: 'secret',
+            type: 'STRING',
+            isHiddenForReporting: true,
+          });
+          dataMarts[0].blendedFieldsConfig = {
+            sources: [{ path: 'm1.m2', alias: 'Second', fields: { f1: { isHidden: true } } }],
+          } as never;
+          const full = await service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor);
+          const lazy = await serviceWithLimit(0);
+
+          for (const path of ['', ...full.availableSources.map(s => s.aliasPath)]) {
+            const children = full.availableSources.filter(s => parentOf(s.aliasPath) === path);
+            const childPaths = children.map(s => s.aliasPath);
+
+            const level = await lazy.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+              path,
+            });
+
+            expect(level.availableSources).toEqual(
+              children.map(s => ({
+                ...s,
+                hasChildren: full.availableSources.some(d => parentOf(d.aliasPath) === s.aliasPath),
+              }))
+            );
+            expect(level.blendedFields).toEqual(
+              full.blendedFields.filter(f => childPaths.includes(f.aliasPath))
+            );
+            expect(level.hiddenFieldNames).toEqual(
+              full.hiddenFieldNames.filter(name =>
+                childPaths.some(p => name.startsWith(`${sqlPrefix(p)}__`))
+              )
+            );
+          }
+          expect(full.hiddenFieldNames).toContain('m1_m2__f1');
+          expect(full.hiddenFieldNames).toContain('m1_m3__secret');
+          expect(full.availableSources.some(s => !s.isAccessibleForReporting)).toBe(true);
+        });
+
+        it('root level is depth 1', async () => {
+          useCompleteGraph(8, 2);
+          const walk = jest.spyOn(service as never, 'collectBlendedFields');
+
+          const level = await service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+            path: '',
+          });
+
+          expect(level.availableSources).toHaveLength(7);
+          expect(level.availableSources.every(s => s.depth === 1 && s.hasChildren)).toBe(true);
+          expect(level.blendedFields).toHaveLength(14);
+          expect(walk).not.toHaveBeenCalled();
+        });
+
+        it('unknown path is 404', async () => {
+          useCompleteGraph(3, 1);
+          const children = (path: string) =>
+            service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, { path });
+
+          await expect(children('m1.zz')).rejects.toThrow(NotFoundException);
+          await expect(children('zz')).rejects.toThrow('Join path not found');
+        });
+
+        it('answers a path through an inaccessible join like an unknown path only when asked', async () => {
+          useCompleteGraph(3, 1, ['dm-1']);
+          const children = (path: string, omitInaccessible?: boolean) =>
+            service.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+              path,
+              omitInaccessible,
+            });
+          const unknown = new NotFoundException('Join path not found');
+
+          await expect(children('m1', true)).rejects.toThrow(unknown);
+          await expect(children('m1.m2', true)).rejects.toThrow(unknown);
+          await expect(children('m2.m1', true)).rejects.toThrow(unknown);
+          await expect(children('m2', true)).resolves.toBeDefined();
+          const level = await children('m1');
+          expect(level.availableSources.map(s => s.aliasPath)).toEqual(['m1.m2']);
+          expect(level.availableSources[0].isAccessibleForReporting).toBe(false);
+        });
+
+        it('search uses the default limit for a NaN limit', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const lazy = await serviceWithLimit(0);
+
+          const page = await lazy.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+            query: 'f1',
+            limit: NaN,
+          });
+
+          expect(page.hits).toHaveLength(100);
+        });
+
+        it('returns the root level without a scope when lazyRootLevel is set', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const lazy = await serviceWithLimit(0);
+
+          const result = await lazy.computeBlendableSchema('dm-0', 'project-1', defaultAccessor, {
+            lazyRootLevel: true,
+          });
+          const level = await lazy.getJoinPathChildren('dm-0', 'project-1', defaultAccessor, {
+            path: '',
+          });
+
+          expect(result.joinPathMode).toBe('lazy');
+          expect(result.availableSources).toEqual(level.availableSources);
+          expect(result.blendedFields).toEqual(level.blendedFields);
+          expect(result.availableSources.every(s => s.depth === 1)).toBe(true);
+        });
+
+        it('keeps the formula issues and hidden names of the root level', async () => {
+          const { dataMarts } = useCompleteGraph(6, 2);
+          const mainFields = (dataMarts[0].schema as { fields: object[] }).fields;
+          mainFields.push(
+            { name: 'own_secret', type: 'STRING', isHiddenForReporting: true },
+            {
+              name: 'roi',
+              type: 'FLOAT',
+              calculated: { formula: 'SUM({{ref path="m1.m2.m3" field="f1"}})', level: 'metric' },
+            }
+          );
+          (dataMarts[1].schema as { fields: object[] }).fields.push({
+            name: 'secret',
+            type: 'STRING',
+            isHiddenForReporting: true,
+          });
+          const lazy = await serviceWithLimit(0);
+
+          const result = await lazy.computeBlendableSchema('dm-0', 'project-1', defaultAccessor, {
+            lazyRootLevel: true,
+          });
+
+          expect(result.availableSources.every(s => s.depth === 1)).toBe(true);
+          expect(result.calculatedFieldIssues).toEqual([]);
+          expect(result.hiddenFieldNames).toEqual(
+            expect.arrayContaining(['own_secret', 'm1__secret'])
+          );
+          expect(result.hiddenFieldNames.every(name => !name.startsWith('m1_m2'))).toBe(true);
+        });
+
+        it('marks the full result when lazyRootLevel is set on a small graph', async () => {
+          useCompleteGraph(3, 2, ['dm-2']);
+
+          const result = await service.computeBlendableSchema(
+            'dm-0',
+            'project-1',
+            defaultAccessor,
+            { lazyRootLevel: true }
+          );
+
+          expect(result.joinPathMode).toBe('full');
+        });
+
+        it('search pages cover every match once', async () => {
+          useCompleteGraph(6, 2, ['dm-2']);
+          const full = await service.computeBlendableSchema('dm-0', 'project-1', defaultAccessor);
+          const lazy = await serviceWithLimit(0);
+
+          const hits: JoinPathSearchHitDto[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = await lazy.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+              query: 'f1',
+              cursor,
+              limit: 5,
+            });
+            expect(page.hits.length).toBeLessThanOrEqual(5);
+            hits.push(...page.hits);
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor);
+
+          const shallowFirst = [...full.availableSources].sort((a, b) => a.depth - b.depth);
+          expect(hits.map(hit => hit.source)).toEqual(
+            shallowFirst.map(s => ({ ...s, hasChildren: s.depth < 5 }))
+          );
+          expect(hits.map(hit => hit.fields)).toEqual(
+            shallowFirst.map(s =>
+              full.blendedFields.filter(
+                f => f.aliasPath === s.aliasPath && f.originalFieldName === 'f1'
+              )
+            )
+          );
+        });
+
+        it('search stays inside its budget', async () => {
+          useCompleteGraph(12, 3);
+          const walk = jest.spyOn(service as never, 'collectBlendedFields');
+
+          for (const query of ['m5', 'zz']) {
+            const started = Date.now();
+            const page = await service.searchJoinPaths('dm-0', 'project-1', defaultAccessor, {
+              query,
+            });
+
+            expect(Date.now() - started).toBeLessThan(2000);
+            expect(page.nextCursor).not.toBeNull();
+          }
+          expect(walk).not.toHaveBeenCalled();
+        });
+
+        it('search rejects a bad cursor and a 1-character query', async () => {
+          useCompleteGraph(3, 1);
+          const search = (options: { query: string; cursor?: string }) =>
+            service.searchJoinPaths('dm-0', 'project-1', defaultAccessor, options);
+          const encode = (value: unknown) =>
+            Buffer.from(JSON.stringify(value)).toString('base64url');
+
+          for (const cursor of [
+            'not a cursor',
+            encode(null),
+            encode({ depth: 1, after: [] }),
+            encode({ depth: 0, after: [], deeper: false }),
+            encode({ depth: 1, after: [-1], deeper: false }),
+            encode({ depth: 1, after: [0, 0], deeper: false }),
+          ]) {
+            await expect(search({ query: 'f0', cursor })).rejects.toThrow(
+              BusinessViolationException
+            );
+          }
+          await expect(search({ query: ' f ' })).rejects.toThrow(BusinessViolationException);
+        });
+      });
     });
 
     it('transitive 3-node cycle: B and B.C appear, back-edge B.C.a_back does not', async () => {

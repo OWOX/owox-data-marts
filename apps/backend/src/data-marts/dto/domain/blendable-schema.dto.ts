@@ -247,6 +247,13 @@ export class AvailableSourceDto {
       'Mart, which is not always this source. Present only when mainGrainCollapse is `collapses`.',
   })
   mainGrainCollapsedAt?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Whether this source has joined sources one level below it. Set only by the operations ' +
+      'that read the join tree level by level.',
+  })
+  hasChildren?: boolean;
 }
 
 export class CalculatedFieldIssueDto {
@@ -318,4 +325,61 @@ export class BlendableSchemaDto {
       'disconnected is left out: it really is gone.',
   })
   hiddenFieldNames: string[];
+
+  @ApiPropertyOptional({
+    enum: ['full', 'lazy'],
+    description:
+      'How the schema covers the join graph. `full` — every join path. `lazy` — the graph has ' +
+      'more join paths than the limit, so `availableSources`, `blendedFields` and the joined ' +
+      'part of `hiddenFieldNames` hold only the requested paths and their ancestors. Absent in ' +
+      'full mode unless the caller asks for the mode.',
+  })
+  joinPathMode?: 'full' | 'lazy';
+}
+
+export class JoinPathLevelDto {
+  @ApiProperty({
+    type: [AvailableSourceDto],
+    description: 'The joined sources one level below the requested join path.',
+  })
+  availableSources: AvailableSourceDto[];
+
+  @ApiProperty({ type: [BlendedFieldDto], description: 'The fields of these sources.' })
+  blendedFields: BlendedFieldDto[];
+
+  @ApiProperty({
+    type: [String],
+    description:
+      'The joined column names of these sources that someone hid from reporting, in the form of ' +
+      '`BlendableSchemaDto.hiddenFieldNames`.',
+  })
+  hiddenFieldNames: string[];
+}
+
+export class JoinPathSearchHitDto {
+  @ApiProperty({ type: AvailableSourceDto, description: 'The joined source that matches.' })
+  source: AvailableSourceDto;
+
+  @ApiProperty({
+    type: [BlendedFieldDto],
+    description: 'The fields of this source that match. Empty when only the source matches.',
+  })
+  fields: BlendedFieldDto[];
+}
+
+export class JoinPathSearchDto {
+  @ApiProperty({
+    type: [JoinPathSearchHitDto],
+    description: 'Matches in a fixed order, shallow join paths first.',
+  })
+  hits: JoinPathSearchHitDto[];
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Send it as `cursor` to get the next page. A page can have fewer hits than the limit and ' +
+      'still have a next page. `null` when the search is complete.',
+  })
+  nextCursor: string | null;
 }
