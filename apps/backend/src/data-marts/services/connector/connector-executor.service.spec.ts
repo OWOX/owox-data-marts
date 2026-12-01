@@ -863,32 +863,84 @@ describe('ConnectorExecutorService', () => {
     ).toBeLessThan((owoxStorageUsage.assertCanLoad as jest.Mock).mock.invocationCallOrder[0]);
   });
 
-  it('waits for the access of an OWOX Storage before the run starts', async () => {
+  it('waits for the access of a new OWOX Storage after the run is claimed, and logs the wait', async () => {
     const {
       service,
       owoxStorageReadiness,
       owoxStorageUsage,
       dataMartRunRepository,
       gracefulShutdownService,
+      processSpawner,
     } = createService();
+    const wait = owoxStorageReadiness.waitUntilReady as jest.Mock;
+    wait.mockImplementation(async (_id: string, _stop: () => boolean, onWaiting: () => void) => {
+      onWaiting();
+    });
 
     await service.executeInBackground(createDataMart(), createRun(), null);
 
-    const wait = owoxStorageReadiness.waitUntilReady as jest.Mock;
-    expect(wait).toHaveBeenCalledWith('storage-1', expect.any(Function));
-    // Stops waiting when the pod shuts down.
-    (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
-    expect(wait.mock.calls[0][1]()).toBe(true);
+    expect(wait).toHaveBeenCalledWith('storage-1', expect.any(Function), expect.any(Function));
     expect((owoxStorageUsage.assertCanLoad as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       wait.mock.invocationCallOrder[0]
     );
-    // Before the run is claimed as RUNNING, so a cancel during the wait still skips the connector.
-    const running = (dataMartRunRepository.update as jest.Mock).mock.calls.findIndex(
+    // The run is RUNNING with a start time while it waits, so Run History explains the wait.
+    const update = dataMartRunRepository.update as jest.Mock;
+    const running = update.mock.calls.findIndex(
       ([, values]) => values?.status === DataMartRunStatus.RUNNING
     );
-    expect(wait.mock.invocationCallOrder[0]).toBeLessThan(
-      (dataMartRunRepository.update as jest.Mock).mock.invocationCallOrder[running]
+    expect(update.mock.invocationCallOrder[running]).toBeLessThan(wait.mock.invocationCallOrder[0]);
+    expect(
+      update.mock.calls.some(([, values]) =>
+        JSON.stringify(values?.logs ?? '').includes('Waiting for the access to this OWOX Storage')
+      )
+    ).toBe(true);
+    expect(processSpawner.spawnConnector).toHaveBeenCalled();
+    // Stops waiting when the pod shuts down.
+    (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+    expect(wait.mock.calls[0][1]()).toBe(true);
+  });
+
+  it('stops waiting for access and does not start the connector when the run is cancelled', async () => {
+    const { service, owoxStorageReadiness, processSpawner } = createService();
+    const controller = new AbortController();
+    let stopped: boolean | undefined;
+    (owoxStorageReadiness.waitUntilReady as jest.Mock).mockImplementation(
+      async (_id: string, shouldStop: () => boolean, onWaiting: () => void) => {
+        onWaiting();
+        controller.abort();
+        stopped = shouldStop();
+      }
     );
+
+    await service.executeInBackground(createDataMart(), createRun(), null, controller.signal);
+
+    expect(stopped).toBe(true);
+    expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+  });
+
+  it('leaves the run to the recovery sweep when the pod shuts down during the wait', async () => {
+    const {
+      service,
+      owoxStorageReadiness,
+      processSpawner,
+      gracefulShutdownService,
+      dataMartRunRepository,
+    } = createService();
+    (owoxStorageReadiness.waitUntilReady as jest.Mock).mockImplementation(
+      async (_id: string, _stop: () => boolean, onWaiting: () => void) => {
+        onWaiting();
+        (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+      }
+    );
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+    expect(
+      (dataMartRunRepository.update as jest.Mock).mock.calls.some(
+        ([, values]) => values?.status === DataMartRunStatus.INTERRUPTED
+      )
+    ).toBe(true);
   });
 
   it('skips configuration without _id', async () => {

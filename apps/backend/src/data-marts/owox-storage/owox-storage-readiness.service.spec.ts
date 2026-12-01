@@ -140,6 +140,29 @@ describe('OwoxStorageReadinessService', () => {
       expect(getAccessToken).toHaveBeenCalledTimes(3);
     });
 
+    it('reports once that it waits, before its first wait', async () => {
+      const { service, getAccessToken, sleep } = setup();
+      getAccessToken
+        .mockRejectedValueOnce(googleError(403))
+        .mockRejectedValueOnce(googleError(403))
+        .mockResolvedValue({ token: 'token' });
+      const onWaiting = jest.fn();
+
+      await service.waitUntilReady('storage-1', () => false, onWaiting);
+
+      expect(onWaiting).toHaveBeenCalledTimes(1);
+      expect(onWaiting.mock.invocationCallOrder[0]).toBeLessThan(sleep.mock.invocationCallOrder[0]);
+    });
+
+    it('does not report a wait when the access is ready at once', async () => {
+      const { service } = setup();
+      const onWaiting = jest.fn();
+
+      await service.waitUntilReady('storage-1', () => false, onWaiting);
+
+      expect(onWaiting).not.toHaveBeenCalled();
+    });
+
     it('returns when the window ends and logs without the email', async () => {
       const { service, getAccessToken, sleep } = setup();
       getAccessToken.mockRejectedValue(googleError(403));

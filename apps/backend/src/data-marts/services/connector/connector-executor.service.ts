@@ -162,6 +162,9 @@ interface NextSegmentRun {
   window: BackfillDateRange;
 }
 
+const OWOX_STORAGE_WAIT_MESSAGE =
+  'Waiting for the access to this OWOX Storage. This usually takes 1 to 5 minutes after the storage is created or restored.';
+
 @Injectable()
 export class ConnectorExecutorService {
   private readonly logger = new Logger(ConnectorExecutorService.name);
@@ -245,10 +248,6 @@ export class ConnectorExecutorService {
         RunKind.CONNECTOR_RUN
       );
       await this.owoxStorageUsageService.assertCanLoad(dataMart.storage.id);
-      // A run on a new OWOX Storage waits until IAM applies its grants, instead of failing.
-      await this.owoxStorageReadiness.waitUntilReady(dataMart.storage.id, () =>
-        this.gracefulShutdownService.isInShutdownMode()
-      );
 
       // Guarded like the terminal write below: a cancel can land in the window
       // between claimRunSlotAtomically and here (e.g. during the awaited balance
@@ -296,6 +295,33 @@ export class ConnectorExecutorService {
         );
         addBoundedMessage(capturedLogs, startedMarker);
         addBoundedMessage(liveLogs, startedMarker);
+      }
+
+      // A run on a new OWOX Storage waits until IAM applies its grants, instead of failing. It
+      // waits as RUNNING, so its live log says why nothing happens yet.
+      let waitedForAccess = false;
+      await this.owoxStorageReadiness.waitUntilReady(
+        dataMart.storage.id,
+        () => this.gracefulShutdownService.isInShutdownMode() || signal?.aborted === true,
+        () => {
+          waitedForAccess = true;
+          const waiting: ConnectorMessage = {
+            type: ConnectorMessageType.LOG,
+            at: this.systemTimeService.now().toISOString(),
+            message: OWOX_STORAGE_WAIT_MESSAGE,
+            toFormattedString: () => `[LOG] ${OWOX_STORAGE_WAIT_MESSAGE}`,
+          };
+          addBoundedMessage(capturedLogs, waiting);
+          addBoundedMessage(liveLogs, waiting);
+        }
+      );
+      if (waitedForAccess) {
+        if (signal?.aborted === true) {
+          wasCancelled = true;
+          return;
+        }
+        // The pod stops: the run ends INTERRUPTED, and the recovery sweep resumes it.
+        if (this.gracefulShutdownService.isInShutdownMode()) return;
       }
 
       configurationResults = await this.runConnectorConfigurations(

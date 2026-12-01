@@ -47,8 +47,15 @@ export class OwoxStorageReadinessService {
     if (!ready) throw new OwoxStorageSettingUpException();
   }
 
-  /** For runs: waits until ODM can use the account, or the setup window ends. */
-  async waitUntilReady(storageId: string, shouldStop: () => boolean = () => false): Promise<void> {
+  /**
+   * For runs: waits until ODM can use the account, or the setup window ends. Calls `onWaiting`
+   * once, before the first wait.
+   */
+  async waitUntilReady(
+    storageId: string,
+    shouldStop: () => boolean = () => false,
+    onWaiting: () => void = () => undefined
+  ): Promise<void> {
     const managed = await this.managedStorages.findByStorageId(storageId);
     if (!managed || !this.mustCheck(managed)) return;
     for (let attempt = 0; this.mustCheck(managed); attempt++) {
@@ -60,6 +67,7 @@ export class OwoxStorageReadinessService {
         return;
       }
       if (shouldStop()) return;
+      if (attempt === 0) onWaiting();
       await this.sleep(READY_WAITS_MS[attempt] ?? LAST_WAIT_MS);
     }
     if (!this.passed.has(`${managed.storageId}:${generationOf(managed)}`)) {
