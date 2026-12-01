@@ -68,6 +68,13 @@ describe('DataStorageCredentialsResolver (managed storage)', () => {
     );
   });
 
+  it('does not check the access when the caller needs only the storage record', async () => {
+    const result = await resolver.resolve({ id: 'a' } as DataStorage, { skipReadiness: true });
+
+    expect(readiness.assertReady).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ datasetId: 'ds_a' });
+  });
+
   it('passes OwoxStorageSettingUpException to the caller', async () => {
     readiness.assertReady.mockRejectedValueOnce(new OwoxStorageSettingUpException());
 

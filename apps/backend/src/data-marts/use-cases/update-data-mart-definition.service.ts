@@ -144,6 +144,8 @@ export class UpdateDataMartDefinitionService {
     //
     // On an OWOX Storage a same-type SQL save is refused only for a non-SELECT statement: any other
     // dry-run error (such as a table the first connector run has not created yet) must not block it.
+    // While the access of a new storage is set up, the dry run cannot run: the check throws the
+    // setting-up error, which asks the user to save again in a minute.
     if (definitionTypeChanged) {
       await this.definitionValidatorFacade.checkIsValid(dataMart);
     } else if (

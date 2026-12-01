@@ -82,7 +82,15 @@ export class DataStorageCredentialsResolver {
     return bound ? lostGrantException() : null;
   }
 
-  async resolve(storage: DataStorage): Promise<DataStorageCredentials> {
+  /**
+   * `skipReadiness` is for a caller that reads only the record of an OWOX Storage, never the
+   * storage itself (the dataset check of a connector), so a storage that sets up its access does
+   * not refuse it.
+   */
+  async resolve(
+    storage: DataStorage,
+    options: { skipReadiness?: boolean } = {}
+  ): Promise<DataStorageCredentials> {
     if (storage.type === DataStorageType.DUCKDB) {
       // No Credential: a DuckDB storage is its file, derived from the storage id.
       return { databasePath: resolveDuckDbDatabasePath(this.configService, storage.id) };
@@ -95,7 +103,7 @@ export class DataStorageCredentialsResolver {
           'This OWOX Storage and its data were deleted. Restore the storage on its page to continue.'
         );
       }
-      await this.readiness.assertReady(managed);
+      if (!options.skipReadiness) await this.readiness.assertReady(managed);
       return {
         type: BIGQUERY_MANAGED_TYPE,
         // A restore changes the record, so a recreated account gets a new client on every pod.
