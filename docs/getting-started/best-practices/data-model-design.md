@@ -32,9 +32,37 @@ Each of those things becomes a Data Mart of one of two kinds:
 
 - **One Data Mart is one object at one grain.** Start its description with the grain — "One row per order line" — and name it for what one row is.
 - **Split tables that hold several objects.** A raw analytics export with sessions, events and transactions in one table has no single grain, so no sum over it can be read without an explanation.
-- **Merge objects that differ only by type** — first and repeat orders are one Data Mart with an `order_type` field — and **keep apart events that happen at different times**: an invoice and the payment for it are two Data Marts.
+- **Merge objects that differ only by type** — first and repeat orders are one Data Mart with an `order_class` field — and **keep apart events that happen at different times**: an invoice and the payment for it are two Data Marts. A type that has fields of its own is a subtype; see [Build a subtype on its root](#build-a-subtype-on-its-root) below.
+- **A list of allowed values is a field, not a Data Mart.** Keep a status or a type inline as a `_code` field and list its values in the field description: `status_code` — `active`, `closed`. Make it a reference Data Mart, joined on the code, only when each value has properties of its own: a tax line, a parent group, a rate. A label, a description and a sort order are not enough.
 - **Keep an attribute that changes over time on the event, as it was then.** Whether an order came from a new or a loyal customer belongs to the order; the customer's current segment belongs to the customer (Vlad Flaks, [When will I get my money back?](https://www.vladflaks.com/thoughts/when-will-i-get-my-money-back-5/)).
 - **A metric is not an object.** ROAS does not exist without spend and revenue, so it is a calculated field on a Data Mart that holds them, never a Data Mart named after it. A Data Mart that holds spend and revenue at a grain they share is not a metric: it is an event of its own, one day of one campaign, and a ratio of the two often lives there. See [Step 5](#step-5-put-each-metric-where-its-rows-are).
+
+### Reference a Data Mart Instead of Copying It
+
+When one Data Mart needs the rows or the logic of another, [reference that Data Mart](../setup-guide/sql-data-mart.md#reference-another-data-mart) in its SQL instead of copying the query or reading the warehouse table behind it. The logic then lives in one place: a fix in the referenced Data Mart reaches every Data Mart built on it, and a column that keeps its name brings its alias and description along. Two copies of the same SQL drift apart, and the model ends up with two definitions of one object.
+
+### Build a Subtype on Its Root
+
+Some objects come in kinds that carry fields of their own: a business customer has a VAT ID, a consumer does not. Each kind is a subtype, and a subtype is its own Data Mart, built on the root with a reference:
+
+- **The root holds all the rows.** One root Data Mart and one table keep every customer, whatever the kind. Each row names its kind in `<root>_class`, such as `customer_class`. Columns only one subtype uses sit in the root and stay empty for the other rows. A subtype never gets a table of its own.
+- **The subtype references the root and filters to its rows.** Declare the reference once, in a CTE named after the root in snake_case, and select from that CTE:
+
+  ```sql
+  WITH customer AS (
+    SELECT * FROM [Customers](dm:<root Data Mart ID>)
+  )
+  SELECT customer.customer_id, customer.email, customer.country,
+         customer.vat_id, customer.company_name
+  FROM customer
+  WHERE customer.customer_class = 'Business'
+  ```
+
+- **Select the common fields plus the subtype's own.** Leave out `<root>_class` and the fields of other subtypes. Keep the common fields' names, so their aliases and descriptions come from the root and are written once. Don't `UNION` subtypes back into the root: the root already has every row.
+- **A subtype needs at least one field of its own.** A kind without one is a value of `<root>_class` in the root, not a Data Mart, as first and repeat orders are above.
+- **The primary key is the root's.** Primary keys are not taken over through a reference, so mark it again in the subtype's Output Schema.
+- **A relationship belongs to the Data Mart that owns its field.** A relationship on a subtype's own field is created on the subtype; one on a common field stays on the root. A field that points to a subtype — `billing_business_customer_id` — joins to the subtype Data Mart, not to the root.
+- **Publish the root first**, since only a published Data Mart can be referenced. After you add or remove a root column, refresh the Output Schema of each subtype that selects it.
 
 ## Step 2: Make the Grain the Primary Key
 
@@ -123,6 +151,7 @@ What a wrong base costs, measured on a demo project: with Sessions as the base, 
 - **Define a metric once, as a calculated field on its base Data Mart.** It is recomputed at whatever grain a report or an AI assistant asks for, and an assistant is told to [select it rather than rebuild it](../setup-guide/calculated-fields.md#using-the-field-from-an-ai-assistant).
 - **Write a ratio as a ratio of sums:** `SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0)`. A ratio stored per row and averaged later is wrong: on one demo campaign, the average of daily CTRs was seven times the true CTR.
 - **One metric, one home.** Two `ROAS` fields in two Data Marts are two answers, and an assistant picks one of them. Delete or hide the copy. Hide the raw inputs a metric replaces, too: formulas on the same Data Mart still read a hidden field.
+- **Keep the currency next to every amount.** Each amount field has a `currency_code` field on the same row. A sum over ad accounts that bill in USD and EUR is a number in no currency, and so is a ROAS built on it. Convert amounts to one reporting currency in the model before a total or a ratio crosses currencies, and say which rate you used in the description.
 
 **A ratio of two events, one side complete: attributed ROAS.** Attributed ROAS is about spend: all of it counts, and revenue counts where a campaign paid for it. Put the formula on the spend Data Mart and read revenue through the real path — here `sessions` and `orders` are the SQL aliases of the two relationships:
 
@@ -156,6 +185,8 @@ FROM (
 GROUP BY date, source, medium, campaign
 ```
 
+Read `ad_spend` and `attributed_orders` through [references](#reference-a-data-mart-instead-of-copying-it) to their Data Marts, not from their tables, so the shared-grain Data Mart counts the same rows they do.
+
 Declare `date`, `source`, `medium` and `campaign` as its primary key, join it to your reference Data Marts like any other event, and define ROAS, CPA and CPC on it. Name it for what a row is — Marketing Performance, one row per day and campaign — not after one metric: it holds several. Pick one date for revenue — the day of the visit the spend bought, or the day of the order — and use it everywhere.
 
 That choice is the reason this Data Mart exists. Which date joins spend to revenue is a business decision, and no join can infer it from the two events. So write it first in the description: "One row per day and campaign. Spend on the day it was spent; revenue on the day the order was placed." The Data Mart is part of the model, not a table beside it: relate it to Campaigns, Traffic Sources and the other references its keys point to, the same way as any other event.
@@ -181,6 +212,18 @@ An assistant knows only what the model tells it. Asked what a project can answer
 | Relationship description | One per join path: the business sentence, plus the caveat that stops a wrong question — "Sessions this spend bought, matched on day and campaign — not the cost of any single session."                  |
 | Output Alias             | What the joined group is, seen from here: _Order Session_, not _Sessions_.                                                                                                                               |
 | Project description      | Terminology and rules shared by all Data Marts.                                                                                                                                                          |
+
+**Name columns so their role shows in the name.** An assistant reads `customer_id` as a key and `is_test` as a flag before it reads a description. Use one convention for the columns you name yourself; columns that come from a connector or a source keep their names:
+
+| Column                 | Name                                                     | Example                                      |
+| ---------------------- | -------------------------------------------------------- | -------------------------------------------- |
+| Primary key            | `<object>_id`; a subtype uses its root's key             | `order_id`, `customer_id`                    |
+| Key of another object  | `<role>_<object>_id`; drop the role when it is obvious   | `product_id`, `billing_business_customer_id` |
+| List of allowed values | `<field>_code`; the values are listed in the description | `status_code` (`active`, `closed`)           |
+| Kind of row (subtype)  | `<root>_class`                                           | `customer_class` (`Consumer`, `Business`)    |
+| Amount                 | with `currency_code` on the same row                     | `revenue`, `currency_code`                   |
+| Date                   | ends in `_date`                                          | `order_date`, `closing_date`                 |
+| Flag                   | starts with `is_` or `has_`                              | `is_test`, `has_discount`                    |
 
 **Name every join path for what it is, seen from the Data Mart the report starts from.** Business users and assistants choose joined fields by the name of the group they sit in, and read the path's description in the column picker's tooltip and through MCP. Two groups called _Sessions_ force a guess; _Order Session_ — the session the order was placed in — and _Session Visitor_ — the visitor behind that session — do not. Write a description for each path too, even where one is inherited: the inherited text says what the relationship is in general, the override says what it means on this path.
 
@@ -228,6 +271,8 @@ A good answer says where its numbers come from, which rows they cover, and which
 | Campaigns from different platforms merge                    | Grouping by campaign name alone, while names repeat across platforms      | Group by source and campaign, or by campaign ID                                   |
 | A user or an assistant picks the wrong joined group         | Two join paths show the same name, such as _Sessions_                     | Name each path by its role — _Order Session_, _Session Visitor_ — and describe it |
 | Web screens show "more than 5000 join paths"                | Reverse relationships next to the relationships of many Data Marts        | Keep each relationship in one direction                                           |
+| A total of spend or revenue is far off                      | Amounts in different currencies summed together                           | Keep `currency_code` next to each amount; convert to one currency first           |
+| A subtype's numbers drift from its root                     | The subtype copies the root's SQL or has a table of its own               | Reference the root Data Mart and filter by `<root>_class`                         |
 
 ## Checklist
 
@@ -265,6 +310,11 @@ business, not by conformance to a modeling framework.
 14. Each dimension offered next to a ratio of two events belongs to something both events relate to, or a written rule allocates the other side to it.
 15. No description has to tell an assistant how to filter for a number to be right.
 16. A name that changes over time — campaign, ad, product — is grouped by its ID, with the current name taken from a reference Data Mart.
+17. Each amount has a currency field on the same row, and no total or ratio adds amounts in different currencies.
+18. A list of allowed values is a `_code` field with its values in the description, unless the values have properties of their own.
+19. A Data Mart that needs another's rows or logic references it instead of copying its SQL or reading its table.
+20. Each subtype references its root, filters by `<root>_class`, has at least one field of its own and marks the root's primary key; no subtype has a table of its own.
+21. Columns you name follow one convention: `_id` keys, `_code` value lists, `_date` dates, `is_` or `has_` flags.
 
 ## Related Links
 
