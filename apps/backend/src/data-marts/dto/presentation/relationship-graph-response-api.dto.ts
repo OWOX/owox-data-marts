@@ -30,7 +30,7 @@ export class RelationshipGraphNodeResponseApiDto {
 
   @ApiPropertyOptional({
     description:
-      'Only in a response for one level (lazy mode or a path): whether the graph has nodes one level below this node. False for a cycle stub.',
+      'Only when the response holds one level (a path, or joinPathMode lazy): whether the graph has nodes one level below this node. False for a cycle stub.',
   })
   hasChildren?: boolean;
 }

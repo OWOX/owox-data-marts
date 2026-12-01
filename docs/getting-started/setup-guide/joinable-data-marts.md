@@ -291,12 +291,14 @@ A Data Mart further upstream in the chain is in Draft status or has a relationsh
 
 ### Too many join paths
 
-A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, these web screens show this error for the Data Mart:
+A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, these web screens stop working for the Data Mart:
 
 - The column picker.
 - The Joinable Data Marts block on the Data Setup tab. It shows "No joined data marts yet" and no List or Graph view.
 - Joined fields in the Output Schema formula editor. The editor does not accept a formula that uses a joined field.
 - The Relationship panel on the Models canvas. It shows "This relationship could not be loaded."
+
+These screens also show a message with this error:
 
 > The relationships of this storage give this Data Mart more than 5000 join paths.
 
