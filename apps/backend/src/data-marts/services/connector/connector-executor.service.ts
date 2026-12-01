@@ -91,6 +91,7 @@ import { OwoxEventDispatcher } from '../../../common/event-dispatcher/owox-event
 import { ConnectorRunEvent } from '../../events/connector-run.event';
 import { ProjectBillingService, RunKind } from '../project-billing/project-billing.service';
 import { OwoxStorageUsageService } from '../../owox-storage/owox-storage-usage.service';
+import { OwoxStorageReadinessService } from '../../owox-storage/owox-storage-readiness.service';
 import { ConnectorDefinitionService } from './connector-definition.service';
 import { ConnectorRunTriggerService } from './connector-run-trigger.service';
 import { buildSegmentMarker, createNextSegmentRun, SegmentChainEnd } from './backfill-segment';
@@ -161,6 +162,9 @@ interface NextSegmentRun {
   window: BackfillDateRange;
 }
 
+const OWOX_STORAGE_WAIT_MESSAGE =
+  'Waiting for the access to this OWOX Storage. This usually takes 1 to 5 minutes after the storage is created or restored.';
+
 @Injectable()
 export class ConnectorExecutorService {
   private readonly logger = new Logger(ConnectorExecutorService.name);
@@ -185,7 +189,8 @@ export class ConnectorExecutorService {
     private readonly connectorRunTriggerService: ConnectorRunTriggerService,
     private readonly credentialService: CredentialService,
     private readonly sourceCredentialInjector: SourceCredentialInjectorService,
-    private readonly owoxStorageUsageService: OwoxStorageUsageService
+    private readonly owoxStorageUsageService: OwoxStorageUsageService,
+    private readonly owoxStorageReadiness: OwoxStorageReadinessService
   ) {}
 
   async executeInBackground(
@@ -290,6 +295,33 @@ export class ConnectorExecutorService {
         );
         addBoundedMessage(capturedLogs, startedMarker);
         addBoundedMessage(liveLogs, startedMarker);
+      }
+
+      // A run on a new OWOX Storage waits until IAM applies its grants, instead of failing. It
+      // waits as RUNNING, so its live log says why nothing happens yet.
+      let waitedForAccess = false;
+      await this.owoxStorageReadiness.waitUntilReady(
+        dataMart.storage.id,
+        () => this.gracefulShutdownService.isInShutdownMode() || signal?.aborted === true,
+        () => {
+          waitedForAccess = true;
+          const waiting: ConnectorMessage = {
+            type: ConnectorMessageType.LOG,
+            at: this.systemTimeService.now().toISOString(),
+            message: OWOX_STORAGE_WAIT_MESSAGE,
+            toFormattedString: () => `[LOG] ${OWOX_STORAGE_WAIT_MESSAGE}`,
+          };
+          addBoundedMessage(capturedLogs, waiting);
+          addBoundedMessage(liveLogs, waiting);
+        }
+      );
+      if (waitedForAccess) {
+        if (signal?.aborted === true) {
+          wasCancelled = true;
+          return;
+        }
+        // The pod stops: the run ends INTERRUPTED, and the recovery sweep resumes it.
+        if (this.gracefulShutdownService.isInShutdownMode()) return;
       }
 
       configurationResults = await this.runConnectorConfigurations(

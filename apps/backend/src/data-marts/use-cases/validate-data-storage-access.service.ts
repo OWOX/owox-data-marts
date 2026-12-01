@@ -13,6 +13,7 @@ import { AccessDecisionService, EntityType, Action } from '../services/access-de
 import { StorageCredentialUnavailableException } from '../exceptions/storage-credential-unavailable.exception';
 import { CredentialsExpiredException } from '../exceptions/google-oauth.exceptions';
 import { invalidStorageConfig } from '../data-storage-types/storage-credential-definitions';
+import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 
 const GOOGLE_OAUTH_REAUTH_MESSAGE =
   'Google authorization could not be refreshed. Reconnect the Credential on the Credentials page to restore access.';
@@ -80,6 +81,10 @@ export class ValidateDataStorageAccessService {
       }
       return result;
     } catch (error) {
+      // IAM has not applied the grants of a new storage yet: a state, not a failure.
+      if (error instanceof OwoxStorageSettingUpException) {
+        return ValidationResult.owoxStorageSettingUp(error.message);
+      }
       this.logger.warn(
         `Failed to resolve credentials for storage ${dataStorage.id}: ${castError(error).message}`
       );

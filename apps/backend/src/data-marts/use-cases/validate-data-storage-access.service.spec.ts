@@ -9,6 +9,7 @@ import { CredentialsExpiredException } from '../exceptions/google-oauth.exceptio
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { ValidateDataStorageAccessCommand } from '../dto/domain/validate-data-storage-access.command';
 import { Action, EntityType } from '../services/access-decision';
+import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 
 describe('ValidateDataStorageAccessService', () => {
   // The service and GoogleOAuthException log warnings these cases expect.
@@ -278,6 +279,19 @@ describe('ValidateDataStorageAccessService', () => {
     const result = await service.run(command);
 
     expect(result.code).toBe(ValidationResultCode.UNCONFIGURED);
+    expect(facade.validateAccess).not.toHaveBeenCalled();
+  });
+
+  it('returns OWOX_STORAGE_SETTING_UP with the exception message when the storage is setting up', async () => {
+    const { service, resolver, facade } = create();
+    resolver.resolve.mockRejectedValue(new OwoxStorageSettingUpException());
+
+    await expect(service.run(command)).resolves.toMatchObject({
+      valid: false,
+      code: 'OWOX_STORAGE_SETTING_UP',
+      errorMessage:
+        'This OWOX Storage is still setting up access. This usually takes 1 to 5 minutes after it is created or restored. Try again in a minute.',
+    });
     expect(facade.validateAccess).not.toHaveBeenCalled();
   });
 });

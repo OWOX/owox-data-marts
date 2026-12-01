@@ -15,9 +15,6 @@ import type {
   ProvisionedManagedStorage,
 } from './managed-storage-engine';
 
-// IAM applies a new token creator grant in seconds to minutes; runs do not retry impersonation.
-// 40 s of waits, about 45 s with token calls: the load balancer allows 180 s, IB uses up to 85 s.
-const USABLE_WAITS_MS = [1_000, 2_000, 4_000, 8_000, 10_000, 15_000];
 // A storage usually holds a handful of tables; this caps the metadata reads in flight.
 const TABLE_METADATA_CONCURRENCY = 8;
 
@@ -44,7 +41,6 @@ export class BigQueryManagedStorageEngine implements ManagedStorageEngine {
 
   // Replaceable in tests.
   newShortId = () => randomBytes(6).toString('hex');
-  sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
   constructor(
     private readonly client: OwoxStorageProvisioningClient,
@@ -76,7 +72,7 @@ export class BigQueryManagedStorageEngine implements ManagedStorageEngine {
       exception.cause = error;
       throw exception;
     }
-    await this.waitUntilUsable(created);
+    // IAM applies the new grants later: OwoxStorageReadinessService reports that state.
     return { engine: 'bigquery', projectId: input.projectId, ...created };
   }
 
@@ -108,7 +104,6 @@ export class BigQueryManagedStorageEngine implements ManagedStorageEngine {
       this.logger.error(`OWOX Storage ${datasetId} restore failed (${castError(error).message})`);
       throw error;
     }
-    await this.waitUntilUsable(target);
   }
 
   async deprovision(target: ProvisionedManagedStorage): Promise<void> {
@@ -152,39 +147,5 @@ export class BigQueryManagedStorageEngine implements ManagedStorageEngine {
       generation
     );
     await bigQuery.dataset(target.datasetId).table(tableName).delete();
-  }
-
-  /**
-   * Waits until ODM can impersonate the new account and the account can run jobs; one still refused is
-   * logged, not thrown.
-   */
-  private async waitUntilUsable(storage: IbProvisionedStorage): Promise<void> {
-    const { serviceAccountEmail, processProjectId, location, datasetId } = storage;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const client = await this.identity.impersonate(serviceAccountEmail);
-        await client.getAccessToken();
-        // roles/bigquery.jobUser in the process project comes after the token creator grant, and a project IAM
-        // change can apply later.
-        const bigQuery = await this.identity.bigQueryAs(
-          serviceAccountEmail,
-          processProjectId,
-          location
-        );
-        await bigQuery.createQueryJob({ query: 'SELECT 1', dryRun: true });
-        return;
-      } catch (error) {
-        const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
-        // 403: a grant is not applied yet; 404: IAM does not see the account yet.
-        const refused = status ?? code;
-        if ((refused !== 403 && refused !== 404) || attempt >= USABLE_WAITS_MS.length) {
-          this.logger.warn(
-            `OWOX Storage ${datasetId}: ODM cannot use its service account yet${describeGoogleError(error)}; its first load can fail`
-          );
-          return;
-        }
-        await this.sleep(USABLE_WAITS_MS[attempt]);
-      }
-    }
   }
 }

@@ -2,6 +2,7 @@ import type { Repository } from 'typeorm';
 import { DataStorageCredentialsResolver } from './data-storage-credentials-resolver.service';
 import type { DataStorage } from '../entities/data-storage.entity';
 import type { ManagedStorage } from '../entities/managed-storage.entity';
+import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 
 const record = (storageId: string, email: string) =>
   ({
@@ -24,13 +25,15 @@ describe('DataStorageCredentialsResolver (managed storage)', () => {
   };
   const binding = { resolveForStorage: jest.fn(), findBoundStorageIds: jest.fn() };
   const legacy = { resolve: jest.fn(), hasOldKey: jest.fn() };
+  const readiness = { assertReady: jest.fn(async (_record: ManagedStorage) => undefined) };
   const resolver = new DataStorageCredentialsResolver(
     {} as Repository<DataStorage>,
     binding as never,
     legacy as never,
     {} as never,
     managed as never,
-    identity as never
+    identity as never,
+    readiness as never
   );
 
   beforeEach(() => jest.clearAllMocks());
@@ -54,6 +57,30 @@ describe('DataStorageCredentialsResolver (managed storage)', () => {
     const result = await resolver.resolve({ id: 'b' } as DataStorage);
     expect(identity.impersonate).toHaveBeenCalledWith('b@x.iam', '1700000000000', 'b');
     expect(result).toMatchObject({ serviceAccountEmail: 'b@x.iam' });
+  });
+
+  it('checks that the access of an OWOX Storage is set up before it returns its credentials', async () => {
+    await resolver.resolve({ id: 'a' } as DataStorage);
+
+    expect(readiness.assertReady).toHaveBeenCalledWith(records.get('a'));
+    expect(readiness.assertReady.mock.invocationCallOrder[0]).toBeLessThan(
+      identity.impersonate.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('does not check the access when the caller needs only the storage record', async () => {
+    const result = await resolver.resolve({ id: 'a' } as DataStorage, { skipReadiness: true });
+
+    expect(readiness.assertReady).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ datasetId: 'ds_a' });
+  });
+
+  it('passes OwoxStorageSettingUpException to the caller', async () => {
+    readiness.assertReady.mockRejectedValueOnce(new OwoxStorageSettingUpException());
+
+    await expect(resolver.resolve({ id: 'a' } as DataStorage)).rejects.toBeInstanceOf(
+      OwoxStorageSettingUpException
+    );
   });
 
   it('hasCredentials is true for a managed storage', async () => {

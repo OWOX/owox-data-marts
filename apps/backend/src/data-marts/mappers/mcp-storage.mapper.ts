@@ -165,6 +165,14 @@ export class McpStorageMapper {
         message: 'Correct the saved Storage configuration.',
       };
     }
+    if (result.code === ValidationResultCode.OWOX_STORAGE_SETTING_UP) {
+      return {
+        valid: false,
+        state: 'setting_up',
+        message:
+          'Access to this OWOX Storage is still being set up. This usually takes 1 to 5 minutes after it is created or restored. Call validate_storage_access again in a minute.',
+      };
+    }
     if (result.code === ValidationResultCode.CREDENTIAL_UNAVAILABLE) {
       return {
         valid: false,

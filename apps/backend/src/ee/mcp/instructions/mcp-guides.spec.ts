@@ -173,5 +173,7 @@ describe('MCP guides', () => {
       expect(MCP_GUIDES[topic]).toContain('owox_storage_offer');
     }
     expect(MCP_GUIDES.storages_destinations).toContain('call create_owox_storage');
+    // Agents write the SQL of an OWOX Storage in its dialect without the warehouse name.
+    expect(MCP_GUIDES.storages_destinations).toContain('Write its SQL in GoogleSQL.');
   });
 });

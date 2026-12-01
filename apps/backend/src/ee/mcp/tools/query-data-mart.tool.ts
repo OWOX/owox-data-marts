@@ -11,6 +11,7 @@ import { BusinessViolationException } from '../../../common/exceptions/business-
 import { ProjectOperationBlockedException } from '../../../common/exceptions/project-operation-blocked.exception';
 import { ProjectBlockedReason } from '../../../data-marts/enums/project-blocked-reason.enum';
 import { StorageCredentialUnavailableException } from '../../../data-marts/exceptions/storage-credential-unavailable.exception';
+import { OWOX_STORAGE_SETTING_UP_CODE } from '../../../data-marts/facades/mcp-storage-management.facade';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics';
@@ -431,6 +432,11 @@ Slices or filters (both apply BEFORE the aggregations you request):
     if (err instanceof StorageCredentialUnavailableException) {
       // Says who can fix the Credential and never names it, so it is forwarded as is.
       return toStructuredToolError('storage_credential_unavailable', err.message);
+    }
+
+    if (err instanceof BusinessViolationException && err.code === OWOX_STORAGE_SETTING_UP_CODE) {
+      // Tells the agent to retry in a minute, not to re-read the schema.
+      return toStructuredToolError('storage_setting_up', err.message);
     }
 
     if (err instanceof UnmatchedUniqueCountFieldError) {

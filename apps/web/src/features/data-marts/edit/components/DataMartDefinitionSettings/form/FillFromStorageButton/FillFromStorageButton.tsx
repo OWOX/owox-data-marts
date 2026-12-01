@@ -63,7 +63,8 @@ export function FillFromStorageButton({
     healthIsFetched &&
     (healthStatus === DataStorageHealthStatus.UNCONFIGURED ||
       healthStatus === DataStorageHealthStatus.INVALID ||
-      healthStatus === DataStorageHealthStatus.REAUTH_REQUIRED);
+      healthStatus === DataStorageHealthStatus.REAUTH_REQUIRED ||
+      healthStatus === DataStorageHealthStatus.SETTING_UP);
 
   const loadNamespaces = useCallback(async () => {
     setNamespacesLoading(true);

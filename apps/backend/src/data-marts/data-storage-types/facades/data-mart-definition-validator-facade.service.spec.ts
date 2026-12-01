@@ -34,7 +34,7 @@ describe('DataMartDefinitionValidatorFacade', () => {
       storage: { id: 'storage-1', type: 'GOOGLE_BIGQUERY', config: {}, credentialId: 'cred-1' },
     };
 
-    return { facade, dataMart };
+    return { facade, dataMart, credentialsResolver };
   };
 
   const codeOf = async (result: ValidationResult): Promise<string | undefined> => {
@@ -63,6 +63,42 @@ describe('DataMartDefinitionValidatorFacade', () => {
     );
 
     expect(code).toBeUndefined();
+  });
+
+  // A connector check compares only the dataset name, so a new OWOX Storage that is still
+  // setting up its access must not block the save or the publish of a connector.
+  it('skips the access check of a new OWOX Storage for a connector definition', async () => {
+    const { facade, dataMart, credentialsResolver } = createFacade(ValidationResult.success());
+    const connector = {
+      ...dataMart,
+      definition: {
+        connector: {
+          source: {
+            name: 'OpenHolidays',
+            configuration: [{ countryIsoCode: 'DE' }],
+            node: 'publicHolidays',
+            fields: ['date'],
+          },
+          storage: { fullyQualifiedName: 'owox_us_0123456789ab.holidays' },
+        },
+      },
+    };
+
+    await facade.checkIsValid(connector as never);
+
+    expect(credentialsResolver.resolve).toHaveBeenCalledWith(connector.storage, {
+      skipReadiness: true,
+    });
+  });
+
+  it('checks the access for a definition that reads the storage', async () => {
+    const { facade, dataMart, credentialsResolver } = createFacade(ValidationResult.success());
+
+    await facade.checkIsValid(dataMart as never);
+
+    expect(credentialsResolver.resolve).toHaveBeenCalledWith(dataMart.storage, {
+      skipReadiness: false,
+    });
   });
 
   it('accepts a bound Storage without an old row', async () => {

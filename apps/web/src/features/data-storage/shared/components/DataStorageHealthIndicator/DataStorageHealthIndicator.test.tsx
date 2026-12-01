@@ -46,6 +46,31 @@ describe('DataStorageHealthIndicator', () => {
     health.errorMessage = 'A Credential maintainer can reconnect it on the Credentials page.';
   });
 
+  it('shows Setting up access with a warning dot for a storage that sets up its access', () => {
+    health.status = DataStorageHealthStatus.SETTING_UP;
+    health.errorMessage = 'This OWOX Storage is still setting up access.';
+
+    const { container } = render(<DataStorageHealthIndicator storageId='s1' variant='compact' />);
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Setting up access… This usually takes 1 to 5 minutes.'
+    );
+    expect(container.querySelector('.bg-warning')).not.toBeNull();
+    expect(screen.queryByText(/validation failed/i)).not.toBeInTheDocument();
+  });
+
+  it('shows Setting up access in the storage panel instead of a failure', () => {
+    health.status = DataStorageHealthStatus.SETTING_UP;
+    health.errorMessage = 'This OWOX Storage is still setting up access.';
+
+    render(<DataStorageHealthIndicator storageId='s1' />);
+
+    expect(
+      screen.getByText('Setting up access… This usually takes 1 to 5 minutes.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/validation failed/i)).not.toBeInTheDocument();
+  });
+
   it('shows the server message to a member who can see the Credential', () => {
     render(
       <DataStorageHealthIndicator storageId='s1' credential={visible('reconnect-required')} />

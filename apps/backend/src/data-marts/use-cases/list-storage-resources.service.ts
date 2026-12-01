@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 import {
   ListStorageResourcesCommand,
   StorageResourceLevel,
@@ -90,7 +91,8 @@ export class ListStorageResourcesService {
       if (
         error instanceof BadRequestException ||
         error instanceof ForbiddenException ||
-        error instanceof UnauthorizedException
+        error instanceof UnauthorizedException ||
+        error instanceof OwoxStorageSettingUpException
       ) {
         throw error;
       }

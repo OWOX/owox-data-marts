@@ -61,6 +61,7 @@ export interface McpStorageValidationDto {
     | 'invalid_configuration'
     | 'reauthorization_required'
     | 'credential_unavailable'
+    | 'setting_up'
     | 'validation_failed';
   message: string;
 }
@@ -107,3 +108,6 @@ export interface McpStorageManagementFacade {
   /** Null when the deployment has no OWOX Storage, the actor is not an editor, or both locations are taken. */
   getOwoxStorageOffer(actor: AuthorizationContext): Promise<McpOwoxStorageOffer | null>;
 }
+
+// MCP tools pass this state on to the agent, because a retry later succeeds.
+export { OWOX_STORAGE_SETTING_UP_CODE } from '../owox-storage/owox-storage.exceptions';
