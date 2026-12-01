@@ -19,6 +19,7 @@ import { BusinessViolationException } from '../../../common/exceptions/business-
 import { ProjectOperationBlockedException } from '../../../common/exceptions/project-operation-blocked.exception';
 import { ProjectBlockedReason } from '../../../data-marts/enums/project-blocked-reason.enum';
 import { StorageCredentialUnavailableException } from '../../../data-marts/exceptions/storage-credential-unavailable.exception';
+import { OwoxStorageSettingUpException } from '../../../data-marts/owox-storage/owox-storage.exceptions';
 import {
   QueryAbortedError,
   QueryTimeoutError,
@@ -1650,6 +1651,19 @@ describe('QueryDataMartTool', () => {
       expect(result.structuredContent).toEqual({
         error_code: 'storage_credential_unavailable',
         message,
+      });
+    });
+
+    it('passes the setting-up message of a new OWOX Storage through, so the agent waits', async () => {
+      const error = new OwoxStorageSettingUpException();
+      facade.queryDataMart.mockRejectedValue(error);
+
+      const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toEqual({
+        error_code: 'storage_setting_up',
+        message: error.message,
       });
     });
 

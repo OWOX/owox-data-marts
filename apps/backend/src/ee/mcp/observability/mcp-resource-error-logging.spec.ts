@@ -2,7 +2,6 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { destinationToolCall } from '../tools/destination/destination-tool-error';
 import { storageToolCall } from '../tools/storage/storage-tool-error';
 import { OwoxStorageSettingUpException } from '../../../data-marts/owox-storage/owox-storage.exceptions';
-import { OwoxStorageSettingUpException } from '../../../data-marts/owox-storage/owox-storage.exceptions';
 
 describe('Storage and Destination error diagnostics', () => {
   afterEach(() => jest.restoreAllMocks());
