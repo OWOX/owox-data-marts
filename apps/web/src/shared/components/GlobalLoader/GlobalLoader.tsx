@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { cn } from '@owox/ui/lib/utils';
 
 const FINISH_GRACE_MS = 300;
+const HIDE_DELAY_MS = 300;
 
 interface GlobalLoaderProps {
   isLoading: boolean;
@@ -44,7 +45,7 @@ export function GlobalLoader({ isLoading, progress: reported, className }: Globa
 
       hideTimeout = setTimeout(() => {
         setVisible(false);
-      }, 300);
+      }, HIDE_DELAY_MS);
     };
 
     // Loading that resumes within the grace period continues the same bar instead of restarting it.
