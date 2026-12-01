@@ -12,8 +12,14 @@ vi.mock('../../../../data-storage/shared/api', () => ({
   },
 }));
 
+const health = vi.hoisted(() => ({ status: 'valid' }));
+
 vi.mock('../../../../data-storage/shared/model/hooks/useDataStorageHealthStatus', () => ({
-  useDataStorageHealthStatus: () => ({ status: 'valid', errorMessage: null, isFetched: true }),
+  useDataStorageHealthStatus: () => ({
+    status: health.status,
+    errorMessage: null,
+    isFetched: true,
+  }),
 }));
 
 vi.mock('../../../../data-storage', async importOriginal => ({
@@ -89,6 +95,7 @@ async function pickStorage(id: string) {
 describe('BulkCreateFromStorageDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    health.status = 'valid';
     vi.mocked(dataStorageApiService.getDataStorages).mockResolvedValue([
       storage('us-storage', 'BigQuery US'),
       storage('eu-storage', 'BigQuery EU'),
@@ -97,6 +104,28 @@ describe('BulkCreateFromStorageDialog', () => {
     vi.mocked(dataStorageApiService.listStorageResources).mockImplementation(storageId =>
       Promise.resolve([euOrders(storageId === 'us-storage')])
     );
+  });
+
+  it('offers to finish the setup of a storage whose access failed', async () => {
+    health.status = 'invalid';
+    render(<BulkCreateFromStorageDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />);
+
+    await pickStorage('us-storage');
+
+    expect(await screen.findByRole('button', { name: 'Finish storage setup' })).toBeInTheDocument();
+  });
+
+  // A new OWOX Storage has no settings to fix: it becomes valid by itself in 1 to 5 minutes.
+  it('does not send a storage that sets up its access to the storage settings', async () => {
+    health.status = 'setting_up';
+    render(<BulkCreateFromStorageDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />);
+
+    await pickStorage('us-storage');
+
+    await waitFor(() => {
+      expect(dataStorageApiService.listStorageNamespaces).not.toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('button', { name: 'Finish storage setup' })).not.toBeInTheDocument();
   });
 
   it('reloads resources and their location checks when the storage changes', async () => {

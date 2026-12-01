@@ -408,15 +408,18 @@ function BulkCreateFromStorageDialogInner({
         </div>
 
         {isUnhealthyStorage ? (
-          <DialogFooter className='border-t px-6 py-4 sm:justify-center'>
-            <Button
-              type='button'
-              onClick={handleFinishStorageSetup}
-              title='Open the storage configuration to fix credentials or permissions'
-            >
-              Finish storage setup
-            </Button>
-          </DialogFooter>
+          // A storage that sets up its access becomes valid by itself; it has nothing to fix.
+          healthStatus !== DataStorageHealthStatus.SETTING_UP && (
+            <DialogFooter className='border-t px-6 py-4 sm:justify-center'>
+              <Button
+                type='button'
+                onClick={handleFinishStorageSetup}
+                title='Open the storage configuration to fix credentials or permissions'
+              >
+                Finish storage setup
+              </Button>
+            </DialogFooter>
+          )
         ) : (
           <DialogFooter className='border-t px-6 py-4'>
             <Button
