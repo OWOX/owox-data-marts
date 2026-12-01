@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createPortal } from 'react-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { focusFirstInvalidField } from '../../../utils/form-utils';
+import { AuthContext, type AuthContextType } from '../../idp/context/AuthContext.types';
 import type { Credential, CredentialSummary } from '../types';
 import type { CredentialConfigSheetProps } from './CredentialConfigSheet';
 import type { CredentialInlineCreateProps } from './CredentialInlineCreate';
@@ -99,6 +100,28 @@ function renderField(
   return onChange;
 }
 
+const KEY = 'owox.credentials.last-picked.u1.p1.storage.GOOGLE_BIGQUERY';
+
+function renderWithUser(props: Partial<Parameters<typeof ConsumerCredentialField>[0]> = {}) {
+  const onChange = vi.fn();
+  render(
+    <AuthContext.Provider
+      value={{ user: { id: 'u1', projectId: 'p1' } } as unknown as AuthContextType}
+    >
+      <ConsumerCredentialField
+        consumer='storage'
+        consumerType='GOOGLE_BIGQUERY'
+        isNew={false}
+        value={null}
+        summary={null}
+        onChange={onChange}
+        {...props}
+      />
+    </AuthContext.Provider>
+  );
+  return onChange;
+}
+
 async function openOptions() {
   fireEvent.click(screen.getByRole('combobox', { name: 'Credential' }));
   return within(document.body).findAllByRole('option');
@@ -122,6 +145,7 @@ const visibleSummary: CredentialSummary = {
 
 describe('ConsumerCredentialField', () => {
   beforeEach(() => {
+    localStorage.clear();
     credentialsState.credentials = [];
     credentialsState.isLoading = false;
     credentialsState.isError = false;
@@ -644,6 +668,52 @@ describe('ConsumerCredentialField', () => {
     renderField({ value: 'other', summary: { ...visibleSummary, state: 'disabled' } });
 
     expect(screen.queryByText('Credential disabled')).toBeNull();
+  });
+
+  describe('last picked Credential', () => {
+    it('preselects the Credential this user picked last for a new configuration', () => {
+      credentialsState.credentials = [credential({ id: 'a' }), credential({ id: 'b' })];
+      localStorage.setItem(KEY, 'b');
+      const onChange = renderWithUser({ isNew: true });
+      expect(onChange).toHaveBeenCalledWith('b', 'auto');
+    });
+
+    it('ignores a remembered Credential that no longer fits', () => {
+      credentialsState.credentials = [
+        credential({ id: 'a' }),
+        credential({ id: 'b' }),
+        credential({ id: 'gone', enabled: false }),
+      ];
+      localStorage.setItem(KEY, 'gone');
+      expect(renderWithUser({ isNew: true })).not.toHaveBeenCalled();
+    });
+
+    it('never changes an existing configuration', () => {
+      credentialsState.credentials = [credential({ id: 'a' }), credential({ id: 'b' })];
+      localStorage.setItem(KEY, 'b');
+      expect(renderWithUser({ isNew: false })).not.toHaveBeenCalled();
+    });
+
+    it('remembers a pick the user makes, not an auto pick', async () => {
+      credentialsState.credentials = [
+        credential({ id: 'a', title: 'Key A' }),
+        credential({ id: 'b', title: 'Key B' }),
+      ];
+      renderWithUser({ isNew: true });
+      expect(localStorage.getItem(KEY)).toBeNull();
+      fireEvent.click((await openOptions()).find(option => option.textContent.includes('Key A'))!);
+      expect(localStorage.getItem(KEY)).toBe('a');
+    });
+
+    it('does not remember without a signed-in user', async () => {
+      credentialsState.credentials = [
+        credential({ id: 'a', title: 'Key A' }),
+        credential({ id: 'b', title: 'Key B' }),
+      ];
+      renderField({ isNew: true });
+      fireEvent.click((await openOptions()).find(option => option.textContent.includes('Key A'))!);
+      expect(localStorage.length).toBe(0);
+    });
   });
 });
 

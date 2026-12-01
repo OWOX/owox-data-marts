@@ -15,6 +15,7 @@ import { CredentialConfigSheet } from './CredentialConfigSheet';
 import { CredentialInlineCreate } from './CredentialInlineCreate';
 import { ProviderIcon } from './ProviderCombobox';
 import { servedConnector } from '../served-connector';
+import { readLastPicked, rememberPicked } from '../last-picked-credential';
 
 const CREATE_VALUE = '__create_credential__';
 
@@ -37,6 +38,8 @@ export interface CredentialSelectFieldProps {
   customConnectorPrefill?: { hosts: string[]; fieldList: CustomConnectorFieldSpec[] };
   /** Logo of the custom connector; its Credentials show it in place of the Plug icon. */
   connectorLogo?: string | null;
+  /** Where this user's last pick is remembered; without it nothing is remembered or preselected. */
+  lastPickedKey?: string | null;
   isNew: boolean;
   value: string | null;
   summary: CredentialSummary | null | undefined;
@@ -70,6 +73,7 @@ export function CredentialSelectField({
   allowedCredentialIds,
   customConnectorPrefill,
   connectorLogo,
+  lastPickedKey,
   isNew,
   value,
   summary: summaryProp,
@@ -110,6 +114,7 @@ export function CredentialSelectField({
     onCreated?.(credential, surface);
     if (!current) return;
     setCreated(credential);
+    if (lastPickedKey) rememberPicked(lastPickedKey, credential.id);
     onChange(credential.id, 'created');
     focusField();
   };
@@ -131,13 +136,16 @@ export function CredentialSelectField({
   const itemsById = new Map(items.map(item => [item.id, item]));
 
   const onlyFittingId = fitting.length === 1 ? fitting[0].id : null;
+  const remembered = lastPickedKey ? readLastPicked(lastPickedKey) : null;
+  // The user's last pick wins while it still fits; otherwise the only fitting Credential.
+  const preselectId = fitting.some(({ id }) => id === remembered) ? remembered : onlyFittingId;
   // Decided once, on the first loaded list: a Credential that appears later is not picked for the user.
   const autoSelectDecidedRef = useRef(false);
   useEffect(() => {
     if (isLoading || isError || autoSelectDecidedRef.current) return;
     autoSelectDecidedRef.current = true;
-    if (isNew && !value && onlyFittingId) onChange(onlyFittingId, 'auto');
-  }, [isLoading, isError, isNew, value, onlyFittingId, onChange]);
+    if (isNew && !value && preselectId) onChange(preselectId, 'auto');
+  }, [isLoading, isError, isNew, value, preselectId, onChange]);
 
   // Only with nothing bound: a bound Credential, even a restricted or unlisted one, keeps the combobox.
   const showInlineCreate =
@@ -205,6 +213,7 @@ export function CredentialSelectField({
               setCreating(openSeq.current);
               return;
             }
+            if (lastPickedKey) rememberPicked(lastPickedKey, next);
             onChange(next, 'existing');
           }}
           ariaLabel='Credential'

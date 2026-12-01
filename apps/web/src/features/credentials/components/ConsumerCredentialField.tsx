@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { AuthContext } from '../../idp/context/AuthContext.types';
+import { lastPickedKey } from '../last-picked-credential';
 import {
   trackCredentialCreated,
   type CredentialConsumer,
@@ -10,7 +13,7 @@ import { CredentialStateMark } from './CredentialStateMark';
 
 export interface ConsumerCredentialFieldProps extends Omit<
   CredentialSelectFieldProps,
-  'allowedDefinitionIds' | 'renderStateMark' | 'onCreated'
+  'allowedDefinitionIds' | 'renderStateMark' | 'onCreated' | 'lastPickedKey'
 > {
   consumer: CredentialConsumer;
   /** Storage or Destination type, or connector name; picks the definitions the field offers. */
@@ -45,6 +48,7 @@ export function ConsumerCredentialField({
   ...props
 }: ConsumerCredentialFieldProps) {
   const { definitions } = useCredentialDefinitions();
+  const user = useContext(AuthContext)?.user;
   const allowedDefinitionIds = definitions
     .filter(definition =>
       accepts(definition, consumer, consumerType, props.allowedCredentialIds !== undefined)
@@ -55,6 +59,7 @@ export function ConsumerCredentialField({
     <CredentialSelectField
       {...props}
       allowedDefinitionIds={allowedDefinitionIds}
+      lastPickedKey={user ? lastPickedKey(user.id, user.projectId, consumer, consumerType) : null}
       renderStateMark={summary => <CredentialStateMark summary={summary} />}
       onCreated={(credential, surface) => {
         trackCredentialCreated(consumer, consumerType, credential, createdFrom, surface);
