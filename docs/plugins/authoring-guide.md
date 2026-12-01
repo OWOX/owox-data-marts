@@ -430,14 +430,15 @@ try {
 }
 ```
 
-- Start one loading for each piece of work. The bar stays while any of them runs and hides when the
-  last one stops. A second `stop()` does nothing.
+- Start one loading for each piece of work. The bar stays while any of them runs and hides
+  shortly after the last one stops. A second `stop()` does nothing.
 - `setProgress(fraction)` takes a fraction from 0 to 1. A value below 0 counts as 0, and a value
   above 1 counts as 1. `NaN` and non-numbers are ignored.
 - Without a fraction, the bar moves on its own. With more than one loading, the bar shows their mean
   progress, or moves on its own while one of them has no fraction.
 - The bar never moves back. If your fraction is below what the bar already shows, the bar waits
-  until your fraction passes it.
+  until your fraction passes it. A loading that starts right after other loading ended continues the
+  same bar, so this also applies to its first fractions.
 - Call `stop()` in a `finally` block. The host clears the bar when your plugin closes or its page
   reloads.
 - An older host shows no bar, and the calls do not fail.
