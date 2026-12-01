@@ -291,7 +291,12 @@ A Data Mart further upstream in the chain is in Draft status or has a relationsh
 
 ### Too many join paths
 
-A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, the column picker and the Graph view show this error for the Data Mart:
+A join path is one route from the source Data Mart to another Data Mart through relationships, such as `orders.customer`. Each path adds its own group of fields to the column picker, so OWOX Data Marts builds every path in memory. A Data Mart can have at most 5,000 join paths. Above that, these web screens show this error for the Data Mart:
+
+- The column picker.
+- The Joinable Data Marts block on the Data Setup tab. It shows "No joined data marts yet" and no List or Graph view.
+- Joined fields in the Output Schema formula editor. The editor does not accept a formula that uses a joined field.
+- The Relationship panel on the Models canvas. It shows "This relationship could not be loaded."
 
 > The relationships of this storage give this Data Mart more than 5000 join paths.
 
@@ -299,13 +304,20 @@ These still work above 5,000 join paths:
 
 - Report runs.
 - The data preview.
-- HTTP Data with named columns. `columns=**` works while it reads at most 10,000 joined columns and at most 10,000 join paths. Above that, the request fails with the code `TOO_MANY_WILDCARD_COLUMNS`. Name the columns you need instead.
+- HTTP Data with named columns. `columns=**` works while it reads at most 10,000 joined columns from at most 10,000 join paths. Above that, the request fails with the code `TOO_MANY_WILDCARD_COLUMNS`. Name the columns you need instead.
 - Looker Studio.
 - The MCP tools. Above 5,000 join paths, `get_data_mart_details_by_id` returns one level of join paths. Pass a `path` to open the next level. `list_data_mart_relationships` also takes a `path`. `search_joined_fields` finds joined fields by name.
 
 The usual cause is reverse relationships, for example `Orders → Customers` together with `Customers → Orders`. A path can then go back through other Data Marts, and the number of paths grows very quickly: when 8 Data Marts all join each other in both directions, each of them has 13,699 join paths.
 
 To fix it, remove the relationships that repeat an existing path. A relationship runs one way: keep it on the Data Mart you report from. Add the reverse relationship only when a report starts from the other Data Mart. See [Design a Data Model](../best-practices/data-model-design.md).
+
+In the web, you can remove a relationship only when its source Data Mart has 5,000 join paths or fewer. Use the Joinable Data Marts block of that Data Mart or the Relationship panel on the Models canvas. When the source Data Mart has more join paths, use one of these:
+
+- The MCP tool `delete_data_mart_relationship`. To get the relationship ID, call `list_data_mart_relationships` for the source Data Mart.
+- The API request `DELETE /api/data-marts/{dataMartId}/relationships/{id}`, where `dataMartId` is the source Data Mart. To get the relationship ID, send `GET /api/data-marts/{dataMartId}/relationships/graph?lazy=true`.
+
+Both need the editor or admin role and edit access to the source Data Mart.
 
 ## Related Links
 
