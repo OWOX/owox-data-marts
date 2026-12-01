@@ -483,6 +483,43 @@ describe('GetDataMartRelationshipGraphService', () => {
       ]);
     });
 
+    it('sets hasChildren false when every child is hidden from the caller', async () => {
+      const accessMap = new Map([
+        ['dm-root', true],
+        ['dm-a', true],
+        ['dm-b', false],
+        ['dm-c', true],
+        ['dm-x', true],
+      ]);
+      const { service, accessDecisionService } = build({
+        relationships: [
+          ...chain(),
+          { id: 'rel-x', sourceId: 'dm-root', targetId: 'dm-x', targetAlias: 'x' },
+          { id: 'rel-x-a', sourceId: 'dm-x', targetId: 'dm-a', targetAlias: 'a' },
+        ],
+        joinPathLimit: 2,
+        accessMap,
+      });
+      accessDecisionService.canAccessMany.mockImplementation(
+        async (_u: string, _r: string[], _t: string, ids: string[]) =>
+          new Map(ids.map(id => [id, accessMap.get(id) ?? false]))
+      );
+      const flags = async (omitInaccessible: boolean) =>
+        (await service.run(lazyCommand('', 'dm-root', omitInaccessible))).nodes.map(node => [
+          node.aliasPath,
+          node.hasChildren,
+        ]);
+
+      expect(await flags(true)).toEqual([
+        ['a', false],
+        ['x', true],
+      ]);
+      expect(await flags(false)).toEqual([
+        ['a', true],
+        ['x', true],
+      ]);
+    });
+
     it('reads access and user projections only for the requested level', async () => {
       const { service, accessDecisionService, userProjectionsFetcherService } = build({
         relationships: chain(),

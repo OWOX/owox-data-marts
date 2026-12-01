@@ -30,7 +30,6 @@ interface CollectedNode {
   depth: number;
   isCycleStub: boolean;
   isBlocked: boolean;
-  hasChildren?: boolean;
 }
 
 interface WalkContext {
@@ -112,27 +111,36 @@ export class GetDataMartRelationshipGraphService {
 
     // A path gives one level in both modes, so a wrong path is 404 whatever the graph size.
     const { chain, frame } = this.resolvePath(bySource, rootFrame, command.path);
-    const level = (bySource.get(frame.dmId) ?? []).map(rel => {
-      const node = this.toNode(frame, rel);
-      return { ...node, hasChildren: !node.isCycleStub && bySource.has(rel.targetDataMart.id) };
-    });
-    graph.nodes = await this.present(command, rootDataMart.id, chain, level);
+    const level = (bySource.get(frame.dmId) ?? []).map(rel => this.toNode(frame, rel));
+    graph.nodes = await this.present(command, rootDataMart.id, chain, level, bySource);
     return graph;
   }
 
-  // `chain` holds the nodes above `nodes`, so a hidden chain node makes the path unknown.
+  /**
+   * `chain` holds the nodes above `nodes`, so a hidden chain node makes the path unknown.
+   * With `bySource`, `nodes` is one level and each node gets `hasChildren`.
+   */
   private async present(
     command: GetRelationshipGraphCommand,
     rootDataMartId: string,
     chain: CollectedNode[],
-    nodes: CollectedNode[]
+    nodes: CollectedNode[],
+    bySource?: ReadonlyMap<string, DataMartRelationship[]>
   ): Promise<RelationshipGraphNodeDto[]> {
     const all = [...chain, ...nodes];
+    const childrenOf = (node: CollectedNode) =>
+      node.isCycleStub ? [] : (bySource?.get(node.relationship.targetDataMart.id) ?? []);
     const involvedDataMartIds = new Set<string>([rootDataMartId]);
     for (const node of all) {
       involvedDataMartIds.add(node.relationship.sourceDataMart.id);
       if (!node.isCycleStub) {
         involvedDataMartIds.add(node.relationship.targetDataMart.id);
+      }
+    }
+    // A child is hidden when its target is: its source is the visible node's target.
+    if (command.omitInaccessible) {
+      for (const child of nodes.flatMap(childrenOf)) {
+        involvedDataMartIds.add(child.targetDataMart.id);
       }
     }
 
@@ -173,7 +181,15 @@ export class GetDataMartRelationshipGraphService {
         userProjectionsList,
         accessByDataMartId
       )
-      .map((relationship, i) => ({ ...visible[i], relationship }));
+      .map((relationship, i) => {
+        const node: RelationshipGraphNodeDto = { ...visible[i], relationship };
+        if (bySource) {
+          node.hasChildren = childrenOf(visible[i]).some(
+            child => !command.omitInaccessible || accessByDataMartId.get(child.targetDataMart.id)
+          );
+        }
+        return node;
+      });
   }
 
   /** Returns false as soon as it has collected more nodes than the join path limit. */
