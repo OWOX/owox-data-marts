@@ -21,7 +21,7 @@ Click **OWOX Storage**. The storage settings panel opens.
 
 Click **Save**. OWOX creates the storage and its dataset.
 
-Then OWOX sets up access to the storage. This usually takes 1 to 5 minutes. Until then, the storage shows **Setting up access**. An action that reads the storage, for example a save of a Data Mart on it, asks you to try again in a minute. A run that starts in this time waits for the access.
+Then OWOX sets up access to the storage. This usually takes 1 to 5 minutes. Until then, the storage shows **Setting up access**. An action that reads the storage, for example a save of a SQL Data Mart, a data preview or a report run, asks you to try again in a minute. You can set up a connector at once: a connector run that starts in this time waits for the access.
 
 An AI agent that connects to OWOX Data Marts over [MCP](../../getting-started/setup-guide/mcp.md) can also create an OWOX Storage. The agent asks you for the location.
 

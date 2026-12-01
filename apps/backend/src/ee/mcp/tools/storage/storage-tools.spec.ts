@@ -143,10 +143,11 @@ describe('Storage MCP tools', () => {
       .parse((await tool.handler({ location: 'EU' } as never, context)).structuredContent);
 
     expect(output.access_status).toBe('setting_up');
-    expect(output.next_step).toContain('Runs wait until access is ready.');
+    expect(output.next_step).toContain('connector runs wait until access is ready.');
+    expect(output.next_step).toContain('A connector definition saves at once');
     expect(output.next_step).toContain('validate_storage_access');
-    // Saving a definition reads the storage, so it waits for the access too.
-    expect(output.next_step).toContain('update_data_mart_definition');
+    // A SQL save runs a dry run, which reads the storage, so it returns the setting-up message.
+    expect(output.next_step).toContain('update_data_mart_definition for a SQL Data Mart');
     expect(output.next_step).not.toContain('You can create Data Marts on it now');
     expect(tool.description).not.toContain('ready for Data Marts at once');
   });
