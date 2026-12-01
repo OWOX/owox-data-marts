@@ -424,10 +424,38 @@ describe('GetDataMartRelationshipGraphService', () => {
         const { service } = build({ relationships });
 
         const full = await service.run(command());
-        const lazy = await service.run(lazyCommand('a'));
+        const lazy = await service.run(lazyCommand());
 
         expect(lazy).toEqual({ ...full, joinPathMode: 'full' });
       }
+    });
+
+    it('returns the level below a path at or below the limit like in lazy mode', async () => {
+      const full = build({ relationships: mixedGraph() }).service;
+      const lazy = build({ relationships: mixedGraph(), joinPathLimit: 1 }).service;
+
+      for (const path of ['draft', 'a']) {
+        const level = await lazy.run(lazyCommand(path));
+        const { joinPathMode, ...fullLevel } = await full.run(lazyCommand(path));
+
+        expect(joinPathMode).toBe('full');
+        expect(fullLevel.nodes.length).toBeGreaterThan(0);
+        expect({ ...fullLevel, joinPathMode: 'lazy' }).toEqual(level);
+        expect(
+          await full.run(
+            new GetRelationshipGraphCommand('dm-root', 'proj-1', 'user-1', [], false, false, path)
+          )
+        ).toEqual(fullLevel);
+      }
+    });
+
+    it('rejects an unknown path at or below the limit', async () => {
+      const { service } = build({ relationships: chain() });
+
+      await expect(service.run(lazyCommand('zz'))).rejects.toThrow(
+        new NotFoundException('Join path not found')
+      );
+      await expect(service.run(lazyCommand('a.zz'))).rejects.toThrow(NotFoundException);
     });
 
     it('gives each level the same flags as the full walk', async () => {

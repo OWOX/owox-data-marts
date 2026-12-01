@@ -43,7 +43,7 @@ export function GetRelationshipGraphSpec() {
       name: 'path',
       required: false,
       description:
-        'Lazy mode only: alias path of the parent node; empty for the root data mart. An unknown path gives 404.',
+        'Alias path of the parent node: the response holds only the nodes one level below it, in both modes. Empty for the whole graph, or for the root level in lazy mode. An unknown path gives 404.',
     }),
     ApiOkResponse({
       description: 'Flat list of relationship nodes with aliasPath, depth, cycle and blocked flags',

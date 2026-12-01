@@ -100,26 +100,24 @@ export class GetDataMartRelationshipGraphService {
       parentBlocked: rootDataMart.status === DataMartStatus.DRAFT,
     };
     const collected: CollectedNode[] = [];
-    if (this.walk({ bySource, out: collected }, rootFrame)) {
-      const graph: RelationshipGraphDto = {
-        rootDataMartId: rootDataMart.id,
-        nodes: await this.present(command, rootDataMart.id, [], collected),
-      };
-      if (command.lazy) graph.joinPathMode = 'full';
+    const isFull = this.walk({ bySource, out: collected }, rootFrame);
+    if (!isFull && !command.lazy) throwTooManyJoinPathsError();
+
+    const graph: RelationshipGraphDto = { rootDataMartId: rootDataMart.id, nodes: [] };
+    if (command.lazy) graph.joinPathMode = isFull ? 'full' : 'lazy';
+    if (isFull && !command.path) {
+      graph.nodes = await this.present(command, rootDataMart.id, [], collected);
       return graph;
     }
-    if (!command.lazy) throwTooManyJoinPathsError();
 
+    // A path gives one level in both modes, so a wrong path is 404 whatever the graph size.
     const { chain, frame } = this.resolvePath(bySource, rootFrame, command.path);
     const level = (bySource.get(frame.dmId) ?? []).map(rel => {
       const node = this.toNode(frame, rel);
       return { ...node, hasChildren: !node.isCycleStub && bySource.has(rel.targetDataMart.id) };
     });
-    return {
-      rootDataMartId: rootDataMart.id,
-      nodes: await this.present(command, rootDataMart.id, chain, level),
-      joinPathMode: 'lazy',
-    };
+    graph.nodes = await this.present(command, rootDataMart.id, chain, level);
+    return graph;
   }
 
   // `chain` holds the nodes above `nodes`, so a hidden chain node makes the path unknown.

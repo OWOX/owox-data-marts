@@ -16,7 +16,7 @@ const inputSchema = dataMartTargetSchema.extend({
     .min(1)
     .optional()
     .describe(
-      'Alias path of a node whose children to list when joinPathMode is lazy. Omit it for the first level.'
+      'Alias path of a node whose children to list. Omit it for the whole graph, or for the first level when joinPathMode is lazy.'
     ),
 });
 type Input = z.infer<typeof inputSchema>;
