@@ -311,6 +311,7 @@ describe('ConnectGoogleSheetsPage', () => {
         label: 'GOOGLE_SHEETS',
         context: null,
         value: null,
+        surface: null,
       });
     });
   });

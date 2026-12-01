@@ -167,6 +167,7 @@ describe('CredentialsManager', () => {
       label: 'FacebookMarketing',
       context: 'credentials-page',
       value: null,
+      surface: null,
     });
   });
 
@@ -184,6 +185,7 @@ describe('CredentialsManager', () => {
         event: 'connector_credential_created',
         label: 'custom connector',
         context: 'credentials-page',
+        surface: null,
       })
     );
   });
