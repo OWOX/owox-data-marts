@@ -268,7 +268,13 @@ export function traversableRelationships(
   });
 }
 
-export function buildHop(graph: JoinGraph, state: HopState, rel: DataMartRelationship): Hop {
+/** With `keepField`, `fields` holds only the fields it keeps; the rest of the hop is the same. */
+export function buildHop(
+  graph: JoinGraph,
+  state: HopState,
+  rel: DataMartRelationship,
+  keepField?: (originalFieldName: string, alias: string) => boolean
+): Hop {
   const currentPath = childPath(state.path, rel.targetAlias);
 
   const sourceConfig = graph.sourcesByPath.get(currentPath);
@@ -337,6 +343,14 @@ export function buildHop(graph: JoinGraph, state: HopState, rel: DataMartRelatio
   const fields: BlendedFieldDto[] = [];
   for (const field of flatTargetFields) {
     const fieldOverride = sourceConfig?.fields?.[field.name];
+    const alias = fieldOverride?.alias ?? field.alias ?? '';
+    // Hidden in Join Settings rather than in the joined Data Mart's own schema. Different
+    // switch, same fact for a report that selected the column: it is still there, and the
+    // person who hid it can show it again.
+    if (fieldOverride?.isHidden) {
+      hiddenNames.push(buildBlendedFieldUnifiedName(currentPath, field.name));
+    }
+    if (keepField && !keepField(field.name, alias)) continue;
     const isArray = isArrayFieldType(field.type);
 
     const dto = new BlendedFieldDto();
@@ -368,13 +382,9 @@ export function buildHop(graph: JoinGraph, state: HopState, rel: DataMartRelatio
     // recompute effective types for type-preserving dedups off the true base.
     dto.sourceFieldType = field.type;
     dto.type = effectiveType;
-    dto.alias = fieldOverride?.alias ?? field.alias ?? '';
+    dto.alias = alias;
     dto.description = field.description ?? '';
     dto.isHidden = fieldOverride?.isHidden ?? false;
-    // Hidden in Join Settings rather than in the joined Data Mart's own schema. Different
-    // switch, same fact for a report that selected the column: it is still there, and the
-    // person who hid it can show it again.
-    if (dto.isHidden) hiddenNames.push(dto.name);
     dto.isCalculated = field.isCalculated === true;
     dto.aggregateFunction = dedupFunction;
     // Arrays cannot be aggregated after the join. For other values, no override → the

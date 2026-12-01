@@ -148,6 +148,8 @@ export function joinPathSearchMatcher(query: string) {
   };
 }
 
+const noFields = () => false;
+
 // Iterative deepening: shallow paths first, memory bounded by the depth.
 export function searchJoinPathPage(
   graph: JoinGraph,
@@ -173,9 +175,15 @@ export function searchJoinPathPage(
         // Paging progresses only while the budget exceeds the path depth (at most the Data Mart count of one storage).
         if (matches.length >= limit || visited >= budget) return true;
         visited++;
-        const hop = buildHop(graph, state, relationships[i]);
-        const hopChain = [...chain, hop];
         const hopOrder = [...order, i];
+        // A hop above `depth` only passes through, so it needs no field DTOs.
+        const hop = buildHop(
+          graph,
+          state,
+          relationships[i],
+          hopOrder.length < depth ? noFields : matcher.field
+        );
+        const hopChain = [...chain, hop];
         last = hopOrder;
         // `after` and its ancestors were visited on an earlier page.
         const resumed = onPath && i === after[order.length];
@@ -187,9 +195,8 @@ export function searchJoinPathPage(
         }
         if (resumed) continue;
         deeper ||= traversableRelationships(graph, hop.next).length > 0;
-        const fields = hop.fields.filter(f => matcher.field(f.originalFieldName, f.alias));
-        if (fields.length > 0 || matcher.source(hop.source)) {
-          matches.push({ chain: hopChain, fields });
+        if (hop.fields.length > 0 || matcher.source(hop.source)) {
+          matches.push({ chain: hopChain, fields: hop.fields });
         }
       }
       return false;

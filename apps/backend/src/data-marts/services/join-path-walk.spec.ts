@@ -1,3 +1,12 @@
+jest.mock('./blended-field-name', () => {
+  const actual = jest.requireActual('./blended-field-name');
+  return {
+    ...actual,
+    buildBlendedFieldUnifiedName: jest.fn(actual.buildBlendedFieldUnifiedName),
+  };
+});
+
+import { buildBlendedFieldUnifiedName } from './blended-field-name';
 import {
   collectWildcardColumns,
   countJoinPaths,
@@ -193,6 +202,18 @@ describe('searchJoinPathPage', () => {
     expect(paths).toEqual(
       searchJoinPathPage(graph, root, 'f1', START, Infinity, Infinity).matches.map(pathOf)
     );
+  });
+
+  it('builds field DTOs only for the fields that match', () => {
+    jest.mocked(buildBlendedFieldUnifiedName).mockClear();
+
+    const { matches } = searchJoinPathPage(graph, root, 'zz', START, Infinity, Infinity);
+    expect(matches).toEqual([]);
+    expect(buildBlendedFieldUnifiedName).not.toHaveBeenCalled();
+
+    const [m1] = searchJoinPathPage(graph, root, 'f1', START, 1, Infinity).matches;
+    expect(m1.fields.map(field => field.name)).toEqual(['m1__f1']);
+    expect(buildBlendedFieldUnifiedName).toHaveBeenCalledTimes(1);
   });
 
   it('stops at the budget with a cursor at the last visited path', () => {

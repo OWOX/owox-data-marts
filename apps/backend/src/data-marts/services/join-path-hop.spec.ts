@@ -91,6 +91,36 @@ describe('join-path-hop', () => {
     expect(hop.hiddenNames).toEqual(['customers__secret', 'customers__id']);
   });
 
+  it('buildHop builds field DTOs only for the fields keepField keeps', () => {
+    const graph = buildJoinGraph(
+      makeCompleteGraph(2, 4).relationships,
+      { sources: [{ path: 'm1', fields: { f2: { alias: 'Revenue', isHidden: true } } }] },
+      DataStorageType.GOOGLE_BIGQUERY,
+      false
+    );
+    const root = rootHopState('dm-0', ['f0']);
+    const [rel] = traversableRelationships(graph, root);
+    const full = buildHop(graph, root, rel);
+    const asked: string[][] = [];
+
+    const kept = buildHop(graph, root, rel, (name, alias) => {
+      asked.push([name, alias]);
+      return name === 'f1' || alias === 'Revenue';
+    });
+
+    expect(asked).toEqual([
+      ['f0', ''],
+      ['f1', ''],
+      ['f2', 'Revenue'],
+      ['f3', ''],
+    ]);
+    expect(kept).toEqual({
+      ...full,
+      fields: full.fields.filter(f => f.originalFieldName === 'f1' || f.originalFieldName === 'f2'),
+    });
+    expect(kept.hiddenNames).toEqual(['m1__f2']);
+  });
+
   it('makeCompleteGraph(4, 2) gives 12 relationships', () => {
     expect(makeCompleteGraph(4, 2).relationships).toHaveLength(12);
   });
