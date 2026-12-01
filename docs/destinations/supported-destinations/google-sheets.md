@@ -65,12 +65,12 @@ Select **Google Sheets** from the **Destination Type** dropdown.
 
 In the **Credential** field, select a **Google Service Account** or **Sheets Destination Google account** Credential that you can use. If exactly one fits, a new Destination selects it for you.
 
-To add one without leaving the form, click **+ Create new Credential**:
+If no Credential fits, the field shows the provider options in place, with the Google account first. Click **Continue with Google**, or open the key option and click **Add Credential**. If Credentials exist, click **+ Create new Credential** to add one without leaving the form:
 
 - **Google Service Account**: paste the JSON key file or drop it. This is the recommended method for automated, unattended workflows.
 - **Sheets Destination Google account**: click **Connect with Google** and grant access on Google's consent screen. The account's email becomes the Credential's identity.
 
-The new Credential is selected when you save it. A Credential created from the form is not shared: only its owners and Project Admins can use it until an owner shares it. Manage and share it on the [Credentials](../../project/credentials.md) page.
+The new Credential is selected. A Credential created from the form is not shared: only its owners and Project Admins can use it until an owner shares it. Manage and share it on the [Credentials](../../project/credentials.md) page.
 
 > **Note:** OAuth tokens are automatically refreshed. If access is revoked or expires, the Destination shows that its Credential needs reconnecting; open the Credential and click **Connect with Google** again.
 >

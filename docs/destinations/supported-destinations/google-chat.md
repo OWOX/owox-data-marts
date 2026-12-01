@@ -26,7 +26,7 @@ Choose **Google Chat** from the **Destination Type** dropdown.
 - **Delivery Method**:
   - **Incoming Webhook** (default): sends the report directly to the space as formatted Google Chat messages.
   - **Channel Email**: sends the report by email to the Google Chat space address.
-- For **Incoming Webhook**, select a **Google Chat webhook** [Credential](../../project/credentials.md) in the **Credential** field. If exactly one fits, a new Destination selects it for you. To add one without leaving the form, click **+ Create new Credential**, choose **Google Chat webhook**, and paste the **Webhook URL**:
+- For **Incoming Webhook**, select a **Google Chat webhook** [Credential](../../project/credentials.md) in the **Credential** field. If exactly one fits, a new Destination selects it for you. If no Credential fits, the field shows the **Webhook URL** field in place. Paste the URL and click **Add Credential**. If Credentials exist, click **+ Create new Credential** and choose **Google Chat webhook**. To get the URL:
   1. Open the target space in Google Chat.
   2. Next to the space title, open **Apps & integrations**.
   3. Click **Add webhooks**, enter a name, and save the webhook.
