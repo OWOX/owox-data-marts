@@ -96,6 +96,19 @@ describe('App sign-in', () => {
     }
   );
 
+  it('reports a sign-up only on the first sign-in of the user', async () => {
+    const { service, authorizeAppSignIn } = setup();
+    authorizeAppSignIn
+      .mockResolvedValueOnce({ code: 'app-code', firstSignIn: true, creationSource: 'claude' })
+      .mockResolvedValueOnce({ code: 'app-code', firstSignIn: false, creationSource: 'claude' });
+
+    const first = await service.complete(await service.start({}), 'temporary-session', 'google');
+    const next = await service.complete(await service.start({}), 'temporary-session', 'google');
+
+    expect(first.signUp).toEqual({ creationSource: 'claude' });
+    expect(next).not.toHaveProperty('signUp');
+  });
+
   it('does not issue a code for an unverified identity', async () => {
     const { service, resolveVerifiedIdentity, authorizeAppSignIn } = setup();
     const state = await service.start({});

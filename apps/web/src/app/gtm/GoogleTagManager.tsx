@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useFlags } from '../store/hooks';
 import { RequestStatus } from '../../shared/types/request-status.ts';
 import { isViewOnlySession, useAuth } from '../../features/idp';
+import { trackPendingSignUp } from '../../utils/data-layer';
 
 const GTM_SCRIPT_ID = 'gtm-script';
 const GTM_NOSCRIPT_ID = 'gtm-noscript';
@@ -93,6 +94,8 @@ export function GoogleTagManager(): null {
     if (!containerId) return;
 
     initializeGTM(containerId);
+    // Read here, not on sign-in: a page that never loads GTM keeps the marker.
+    trackPendingSignUp(user.id);
   }, [flags, callState, user]);
 
   return null;

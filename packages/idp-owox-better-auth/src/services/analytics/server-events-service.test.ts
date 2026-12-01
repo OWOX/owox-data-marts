@@ -74,6 +74,27 @@ describe('ServerEventsService', () => {
     expect(calls[0].url.searchParams.get('uid')).toBe('user-42');
   });
 
+  it('sends a sign_up with the user, project and creation source', async () => {
+    const { calls, send } = createSend();
+    const events = new ServerEventsService(config, send);
+    events.signUp(createRequest(), 'user-42', 'project-1', 'claude');
+    events.signUp(createRequest(), 'user-43', undefined, undefined);
+    await flush();
+
+    const sent = calls.map(({ url }) => Object.fromEntries(url.searchParams));
+    expect(sent[0]).toMatchObject({
+      en: 'sign_up',
+      uid: 'user-42',
+      'ep.event_action': 'signUp',
+      'ep.project_id': 'project-1',
+      'ep.creation_source': 'claude',
+      'ep.event_source': 'server',
+    });
+    expect(sent[1]).toMatchObject({ en: 'sign_up', uid: 'user-43', 'ep.event_action': 'signUp' });
+    expect(sent[1]).not.toHaveProperty('ep.project_id');
+    expect(sent[1]).not.toHaveProperty('ep.creation_source');
+  });
+
   it('sends nothing when off, without a user id, or without a valid visitor cookie', async () => {
     const { send } = createSend();
     new ServerEventsService(undefined, send).pageView(createRequest(), 'Sign In');

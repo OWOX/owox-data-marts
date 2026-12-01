@@ -21,6 +21,7 @@ describe('GoogleTagManager', () => {
     cleanup();
     document.head.innerHTML = '';
     document.body.innerHTML = '';
+    window.dataLayer = undefined;
     vi.clearAllMocks();
   });
 
@@ -94,6 +95,29 @@ describe('GoogleTagManager', () => {
 
     expect(document.getElementById('gtm-script')).not.toBeNull();
     expect(document.getElementById('gtm-noscript')).not.toBeNull();
+  });
+
+  it('keeps a pending sign-up until project roles let GTM load', () => {
+    const push = vi.fn();
+    window.dataLayer = { push } as unknown as typeof window.dataLayer;
+    document.cookie = 'idp-owox-sign-up=u%7Cclaude; Path=/';
+    vi.mocked(useFlags).mockReturnValue({
+      flags: { GOOGLE_TAG_MANAGER_CONTAINER_ID: 'GTM-TEST123' },
+      callState: RequestStatus.LOADED,
+    } as never);
+    vi.mocked(useAuth).mockReturnValue({ user: { id: 'u', roles: [] } } as never);
+    const { rerender } = render(<GoogleTagManager />);
+
+    expect(push).not.toHaveBeenCalled();
+    expect(document.cookie).toContain('idp-owox-sign-up');
+
+    vi.mocked(useAuth).mockReturnValue({ user: { id: 'u', roles: ['viewer'] } } as never);
+    rerender(<GoogleTagManager />);
+
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'sign_up', details: 'claude' })
+    );
+    expect(document.cookie).not.toContain('idp-owox-sign-up');
   });
 
   it('installs GTM when container id is set and session is not view-only', () => {

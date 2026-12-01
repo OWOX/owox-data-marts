@@ -78,7 +78,7 @@ import { OnboardingService } from './services/onboarding/onboarding-service.js';
 import { OnboardingController } from './controllers/onboarding-controller.js';
 import { createDatabaseStore } from './store/database-store-factory.js';
 import type { DatabaseStore } from './store/database-store.js';
-import { clearCookie } from './utils/cookie-policy.js';
+import { buildCookieOptions, clearCookie } from './utils/cookie-policy.js';
 import {
   buildPlatformEntryUrl,
   projectHomePath,
@@ -105,6 +105,9 @@ import {
 } from './utils/social-intent.js';
 
 const MCP_PROJECT_ID_PATTERN = /^[a-f0-9]{32}$/;
+// Read once by the web app to report the sign-up to client analytics.
+const SIGN_UP_COOKIE = 'idp-owox-sign-up';
+const SIGN_UP_COOKIE_TTL_MS = 30 * 60 * 1000;
 
 /**
  * Main IdP implementation that wires core PKCE flow and Better Auth.
@@ -557,6 +560,14 @@ export class OwoxBetterAuthIdp implements IdpProvider {
 
     const callbackAuthFlowParams = response.authFlowParams ?? extractAuthFlowParams(req);
     this.serverEvents.login(req, payload.userId);
+    if (response.signUp && !payload.viewOnly) {
+      const { creationSource } = response.signUp;
+      this.serverEvents.signUp(req, payload.userId, payload.projectId, creationSource);
+      res.cookie(SIGN_UP_COOKIE, `${payload.userId}|${creationSource ?? ''}`, {
+        ...buildCookieOptions(req, { maxAgeMs: SIGN_UP_COOKIE_TTL_MS }),
+        httpOnly: false,
+      });
+    }
     const resolvedAuthFlowParams = this.resolveUserBoundProjectRedirect(
       callbackAuthFlowParams,
       payload.userId

@@ -18,6 +18,8 @@ import {
   AuthFlowRequest,
   AuthFlowResponse,
   AuthFlowResponseSchema,
+  AppSignInResponse,
+  AppSignInResponseSchema,
   GoogleIdentityExchangeRequest,
   IdpAuthenticationErrorResponseSchema,
   IntrospectionRequest,
@@ -383,7 +385,7 @@ export class IdentityOwoxClient {
     }
   }
 
-  async authorizeAppSignIn(request: AppSignInRequest): Promise<AuthFlowResponse> {
+  async authorizeAppSignIn(request: AppSignInRequest): Promise<AppSignInResponse> {
     const headers = await this.getC2cAuthHeader('authorize App sign-in', {});
     try {
       const { data } = await this.http.post<unknown>(
@@ -391,7 +393,7 @@ export class IdentityOwoxClient {
         request,
         { headers }
       );
-      return AuthFlowResponseSchema.parse(data);
+      return AppSignInResponseSchema.parse(data);
     } catch (error) {
       if (!axios.isAxiosError(error)) throw error;
       const response = error.response;

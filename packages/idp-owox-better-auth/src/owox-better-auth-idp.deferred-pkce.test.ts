@@ -884,6 +884,72 @@ describe('OwoxBetterAuthIdp Cloud sign-in', () => {
       }
     );
 
+    it.each([
+      { scenario: 'a first sign-in', signUp: { creationSource: 'claude' }, viewOnly: false },
+      { scenario: 'a first sign-in without a source', signUp: {}, viewOnly: false },
+      { scenario: 'a returning user', signUp: undefined, viewOnly: false },
+      {
+        scenario: 'a first view-only sign-in',
+        signUp: { creationSource: 'claude' },
+        viewOnly: true,
+      },
+    ])('reports a sign-up and leaves its marker for $scenario', async ({ signUp, viewOnly }) => {
+      const reportSignUp = jest.fn();
+      const { provider } = createCallbackProvider({
+        appSignInService: {
+          complete: jest.fn().mockResolvedValue({
+            accessToken: 'access-token',
+            refreshToken: 'refresh-token',
+            refreshTokenExpiresIn: 3600,
+            authFlowParams: {},
+            signUp,
+          }),
+        },
+        tokenFacade: {
+          parseToken: jest
+            .fn()
+            .mockResolvedValue({ userId: 'user-1', projectId: 'project-1', roles: [], viewOnly }),
+          setTokenToCookie: jest.fn(),
+        },
+        serverEvents: { login: jest.fn(), signUp: reportSignUp },
+      });
+      const req = {
+        protocol: 'https',
+        hostname: 'app.test',
+        headers: { cookie: `idp-owox-state=${APP_STATE}` },
+        query: {},
+      } as Request;
+      const res = createResponse();
+
+      const destination = await provider['completeAppSignIn'](
+        req,
+        res,
+        'verified-session',
+        'google',
+        APP_STATE
+      );
+
+      expect(destination.searchParams.has('error')).toBe(false);
+      const marker = (res.cookie as jest.Mock).mock.calls.find(
+        call => call[0] === 'idp-owox-sign-up'
+      );
+      if (!signUp || viewOnly) {
+        expect(reportSignUp).not.toHaveBeenCalled();
+        expect(marker).toBeUndefined();
+        return;
+      }
+      expect(reportSignUp).toHaveBeenCalledWith(req, 'user-1', 'project-1', signUp.creationSource);
+      expect(marker?.slice(1)).toEqual([
+        `user-1|${signUp.creationSource ?? ''}`,
+        expect.objectContaining({
+          httpOnly: false,
+          secure: true,
+          sameSite: 'lax',
+          maxAge: 1800000,
+        }),
+      ]);
+    });
+
     it.each(['saved cookie', 'saved state'])(
       'ignores a retired App login target read from %s after completing sign-in',
       async source => {
