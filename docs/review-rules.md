@@ -163,13 +163,15 @@ When the policy requires a changeset, verify that:
 - the changed release outcome is covered by a new `.changeset` file;
 - the selected package and version bump follow the repository release strategy;
 - the changeset holds the version bump and one bold title, with no
-  description, images or links;
+  description, images or links; a changeset that carried a description before
+  this rule stays as it is and is not a finding;
 - the title accurately names the user-visible outcome and says what gets better
   for the customer, not only which command, screen, or API changed; when it
   doesn't, propose a rewritten title as a non-blocking suggestion, separate
   from approval-blocking release-readiness gaps.
 
-Treat a missing required changeset or misleading release text as an
+Treat a missing required changeset, a new changeset that carries a description,
+an image or a link, or a misleading title as an
 approval-blocking release-readiness gap and report it separately from code-risk
 findings. The absence of an optional changeset is not a finding.
 
