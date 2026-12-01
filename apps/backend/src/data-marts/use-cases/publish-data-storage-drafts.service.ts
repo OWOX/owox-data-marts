@@ -44,6 +44,7 @@ const GENERIC_FAILURE_REASON = 'Publishing failed. Open the Data Mart to see det
 const STORAGE_VALIDATION_CODES: Readonly<Record<string, string>> = {
   [ValidationResultCode.UNCONFIGURED]: 'PUBLISH_DRAFTS_STORAGE_UNCONFIGURED',
   [ValidationResultCode.OAUTH_REAUTH_REQUIRED]: 'PUBLISH_DRAFTS_STORAGE_OAUTH_REAUTH_REQUIRED',
+  [ValidationResultCode.OWOX_STORAGE_SETTING_UP]: 'PUBLISH_DRAFTS_OWOX_STORAGE_SETTING_UP',
 };
 
 /**
