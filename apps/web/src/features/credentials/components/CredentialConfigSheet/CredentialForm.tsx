@@ -195,9 +195,11 @@ function CredentialFormBody({
       definition =>
         definition.auth?.type !== 'oauth' || oauthAvailable[definition.auth.client ?? 'storage']
     );
-    // The inline block opens on the one-click OAuth connect; sort keeps the rest in list order.
+    // The inline block opens on a sign-in (OAuth or a connector variant); the stable sort keeps list order.
     if (layout === 'inline') {
-      options.sort((a, b) => Number(b.auth?.type === 'oauth') - Number(a.auth?.type === 'oauth'));
+      const signIn = (definition: CredentialDefinition) =>
+        Number(definition.auth?.type === 'oauth' || sourceAuthVariant(definition.id) !== null);
+      options.sort((a, b) => signIn(b) - signIn(a));
     }
     if (addedDefinition && !options.some(definition => definition.id === addedDefinition.id)) {
       options.push(addedDefinition);

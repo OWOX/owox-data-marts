@@ -705,6 +705,14 @@ describe('ConsumerCredentialField', () => {
       expect(localStorage.getItem(KEY)).toBe('a');
     });
 
+    it('remembers a Credential created in the inline block', () => {
+      renderWithUser({ isNew: true });
+      act(() => {
+        inline.props!.onCreated(credential({ id: 'cred-new' }));
+      });
+      expect(localStorage.getItem(KEY)).toBe('cred-new');
+    });
+
     it('does not remember without a signed-in user', async () => {
       credentialsState.credentials = [
         credential({ id: 'a', title: 'Key A' }),

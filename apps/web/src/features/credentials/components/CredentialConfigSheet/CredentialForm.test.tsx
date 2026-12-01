@@ -1770,6 +1770,26 @@ describe('CredentialForm', () => {
       expect(document.querySelector('form')).toBeNull();
     });
 
+    it('puts the connector sign-in tab first, before the built-in service account', () => {
+      connectorOAuth.getSettings.mockResolvedValue({ isEnabled: false, vars: {} });
+      const sheetsSourceDefinition: CredentialDefinition = {
+        ...fieldsDefinition,
+        id: 'source:GoogleSheets:oauth2',
+        displayName: 'Sheets Source Google account',
+        connectors: ['GoogleSheets'],
+      };
+      renderForm({ layout: 'inline', definitions: [googleDefinition, sheetsSourceDefinition] });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Sheets Source Google account',
+        'BigQuery Service Account',
+      ]);
+      expect(screen.getByRole('tab', { name: 'Sheets Source Google account' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+    });
+
     it('shows the Service Account fields without tabs when OAuth is not available', () => {
       mocks.oauthAvailable = false;
       try {

@@ -1677,22 +1677,7 @@ describe('ConfigurationStep Credential', () => {
               specification={customSpecification}
               initial={{ _id: 'cfg-1', Mode: 'oauth', Account: 'acc-1', _credential_id: 'cc-fit' }}
               onChange={onChange}
-            />,
-            // The Data Mart names the bound Credential, so the field still shows it once it no longer fits.
-            [
-              {
-                configId: 'cfg-1',
-                summary: {
-                  access: 'visible',
-                  id: 'cc-fit',
-                  title: 'Fitting key',
-                  definitionId: 'custom-connector',
-                  providerName: 'Custom connector',
-                  identity: null,
-                  state: 'ready',
-                },
-              },
-            ]
+            />
           )
         );
         await screen.findByRole('combobox', { name: 'Credential' });
