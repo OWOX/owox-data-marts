@@ -28,6 +28,7 @@ import type { BlendableSchemaDto, BlendedFieldDto } from '../dto/domain/blendabl
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { formatBlendedFieldDisplayName } from '../services/blended-field-display-name';
 import { buildJoinedUniqueCountColumnName } from '../services/blended-field-name';
+import { joinPathSearchMatcher } from '../services/join-path-walk';
 import { UNIQUE_COUNT_LABEL } from '../dto/schemas/aggregation-labels';
 import { DataMartRelationshipService } from '../services/data-mart-relationship.service';
 import { DataMartService } from '../services/data-mart.service';
@@ -163,7 +164,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       { userId: request.userId, roles: request.roles },
       { query: request.query, cursor: request.cursor }
     );
-    const needle = request.query.trim().toLowerCase();
+    const sourceMatches = joinPathSearchMatcher(request.query).source;
     const isVisible = (field: BlendedFieldDto) => !field.isHidden && !field.isCalculated;
     // The details menu gate, and no hit found only through hidden or calculated fields.
     return {
@@ -172,10 +173,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
           ({ source, fields }) =>
             source.isIncluded &&
             source.isAccessibleForReporting &&
-            (fields.some(isVisible) ||
-              [source.title, source.defaultAlias, source.aliasPath].some(value =>
-                value?.toLowerCase().includes(needle)
-              ))
+            (fields.some(isVisible) || sourceMatches(source))
         )
         .map(({ source, fields }) => ({
           path: source.aliasPath,

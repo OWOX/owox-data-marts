@@ -1,4 +1,4 @@
-import type { BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
+import type { AvailableSourceDto, BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 import { buildJoinedUniqueCountColumnName } from './blended-field-name';
 import { throwTooManyWildcardColumnsError } from '../errors/too-many-wildcard-columns.error';
 import {
@@ -136,6 +136,18 @@ export interface JoinPathMatch {
   readonly fields: BlendedFieldDto[];
 }
 
+/** The search rule: a source matches on its title, default alias or path, a field on its own name or alias. */
+export function joinPathSearchMatcher(query: string) {
+  const needle = query.trim().toLowerCase();
+  const contains = (value: string | undefined) => value?.toLowerCase().includes(needle) === true;
+  return {
+    source: (source: Pick<AvailableSourceDto, 'title' | 'defaultAlias' | 'aliasPath'>) =>
+      [source.title, source.defaultAlias, source.aliasPath].some(contains),
+    field: (originalFieldName: string, alias: string) =>
+      contains(originalFieldName) || contains(alias),
+  };
+}
+
 // Iterative deepening: shallow paths first, memory bounded by the depth.
 export function searchJoinPathPage(
   graph: JoinGraph,
@@ -145,8 +157,7 @@ export function searchJoinPathPage(
   limit: number,
   budget: number
 ): { matches: JoinPathMatch[]; next: JoinPathCursor | null } {
-  const needle = query.toLowerCase();
-  const contains = (value: string | undefined) => value?.toLowerCase().includes(needle) === true;
+  const matcher = joinPathSearchMatcher(query);
   const matches: JoinPathMatch[] = [];
   let visited = 0;
   for (let { depth, after, deeper } = cursor; ; depth++, after = [], deeper = false) {
@@ -176,11 +187,8 @@ export function searchJoinPathPage(
         }
         if (resumed) continue;
         deeper ||= traversableRelationships(graph, hop.next).length > 0;
-        const fields = hop.fields.filter(
-          f => contains(f.name) || contains(f.originalFieldName) || contains(f.alias)
-        );
-        const { title, defaultAlias, aliasPath } = hop.source;
-        if (fields.length > 0 || [title, defaultAlias, aliasPath].some(contains)) {
+        const fields = hop.fields.filter(f => matcher.field(f.originalFieldName, f.alias));
+        if (fields.length > 0 || matcher.source(hop.source)) {
           matches.push({ chain: hopChain, fields });
         }
       }

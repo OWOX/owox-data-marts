@@ -211,7 +211,16 @@ describe('searchJoinPathPage', () => {
         ['m1.m2', []],
       ],
     ],
-    ['m1_m2', [['m1.m2', ['f0', 'f1', 'meta.channel']]]],
+    // A field matches on its own name, not on the joined name that starts with the path.
+    [
+      'm1',
+      [
+        ['m1', []],
+        ['m1.m2', []],
+        ['m2.m1', []],
+      ],
+    ],
+    ['m1_m2', []],
     ['.m1', [['m2.m1', []]]],
     [
       'a.ch',
