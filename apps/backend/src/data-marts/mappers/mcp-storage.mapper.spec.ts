@@ -18,34 +18,41 @@ const base = {
 
 describe('McpStorageMapper', () => {
   it('returns only declared configuration and user fields', () => {
-    const result = mapper.toStorage(base as never);
+    const result = mapper.toStorage(base as never, null);
     expect(result.configuration).toEqual({ projectId: 'my-project', location: 'US' });
     expect(JSON.stringify(result)).not.toContain('secret');
     expect(result.owners).toEqual([{ userId: 'owner', name: 'Name', email: 'a@b.com' }]);
   });
 
   it('does not expose restricted Credential identities or extra fields', () => {
-    const result = mapper.toStorage({
-      ...base,
-      reusableCredential: { access: 'restricted', state: 'ready', id: 'hidden', token: 'secret' },
-    } as never);
+    const result = mapper.toStorage(
+      {
+        ...base,
+        reusableCredential: { access: 'restricted', state: 'ready', id: 'hidden', token: 'secret' },
+      } as never,
+      null
+    );
     expect(result.credential).toEqual({ access: 'restricted', state: 'ready' });
     expect(JSON.stringify(result)).not.toContain('hidden');
   });
 
   it('omits invalid persisted Databricks hosts from safe configuration output', () => {
     expect(
-      mapper.toStorage({
-        ...base,
-        type: DataStorageType.DATABRICKS,
-        config: { host: 'https://invalid.example?token=secret', httpPath: '/sql' },
-      } as never).configuration
+      mapper.toStorage(
+        {
+          ...base,
+          type: DataStorageType.DATABRICKS,
+          config: { host: 'https://invalid.example?token=secret', httpPath: '/sql' },
+        } as never,
+        null
+      ).configuration
     ).toBeNull();
   });
 
   it('maps a DuckDB Storage with no configuration', () => {
     expect(
-      mapper.toStorage({ ...base, type: DataStorageType.DUCKDB, config: {} } as never).configuration
+      mapper.toStorage({ ...base, type: DataStorageType.DUCKDB, config: {} } as never, null)
+        .configuration
     ).toBeNull();
   });
 
@@ -61,5 +68,14 @@ describe('McpStorageMapper', () => {
     expect(mapper.toValidation(ValidationResult.oauthReauthRequired('secret')).state).toBe(
       'reauthorization_required'
     );
+  });
+
+  it('maps OWOX_STORAGE_SETTING_UP to setting_up', () => {
+    expect(mapper.toValidation(ValidationResult.owoxStorageSettingUp('setting up'))).toEqual({
+      valid: false,
+      state: 'setting_up',
+      message:
+        'Access to this OWOX Storage is still being set up. This usually takes 1 to 5 minutes after it is created or restored. Call validate_storage_access again in a minute.',
+    });
   });
 });

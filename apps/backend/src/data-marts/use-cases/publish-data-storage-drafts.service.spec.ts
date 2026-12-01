@@ -3,7 +3,10 @@ import { BusinessViolationException } from '../../common/exceptions/business-vio
 import { PublishDataStorageDraftsCommand } from '../dto/domain/publish-data-storage-drafts.command';
 import { DataMartValidationCode } from '../data-storage-types/interfaces/data-mart-validator.interface';
 import { PUBLISH_DATA_MART_ERRORS, PublishForbiddenException } from './publish-data-mart.service';
-import { PublishDataStorageDraftsService } from './publish-data-storage-drafts.service';
+import {
+  PUBLISH_DRAFTS_TRIGGER_ERROR_CODES,
+  PublishDataStorageDraftsService,
+} from './publish-data-storage-drafts.service';
 
 describe('PublishDataStorageDraftsService', () => {
   const createService = () => {
@@ -80,6 +83,23 @@ describe('PublishDataStorageDraftsService', () => {
       .catch((e: unknown) => e);
 
     expect((error as Error).message).toBe('Complete setup to activate Storage');
+  });
+
+  it('keeps the setting-up message of a new OWOX Storage, which has no settings to check', async () => {
+    const { service, validateDataStorageAccessService } = createService();
+    const message = 'This OWOX Storage is still setting up access. Try again in a minute.';
+    validateDataStorageAccessService.run.mockResolvedValue({
+      valid: false,
+      code: 'OWOX_STORAGE_SETTING_UP',
+      errorMessage: message,
+    });
+
+    const error: unknown = await service
+      .run(new PublishDataStorageDraftsCommand('storage-1', 'project-1', 'user-1'))
+      .catch((e: unknown) => e);
+
+    expect((error as Error).message).toBe(message);
+    expect(PUBLISH_DRAFTS_TRIGGER_ERROR_CODES.has((error as { code: string }).code)).toBe(true);
   });
 
   it('skips the remote role lookup when the storage has no drafts', async () => {

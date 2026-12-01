@@ -15,6 +15,7 @@ export enum ValidationResultCode {
   INVALID_CONFIGURATION = 'INVALID_CONFIGURATION',
   CREDENTIAL_UNAVAILABLE = 'CREDENTIAL_UNAVAILABLE',
   OAUTH_REAUTH_REQUIRED = 'OAUTH_REAUTH_REQUIRED',
+  OWOX_STORAGE_SETTING_UP = 'OWOX_STORAGE_SETTING_UP',
 }
 
 export interface DataStorageAccessValidator extends TypedComponent<DataStorageType> {
@@ -67,6 +68,15 @@ export class ValidationResult {
       errorMessage,
       undefined,
       ValidationResultCode.CREDENTIAL_UNAVAILABLE
+    );
+  }
+
+  static owoxStorageSettingUp(errorMessage: string): ValidationResult {
+    return new ValidationResult(
+      false,
+      errorMessage,
+      undefined,
+      ValidationResultCode.OWOX_STORAGE_SETTING_UP
     );
   }
 

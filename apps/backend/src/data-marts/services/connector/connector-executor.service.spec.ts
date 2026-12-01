@@ -79,6 +79,8 @@ import { ConnectorStateService } from '../../connector-types/connector-message/s
 import { GracefulShutdownService } from '../../../common/scheduler/services/graceful-shutdown.service';
 import { SystemTimeService } from '../../../common/scheduler/services/system-time.service';
 import { ProjectBillingService } from '../project-billing/project-billing.service';
+import { OwoxStorageUsageService } from '../../owox-storage/owox-storage-usage.service';
+import { OwoxStorageReadinessService } from '../../owox-storage/owox-storage-readiness.service';
 import { DataMartService } from '../data-mart.service';
 import { DataMartRunStatus } from '../../enums/data-mart-run-status.enum';
 import { DataMartRunType } from '../../enums/data-mart-run-type.enum';
@@ -233,6 +235,14 @@ describe('ConnectorExecutorService', () => {
       markRefreshTokenStatic: jest.fn().mockResolvedValue(undefined),
     } as unknown as CredentialService;
 
+    const owoxStorageUsage = {
+      assertCanLoad: jest.fn().mockResolvedValue(undefined),
+    } as unknown as OwoxStorageUsageService;
+
+    const owoxStorageReadiness = {
+      waitUntilReady: jest.fn().mockResolvedValue(undefined),
+    } as unknown as OwoxStorageReadinessService;
+
     const service = new ConnectorExecutorService(
       dataMartRunRepository,
       processSpawner,
@@ -251,12 +261,16 @@ describe('ConnectorExecutorService', () => {
       configService,
       connectorRunTriggerService,
       credentialService,
-      sourceCredentialInjector
+      sourceCredentialInjector,
+      owoxStorageUsage,
+      owoxStorageReadiness
     );
 
     return {
       service,
       credentialService,
+      owoxStorageUsage,
+      owoxStorageReadiness,
       connectorRunTriggerService,
       dataMartRunRepository,
       processSpawner,
@@ -296,7 +310,7 @@ describe('ConnectorExecutorService', () => {
           storage: { fullyQualifiedName: 'dataset.table' },
         },
       },
-      storage: { type: 'GOOGLE_BIGQUERY', config: {} },
+      storage: { id: 'storage-1', type: 'GOOGLE_BIGQUERY', config: {} },
       ...overrides,
     }) as unknown as DataMart;
 
@@ -817,6 +831,116 @@ describe('ConnectorExecutorService', () => {
       { id: 'run-1', status: expect.anything() },
       expect.objectContaining({ status: DataMartRunStatus.RESTRICTED })
     );
+  });
+
+  it('restricts a run on a full OWOX Storage', async () => {
+    const { service, owoxStorageUsage, processSpawner, dataMartRunRepository } = createService();
+    const { ProjectOperationBlockedException } =
+      await import('../../../common/exceptions/project-operation-blocked.exception');
+    const blocked = new ProjectOperationBlockedException([ProjectBlockedReason.OWOX_STORAGE_FULL]);
+    (owoxStorageUsage.assertCanLoad as jest.Mock).mockRejectedValue(blocked);
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+    expect(dataMartRunRepository.update).toHaveBeenCalledWith(
+      { id: 'run-1', status: expect.anything() },
+      expect.objectContaining({
+        status: DataMartRunStatus.RESTRICTED,
+        errors: expect.arrayContaining([expect.stringContaining(blocked.message)]),
+      })
+    );
+  });
+
+  it('checks the storage after the billing check', async () => {
+    const { service, projectBilling, owoxStorageUsage } = createService();
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(owoxStorageUsage.assertCanLoad).toHaveBeenCalledWith('storage-1');
+    expect(
+      (projectBilling.verifyCanPerformOperations as jest.Mock).mock.invocationCallOrder[0]
+    ).toBeLessThan((owoxStorageUsage.assertCanLoad as jest.Mock).mock.invocationCallOrder[0]);
+  });
+
+  it('waits for the access of a new OWOX Storage after the run is claimed, and logs the wait', async () => {
+    const {
+      service,
+      owoxStorageReadiness,
+      owoxStorageUsage,
+      dataMartRunRepository,
+      gracefulShutdownService,
+      processSpawner,
+    } = createService();
+    const wait = owoxStorageReadiness.waitUntilReady as jest.Mock;
+    wait.mockImplementation(async (_id: string, _stop: () => boolean, onWaiting: () => void) => {
+      onWaiting();
+    });
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(wait).toHaveBeenCalledWith('storage-1', expect.any(Function), expect.any(Function));
+    expect((owoxStorageUsage.assertCanLoad as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      wait.mock.invocationCallOrder[0]
+    );
+    // The run is RUNNING with a start time while it waits, so Run History explains the wait.
+    const update = dataMartRunRepository.update as jest.Mock;
+    const running = update.mock.calls.findIndex(
+      ([, values]) => values?.status === DataMartRunStatus.RUNNING
+    );
+    expect(update.mock.invocationCallOrder[running]).toBeLessThan(wait.mock.invocationCallOrder[0]);
+    expect(
+      update.mock.calls.some(([, values]) =>
+        JSON.stringify(values?.logs ?? '').includes('Waiting for the access to this OWOX Storage')
+      )
+    ).toBe(true);
+    expect(processSpawner.spawnConnector).toHaveBeenCalled();
+    // Stops waiting when the pod shuts down.
+    (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+    expect(wait.mock.calls[0][1]()).toBe(true);
+  });
+
+  it('stops waiting for access and does not start the connector when the run is cancelled', async () => {
+    const { service, owoxStorageReadiness, processSpawner } = createService();
+    const controller = new AbortController();
+    let stopped: boolean | undefined;
+    (owoxStorageReadiness.waitUntilReady as jest.Mock).mockImplementation(
+      async (_id: string, shouldStop: () => boolean, onWaiting: () => void) => {
+        onWaiting();
+        controller.abort();
+        stopped = shouldStop();
+      }
+    );
+
+    await service.executeInBackground(createDataMart(), createRun(), null, controller.signal);
+
+    expect(stopped).toBe(true);
+    expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+  });
+
+  it('leaves the run to the recovery sweep when the pod shuts down during the wait', async () => {
+    const {
+      service,
+      owoxStorageReadiness,
+      processSpawner,
+      gracefulShutdownService,
+      dataMartRunRepository,
+    } = createService();
+    (owoxStorageReadiness.waitUntilReady as jest.Mock).mockImplementation(
+      async (_id: string, _stop: () => boolean, onWaiting: () => void) => {
+        onWaiting();
+        (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+      }
+    );
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+    expect(
+      (dataMartRunRepository.update as jest.Mock).mock.calls.some(
+        ([, values]) => values?.status === DataMartRunStatus.INTERRUPTED
+      )
+    ).toBe(true);
   });
 
   it('skips configuration without _id', async () => {

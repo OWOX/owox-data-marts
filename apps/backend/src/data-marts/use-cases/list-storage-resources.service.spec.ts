@@ -1,3 +1,4 @@
+import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 import {
   BadGatewayException,
   BadRequestException,
@@ -159,6 +160,7 @@ describe('ListStorageResourcesService', () => {
     new BadRequestException('Provider does not support the request'),
     new ForbiddenException('Provider denied access'),
     new UnauthorizedException('Provider authorization expired'),
+    new OwoxStorageSettingUpException(),
   ])('preserves HTTP errors from the provider: %s', async error => {
     const { service, browser } = create();
     browser.listNamespaces.mockRejectedValue(error);

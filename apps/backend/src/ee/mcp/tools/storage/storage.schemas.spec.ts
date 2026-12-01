@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { storageConfigurationSchema } from './storage.schemas';
+import { storageConfigurationSchema, storageValidationOutputSchema } from './storage.schemas';
 
 describe('storageConfigurationSchema', () => {
   it.each([undefined, null])('defaults BigQuery location %s to automatic detection', location => {
@@ -24,6 +24,17 @@ describe('storageConfigurationSchema', () => {
         password: 'secret',
       }).success
     ).toBe(false);
+  });
+
+  it('accepts setting_up as a validation state', () => {
+    expect(
+      z.object(storageValidationOutputSchema).parse({
+        storage_id: 's1',
+        valid: false,
+        state: 'setting_up',
+        message: 'Access is being set up.',
+      }).state
+    ).toBe('setting_up');
   });
 
   it('publishes input and normalized output JSON schemas', () => {

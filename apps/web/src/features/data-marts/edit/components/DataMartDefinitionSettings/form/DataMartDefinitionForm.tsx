@@ -13,6 +13,7 @@ import type { SqlReferencesContext } from './SqlDataMartReferencePicker.tsx';
 interface DataMartDefinitionFormProps {
   definitionType: DataMartDefinitionType;
   storageType: DataStorageType;
+  fixedDatasetName?: string;
   storageId: string;
   storageConfig: DataStorageConfigDto | null;
   preset?: string;
@@ -24,11 +25,13 @@ interface DataMartDefinitionFormProps {
   ) => void;
   /** Lets a SQL query reference other Data Marts; absent where references are not supported. */
   sqlReferences?: SqlReferencesContext;
+  isOwoxStorage?: boolean;
 }
 
 export function DataMartDefinitionForm({
   definitionType,
   storageType,
+  fixedDatasetName,
   storageId,
   storageConfig,
   preset,
@@ -36,6 +39,7 @@ export function DataMartDefinitionForm({
   initialDefinitionType,
   saveDataMartDefinition,
   sqlReferences,
+  isOwoxStorage,
 }: DataMartDefinitionFormProps) {
   const { control } = useFormContext<DataMartDefinitionFormData>();
   const [shouldAutoOpenConnector, setShouldAutoOpenConnector] = useState(false);
@@ -67,7 +71,11 @@ export function DataMartDefinitionForm({
   return (
     <div className='space-y-2'>
       {definitionType === DataMartDefinitionType.SQL && (
-        <SqlDefinitionField control={control} references={sqlReferences} />
+        <SqlDefinitionField
+          control={control}
+          references={sqlReferences}
+          isOwoxStorage={isOwoxStorage}
+        />
       )}
 
       {definitionType === DataMartDefinitionType.TABLE && (
@@ -106,6 +114,7 @@ export function DataMartDefinitionForm({
         <ConnectorDefinitionField
           control={control}
           storageType={storageType}
+          fixedDatasetName={fixedDatasetName}
           preset={preset}
           connectorName={connectorName}
           autoOpen={shouldAutoOpenConnector}

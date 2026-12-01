@@ -89,4 +89,16 @@ describe('TemplateService', () => {
     expect(html).toContain('acknowledge our');
     expect(html).not.toContain('we link them to your account');
   });
+
+  it('offers OWOX Storage in the onboarding without the coming soon notice', () => {
+    const html = TemplateService.renderOnboarding();
+
+    expect(html).toContain('OWOX Storage (EU)');
+    expect(html).toContain('OWOX Storage (US)');
+    // The answer values stay, so earlier and later answers count together.
+    expect(html).toContain('value="owox_cloud_eu"');
+    expect(html).toContain('value="owox_cloud_us"');
+    expect(html).not.toContain('OWOX Cloud');
+    expect(html).not.toContain('owox-cloud-modal');
+  });
 });

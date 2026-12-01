@@ -16,6 +16,7 @@ import { DataStorageCredentialsResolver } from '../data-storage-credentials-reso
 import { DataMartDefinitionResolver } from '../interfaces/data-mart-definition-resolver.interface';
 import { isDataMartSqlReferenceException } from '../../sql-references/data-mart-sql-reference.errors';
 import { DataMartDefinition } from '../../dto/schemas/data-mart-table-definitions/data-mart-definition';
+import { isConnectorDefinition } from '../../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 
 @Injectable()
 export class DataMartDefinitionValidatorFacade {
@@ -68,7 +69,10 @@ export class DataMartDefinitionValidatorFacade {
       );
     }
 
-    const credentials = await this.credentialsResolver.resolve(dataMart.storage);
+    // A connector check compares only the dataset name; it never reads the storage.
+    const credentials = await this.credentialsResolver.resolve(dataMart.storage, {
+      skipReadiness: isConnectorDefinition(definition),
+    });
 
     const validator = await this.resolver.resolve(dataMart.storage.type);
     return validator.validate(definition, config, credentials);

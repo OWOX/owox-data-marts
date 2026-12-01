@@ -9,7 +9,7 @@ export class DataStorageAccessValidationResponseApiDto {
 
   @ApiProperty({
     required: false,
-    enum: ['UNCONFIGURED', 'OAUTH_REAUTH_REQUIRED'],
+    enum: ['UNCONFIGURED', 'OAUTH_REAUTH_REQUIRED', 'OWOX_STORAGE_SETTING_UP'],
     description: 'Machine-readable validation result code',
   })
   code?: string;

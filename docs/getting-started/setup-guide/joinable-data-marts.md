@@ -95,7 +95,7 @@ The **Output Alias** at the top of the tab controls how the joined Data Mart is 
 
 The position follows the surface that renders the label, not the report. Reading a Google Sheets report through the HTTP data endpoint therefore returns `orders revenue`, even though its sheet shows `revenue (orders)`. Match columns on the technical field name — it is identical everywhere.
 
-Rename it to anything that reads well in reports — by default it inherits the target Data Mart title.
+By default, the **Output Alias** follows the target Data Mart title. Enter an alias to use a fixed name in reports. Clear the alias to follow the title again.
 
 ### Per-field overrides
 
@@ -206,6 +206,8 @@ This is useful when several teams want to consume the same joined dataset, or wh
 You can chain relationships across more than two Data Marts.
 
 The Joinable Data Marts block has a **Graph** view that visualizes every relationship reachable from the source Data Mart, including transitive paths.
+
+Its cards look like the cards of the [Models canvas](models-canvas.md#what-a-card-shows): the icon and title, the input source, the trigger, report and relationship counts, and the Data Quality, Data Last Updated and sharing footer. Here the badges cannot be clicked, and the relationships count covers every relationship of the Data Mart in its Storage, not only the arrows in this graph. The trigger, report and relationship counts show only when you can see the Data Mart's Storage. A card also shows the relationship's [SQL Alias](#sql-alias) and the number of fields the relationship brings in. The card of the source Data Mart is tinted. A warning above a card names a draft, a loop or a join that is not configured.
 
 A small graph opens whole. A graph too large to read that way opens on the source Data Mart and the relationships next to it; the **Fit to view** button (the target icon in the top-right corner) shows the whole graph.
 
