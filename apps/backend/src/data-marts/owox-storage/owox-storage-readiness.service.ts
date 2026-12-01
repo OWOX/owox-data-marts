@@ -50,7 +50,7 @@ export class OwoxStorageReadinessService {
   /** For runs: waits until ODM can use the account, or the setup window ends. */
   async waitUntilReady(storageId: string, shouldStop: () => boolean = () => false): Promise<void> {
     const managed = await this.managedStorages.findByStorageId(storageId);
-    if (!managed) return;
+    if (!managed || !this.mustCheck(managed)) return;
     for (let attempt = 0; this.mustCheck(managed); attempt++) {
       try {
         if (await this.check(managed)) return;

@@ -154,6 +154,30 @@ describe('OwoxStorageReadinessService', () => {
       expect(warn.mock.calls.flat().join(' ')).not.toContain(EMAIL);
     });
 
+    it('does nothing and logs nothing outside the setup window', async () => {
+      const { service, identity, setNow } = setup();
+      setNow(CREATED_AT + OWOX_STORAGE_SETUP_WINDOW_MS + MINUTE);
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await service.waitUntilReady('storage-1');
+
+      expect(identity.impersonate).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('treats a dry-run refusal that has only a code as not ready', async () => {
+      const { service, createQueryJob, sleep } = setup();
+      // BigQuery's ApiError carries a numeric `code` and no `status`.
+      createQueryJob
+        .mockRejectedValueOnce(Object.assign(new Error('Access Denied'), { code: 403 }))
+        .mockResolvedValue([{}]);
+
+      await service.waitUntilReady('storage-1');
+
+      expect(sleep).toHaveBeenCalledTimes(1);
+      expect(createQueryJob).toHaveBeenCalledTimes(2);
+    });
+
     it('returns at once for a storage that is not managed', async () => {
       const { service, identity } = setup(null);
 
