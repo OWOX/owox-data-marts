@@ -89,8 +89,13 @@ release that ships the change. The filename without `.md` is the entry's key: it
 joins the changeset to its changelog entry and is the entry's anchor on the
 page, so do not rename a changeset once its entry exists.
 
-For OWOX-managed work, the author of the change writes the summary. For a
-contribution from outside OWOX, the maintainer who merges it does.
+For OWOX-managed work, the author of the change writes the summary, and also
+puts it into the pull request description under a heading `Changelog summary`.
+For a contribution from outside OWOX, the maintainer who merges it writes the
+summary.
+
+A changeset that carried a description before this rule stays as it is: do not
+rewrite it, and do not report it in a review.
 
 Everything a summary has no room for belongs in the pull request description:
 screenshots, limits, the steps of a migration. The changelog entry links to the
