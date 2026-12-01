@@ -5,7 +5,7 @@ This repository follows a structured release strategy with the following princip
 - **Long-term API stability**: Avoid breaking changes in OSS and Cloud for as long as practical
 - **Major bumps = marketing**: 2.0.0, 3.0.0 used sparingly; not necessarily breaking
 - **Patch digit always 0**: All normal changes use **minor** bumps (`x.y.0`) to minimize maintenance burden (postpone patch version complexity for as long as possible)
-- **Publishable packages** (`owox`, `@owox/backend`, `@owox/connectors` always share **identical versions**.
+- **Publishable packages** (`owox`, `@owox/backend`, `@owox/connectors`) always share **identical versions**.
 
 ## Version & Distribution Tags
 
@@ -35,7 +35,7 @@ all — changes to them reach consumers in a release.
 
 ## Changeset Policy
 
-A changeset is a release note for a change to shipped product behavior. Decide
+A changeset marks a change to shipped product behavior for the next release. Decide
 whether one is required from the observable release impact, not merely from the
 files or packages touched by the implementation.
 
@@ -64,11 +64,41 @@ such as:
 If a pull request combines internal work with a release-relevant outcome, create
 a changeset for the release-relevant outcome only.
 
-### Changeset Text
+### What a Changeset Contains
 
-Write the changeset title and body in user-facing language. Explain what changed
-and its practical effect; omit implementation detail that does not help a user
-understand the release.
+A changeset carries the version bump and one bold title, and nothing else:
+
+```markdown
+---
+'owox': minor
+---
+
+**Cheaper incremental imports into Google BigQuery**
+```
+
+Write the title in user-facing language: say what gets better for the reader,
+and for what, in sentence case. Do not add a description, images or links to the
+changeset.
+
+The public changelog is the page
+[owox.com/product/changelog](https://www.owox.com/product/changelog). Each entry
+there is the changeset's title, a short summary that the OWOX maintainers add,
+and a link to the pull request.
+
+A changeset that carried a description before this rule stays as it is: do not
+rewrite it, and do not report it in a review.
+
+Everything beyond the title belongs in the pull request description: what
+changed and its practical effect, screenshots, limits, and any breaking change
+or migration step first. How to use what changed belongs in the documentation.
+Until the changelog page of the documentation site is replaced by a pointer to
+owox.com, an entry written this way appears there as its title alone.
+
+`apps/owox/CHANGELOG.md` is generated from the changesets when a release is
+cut; the other `CHANGELOG.md` files receive only dependency lines. Do not edit
+their entries and do not write for them. The only manual edit is the release
+video and its chapter lines under `### Minor Changes <version>` in
+`apps/owox/CHANGELOG.md`, which the What's New feed reads.
 
 ## Contributor Workflow
 
@@ -83,6 +113,8 @@ npx changeset
 # - major: for breaking changes (use sparingly)
 # - minor: for new features, improvements (recommended)
 # - patch: not used in this strategy
+
+# In the generated file keep one line: the title, wrapped in ** to make it bold
 
 # Add everything and commit
 git add .
@@ -114,10 +146,12 @@ needs no deployment.
    PR changes only changelogs, package versions and `package-lock.json`, so Test
    OWOX, the E2E suites and Audit all repeat what `main` already ran and can be
    cancelled.
-3. **Read the changelog.** Read the new section of `apps/owox/CHANGELOG.md` in
-   the PR. The bot reformats the whole file with Prettier on every update. If an
-   inline code span wraps across lines, every pass indents the following lines
-   further, until markdownlint fails with MD046. Fix the original entry with a
+3. **Check what the release holds.** The PR lists the changesets it consumes
+   and adds them to `apps/owox/CHANGELOG.md`. Read the titles. A changeset from
+   before the title-only rule arrives with its description: the bot reformats
+   the whole file with Prettier on every update, and if an inline code span
+   wraps across lines, every pass indents the following lines further, until
+   markdownlint fails with MD046. Fix a wrong title or such an entry with a
    regular PR to `main`; the bot then regenerates the release PR.
 4. **Merge.** Approve and merge the PR.
 5. **Wait for the publish.** `publish.yml` keeps only the newest pending run, so
