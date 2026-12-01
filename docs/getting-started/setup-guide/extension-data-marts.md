@@ -39,7 +39,7 @@ In OWOX Data Marts, go to **Storages**. Find the entry labeled **Google BigQuery
 Click on the storage entry to open its settings. Then:
 
 1. In the **Credential** field, select a Credential. If none fits, the field shows the provider options in place. Choose **Google Service Account** or **BigQuery Google account**. If Credentials exist, click **+ Create new Credential** to add one.
-2. If using a service account, paste your [Service Account JSON key](https://docs.owox.com/docs/storages/supported-storages/google-bigquery-used-in-owox-extension/#step-3-add-a-service-account) into the **Service account key (JSON)** field of the Credential form.
+2. If using a service account, paste your [Service Account JSON key](https://docs.owox.com/docs/storages/supported-storages/google-bigquery-used-in-owox-extension/#step-3-add-a-service-account) into the **Service account key (JSON)** field. Then click **Add Credential**. In the form that **+ Create new Credential** opens, click **Save**.
 3. Leave **Auto-detect location** selected unless you experience region-specific query errors.
 4. Click **Save**.
 
