@@ -136,16 +136,18 @@ export function CredentialSelectField({
   const itemsById = new Map(items.map(item => [item.id, item]));
 
   const onlyFittingId = fitting.length === 1 ? fitting[0].id : null;
-  const remembered = lastPickedKey ? readLastPicked(lastPickedKey) : null;
-  // The user's last pick wins while it still fits; otherwise the only fitting Credential.
-  const preselectId = fitting.some(({ id }) => id === remembered) ? remembered : onlyFittingId;
   // Decided once, on the first loaded list: a Credential that appears later is not picked for the user.
   const autoSelectDecidedRef = useRef(false);
   useEffect(() => {
     if (isLoading || isError || autoSelectDecidedRef.current) return;
     autoSelectDecidedRef.current = true;
-    if (isNew && !value && preselectId) onChange(preselectId, 'auto');
-  }, [isLoading, isError, isNew, value, preselectId, onChange]);
+    if (!isNew || value) return;
+    // The user's last pick wins while it still fits; otherwise the only fitting Credential.
+    const remembered = lastPickedKey ? readLastPicked(lastPickedKey) : null;
+    const pick = fitting.find(({ id }) => id === remembered)?.id ?? onlyFittingId;
+    if (pick) onChange(pick, 'auto');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fitting and the key are read once, on the first loaded list
+  }, [isLoading, isError, isNew, value, onlyFittingId, onChange]);
 
   // Only with nothing bound: a bound Credential, even a restricted or unlisted one, keeps the combobox.
   const showInlineCreate =
