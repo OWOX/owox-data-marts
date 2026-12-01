@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { focusFirstInvalidField } from '../../../utils/form-utils';
 import type { Credential, CredentialSummary } from '../types';
 import type { CredentialConfigSheetProps } from './CredentialConfigSheet';
 import type { CredentialInlineCreateProps } from './CredentialInlineCreate';
@@ -335,6 +336,25 @@ describe('ConsumerCredentialField', () => {
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveFocus();
     });
+  });
+
+  it('lets the host form focus the block as the invalid field', async () => {
+    renderField({ isNew: true, id: 'storageCredential', 'aria-invalid': true });
+
+    const block = screen.getByRole('group', { name: 'Credential' });
+    expect(block).toHaveAttribute('aria-invalid', 'true');
+    focusFirstInvalidField();
+
+    await waitFor(() => {
+      expect(block).toHaveFocus();
+    });
+  });
+
+  it('keeps the combobox for a bound Credential that is not in the list', () => {
+    renderField({ value: 'bound-id', summary: null });
+
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
+    expect(screen.queryByTestId('inlineCreate')).toBeNull();
   });
 
   it('keeps the Restricted Credential combobox for a restricted binding', () => {

@@ -139,13 +139,14 @@ export function CredentialSelectField({
     if (isNew && !value && onlyFittingId) onChange(onlyFittingId, 'auto');
   }, [isLoading, isError, isNew, value, onlyFittingId, onChange]);
 
-  // A bound restricted Credential is someone's working one, so the block does not replace it.
+  // Only with nothing bound: a bound Credential, even a restricted or unlisted one, keeps the combobox.
   const showInlineCreate =
     !isLoading &&
     !isError &&
     allowedIds.length > 0 &&
     items.length === 0 &&
-    !(summary?.access === 'restricted' && !value);
+    !value &&
+    summary?.access !== 'restricted';
 
   const keepsBinding =
     summary !== null && (summary.access === 'visible' ? value === summary.id : !value);
@@ -172,7 +173,15 @@ export function CredentialSelectField({
   return (
     <>
       {showInlineCreate ? (
-        <div role='group' aria-label='Credential' id={id} aria-describedby={ariaDescribedBy}>
+        // Focusable and marked invalid, so the host form's Save can move focus to it.
+        <div
+          role='group'
+          aria-label='Credential'
+          id={id}
+          tabIndex={-1}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+        >
           <CredentialInlineCreate
             definitions={definitions}
             allowedDefinitionIds={allowedIds}
