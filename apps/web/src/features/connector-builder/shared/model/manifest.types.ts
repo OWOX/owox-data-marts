@@ -298,7 +298,8 @@ export interface ManifestNode {
   transformations?: Transform[];
   errorHandler?: NodeErrorHandler;
   partitionRouter?: PartitionRouter;
-  recordFilter?: RecordFilter;
+  /** One condition, or an array of conditions that must all hold. */
+  recordFilter?: RecordFilter | RecordFilter[];
   retriever?: ManifestAsyncRetriever;
 }
 

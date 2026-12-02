@@ -555,7 +555,7 @@ Optional, node-level array, applied in order, **after** `recordFilter` and **bef
 
 ## Record filter
 
-Optional, node-level; keeps or drops each raw record **before** transformations run. `path` is an array (see [Common naming mistakes](#common-naming-mistakes)) evaluated against the raw record. Only one `recordFilter` per node — it's a single object, not an array.
+Optional, node-level; keeps or drops each raw record **before** transformations run. `path` is an array (see [Common naming mistakes](#common-naming-mistakes)) evaluated against the raw record.
 
 ```json
 { "path": ["status"], "operator": "equals", "value": "ACTIVE" }
@@ -577,6 +577,17 @@ Optional, node-level; keeps or drops each raw record **before** transformations 
 | `inList` | True when the value at `path` is one of a resolved list, supplied either as a literal comma-string `value` or a parameter name via `valuesFromParameter` (also comma-split). Exactly one of the two must be present. |
 
 A record where `path` is missing never matches `equals`, `contains` or `inList`, and always matches `notEquals` — so `notEquals` keeps records that lack the field.
+
+For more than one condition, make `recordFilter` an array. A record stays only when all conditions hold:
+
+```json
+[
+  { "path": ["status"], "operator": "equals", "value": "ACTIVE" },
+  { "path": ["deleted_at"], "operator": "isNull" }
+]
+```
+
+There is no OR between conditions. For OR on one field, use `inList`.
 
 ## Error handling
 

@@ -837,8 +837,13 @@ export class ManifestParser {
       }
       // After the router checks, so partitionField is valid. Only while authoring, as above.
       if (authoring) assertResolvableStreamSlice(nodeName, node);
-      if (node.recordFilter !== undefined) {
-        const rf = node.recordFilter;
+      if (Array.isArray(node.recordFilter) && node.recordFilter.length === 0) {
+        throw new Error(
+          `ManifestParser: node "${nodeName}" recordFilter must have at least one condition`
+        );
+      }
+      // One condition, or an array of conditions that must all hold.
+      for (const rf of node.recordFilter === undefined ? [] : [].concat(node.recordFilter)) {
         if (typeof rf !== 'object' || rf === null || Array.isArray(rf)) {
           throw new Error(`ManifestParser: node "${nodeName}" recordFilter must be an object`);
         }
@@ -1180,9 +1185,10 @@ export class ManifestParser {
       for (const t of Array.isArray(node?.transformations) ? node.transformations : []) {
         if (t?.type === 'add') report(templateRefs(t.value), nodeName, 'transformations.add');
       }
-      const rf = node?.recordFilter;
-      if (rf?.operator === 'inList' && rf.valuesFromParameter) {
-        report([rf.valuesFromParameter], nodeName, 'recordFilter');
+      for (const rf of [].concat(node?.recordFilter ?? [])) {
+        if (rf?.operator === 'inList' && rf.valuesFromParameter) {
+          report([rf.valuesFromParameter], nodeName, 'recordFilter');
+        }
       }
       const pr = node?.partitionRouter;
       if (pr?.type === 'list' && pr.valuesFromParameter) {

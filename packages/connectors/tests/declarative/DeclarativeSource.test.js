@@ -1291,6 +1291,57 @@ describe('DeclarativeSource (integration)', () => {
     assert.ok(out.every(r => r.keep === undefined)); // transform ran after the filter
   });
 
+  it('keeps only the records that match every condition of a recordFilter array', async () => {
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      async json() {
+        return {
+          rows: [
+            { id: '1', keep: 'yes', type: 'a' },
+            { id: '2', keep: 'no', type: 'a' },
+            { id: '3', keep: 'yes', type: 'b' },
+          ],
+        };
+      },
+    });
+    const manifest = JSON.stringify({
+      version: '1.0',
+      name: 'F',
+      baseUrl: 'https://api.example.com',
+      authentication: { type: 'apiKey', inject: { into: 'query', name: 'k', format: 'x' } },
+      parameters: {},
+      nodes: {
+        items: {
+          destinationName: 'd',
+          isTimeSeries: false,
+          uniqueKeys: ['id'],
+          fields: { id: { dataPath: 'id', type: 'string' } },
+          request: { method: 'GET', path: '/items' },
+          recordSelector: { recordPath: ['rows'] },
+          recordFilter: [
+            { path: ['keep'], operator: 'equals', value: 'yes' },
+            { path: ['type'], operator: 'notEquals', value: 'b' },
+          ],
+        },
+      },
+    });
+    const source = new DeclarativeSource(makeContext(), new ManifestParser().parse(manifest));
+    source._delay = () => Promise.resolve();
+    const out = await source.fetchData({
+      nodeName: 'items',
+      fields: ['id'],
+      accountId: null,
+      startDate: null,
+      endDate: null,
+    });
+    assert.deepStrictEqual(
+      out.map(r => r.id),
+      ['1']
+    );
+  });
+
   it('paginates a GraphQL node: cursor in body.variables.after, stop on hasNextPage', async () => {
     const bodies = [];
     globalThis.fetch = async (url, options) => {

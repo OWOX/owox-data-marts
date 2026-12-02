@@ -278,9 +278,9 @@ export class DeclarativeSource extends AbstractSource {
       this.context.emitAnalytics('rows_extracted', rawRecords.length, { node: nodeTag });
     }
     const dataScope = this._dataScope(scope);
-    const recordFilter = node.recordFilter ? new RecordFilter(node.recordFilter) : null;
-    const filtered = recordFilter
-      ? rawRecords.filter(r => recordFilter.keep(r, dataScope))
+    const recordFilters = [].concat(node.recordFilter ?? []).map(c => new RecordFilter(c));
+    const filtered = recordFilters.length
+      ? rawRecords.filter(r => recordFilters.every(f => f.keep(r, dataScope)))
       : rawRecords;
     const records = new Transformer(node.transformations || [], this.templateEngine).transform(
       filtered,
@@ -466,7 +466,8 @@ export class DeclarativeSource extends AbstractSource {
       const p = this.context.sourceConfig[name];
       // The context turns a `date` parameter into a Date at UTC midnight, which a template
       // would render as "Mon Jan 15 2024 00:00:00 GMT…"; the request gets the date entered.
-      if (p) parameters[name] = p.value instanceof Date ? p.value.toISOString().slice(0, 10) : p.value;
+      if (p)
+        parameters[name] = p.value instanceof Date ? p.value.toISOString().slice(0, 10) : p.value;
     }
     return { parameters };
   }
