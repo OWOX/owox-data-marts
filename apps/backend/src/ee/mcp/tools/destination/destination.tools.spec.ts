@@ -9,6 +9,7 @@ import { RotateDestinationSecretKeyTool } from './rotate-destination-secret-key.
 import { AccessValidationException } from '../../../../common/exceptions/access-validation.exception';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
 import { z } from 'zod';
+import { DestinationFolderAccessException } from '../../../../data-marts/facades/mcp-data-destinations.facade';
 
 const context: McpAuthContext = {
   projectId: 'project',
@@ -343,4 +344,37 @@ describe('Destination MCP tools', () => {
       'NEVER_EXPOSE'
     );
   });
+
+  it.each([
+    ['drive_api_disabled', /Google Drive API is not enabled/],
+    ['not_found', /folder was not found/],
+    ['forbidden', /Google Drive denied/],
+    ['not_folder', /not point to a folder/],
+    ['not_shared_drive', /must be in a Shared Drive/],
+    ['cannot_add_files', /cannot create files/],
+  ] as const)(
+    'explains the Drive folder failure %s without Credential values',
+    async (reason, expected) => {
+      const facade = {
+        updateDestination: jest
+          .fn()
+          .mockRejectedValue(
+            new DestinationFolderAccessException(
+              'sa@NEVER_EXPOSE.iam.gserviceaccount.com cannot use this folder',
+              reason
+            )
+          ),
+      };
+      const result = new UpdateDestinationTool(facade as never, origin as never).handler(
+        {
+          destination_id: 'destination',
+          drive_folder_url: 'https://drive.google.com/drive/folders/folder',
+        },
+        context
+      );
+
+      await expect(result).rejects.toMatchObject({ status: 400, message: expected });
+      await result.catch(error => expect(JSON.stringify(error)).not.toContain('NEVER_EXPOSE'));
+    }
+  );
 });
