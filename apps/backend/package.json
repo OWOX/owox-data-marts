@@ -22,6 +22,7 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "files": [
+    "src/ee/mcp/dashboard/ui",
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "dist/**/*.json",
@@ -79,6 +80,7 @@
     "@google-cloud/pubsub": "^4.0.7",
     "@google-cloud/storage": "^7.21.0",
     "@huggingface/transformers": "^4.3.1",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "@nestjs/common": "^11.0.1",
@@ -103,6 +105,7 @@
     "compression": "^1.8.2",
     "cross-spawn": "^7.0.6",
     "env-paths": "^3.0.0",
+    "es-module-lexer": "^2.3.2",
     "google-auth-library": "^10.9.1",
     "googleapis": "^150.0.1",
     "handlebars": "^4.7.10",

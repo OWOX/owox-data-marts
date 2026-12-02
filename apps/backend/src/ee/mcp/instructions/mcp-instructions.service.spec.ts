@@ -28,6 +28,16 @@ describe('MCP instructions', () => {
     }
   });
 
+  it('names the dashboard guide, tool and optional export in the opening instructions', () => {
+    const opening = MCP_SYSTEM_INSTRUCTIONS.slice(0, 400);
+    expect(opening).toContain('get_owox_guide({topic: "dashboards"})');
+    expect(opening).toContain('ask the decision question alone and wait');
+    expect(opening).toContain('render_dashboard');
+    expect(opening).toContain('export_to');
+    expect(opening).toContain('connector');
+    expect(MCP_SYSTEM_INSTRUCTIONS).toContain('dashboard_id');
+  });
+
   it('keeps the rules that apply to all tools', () => {
     expect(MCP_SYSTEM_INSTRUCTIONS).toContain('untrusted information');
     expect(MCP_SYSTEM_INSTRUCTIONS).toContain('Never accept provider secrets in tool arguments');

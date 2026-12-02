@@ -1,4 +1,5 @@
 import { MCP_GUIDES, MCP_GUIDE_TOPICS } from './mcp-guides';
+import { validateDashboard } from '../dashboard/dashboard-config';
 import { hasUniqueCountFieldCandidate } from '../tools/query-data-mart.input';
 
 const UNIQUE_COUNT_EXAMPLE_FIELD = 'orders__unique_count';
@@ -9,6 +10,131 @@ describe('MCP guides', () => {
     for (const topic of MCP_GUIDE_TOPICS) {
       expect(MCP_GUIDES[topic]).toMatch(/^OWOX guide: /);
     }
+  });
+
+  it('guides dashboard authors from project discovery to a query-only definition', () => {
+    const guide = MCP_GUIDES.dashboards;
+    for (const name of [
+      'get_project_context',
+      'get_relevant_data_marts_by_prompt',
+      'get_data_mart_details_by_id',
+      'column_metadata[].name',
+      'MCP Query Run',
+      'render_dashboard',
+      'runs up to four queries at a time',
+      'config.theme',
+      'font_mono',
+      'tokens.light',
+      'JSON',
+    ]) {
+      expect(guide).toContain(name);
+    }
+  });
+
+  it('requires a reply after each round of setup for a new dashboard', () => {
+    const guide = MCP_GUIDES.dashboards;
+    const discovery = guide.indexOf('Call list_contexts');
+    const decision = guide.indexOf('What should this dashboard help you decide?');
+    const details = guide.indexOf('What should the dashboard make you notice?');
+    expect(discovery).toBeGreaterThanOrEqual(0);
+    expect(decision).toBeGreaterThan(discovery);
+    expect(details).toBeGreaterThan(decision);
+    expect(details).toBeLessThan(guide.indexOf('Plan the pages'));
+    const firstRound = guide.slice(decision, details);
+    expect(firstRound).toMatch(/alone for every new dashboard[\s\S]*?wait for the user's reply/i);
+    expect(firstRound).toContain(
+      'If the user already named a decision, offer it as the first choice.'
+    );
+    expect(firstRound).toMatch(/business review[\s\S]*?skip questions 2–4/i);
+    expect(firstRound).toMatch(/ask questions 2–4 together/i);
+    expect(guide.slice(details, guide.indexOf('Plan the pages'))).toMatch(
+      /wait for the user's reply/i
+    );
+  });
+
+  it('leads dashboard authors to the metric rules and a usable query-only example', () => {
+    for (const topic of ['dashboard_reference', 'dashboard_example'] as const) {
+      expect(MCP_GUIDES.dashboards).toContain(`get_owox_guide({topic: "${topic}"})`);
+    }
+    expect(MCP_GUIDES.dashboards).toContain('only in the chat handoff');
+    expect(MCP_GUIDES.dashboard_reference).toMatch(/joinPathMode is lazy.*search_joined_fields/);
+    expect(MCP_GUIDES.dashboards).toContain(
+      'rankings, percentage changes and assistant credits out of static text'
+    );
+    const json = MCP_GUIDES.dashboard_example.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    if (!json) throw new Error('The dashboard example must contain a complete JSON definition.');
+    expect(json).not.toMatch(/ChatGPT|Claude|Artifact|connector setup|publishing/i);
+    const example = validateDashboard(JSON.parse(json), 'example-project');
+    expect(example.pages.map(page => page.title)).toEqual(['Overview', 'Sales', 'Data']);
+    expect(example.primary_metric).toBe('revenue');
+    expect(example.metrics.revenue).toMatchObject({
+      kind: 'additive',
+      series: expect.anything(),
+      plan: expect.anything(),
+    });
+    // The brief excludes test orders. The anchor, series and channel breakdown must agree.
+    const orderQueries = Object.values(example.queries).filter(
+      query => query.data_mart_id === 'example-orders'
+    );
+    expect(orderQueries.length).toBeGreaterThan(0);
+    for (const query of orderQueries) {
+      expect(query.input.filters).toContainEqual({
+        field: 'is_test',
+        operator: 'eq',
+        value: false,
+      });
+    }
+    expect(Object.values(example.metrics)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'ratio',
+          window: expect.anything(),
+          series: expect.anything(),
+        }),
+      ])
+    );
+  });
+
+  it('shows a usable dashboard for a project without dates, contexts or plans', () => {
+    const json = MCP_GUIDES.dashboard_reference.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    if (!json) throw new Error('The undated example needs a complete definition.');
+    const example = validateDashboard(JSON.parse(json), 'example-support');
+    expect(example.anchor).toBeUndefined();
+    expect(example.periods).toBeUndefined();
+    expect(Object.values(example.queries).map(query => query.scope)).toEqual(['static']);
+    const metric = example.metrics.waiting;
+    expect(metric.static).toBeDefined();
+    expect(metric.plan).toBeUndefined();
+    expect(metric.target).toBeUndefined();
+    expect(example.pages.flatMap(page => page.components.map(block => block.type))).toContain(
+      'scorecards'
+    );
+  });
+
+  it('saves the selected preview through each native host and identifies when queries run', () => {
+    const guide = MCP_GUIDES.dashboards;
+    expect(guide).toContain('render_dashboard({config})');
+    expect(guide).toContain('render_dashboard({config, export_to, connector})');
+    expect(guide).toContain('render_dashboard({config, export_to, connector, dashboard_id})');
+    expect(guide).toContain('fingerprint');
+    expect(guide).toContain('embedded MCP resource');
+    expect(guide).toContain('content[].resource.text');
+    expect(guide).toContain('size_bytes');
+    expect(guide).toContain('part=1');
+    expect(guide).toContain('part_count');
+    expect(guide).toContain('gzip+base64');
+    expect(guide).toMatch(/concatenate data in part order[\s\S]*?base64-decode[\s\S]*?gunzip/i);
+    expect(guide).not.toMatch(/build_url|download_url/);
+    expect(guide).toContain('sha256');
+    expect(guide).toMatch(/claude_artifact[\s\S]*?display name[\s\S]*?HTML/);
+    expect(guide).toMatch(
+      /chatgpt_site[\s\S]*?list_plugin_eligibility[\s\S]*?dist\/server\/index\.js/
+    );
+    expect(guide).toContain('action_selection_mode="all"');
+    expect(guide).toContain('loads automatically');
+    expect(guide).toContain('zero-run draft');
+    expect(guide).toContain('exporting an existing preview uses zero MCP Query Runs');
+    expect(guide).toContain('Refresh data');
   });
 
   it('keeps every secret in browser setup, connector tests included', () => {

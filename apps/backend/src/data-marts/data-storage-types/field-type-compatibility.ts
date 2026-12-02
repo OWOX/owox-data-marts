@@ -56,7 +56,7 @@ const NUMERIC_TYPES = [
   'FIXED',
 ];
 
-const NUMERIC_TYPE_SET = new Set(NUMERIC_TYPES);
+export const NUMERIC_TYPE_SET: ReadonlySet<string> = new Set(NUMERIC_TYPES);
 
 const DATE_TIME_TYPES = [
   'DATE',

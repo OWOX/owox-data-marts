@@ -102,6 +102,7 @@ function formatUtcTimestampForHumans(iso: string): string {
 export class QueryDataMartTool implements McpToolDefinition<QueryDataMartInput> {
   private readonly logger = new Logger(QueryDataMartTool.name);
   readonly name = 'query_data_mart';
+  readonly _meta = { ui: { visibility: ['model', 'app'] } };
   readonly description = `Query an OWOX data mart. Returns rows in a compact table, plus server-side totals over all matching rows (not only the returned ones). Each call costs credits, records a run, and may replace an OWOX-managed technical view when the Data Mart has a SQL definition.
 
 Call get_data_mart_details_by_id first, unless you already have that schema in context. Copy exact field names into fields; never guess them.
