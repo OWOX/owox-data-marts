@@ -96,6 +96,7 @@ const useFormField = () => {
 
 type FormItemContextValue = {
   id: string;
+  variant?: 'default' | 'light';
 };
 
 const FormItemContext = React.createContext<FormItemContextValue>({} as FormItemContextValue);
@@ -111,13 +112,14 @@ function FormItem({ className = '', variant = 'default', ...props }: FormItemPro
   const id = React.useId();
 
   return (
-    <FormItemContext.Provider value={{ id }}>
+    <FormItemContext.Provider value={{ id, variant }}>
       <div
         data-slot='form-item'
         className={cn(
           variant === 'default' &&
             'group border-border flex flex-col gap-2 rounded-md border-b bg-white px-4 py-3 transition-shadow duration-200 hover:shadow-sm dark:border-transparent dark:bg-white/4',
-          variant === 'light' && 'flex flex-col gap-1.5',
+          // Named, so a help icon inside follows this item and not an outer `group`.
+          variant === 'light' && 'group/item flex flex-col gap-1.5',
           className
         )}
         {...props}
@@ -133,13 +135,20 @@ function FormHelpTooltip({
   tooltip,
   ...props
 }: Omit<React.ComponentProps<typeof Tooltip>, 'children'> & { tooltip: React.ReactNode }) {
+  const { variant } = React.useContext(FormItemContext);
+
   return (
     <Tooltip {...props}>
       <TooltipTrigger asChild>
         <button
           type='button'
           tabIndex={-1}
-          className='pointer-events-none opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100'
+          className={cn(
+            'pointer-events-none opacity-0 transition',
+            variant === 'light'
+              ? 'group-hover/item:pointer-events-auto group-hover/item:opacity-100'
+              : 'group-hover:pointer-events-auto group-hover:opacity-100'
+          )}
           aria-label='Help information'
         >
           <Info
