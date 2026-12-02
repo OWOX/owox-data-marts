@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { McpAuthContext } from '../../auth/mcp-auth-context';
 import type { McpDataDestinationsFacade } from '../../../../data-marts/facades/mcp-data-destinations.facade';
 import type { PublicOriginService } from '../../../../common/config/public-origin.service';
@@ -224,6 +225,28 @@ describe('AddDestinationTool', () => {
     expect(result.structuredContent).not.toHaveProperty('setup_id');
   });
 
+  it('after it creates a destination, tells the agent to offer a report and why', async () => {
+    destinationsFacade.createDestination.mockResolvedValue({ id: 'destination', name: 'Export' });
+
+    const result = await tool.handler(
+      { destination_type: 'google_sheets', credential_id: 'credential', title: 'Export' },
+      context
+    );
+
+    const nextStep = (result.structuredContent as { next_step: string }).next_step;
+    expect(nextStep).toMatch(/add_report with this destination_id[^\n]*Reason: /);
+    expect(nextStep).toContain('only when the user agrees');
+    expect(z.object(tool.outputSchema).strict().parse(result.structuredContent)).toEqual(
+      result.structuredContent
+    );
+  });
+
+  it('gives no report step while the Credential setup has created no destination', async () => {
+    const result = await tool.handler({ destination_type: 'google_sheets' }, context);
+
+    expect(result.structuredContent).not.toHaveProperty('next_step');
+  });
+
   it('encodes the project and setup ID in the shared Credential setup route', async () => {
     credentialsFacade.startSetup.mockResolvedValueOnce({
       ...setup,
@@ -299,6 +322,7 @@ describe('AddDestinationTool', () => {
         destination_id: 'new-dest',
         destination_url: 'https://app.owox.com/ui/project-1/data-destinations?id=new-dest',
         instructions: expect.stringContaining('Created'),
+        next_step: expect.stringContaining('add_report'),
       });
       expect(credentialsFacade.startSetup).not.toHaveBeenCalled();
     }

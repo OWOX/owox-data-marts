@@ -100,6 +100,11 @@ const inputSchema = z
 
 type AddDestinationInput = z.infer<typeof inputSchema>;
 
+// The agent offers a report only if it knows why it matters, so the step carries its reason.
+const REPORT_NEXT_STEP =
+  'The Destination is only the place for the data. Offer the user a report that sends a Data Mart to it (add_report with this destination_id; first call get_owox_guide({topic: "reporting"})), and give the reason in one short sentence. ' +
+  'Reason: without a report, no data gets to this Destination. Create the report only when the user agrees.';
+
 @Injectable()
 export class AddDestinationTool implements McpToolDefinition<AddDestinationInput> {
   readonly name = 'add_destination';
@@ -141,6 +146,12 @@ export class AddDestinationTool implements McpToolDefinition<AddDestinationInput
       .optional()
       .describe(
         'Open the created destination in OWOX. The tool returns this URL only when it creates a destination.'
+      ),
+    next_step: z
+      .string()
+      .optional()
+      .describe(
+        'What to offer the user after the tool creates a Google Sheets, email or chat destination, with the reason to give.'
       ),
   };
   readonly annotations = {
@@ -193,6 +204,7 @@ export class AddDestinationTool implements McpToolDefinition<AddDestinationInput
           buildDataDestinationsUiPath(context.projectId, created.id)
         ),
         instructions: `Created ${humanType} Destination "${created.name}" for report delivery.`,
+        next_step: REPORT_NEXT_STEP,
       });
     }
 

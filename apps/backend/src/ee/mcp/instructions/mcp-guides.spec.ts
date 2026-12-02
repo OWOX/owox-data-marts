@@ -182,4 +182,15 @@ describe('MCP guides', () => {
     // Agents write the SQL of an OWOX Storage in its dialect without the warehouse name.
     expect(MCP_GUIDES.storages_destinations).toContain('Write its SQL in GoogleSQL.');
   });
+
+  it('offers a schedule and a report after the first load, with a reason for each', () => {
+    const offer = MCP_GUIDES.data_mart_runs
+      .split('\n')
+      .find(line => line.includes('first successful load'));
+
+    expect(offer).toContain('create_data_mart_run_schedule');
+    expect(offer).toContain('add_report');
+    expect(offer).toContain('one short reason');
+    expect(offer).toContain('only when the user agrees');
+  });
 });
