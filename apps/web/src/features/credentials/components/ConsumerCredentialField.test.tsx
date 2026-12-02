@@ -362,6 +362,21 @@ describe('ConsumerCredentialField', () => {
     });
   });
 
+  it('focuses the combobox after a create in the block, even when the frame runs before the commit', () => {
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      callback(0);
+      return 0;
+    });
+    renderField({ isNew: true, id: 'storageCredential' });
+
+    act(() => {
+      inline.props!.onCreated(credential({ id: 'cred-new' }));
+    });
+
+    frame.mockRestore();
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveFocus();
+  });
+
   it('does not bind a Credential created in the block after the Storage type changed', () => {
     const onChange = vi.fn();
     const field = (consumerType: string) => (

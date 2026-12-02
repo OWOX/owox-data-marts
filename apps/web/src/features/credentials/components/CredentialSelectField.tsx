@@ -103,6 +103,7 @@ export function CredentialSelectField({
   const focusField = () => {
     if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
   };
+  const focusAfterInlineCreate = useRef(false);
   // Shown until the refetched list has it.
   const [created, setCreated] = useState<Credential | null>(null);
   // Hosts keep the field mounted across a type change, so a late create checks the latest fit.
@@ -121,7 +122,8 @@ export function CredentialSelectField({
     setCreated(credential);
     if (lastPickedKey) rememberPicked(lastPickedKey, credential.id);
     onChange(credential.id, 'created');
-    focusField();
+    if (surface === 'inline') focusAfterInlineCreate.current = true;
+    else focusField();
   };
 
   const fitting = credentials.filter(
@@ -162,6 +164,13 @@ export function CredentialSelectField({
     items.length === 0 &&
     !value &&
     summary?.access !== 'restricted';
+
+  // The block and the combobox share the id; focus only after the combobox is committed.
+  useEffect(() => {
+    if (!focusAfterInlineCreate.current || showInlineCreate || !id) return;
+    focusAfterInlineCreate.current = false;
+    document.getElementById(id)?.focus();
+  }, [showInlineCreate, id]);
 
   const keepsBinding =
     summary !== null && (summary.access === 'visible' ? value === summary.id : !value);
