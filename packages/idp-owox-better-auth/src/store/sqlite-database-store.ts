@@ -1,10 +1,14 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { ProjectMember } from '@owox/idp-protocol';
 import { createServiceLogger } from '../core/logger.js';
+import { MAX_USER_SIGNALS, USER_SIGNAL_RECOUNT_MS } from '../types/index.js';
 import type {
   DatabaseAccount,
   DatabaseOperationResult,
   DatabaseUser,
   OnboardingAnswer,
+  UserSignal,
+  UserSignalInput,
 } from '../types/index.js';
 import {
   parseSerializedAuthFlowParams,
@@ -36,6 +40,7 @@ export class SqliteDatabaseStore implements DatabaseStore {
   private projectTablesReady = false;
   private onboardingTableReady = false;
   private userProjectOnboardingTableReady = false;
+  private userSignalTableReady = false;
 
   constructor(private readonly dbPath: string) {}
 
@@ -630,6 +635,111 @@ export class SqliteDatabaseStore implements DatabaseStore {
       otherText: row.otherText != null ? String(row.otherText) : null,
       userRole: String(row.userRole),
       createdAt: this.toIso(row.createdAt),
+    }));
+  }
+
+  // User Signal methods
+
+  private ensureUserSignalTable(): void {
+    if (this.userSignalTableReady) return;
+    const db = this.getDb();
+
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS user_signal (
+        id TEXT NOT NULL PRIMARY KEY,
+        userId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value TEXT NOT NULL,
+        valueHash TEXT NOT NULL,
+        context TEXT,
+        occurredAt INTEGER,
+        firstSeenAt TEXT NOT NULL,
+        lastSeenAt TEXT NOT NULL,
+        seenCount INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (userId, name, valueHash)
+      )`
+    ).run();
+
+    this.userSignalTableReady = true;
+  }
+
+  async recordUserSignal(signal: UserSignalInput): Promise<void> {
+    await this.connect();
+    this.ensureUserSignalTable();
+
+    const db = this.getDb();
+    const now = new Date().toISOString();
+    const countedBefore = new Date(Date.now() - USER_SIGNAL_RECOUNT_MS).toISOString();
+    const valueHash = createHash('sha256').update(signal.value).digest('hex');
+    const context = signal.context ?? null;
+    const occurredAt = signal.occurredAt ?? null;
+
+    const updated = db
+      .prepare(
+        `UPDATE user_signal SET lastSeenAt = ?, seenCount = seenCount + (lastSeenAt < ?),
+           context = COALESCE(?, context), occurredAt = COALESCE(?, occurredAt)
+         WHERE userId = ? AND name = ? AND valueHash = ?`
+      )
+      .run(now, countedBefore, context, occurredAt, signal.userId, signal.name, valueHash);
+    if (Number(updated.changes ?? 0) > 0) return;
+
+    const row = db
+      .prepare(`SELECT COUNT(*) AS cnt FROM user_signal WHERE userId = ?`)
+      .get(signal.userId) as { cnt: number } | undefined;
+    const excess = (row?.cnt ?? 0) - MAX_USER_SIGNALS + 1;
+    if (excess > 0) {
+      db.prepare(
+        `DELETE FROM user_signal WHERE id IN (
+           SELECT id FROM user_signal WHERE userId = ? ORDER BY lastSeenAt ASC LIMIT ?
+         )`
+      ).run(signal.userId, excess);
+    }
+
+    db.prepare(
+      `INSERT INTO user_signal
+         (id, userId, name, value, valueHash, context, occurredAt, firstSeenAt, lastSeenAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(userId, name, valueHash) DO UPDATE SET
+         lastSeenAt = excluded.lastSeenAt,
+         context = COALESCE(excluded.context, context),
+         occurredAt = COALESCE(excluded.occurredAt, occurredAt)`
+    ).run(
+      randomUUID(),
+      signal.userId,
+      signal.name,
+      signal.value,
+      valueHash,
+      context,
+      occurredAt,
+      now,
+      now
+    );
+  }
+
+  async getUserSignals(userId: string): Promise<UserSignal[]> {
+    await this.connect();
+    this.ensureUserSignalTable();
+
+    const rows = this.getDb()
+      .prepare(
+        `SELECT userId, name, value, context, occurredAt, firstSeenAt, lastSeenAt, seenCount
+         FROM user_signal
+         WHERE userId = ?
+         ORDER BY lastSeenAt DESC`
+      )
+      .all(userId) as Array<Record<string, unknown>>;
+
+    return rows.map(row => ({
+      userId: String(row.userId),
+      name: String(row.name),
+      value: String(row.value),
+      ...(row.context == null ? {} : { context: String(row.context) }),
+      ...(row.occurredAt == null
+        ? {}
+        : { occurredAt: new Date(Number(row.occurredAt)).toISOString() }),
+      firstSeenAt: String(this.toIso(row.firstSeenAt)),
+      lastSeenAt: String(this.toIso(row.lastSeenAt)),
+      seenCount: Number(row.seenCount),
     }));
   }
 

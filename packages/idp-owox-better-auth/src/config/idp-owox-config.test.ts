@@ -113,6 +113,60 @@ describe('loadBetterAuthProviderConfigFromEnv', () => {
     ).toThrow();
   });
 
+  it('leaves user signals off without their variables', () => {
+    expect(loadBetterAuthProviderConfigFromEnv(baseEnv()).signals).toBeUndefined();
+  });
+
+  it('loads the signals cookie prefix and domain', () => {
+    const config = loadBetterAuthProviderConfigFromEnv({
+      ...baseEnv(),
+      IDP_OWOX_SIGNALS_COOKIE_PREFIX: 'sig_',
+      IDP_OWOX_SIGNALS_COOKIE_DOMAIN: 'example.com',
+    });
+
+    expect(config.signals).toEqual({ cookiePrefix: 'sig_', cookieDomain: 'example.com' });
+  });
+
+  it.each([
+    { IDP_OWOX_SIGNALS_COOKIE_PREFIX: 'sig_' },
+    { IDP_OWOX_SIGNALS_COOKIE_DOMAIN: 'example.com' },
+  ])('refuses one signals variable without the other', vars => {
+    expect(() => loadBetterAuthProviderConfigFromEnv({ ...baseEnv(), ...vars })).toThrow();
+  });
+
+  it('treats blank signals variables as unset', () => {
+    const config = loadBetterAuthProviderConfigFromEnv({
+      ...baseEnv(),
+      IDP_OWOX_SIGNALS_COOKIE_PREFIX: ' ',
+      IDP_OWOX_SIGNALS_COOKIE_DOMAIN: '',
+    });
+
+    expect(config.signals).toBeUndefined();
+  });
+
+  it.each(['sig source', 'a'.repeat(57)])('refuses the cookie prefix %p', prefix => {
+    expect(() =>
+      loadBetterAuthProviderConfigFromEnv({
+        ...baseEnv(),
+        IDP_OWOX_SIGNALS_COOKIE_PREFIX: prefix,
+        IDP_OWOX_SIGNALS_COOKIE_DOMAIN: 'example.com',
+      })
+    ).toThrow();
+  });
+
+  it.each(['https://example.com', '.example.com', 'exa mple.com'])(
+    'refuses the cookie domain %p',
+    domain => {
+      expect(() =>
+        loadBetterAuthProviderConfigFromEnv({
+          ...baseEnv(),
+          IDP_OWOX_SIGNALS_COOKIE_PREFIX: 'sig_',
+          IDP_OWOX_SIGNALS_COOKIE_DOMAIN: domain,
+        })
+      ).toThrow();
+    }
+  );
+
   it('refuses to enable Microsoft NAA without deployment-owned audience and scope', () => {
     expect(() =>
       loadBetterAuthProviderConfigFromEnv({

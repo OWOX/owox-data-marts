@@ -28,6 +28,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
   const createProvider = (identityClient: Record<string, jest.Mock>) =>
     Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       identityClient,
     }) as OwoxBetterAuthIdp;
 
@@ -35,6 +41,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     const projectId = '8c90f0b0f314bf5f5d6f69d24fd7ee3b';
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       tokenFacade: {
         parseToken: jest.fn().mockResolvedValue({
           userId: 'user-1',
@@ -142,6 +154,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       tokenFacade,
       config: {
         idpOwox: {
@@ -179,6 +197,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     const signInPage = jest.fn().mockResolvedValue(undefined);
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       appSignInService: { start },
       pageController: { signInPage },
       config: {
@@ -248,6 +272,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },
       authErrorController: { registerRoutes: jest.fn() },
       onboardingController: { registerRoutes: jest.fn() },
@@ -332,6 +362,12 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },
       authErrorController: { registerRoutes: jest.fn() },
       onboardingController: { registerRoutes: jest.fn() },

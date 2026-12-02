@@ -1,10 +1,14 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { ProjectMember } from '@owox/idp-protocol';
 import { createServiceLogger } from '../core/logger.js';
+import { MAX_USER_SIGNALS, USER_SIGNAL_RECOUNT_MS } from '../types/index.js';
 import type {
   DatabaseAccount,
   DatabaseOperationResult,
   DatabaseUser,
   OnboardingAnswer,
+  UserSignal,
+  UserSignalInput,
 } from '../types/index.js';
 import {
   parseSerializedAuthFlowParams,
@@ -43,6 +47,7 @@ export class MysqlDatabaseStore implements DatabaseStore {
   private projectTablesReady = false;
   private onboardingTableReady = false;
   private userProjectOnboardingTableReady = false;
+  private userSignalTableReady = false;
 
   constructor(private readonly config: MysqlConnectionConfig) {}
 
@@ -680,6 +685,98 @@ export class MysqlDatabaseStore implements DatabaseStore {
       otherText: row.otherText != null ? String(row.otherText) : null,
       userRole: String(row.userRole),
       createdAt: this.toIso(row.createdAt),
+    }));
+  }
+
+  // User Signal methods
+
+  private async ensureUserSignalTable(pool: MysqlPool): Promise<void> {
+    if (this.userSignalTableReady) return;
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_signal (
+        id VARCHAR(36) NOT NULL PRIMARY KEY,
+        userId VARCHAR(255) NOT NULL,
+        name VARCHAR(32) NOT NULL,
+        value VARCHAR(1024) NOT NULL,
+        valueHash CHAR(64) NOT NULL,
+        context VARCHAR(1024) NULL,
+        occurredAt BIGINT NULL,
+        firstSeenAt TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        lastSeenAt TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        seenCount INT NOT NULL DEFAULT 1,
+        UNIQUE KEY uq_user_signal (userId, name, valueHash)
+      )
+    `);
+
+    this.userSignalTableReady = true;
+  }
+
+  async recordUserSignal(signal: UserSignalInput): Promise<void> {
+    const pool = await this.getPool();
+    await this.ensureUserSignalTable(pool);
+
+    const valueHash = createHash('sha256').update(signal.value).digest('hex');
+    const context = signal.context ?? null;
+    const occurredAt = signal.occurredAt ?? null;
+    const recountSeconds = Math.trunc(USER_SIGNAL_RECOUNT_MS / 1000);
+
+    const [result] = (await pool.execute(
+      // seenCount is assigned first: it compares against the previous lastSeenAt.
+      `UPDATE user_signal SET
+         seenCount = seenCount + (lastSeenAt < CURRENT_TIMESTAMP(3) - INTERVAL ${recountSeconds} SECOND),
+         lastSeenAt = CURRENT_TIMESTAMP(3),
+         context = COALESCE(?, context), occurredAt = COALESCE(?, occurredAt)
+       WHERE userId = ? AND name = ? AND valueHash = ?`,
+      [context, occurredAt, signal.userId, signal.name, valueHash]
+    )) as [{ affectedRows: number }, unknown];
+    if (result.affectedRows > 0) return;
+
+    const [rows] = (await pool.execute(`SELECT COUNT(*) AS cnt FROM user_signal WHERE userId = ?`, [
+      signal.userId,
+    ])) as [Array<{ cnt: number | bigint }>, unknown];
+    const excess = Number(rows[0]?.cnt ?? 0) - MAX_USER_SIGNALS + 1;
+    if (excess > 0) {
+      await pool.execute(
+        `DELETE FROM user_signal WHERE userId = ? ORDER BY lastSeenAt ASC LIMIT ${Math.trunc(excess)}`,
+        [signal.userId]
+      );
+    }
+
+    await pool.execute(
+      `INSERT INTO user_signal (id, userId, name, value, valueHash, context, occurredAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         lastSeenAt = CURRENT_TIMESTAMP(3),
+         context = COALESCE(VALUES(context), context),
+         occurredAt = COALESCE(VALUES(occurredAt), occurredAt)`,
+      [randomUUID(), signal.userId, signal.name, signal.value, valueHash, context, occurredAt]
+    );
+  }
+
+  async getUserSignals(userId: string): Promise<UserSignal[]> {
+    const pool = await this.getPool();
+    await this.ensureUserSignalTable(pool);
+
+    const [rows] = (await pool.execute(
+      `SELECT userId, name, value, context, occurredAt, firstSeenAt, lastSeenAt, seenCount
+       FROM user_signal
+       WHERE userId = ?
+       ORDER BY lastSeenAt DESC`,
+      [userId]
+    )) as [Array<Record<string, unknown>>, unknown];
+
+    return rows.map(row => ({
+      userId: String(row.userId),
+      name: String(row.name),
+      value: String(row.value),
+      ...(row.context == null ? {} : { context: String(row.context) }),
+      ...(row.occurredAt == null
+        ? {}
+        : { occurredAt: new Date(Number(row.occurredAt)).toISOString() }),
+      firstSeenAt: String(this.toIso(row.firstSeenAt)),
+      lastSeenAt: String(this.toIso(row.lastSeenAt)),
+      seenCount: Number(row.seenCount),
     }));
   }
 
