@@ -17,7 +17,7 @@ const topics = {
   allSignature: 'all-proof',
 };
 function renderLink(
-  action: 'subscriptions' | 'export' = 'subscriptions',
+  action: 'subscriptions' | 'export' | 'erasure' = 'subscriptions',
   search = '?email=anna%2Btest%40example.test&hash=old-proof&topicName=Offers&expires_date=2030-01-02',
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -240,5 +240,53 @@ describe('Public account links', () => {
       expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'user_info.json');
     });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+  it('requests profile deletion only after an explicit click', async () => {
+    cloud();
+    const fetch = vi.fn().mockResolvedValue(Response.json({ status: 'created' }));
+    vi.stubGlobal('fetch', fetch);
+    renderLink('erasure', '?email=anna%2Btest%40example.test&hash=erasure-proof');
+    const button = await screen.findByRole('button', { name: 'Request profile deletion' });
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(await screen.findByRole('status')).toHaveTextContent('Deletion requested');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      new URL('https://ib.example.test/api/account/erasure-request/link'),
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'omit',
+        body: JSON.stringify({ email: 'anna+test@example.test', signature: 'erasure-proof' }),
+      })
+    );
+  });
+
+  it.each(['pending', 'confirmed'])(
+    'tells the person a %s request already exists',
+    async status => {
+      cloud();
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ status })));
+      renderLink('erasure', '?email=anna%40example.test&hash=erasure-proof');
+      fireEvent.click(await screen.findByRole('button', { name: 'Request profile deletion' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('Request already exists');
+    }
+  );
+
+  it('explains a rejected erasure link and keeps other failures retryable', async () => {
+    cloud();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('secret-response', { status: 400 }))
+      .mockResolvedValueOnce(new Response('', { status: 502 }));
+    vi.stubGlobal('fetch', fetch);
+    renderLink('erasure', '?email=anna%40example.test&hash=wrong');
+    const button = await screen.findByRole('button', { name: 'Request profile deletion' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This link is invalid');
+    expect(screen.queryByText('secret-response')).not.toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Try again');
+    });
   });
 });

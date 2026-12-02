@@ -57,6 +57,7 @@ describe('Public account link bootstrap', () => {
     '/DOWNLOAD-ACCOUNT-DATA//',
     '/ui/p/subscriptions',
     '/ui/p/download-account-data',
+    '/erasure-requests',
     '/UI/P/Subscriptions//',
     '/ui/p/%73ubscriptions',
   ])('opens %s without session bootstrap or telemetry', path => {
