@@ -362,6 +362,38 @@ describe('ConsumerCredentialField', () => {
     });
   });
 
+  it('does not bind a Credential created in the block after the Storage type changed', () => {
+    const onChange = vi.fn();
+    const field = (consumerType: string) => (
+      <AuthContext.Provider
+        value={{ user: { id: 'u1', projectId: 'p1' } } as unknown as AuthContextType}
+      >
+        <ConsumerCredentialField
+          consumer='storage'
+          consumerType={consumerType}
+          isNew
+          value={null}
+          summary={null}
+          onChange={onChange}
+        />
+      </AuthContext.Provider>
+    );
+    const { rerender } = render(field('GOOGLE_BIGQUERY'));
+    const lateCreate = inline.props!.onCreated;
+
+    rerender(field('AWS_ATHENA'));
+    act(() => {
+      lateCreate(credential({ id: 'cred-bq' }));
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(screen.getByTestId('inlineCreate')).toBeInTheDocument();
+    expect(trackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'storage_credential_created', label: 'GOOGLE_BIGQUERY' })
+    );
+  });
+
   it('lets the host form focus the block as the invalid field', async () => {
     renderField({ isNew: true, id: 'storageCredential', 'aria-invalid': true });
 

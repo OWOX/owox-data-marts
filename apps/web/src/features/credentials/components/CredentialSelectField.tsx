@@ -105,6 +105,11 @@ export function CredentialSelectField({
   };
   // Shown until the refetched list has it.
   const [created, setCreated] = useState<Credential | null>(null);
+  // Hosts keep the field mounted across a type change, so a late create checks the latest fit.
+  const allowedIdsRef = useRef(allowedIds);
+  useEffect(() => {
+    allowedIdsRef.current = allowedIds;
+  }, [allowedIds]);
   // `current` is false for a create from a Sheet that is closed or no longer the open one.
   const handleCreated = (
     credential: Credential,
@@ -112,7 +117,7 @@ export function CredentialSelectField({
     current = true
   ) => {
     onCreated?.(credential, surface);
-    if (!current) return;
+    if (!current || !allowedIdsRef.current.includes(credential.definition.id)) return;
     setCreated(credential);
     if (lastPickedKey) rememberPicked(lastPickedKey, credential.id);
     onChange(credential.id, 'created');
