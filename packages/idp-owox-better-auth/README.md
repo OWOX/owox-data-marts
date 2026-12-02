@@ -102,6 +102,8 @@ IDP_OWOX_SENDGRID_VERIFIED_SENDER_NAME=OWOX Data Marts
 | `IDP_OWOX_SERVER_EVENTS_COLLECT_URL`      |    No    |                      –                      | GA4-compatible `g/collect` URL for server-side auth page events. Unset disables them.                         |
 | `IDP_OWOX_SERVER_EVENTS_MEASUREMENT_ID`   | With URL |                      –                      | Measurement id sent as `tid`                                                                                  |
 | `IDP_OWOX_SERVER_EVENTS_VISITOR_COOKIE`   | With URL |                      –                      | Name of the first-party cookie that identifies the visitor; events are sent only with it                      |
+| `IDP_OWOX_SIGNALS_COOKIE_PREFIX`          |    No    |                      –                      | Name prefix of the cookies and query parameters that carry user signals. Unset disables them.                 |
+| `IDP_OWOX_SIGNALS_COOKIE_DOMAIN`          |  Paired  |                      –                      | Bare domain on which those cookies are set and cleared; set with the prefix                                   |
 
 ## Project membership emails
 
@@ -135,6 +137,74 @@ The visitor's IP, User-Agent, language and Client Hints are forwarded.
 
 Sending runs in the background with a 3-second timeout and never blocks or
 fails a page or a sign-in; a failed send is logged as a warning.
+
+## User signals
+
+A signal is a fact about what a visitor did before entering the app, for example
+what they chose on another site of the same domain. The provider stores signals for the user
+and returns them with the current user; it never acts on them. Anyone can forge
+a signal, so nothing that grants access, a role, a limit or a price may depend
+on one, and a reader should react only to the names and values it knows.
+
+Disabled unless both `IDP_OWOX_SIGNALS_COOKIE_PREFIX` and
+`IDP_OWOX_SIGNALS_COOKIE_DOMAIN` are set; setting only one is a configuration
+error. Nothing is read, stored or returned while it is disabled.
+
+### Sending a signal
+
+Set a cookie named `<prefix><name>` on the configured domain with path `/`, or
+add a query parameter of the same name to a link to the sign-in or sign-up
+page. The value is URL-encoded JSON:
+
+```json
+{
+  "value": { "topic": "reports", "level": "basic" },
+  "context": { "page": "/guides/reports" },
+  "at": 1700000000000
+}
+```
+
+- The whole JSON is at most 1024 characters and has no keys other than `value`,
+  `context` and `at`.
+- `<name>` and every field name: a lowercase letter, then lowercase letters,
+  digits or `_`, at most 32 characters. A field cannot be named like a built-in
+  object member, such as `constructor`.
+- `value` is required and has 1 to 8 fields. Each is lowercase letters and
+  digits in groups joined by `-`, at most 64 characters.
+- `context` is optional and has up to 4 fields. Each is like a `value` field,
+  or a path made of `/`, letters, digits, `-`, `_` and `.`, without `//`, at
+  most 200 characters.
+- `at` is optional: when it happened, in milliseconds. It is kept if it lies
+  within the last 90 days and at most 5 minutes ahead.
+
+A signal that breaks a rule is dropped whole, except for an unusable `at`,
+which is only left out. A new kind of signal needs no change here: any name
+that follows the rules is stored.
+
+### What the provider does
+
+A query parameter that holds a valid signal is turned into the cookie,
+readable by scripts and kept for one day, and the page is reloaded without the
+parameter. A link adds cookies only while the signal cookies, those already
+held included, stay within 4096 bytes and 10 in number; what does not fit is
+dropped. Cookies are read after
+a completed sign-in, on a silent sign-in and on every current-user request
+(`/auth/api/user`), at most 10 per request. View-only sessions are skipped.
+
+A signal is identified by its name and `value`. Seeing the same one again
+updates its last seen time and, when given, its `context` and `at`; its count
+grows at most once a minute. A user keeps at most 50 signals; a new one
+replaces the least recently seen.
+
+The cookie is cleared on the configured domain with path `/` once it is read,
+also when it is refused. If storing fails, the cookie is kept. A cookie set on
+another domain or path cannot be cleared this way and is read again on every
+request until it expires, so set signal cookies only as described above. A
+cookie whose name does not follow the rule is neither read nor cleared.
+
+Stored signals are returned as `signals` in the current-user response, most
+recently seen first, each with `name`, `value`, `context`, `occurredAt`,
+`firstSeenAt`, `lastSeenAt` and `seenCount`.
 
 ## Troubleshooting
 

@@ -76,6 +76,7 @@ import { AuthFlowMiddleware } from './services/middleware/auth-flow-middleware.j
 import { BetterAuthProxyHandler } from './services/middleware/better-auth-proxy-handler.js';
 import { OnboardingService } from './services/onboarding/onboarding-service.js';
 import { OnboardingController } from './controllers/onboarding-controller.js';
+import { UserSignalsService } from './services/signals/user-signals-service.js';
 import { createDatabaseStore } from './store/database-store-factory.js';
 import type { DatabaseStore } from './store/database-store.js';
 import { clearCookie } from './utils/cookie-policy.js';
@@ -134,6 +135,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
   private readonly onboardingService: OnboardingService;
   private readonly onboardingController: OnboardingController;
   private readonly serverEvents: ServerEventsService;
+  private readonly userSignals: UserSignalsService;
 
   private constructor(
     auth: Awaited<ReturnType<typeof createBetterAuthConfig>>,
@@ -223,6 +225,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     );
     this.authErrorController = new AuthErrorController(this.config.gtmContainerId);
     this.serverEvents = new ServerEventsService(this.config.serverEvents);
+    this.userSignals = new UserSignalsService(this.config.signals, this.store);
     this.pageController = new PageController(
       this.config.uiProviders,
       this.config.gtmContainerId,
@@ -557,6 +560,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
 
     const callbackAuthFlowParams = response.authFlowParams ?? extractAuthFlowParams(req);
     this.serverEvents.login(req, payload.userId);
+    await this.userSignals.collect(req, res, payload);
     const resolvedAuthFlowParams = this.resolveUserBoundProjectRedirect(
       callbackAuthFlowParams,
       payload.userId
@@ -612,6 +616,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     res: e.Response,
     next: NextFunction
   ): Promise<void | e.Response> {
+    if (this.userSignals.adopt(req, res)) return;
     const stateManager = getStateManager(req);
     const queryState = typeof req.query?.state === 'string' ? req.query.state : '';
     if (req.query?.prompt === 'login') return this.handleNoState(req, res);
@@ -749,6 +754,20 @@ export class OwoxBetterAuthIdp implements IdpProvider {
       if (auth.refreshToken && auth.refreshTokenExpiresIn !== undefined) {
         this.tokenFacade.setTokenToCookie(res, req, auth.refreshToken, auth.refreshTokenExpiresIn);
       }
+      if (this.userSignals.hasPending(req)) {
+        try {
+          await this.userSignals.collect(
+            req,
+            res,
+            await this.tokenFacade.parseToken(auth.accessToken)
+          );
+        } catch (error) {
+          this.logger.warn('Silent sign-in signals skipped', {
+            path: req.path,
+            error: castError(error).message,
+          });
+        }
+      }
       // The App root restores the originating tab's saved deep link using the new session.
       const redirectTarget = this.resolveAppRedirect(params);
       this.logger.info('Completed silent sign-in refresh', {
@@ -825,6 +844,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     res: e.Response,
     _next: NextFunction
   ): Promise<void | e.Response> {
+    if (this.userSignals.adopt(req, res)) return;
     const stateManager = getStateManager(req);
     const queryState = typeof req.query?.state === 'string' ? req.query.state : '';
     if (req.query?.prompt === 'login') {
@@ -890,7 +910,15 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     );
     const mcpServerUrl = this.resolveMcpServerUrl(payload.projectId);
 
-    return res.json({ ...payload, onboarding, ...(mcpServerUrl ? { mcpServerUrl } : {}) });
+    await this.userSignals.collect(req, res, payload);
+    const signals = await this.userSignals.list(payload.userId);
+
+    return res.json({
+      ...payload,
+      onboarding,
+      ...(mcpServerUrl ? { mcpServerUrl } : {}),
+      ...(signals ? { signals } : {}),
+    });
   }
 
   async projectsApiMiddleware(

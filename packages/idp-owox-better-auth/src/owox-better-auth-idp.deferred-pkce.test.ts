@@ -45,6 +45,12 @@ function createCallbackProvider(overrides: Record<string, unknown> = {}): {
     googleSheetsAuthController: { registerRoutes: jest.fn() },
     tokenFacade: { changeAuthCode: jest.fn().mockRejectedValue(new Error('boom')) },
     userAuthInfoPersistenceService: { persistAuthInfo: jest.fn() },
+    userSignals: {
+      collect: jest.fn(),
+      list: jest.fn(),
+      hasPending: jest.fn(() => false),
+      adopt: jest.fn(() => false),
+    },
     onboardingService: {
       evaluateAndSetOnboardingStatus: jest.fn(),
       shouldShowQuestionnaire: jest.fn(),
@@ -69,6 +75,12 @@ function createCallbackProvider(overrides: Record<string, unknown> = {}): {
 function createProvider(overrides: Record<string, unknown> = {}): OwoxBetterAuthIdp {
   return Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
     appSignInService: { start: jest.fn().mockResolvedValue(APP_STATE) },
+    userSignals: {
+      collect: jest.fn(),
+      list: jest.fn(),
+      hasPending: jest.fn(() => false),
+      adopt: jest.fn(() => false),
+    },
     pageController: {
       signInPage: jest.fn().mockResolvedValue(undefined),
       signUpPage: jest.fn().mockResolvedValue(undefined),

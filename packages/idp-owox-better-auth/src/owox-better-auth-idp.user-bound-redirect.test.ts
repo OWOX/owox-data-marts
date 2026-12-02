@@ -40,6 +40,12 @@ function createCallbackProvider(params: {
   };
   const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
     serverEvents: new ServerEventsService(undefined),
+    userSignals: {
+      collect: jest.fn(),
+      list: jest.fn(),
+      hasPending: jest.fn(() => false),
+      adopt: jest.fn(() => false),
+    },
     betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },
     authErrorController: { registerRoutes: jest.fn() },
     onboardingController: { registerRoutes: jest.fn() },
@@ -101,6 +107,12 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       tokenFacade,
       config: {
         idpOwox: {
@@ -151,6 +163,12 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       tokenFacade,
       appSignInService: { start: jest.fn().mockResolvedValue('app-' + 'a'.repeat(43)) },
       pageController: { signUpPage: jest.fn().mockResolvedValue(undefined) },
@@ -199,6 +217,12 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
     };
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
+      userSignals: {
+        collect: jest.fn(),
+        list: jest.fn(),
+        hasPending: jest.fn(() => false),
+        adopt: jest.fn(() => false),
+      },
       tokenFacade,
       config: {
         idpOwox: {

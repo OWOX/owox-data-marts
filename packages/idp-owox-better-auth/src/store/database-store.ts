@@ -1,5 +1,5 @@
 import { DatabaseAccount, DatabaseOperationResult, DatabaseUser } from '../types/index.js';
-import type { OnboardingAnswer } from '../types/index.js';
+import type { OnboardingAnswer, UserSignal, UserSignalInput } from '../types/index.js';
 import type { ProjectMember } from '@owox/idp-protocol';
 import type { AuthFlowParams } from '../utils/request-utils.js';
 import { StoreResult } from './store-result.js';
@@ -122,4 +122,17 @@ export interface DatabaseStore {
    * Get all onboarding answers for a user within a project.
    */
   getOnboardingAnswers(userId: string, projectId: string): Promise<OnboardingAnswer[]>;
+
+  // User Signals
+  /**
+   * Record a user signal: a repeated value is counted, at most once per
+   * USER_SIGNAL_RECOUNT_MS, and takes the new context and occurrence time when given; a new value is added, replacing the least recently seen
+   * rows once the user has MAX_USER_SIGNALS. Throws only on database errors.
+   */
+  recordUserSignal(signal: UserSignalInput): Promise<void>;
+
+  /**
+   * Get all signals of a user, most recently seen first.
+   */
+  getUserSignals(userId: string): Promise<UserSignal[]>;
 }
