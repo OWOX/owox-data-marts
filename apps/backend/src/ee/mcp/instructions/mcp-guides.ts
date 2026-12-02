@@ -3,6 +3,12 @@
 // Rules that prevent data loss, leaked secrets or wrong numbers stay in the tool descriptions too,
 // because a model can skip get_owox_guide.
 
+import {
+  DASHBOARD_EXAMPLE_GUIDE,
+  DASHBOARD_GUIDE,
+  DASHBOARD_REFERENCE_GUIDE,
+} from './dashboard-guides';
+
 export const MCP_GUIDE_TOPICS = [
   'reporting',
   'data_mart_setup',
@@ -10,6 +16,9 @@ export const MCP_GUIDE_TOPICS = [
   'credentials',
   'storages_destinations',
   'custom_connectors',
+  'dashboards',
+  'dashboard_reference',
+  'dashboard_example',
 ] as const;
 
 export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
@@ -113,4 +122,7 @@ Google Sheets Destination setup:
 - publish_custom_connector validates the draft, which immediately becomes the active version. activate_custom_connector_version selects an existing published version. This includes an earlier version for rollback. Both operations change future runs of Data Marts that follow the active version. You must have edit access to those Data Marts.
 - Before publishing or activating a version, explain that future runs of the Data Marts that follow the active version change. After the call, report stopping_data_marts, hidden_stopping_count and publication warnings. After a conflict, call get_custom_connector again before retrying.
 - update_custom_connector changes display metadata only. The connector name cannot change. delete_custom_connector refuses connectors that any Data Mart references. Ask the user to reconfigure those references in the web app. Never delete Data Marts to bypass this restriction.`,
+  dashboards: DASHBOARD_GUIDE,
+  dashboard_reference: DASHBOARD_REFERENCE_GUIDE,
+  dashboard_example: DASHBOARD_EXAMPLE_GUIDE,
 };

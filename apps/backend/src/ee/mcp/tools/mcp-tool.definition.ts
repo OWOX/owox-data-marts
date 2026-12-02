@@ -24,6 +24,8 @@ export interface McpToolDefinition<TInput = unknown> {
   readonly zodSchema: ZodRawShape | StandardSchemaWithJSON;
   readonly outputSchema?: ZodRawShape;
   readonly annotations?: ToolAnnotations;
+  /** MCP extension metadata advertised by tools/list, including MCP Apps UI bindings. */
+  readonly _meta?: Record<string, unknown>;
   readonly requiredScopes: McpScope[];
   readonly requiredRole?: Role;
   /**

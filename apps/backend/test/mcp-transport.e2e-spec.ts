@@ -1,9 +1,13 @@
 import type { AddressInfo } from 'node:net';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { INestApplication } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { Client } from '@modelcontextprotocol/client';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { z } from 'zod';
 import { closeTestApp, createTestApp, setupPublishedDataMart } from '@owox/test-utils';
 import { DATA_STORAGE_REPORT_READER_RESOLVER } from '../src/data-marts/data-storage-types/data-storage-providers';
 import { DataStorageType } from '../src/data-marts/data-storage-types/enums/data-storage-type.enum';
@@ -19,14 +23,15 @@ import { DataMartTableReferenceService } from '../src/data-marts/services/data-m
 import { SourceDataLastUpdatedService } from '../src/data-marts/services/source-data-last-updated.service';
 import { MCP_AUTH_PORT } from '../src/ee/mcp/auth/mcp-auth.port';
 import type { McpAuthPort } from '../src/ee/mcp/auth/mcp-auth.port';
+import { MCP_GUIDES } from '../src/ee/mcp/instructions/mcp-guides';
 import type { QueryDataMartInput } from '../src/ee/mcp/tools/query-data-mart.input';
 
 /**
  * Exercises the real createMcpHandler mount (McpHttpEntryService + McpAuthMiddleware) end to end:
  * a real @modelcontextprotocol/client talking real HTTP to a real listening NestJS app, not a
  * mocked McpServer/HttpAdapterHost like the unit specs use. NullIdpProvider's verifyMcpAccessToken
- * always returns null (it has no MCP support), so MCP_AUTH_PORT is overridden with a fake that
- * accepts one fixed test token for the shared MCP resource.
+ * always returns null (it has no MCP support). The test auth port issues a read/write identity
+ * and a read-only identity for each dashboard client on the shared MCP resource.
  */
 describe('MCP transport (e2e)', () => {
   let app: INestApplication | undefined;
@@ -36,11 +41,16 @@ describe('MCP transport (e2e)', () => {
   const originalMcpPublicBaseUrl = process.env.MCP_PUBLIC_BASE_URL;
   const originalOwoxAuthPublicBaseUrl = process.env.OWOX_AUTH_PUBLIC_BASE_URL;
   const TEST_TOKEN = 'e2e-mcp-token';
+  const dashboardClients = new Map<string, 'claude' | 'chatgpt'>([
+    ['e2e-claude-dashboard', 'claude'],
+    ['e2e-chatgpt-dashboard', 'chatgpt'],
+  ]);
   let hasProjectAccess = true;
 
   const fakeAuthPort: McpAuthPort = {
     verifyToken: async (token, resource) => {
-      if (token !== TEST_TOKEN || !hasProjectAccess) return null;
+      const integration = dashboardClients.get(token);
+      if ((!integration && token !== TEST_TOKEN) || !hasProjectAccess) return null;
       return {
         clientId: 'e2e-client',
         // Matches the REST fixture's NullIdpProvider identity.
@@ -48,8 +58,9 @@ describe('MCP transport (e2e)', () => {
         projectId: '0',
         roles: ['admin'],
         resource,
-        scopes: ['mcp:read', 'mcp:write'],
+        scopes: integration ? ['mcp:read'] : ['mcp:read', 'mcp:write'],
         authFlow: 'mcp',
+        integration,
       };
     },
   };
@@ -138,18 +149,196 @@ describe('MCP transport (e2e)', () => {
     }
   });
 
-  const connectClient = async (era: 'legacy' | 'modern' = 'legacy'): Promise<Client> => {
+  const connectClient = async (
+    era: 'legacy' | 'modern' = 'legacy',
+    token = TEST_TOKEN
+  ): Promise<Client> => {
     const client = new Client(
       { name: 'e2e-test-client', version: '1.0.0' },
       era === 'modern' ? { versionNegotiation: { mode: 'auto' } } : undefined
     );
     const transport = new StreamableHTTPClientTransport(baseUrl, {
-      authProvider: { token: async () => TEST_TOKEN } as never,
+      authProvider: { token: async () => token } as never,
     });
     await client.connect(transport);
     expect(client.getProtocolEra()).toBe(era);
     return client;
   };
+
+  it.each([...dashboardClients])(
+    'returns a dashboard definition and exports its file without running server-side queries for %s',
+    async (token, integration) => {
+      const client = await connectClient('legacy', token);
+      try {
+        const uri = 'ui://owox/dashboard-v1.html';
+        const before = await runs.countBy({ dataMartId });
+        const { tools } = await client.listTools();
+        expect(tools.find(tool => tool.name === 'render_dashboard')).toMatchObject({
+          _meta: { ui: { resourceUri: uri, visibility: ['model'] } },
+          annotations: { readOnlyHint: true },
+          inputSchema: {
+            required: ['config'],
+            properties: {
+              export_to: { enum: ['claude_artifact', 'chatgpt_site'] },
+              connector: { type: 'string' },
+            },
+          },
+        });
+        expect(tools.find(tool => tool.name === 'query_data_mart')).toMatchObject({
+          _meta: { ui: { visibility: ['model', 'app'] } },
+          annotations: { readOnlyHint: false },
+        });
+        const guide = await client.callTool({
+          name: 'get_owox_guide',
+          arguments: { topic: 'dashboards' },
+        });
+        expect(guide.isError).toBeFalsy();
+        expect(guide.content).toEqual([{ type: 'text', text: MCP_GUIDES.dashboards }]);
+        const { resources } = await client.listResources();
+        expect(resources.map(resource => resource.uri)).toContain(uri);
+        if (integration === 'chatgpt')
+          expect(resources.map(resource => resource.uri)).toEqual([uri]);
+        const { contents } = await client.readResource({ uri });
+        const sdk = readFileSync(
+          require.resolve('@modelcontextprotocol/ext-apps/app-with-deps'),
+          'utf8'
+        );
+        const { text: html } = z.object({ text: z.string() }).parse(contents[0]);
+        const inlineModule = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+        expect(inlineModule?.includes(sdk)).toBe(true);
+        expect(contents[0]).toMatchObject({
+          mimeType: 'text/html;profile=mcp-app',
+          text: expect.stringContaining('<!doctype html>'),
+          _meta: {
+            ui: {
+              csp: {
+                connectDomains: [],
+                resourceDomains: ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'],
+              },
+            },
+          },
+        });
+        const source = { data_mart_id: dataMartId, fields: [{ name: 'revenue' }] };
+        const config = {
+          version: 1,
+          title: 'Revenue review',
+          project: { id: '0', title: 'Local project' },
+          theme: {
+            logo: {
+              src:
+                'data:image/svg+xml;base64,' +
+                Buffer.from(
+                  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle r="8"/></svg>'
+                ).toString('base64'),
+              alt: 'Local shop',
+            },
+            font_body: 'Georgia',
+            tokens: { dark: { '--metric': '#2255aa' } },
+          },
+          queries: {
+            revenue: {
+              data_mart_id: dataMartId,
+              scope: 'static',
+              input: {
+                fields: ['revenue'],
+                aggregations: [{ field: 'revenue', function: 'SUM' }],
+              },
+            },
+          },
+          metrics: {
+            amount: {
+              label: 'Revenue',
+              kind: 'additive',
+              format: 'number',
+              direction: 'up',
+              static: { query: 'revenue', value: 'revenue | SUM' },
+              sources: [source],
+            },
+          },
+          pages: [{ title: 'Revenue', components: [{ type: 'scorecards', metrics: ['amount'] }] }],
+        };
+        const render = (definition: typeof config) =>
+          client.callTool({ name: 'render_dashboard', arguments: { config: definition } });
+        const result = await render(config);
+        expect(result.isError).toBeFalsy();
+        expect(result._meta?.dashboard_config).toEqual(config);
+        const { dashboard_id: dashboardId } = z
+          .object({ dashboard_id: z.string().regex(/^[a-f0-9]{64}$/) })
+          .parse(result.structuredContent);
+        const target = integration === 'claude' ? 'claude_artifact' : 'chatgpt_site';
+        const args = {
+          config,
+          dashboard_id: dashboardId,
+          export_to: target,
+          connector: 'OWOX development',
+        };
+        const exported = await client.callTool({ name: 'render_dashboard', arguments: args });
+        expect(exported.isError).toBeFalsy();
+        expect(exported._meta?.dashboard_config).toBeUndefined();
+        const download = z
+          .object({ part_count: z.int().positive(), sha256: z.string() })
+          .parse(exported.structuredContent);
+        let encoded = '';
+        for (let part = 1; part <= download.part_count; part++) {
+          const piece = await client.callTool({
+            name: 'render_dashboard',
+            arguments: { ...args, part },
+          });
+          const { data } = z
+            .object({
+              part: z.literal(part),
+              encoding: z.literal('gzip+base64'),
+              sha256: z.literal(download.sha256),
+              data: z.string().min(1),
+            })
+            .parse(piece.structuredContent);
+          expect(piece._meta?.dashboard_config).toBeUndefined();
+          encoded += data;
+        }
+        const file = gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8');
+        expect(file.includes(sdk)).toBe(false);
+        expect(createHash('sha256').update(file).digest('hex')).toBe(download.sha256);
+        expect(file).toContain('Revenue');
+        expect(file).toContain('query_data_mart');
+        expect(file).not.toContain(token);
+        expect(exported.content).toContainEqual(
+          expect.objectContaining({
+            type: 'resource',
+            resource: expect.objectContaining({ text: file }),
+          })
+        );
+        const mismatch = await client.callTool({
+          name: 'render_dashboard',
+          arguments: {
+            ...args,
+            config: { ...config, title: 'Different dashboard' },
+          },
+        });
+        expect(mismatch.isError).toBe(true);
+        const direct = await client.callTool({
+          name: 'render_dashboard',
+          arguments: { config, export_to: target, connector: args.connector },
+        });
+        expect(direct.structuredContent).toMatchObject({
+          dashboard_id: dashboardId,
+          sha256: download.sha256,
+        });
+        expect(direct._meta?.dashboard_config).toEqual(result._meta?.dashboard_config);
+        expect(tools.map(tool => tool.name)).not.toContain('export_dashboard');
+        expect(
+          (await render({ ...config, project: { ...config.project, id: 'other' } })).isError
+        ).toBe(true);
+        const denied = await client.callTool({
+          name: 'query_data_mart',
+          arguments: { data_mart_id: dataMartId, fields: ['date'] },
+        });
+        expect(denied.isError).toBe(true);
+        expect(await runs.countBy({ dataMartId })).toBe(before);
+      } finally {
+        await client.close();
+      }
+    }
+  );
 
   it('serves protocol 2026-07-28 via server/discover and negotiates the modern era', async () => {
     const client = new Client(

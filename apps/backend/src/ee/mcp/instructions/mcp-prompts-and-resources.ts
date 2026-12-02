@@ -68,6 +68,16 @@ export const MCP_PROMPTS: McpPrompt[] = [
       'data_mart_runs'
     ),
   },
+  {
+    name: 'build_dashboard',
+    title: 'Build a dashboard',
+    description:
+      'Design a dashboard for a business question using published Data Marts in this project.',
+    text: withGuide(
+      'Help me build a dashboard for this OWOX project. Read the project metadata. Ask me the decision question first and wait for my reply.',
+      'dashboards'
+    ),
+  },
 ];
 
 // The claude.ai menu cuts a title after about 34 characters.
@@ -78,6 +88,9 @@ const GUIDE_TITLES: Record<McpGuideTopic, string> = {
   credentials: 'Credentials guide',
   storages_destinations: 'Storages and Destinations guide',
   custom_connectors: 'Custom connectors guide',
+  dashboards: 'Dashboard authoring guide',
+  dashboard_reference: 'Dashboard metrics and queries',
+  dashboard_example: 'Dashboard definition example',
 };
 
 export const MCP_RESOURCES: McpTextResource[] = [
