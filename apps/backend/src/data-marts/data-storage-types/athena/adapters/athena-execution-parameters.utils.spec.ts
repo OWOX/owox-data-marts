@@ -127,6 +127,13 @@ describe('inlineAthenaPositionalParams', () => {
     );
   });
 
+  it('does not treat ? or a quote inside a block comment as a placeholder', () => {
+    const sql = `/* customer's report? */\nSELECT * FROM t WHERE "x" = ?`;
+    expect(inlineAthenaPositionalParams(sql, [{ name: 'p0', value: 5 }])).toBe(
+      `/* customer's report? */\nSELECT * FROM t WHERE "x" = 5`
+    );
+  });
+
   it('throws when params outnumber placeholders (guards against silent value loss)', () => {
     expect(() =>
       inlineAthenaPositionalParams('WHERE "a" = ?', [

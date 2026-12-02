@@ -401,7 +401,8 @@ export class BlendedReportDataService {
     );
 
     // The output-schema tool needs the same selected headers and access checks as a report run,
-    // but resolving table references below would CREATE OR REPLACE VIEW for SQL Data Marts.
+    // but resolving table references below can CREATE OR REPLACE VIEW for a SQL Data Mart that
+    // keeps its technical view.
     // AvailableSourceDto already carries the source's current Unique Count key, so no warehouse
     // reference or SQL build is needed to name even a joined Unique Count column.
     if (options?.headersOnly) {

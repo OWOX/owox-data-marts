@@ -77,10 +77,10 @@ describe('Output controls API (e2e)', () => {
     expect(res.body.errorDetails).toEqual({ unknownColumns, dataMartId });
   }
 
-  // A SQL-defined data mart materializes a real BigQuery view on the /generated-sql path
-  // (composer → resolveTableName → CreateViewService), which needs live credentials. The one
-  // test here that composes asserts SQL SHAPE, not BigQuery execution — same stub the blended
-  // full-flow e2e uses.
+  // The /generated-sql path reads a SQL-defined data mart inline, but a path that still
+  // creates its view (CreateViewService) needs live credentials, so the stub keeps it offline.
+  // The one test here that composes asserts SQL SHAPE, not BigQuery execution — same stub the
+  // blended full-flow e2e uses.
   const createViewServiceMock = {
     run: jest.fn(async (command: CreateViewCommand) => ({
       fullyQualifiedName: `\`output_controls_test.${command.viewName}\``,

@@ -19,10 +19,11 @@ import { qualifyBigQueryTableName } from '../data-storage-types/bigquery/utils/b
  * A CALLER-scoped memo for {@link DataMartTableReferenceService.resolveTableName}, for a caller
  * that composes several queries over the same Data Marts in one operation.
  *
- * Resolving a SQL-defined Data Mart is not a read: it runs `CREATE OR REPLACE VIEW` against the
- * customer's warehouse (on BigQuery, only when the view holds other SQL). A schema save that dry-runs a joined formula composes once for the whole
- * metric set and then, if that fails, once more per metric to attribute the failure — so without a
- * memo an N-metric save refreshes every involved Data Mart's view N+1 times.
+ * Resolving a SQL-defined Data Mart that keeps its technical view is not a read: it runs
+ * `CREATE OR REPLACE VIEW` against the customer's warehouse (on BigQuery, only when the view holds
+ * other SQL). A schema save that dry-runs a joined formula composes once for the whole metric set
+ * and then, if that fails, once more per metric to attribute the failure — so without a memo an
+ * N-metric save resolves every involved Data Mart N+1 times.
  *
  * Deliberately NOT a field on the service: it is a Nest singleton, so a cache living there would
  * span requests and hand a later report a view that no longer matches its Data Mart's SQL. Scoping

@@ -370,6 +370,22 @@ describe('DataMartSqlReferenceResolver', () => {
       expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
     });
 
+    it.each([
+      DataStorageType.AWS_ATHENA,
+      DataStorageType.SNOWFLAKE,
+      DataStorageType.DATABRICKS,
+      DataStorageType.DUCKDB,
+    ])('returns the SQL as a derived table on %s', async type => {
+      const { resolver, createViewExecutorFacade } = createResolver([]);
+
+      const inline = await resolver.inlineSource(
+        dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1 AS n;' }, storageOf(type))
+      );
+
+      expect(inline).toBe(`(\n-- Data Mart: B (${ids.b})\nSELECT 1 AS n\n)`);
+      expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+    });
+
     it('keeps the view for recursive SQL, a script, Redshift and legacy BigQuery', async () => {
       const { resolver } = createResolver([costs]);
 

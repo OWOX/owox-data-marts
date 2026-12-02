@@ -200,8 +200,8 @@ export class SnowflakeQueryBuilder implements DataMartQueryBuilder {
       return escapeSnowflakeIdentifier(definition.connector.storage.fullyQualifiedName);
     }
     if (isSqlDefinition(definition)) {
-      // Prefer the pre-materialized view the composer resolves (mirrors Redshift); fall
-      // back to wrapping the raw SQL when no reference was supplied.
+      // Prefer the source the composer resolves; fall back to wrapping the raw SQL when no
+      // reference was supplied.
       if (options?.mainTableReference) {
         return options.mainTableReference;
       }
