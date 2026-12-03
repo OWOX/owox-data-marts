@@ -106,7 +106,7 @@ When the report also pulls fields from a **joined** Data Mart, each aggregate ca
 4. Press **Save**. The save is what validates every formula.
 5. Open a report on this Data Mart and select the new field as a column — see [Using the Field in a Report](#using-the-field-in-a-report).
 
-![Output Schema of a Data Mart with ten warehouse fields and a calculated field named ctr at the bottom: type FLOAT, formula SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0), marked with the calculated-field icon. The Add Calculated Field button is under the table, next to Add Field.](../../res/screens/calculated-field-output-schema.png)
+![Output Schema of a Data Mart with ten warehouse fields and a calculated field named ctr at the bottom: type FLOAT, formula SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0), marked with the calculated-field icon. The Add Calculated Field button is under the table, next to Add Field.](https://cdn.owox.com/e3d8b9d0-6a35-460e-9e49-948bdbe78800/public)
 
 ## Formula Examples
 
@@ -147,7 +147,7 @@ The editor is plain SQL with autocomplete. Type any word character to open the s
 3. **Aggregate functions** — the aggregate names OWOX recognises for your storage's dialect (see the table below).
 4. **Scalar functions** — a curated selection of that dialect's scalar functions, together with the SQL words a `CASE` expression is built from (`CASE`, `WHEN`, `THEN`, `ELSE`, `END`, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS NOT NULL`).
 
-![The formula editor open on the ctr field with SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0); clicks and impressions are drawn as pills. The suggestion list shows the Data Mart's fields with their types, ctr marked as an aggregated formula, and the guarded division snippet.](../../res/screens/calculated-field-formula-editor.png)
+![The formula editor open on the ctr field with SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0); clicks and impressions are drawn as pills. The suggestion list shows the Data Mart's fields with their types, ctr marked as an aggregated formula, and the guarded division snippet.](https://cdn.owox.com/7a0131b6-1f54-4db8-acb6-2c2d907d1e00/public)
 
 A recognised field is drawn as a pill and behaves as one unit: the caret never lands inside it, and `Backspace` beside it removes the whole reference in one step, which a single undo brings back. Hover a pill that names a **joined** field — in the editor or on the row — and it tells you which Data Mart that field comes from, which the join alias on its own does not.
 
@@ -332,7 +332,7 @@ A calculated field enters a query only when a report **names** it — as a selec
 
 A **metric** additionally appears in the report's **Totals**, recomputed over the whole filtered dataset — as itself, not summed or averaged — and works on a report that also pulls joined columns, at the report's own grain.
 
-![Report Columns in the Create new report panel with stat_time_day, impressions, clicks and ctr selected. impressions and clicks show the Σ aggregation control; the calculated metric ctr shows only a filter control.](../../res/screens/calculated-field-report-columns.png)
+![Report Columns in the Create new report panel with stat_time_day, impressions, clicks and ctr selected. impressions and clicks show the Σ aggregation control; the calculated metric ctr shows only a filter control.](https://cdn.owox.com/2fd4df37-b3fc-4ae6-0a93-eab58e03d000/public)
 
 A **dimension** groups the report by its expression instead, exactly as an ordinary column would — unless that report aggregates it, which is its own case [below](#aggregating-a-dimension) — and is absent from Totals. A report that **joins** another Data Mart is no different: the dimension is one of that report's grouping keys, the joined metrics beside it are computed at that grain, and if the report aggregates nothing at all the formula is projected once per row. When a metric filter drops some groups, Totals covers exactly the rows the report is left showing.
 
