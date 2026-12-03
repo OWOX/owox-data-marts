@@ -44,7 +44,11 @@ export async function destinationToolCall<T>(
       // Rebuild the exception to discard extra fields in its response.
       throw new BadRequestException(error.message);
     }
-    if (error instanceof DestinationFolderAccessException) {
+    // An unknown reason falls through to the generic 400 message below.
+    if (
+      error instanceof DestinationFolderAccessException &&
+      Object.hasOwn(FOLDER_ACCESS_MESSAGES, error.reason)
+    ) {
       throw new BadRequestException(FOLDER_ACCESS_MESSAGES[error.reason]);
     }
     if (status === 403) {

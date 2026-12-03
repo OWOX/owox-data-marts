@@ -373,8 +373,35 @@ describe('Destination MCP tools', () => {
         context
       );
 
-      await expect(result).rejects.toMatchObject({ status: 400, message: expected });
+      // A bare RegExp in toMatchObject matches any value, so wrap it.
+      await expect(result).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(expected),
+      });
       await result.catch(error => expect(JSON.stringify(error)).not.toContain('NEVER_EXPOSE'));
     }
   );
+
+  // Code that is not type-checked can pass any reason; it must still get a usable message.
+  it('gives the generic folder message for an unknown Drive folder failure', async () => {
+    const facade = {
+      updateDestination: jest
+        .fn()
+        .mockRejectedValue(
+          new DestinationFolderAccessException('NEVER_EXPOSE', 'unknown_reason' as never)
+        ),
+    };
+    const result = new UpdateDestinationTool(facade as never, origin as never).handler(
+      {
+        destination_id: 'destination',
+        drive_folder_url: 'https://drive.google.com/drive/folders/folder',
+      },
+      context
+    );
+
+    await expect(result).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/Drive folder in OWOX/),
+    });
+  });
 });

@@ -186,7 +186,9 @@ describe('Destinations select a Credential (e2e)', () => {
     const before = await countBindings();
     jest
       .spyOn(app.get(GoogleSheetsFolderValidator), 'validateConfiguredFolder')
-      .mockRejectedValueOnce(new DestinationFolderAccessException('The folder is not usable.'));
+      .mockRejectedValueOnce(
+        new DestinationFolderAccessException('The folder is not usable.', 'not_found')
+      );
 
     const res = await create(OWNER_AUTH_HEADER, {
       title,
