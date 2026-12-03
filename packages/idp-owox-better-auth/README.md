@@ -122,7 +122,11 @@ sends, in GA4 `g/collect` format:
 - `login` with `uid` = the user id after a completed sign-in. For direct App
   sign-in, the page location is the Better Auth completion request
   (`/auth/better-auth/callback/<provider>` or `/auth/better-auth/sign-in/email`).
-  A legacy Platform handoff reports `/auth/callback`.
+  A legacy Platform handoff reports `/auth/callback`;
+- `sign_up` right after `login` when Identity OWOX reports that the user has
+  never signed in before, with `uid`, `event_action` = `signUp`, `project_id`
+  and `creation_source`. Only a direct App sign-in reports it: a legacy
+  Platform handoff does not, and neither does a view-only session.
 
 Events are sent only for a visitor with the cookie named by
 `IDP_OWOX_SERVER_EVENTS_VISITOR_COOKIE`, and that cookie is forwarded. The
@@ -132,6 +136,13 @@ the page's own tag sends; without a `_ga` cookie, `cid` is left out. The page UR
 query parameters (`utm_*`, `gclid` and the like), the referrer is sent without
 its query, and every event carries the event parameter `event_source=server`.
 The visitor's IP, User-Agent, language and Client Hints are forwarded.
+
+Independently of this setting, the same first sign-in leaves the
+`idp-owox-sign-up` cookie for 30 minutes. The web app reads it once, when it
+loads Google Tag Manager, to push `sign_up` to the data layer for client
+analytics, with the creation source in `details`, then removes it. A user who
+signs up from an MCP client and returns to it does not open the web app, so
+that sign-up is reported by the server event only.
 
 Sending runs in the background with a 3-second timeout and never blocks or
 fails a page or a sign-in; a failed send is logged as a warning.

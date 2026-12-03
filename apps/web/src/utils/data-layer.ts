@@ -84,6 +84,32 @@ export const trackUserIdentified = (identifiedEvent: Omit<UserIdentifiedEvent, '
   });
 };
 
+// Set by the sign-in backend on the first sign-in of a user: `<userId>|<creationSource>`.
+const SIGN_UP_COOKIE = 'idp-owox-sign-up';
+
+/** Reports the sign-up the backend marked for `userId`, once: the marker is removed on read. */
+export const trackPendingSignUp = (userId: string): void => {
+  const marker = new RegExp(`(?:^|; )${SIGN_UP_COOKIE}=([^;]*)`).exec(document.cookie);
+  if (!marker) return;
+  document.cookie = `${SIGN_UP_COOKIE}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/`;
+  let value: string;
+  try {
+    value = decodeURIComponent(marker[1]);
+  } catch {
+    return;
+  }
+  const [markedUserId, ...rest] = value.split('|');
+  const creationSource = rest.join('|');
+  if (markedUserId !== userId) return;
+  trackEvent({
+    event: 'sign_up',
+    category: 'UserSession',
+    action: 'signUp',
+    label: null,
+    details: creationSource || undefined,
+  });
+};
+
 export const trackLogout = (): void => {
   trackEvent({
     event: 'system_user_logged_out',

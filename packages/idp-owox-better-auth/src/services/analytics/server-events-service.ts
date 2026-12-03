@@ -40,7 +40,7 @@ const FORWARDED_HEADERS = [
 const SEND_TIMEOUT_MS = 3000;
 
 /**
- * Sends `page_view` and `login` events for the auth pages from the server,
+ * Sends `page_view`, `login` and `sign_up` events for the auth pages from the server,
  * in GA4 `g/collect` format, keyed on the visitor's first-party cookie.
  *
  * Off unless configured. Nothing is sent for a visitor without that cookie,
@@ -65,6 +65,19 @@ export class ServerEventsService {
   login(req: Request, userId: string | undefined): void {
     if (!userId) return;
     this.dispatch(req, 'login', { uid: userId });
+  }
+
+  /** The first sign-in of a user, in the project it starts with. */
+  signUp(
+    req: Request,
+    userId: string,
+    projectId: string | undefined,
+    creationSource: string | undefined
+  ): void {
+    const params: Record<string, string> = { uid: userId, 'ep.event_action': 'signUp' };
+    if (projectId) params['ep.project_id'] = projectId;
+    if (creationSource) params['ep.creation_source'] = creationSource;
+    this.dispatch(req, 'sign_up', params);
   }
 
   private dispatch(req: Request, name: string, params: Record<string, string>): void {

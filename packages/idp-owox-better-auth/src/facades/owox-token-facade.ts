@@ -32,6 +32,8 @@ const ProjectSwitchSchema = z.object({
 
 export type TokenResponseWithContext = TokenResponse & {
   authFlowParams?: AuthFlowParams;
+  /** Present on the first sign-in of the user. */
+  signUp?: { creationSource?: string };
 };
 
 /**

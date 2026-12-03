@@ -44,3 +44,11 @@ export interface AuthFlowResponse {
 export const AuthFlowResponseSchema = z.object({
   code: z.string().min(1, 'Authorization code is required'),
 });
+
+/** App sign-in response: the code, and whether the user has never signed in before. */
+export const AppSignInResponseSchema = AuthFlowResponseSchema.extend({
+  firstSignIn: z.boolean().nullish().catch(undefined),
+  creationSource: z.string().nullish().catch(undefined),
+});
+
+export type AppSignInResponse = z.infer<typeof AppSignInResponseSchema>;

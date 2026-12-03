@@ -54,7 +54,7 @@ export class AppSignInService {
       throw new AuthenticationException('App sign-in state expired or was already used');
     }
 
-    const { code } = await this.identityClient.authorizeAppSignIn({
+    const { code, firstSignIn, creationSource } = await this.identityClient.authorizeAppSignIn({
       ...identity,
       codeChallenge: deriveCodeChallenge(verifier),
       projectId: authFlowParams?.projectId,
@@ -62,6 +62,10 @@ export class AppSignInService {
       integration: authFlowParams?.integration,
     });
     const tokens = await this.tokens.exchangeAuthCode(code, verifier);
-    return { ...tokens, authFlowParams: authFlowParams ?? {} };
+    return {
+      ...tokens,
+      authFlowParams: authFlowParams ?? {},
+      ...(firstSignIn ? { signUp: { creationSource: creationSource ?? undefined } } : {}),
+    };
   }
 }

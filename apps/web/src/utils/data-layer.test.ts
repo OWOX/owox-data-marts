@@ -7,6 +7,7 @@ import {
   suppressClientAnalytics,
   trackEvent,
   trackLogout,
+  trackPendingSignUp,
   trackUserIdentified,
 } from './data-layer';
 
@@ -54,6 +55,64 @@ describe('data-layer analytics gate', () => {
 
     expect(window.dataLayer?.push).not.toHaveBeenCalled();
     expect(isAnalyticsDisabled()).toBe(true);
+  });
+
+  it('reports a marked sign-up once, and only for the marked user', () => {
+    document.cookie = 'idp-owox-sign-up=user-1%7Cclaude; Path=/';
+
+    trackPendingSignUp('user-1');
+    trackPendingSignUp('user-1');
+
+    expect(window.dataLayer?.push).toHaveBeenCalledTimes(1);
+    expect(window.dataLayer?.push).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'sign_up',
+        eventType: 'app',
+        category: 'UserSession',
+        action: 'signUp',
+        label: null,
+        details: 'claude',
+      })
+    );
+    expect(document.cookie).not.toContain('idp-owox-sign-up');
+
+    document.cookie = 'idp-owox-sign-up=user-1%7Cclaude; Path=/';
+    trackPendingSignUp('user-2');
+
+    expect(window.dataLayer?.push).toHaveBeenCalledTimes(1);
+    expect(document.cookie).not.toContain('idp-owox-sign-up');
+  });
+
+  it('keeps a creation source that contains the separator', () => {
+    document.cookie = 'idp-owox-sign-up=user-1%7Ca%7Cb; Path=/';
+
+    trackPendingSignUp('user-1');
+
+    expect(window.dataLayer?.push).toHaveBeenCalledWith(
+      expect.objectContaining({ details: 'a|b' })
+    );
+  });
+
+  it('reports a sign-up that has no creation source', () => {
+    document.cookie = 'idp-owox-sign-up=user-1%7C; Path=/';
+
+    trackPendingSignUp('user-1');
+
+    expect(window.dataLayer?.push).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'sign_up', details: undefined })
+    );
+  });
+
+  it('drops a sign-up marker that cannot be decoded', () => {
+    document.cookie = 'idp-owox-sign-up=%E0%A4%A; Path=/';
+    expect(document.cookie).toContain('idp-owox-sign-up');
+
+    expect(() => {
+      trackPendingSignUp('user-1');
+    }).not.toThrow();
+
+    expect(window.dataLayer?.push).not.toHaveBeenCalled();
+    expect(document.cookie).not.toContain('idp-owox-sign-up');
   });
 
   it('suppressClientAnalytics disables dataLayer pushes', () => {
