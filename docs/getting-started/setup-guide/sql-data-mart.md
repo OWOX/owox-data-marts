@@ -76,6 +76,7 @@ You can:
 - Mark **primary keys**
 - Add **aliases** (business-friendly column names)
 - Add **descriptions** for each field
+- Add **calculated fields** — metrics and dimensions defined by a formula. See [Calculated Fields](calculated-fields.md).
 
 A field that comes from a [referenced Data Mart](#reference-another-data-mart) under the same name shows that Data Mart's alias and description, read-only.
 
