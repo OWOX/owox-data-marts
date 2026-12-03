@@ -2,6 +2,8 @@
 
 To connect to the **Google Ads API** and start importing data with OWOX Data Marts, follow the steps below.
 
+> **Sign in with Google:** If the **Google Ads** Credential form shows the **Sign in with Google** button, you can skip this guide. Sign in as described in [Getting Started](GETTING_STARTED.md#for-oauth2-authentication-with-oauth-button): you need no Developer Token, Manager (MCC) account, or OAuth client of your own. Follow the steps below when the button is not available or you want to use your own credentials.
+
 **Prerequisites**:
 
 You must have a **Manager (MCC)** account in Google Ads.  

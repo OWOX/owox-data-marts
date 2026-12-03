@@ -2,7 +2,7 @@
 
 Before proceeding, please make sure that:
 
-- You have created a **refresh token** (as described in [CREDENTIALS](CREDENTIALS)) and securely saved your **Client ID** and **Primary Client Secret**.  
+- You have chosen an authentication method in [CREDENTIALS](CREDENTIALS): sign in with LinkedIn (OAuth), or create a **refresh token** and securely save your **Client ID** and **Primary Client Secret**.  
 - You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
 
 ![LinkedIn Ads Storage](res/linkedin_ads_storage.png)
@@ -20,7 +20,7 @@ Before proceeding, please make sure that:
 1. Select **Connector** as the input source type.
 2. Click **Set up connector** and choose **LinkedIn Ads**.  
 3. Fill in the required fields:
-    - **Credential** – select the Credential with your Client ID, Primary Client Secret and Refresh Token (see the [CREDENTIALS](CREDENTIALS) tutorial), or click **+ Create new Credential**.
+    - **Credential** – select a LinkedIn Ads Credential, or click **+ Create new Credential**. In the Credential form, click **Continue with LinkedIn** and allow access (OAuth). If the button does not appear, or you use your own LinkedIn app, enter your Client ID, Primary Client Secret and Refresh Token instead (see the [CREDENTIALS](CREDENTIALS) tutorial).
     - **Account URNs** – you can find this value on your [LinkedIn Campaign Manager](https://www.linkedin.com/campaignmanager/).
     - Leave the other fields as default and proceed to the next step.
 
