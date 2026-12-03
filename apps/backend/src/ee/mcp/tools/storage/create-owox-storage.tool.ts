@@ -16,7 +16,7 @@ type Input = z.infer<typeof createOwoxStorageSchema>;
 
 // IAM applies the grants of a new storage in seconds to minutes after the create returns.
 const NEXT_STEP =
-  'OWOX sets up access to the new storage. This usually takes 1 to 5 minutes. Until then, calls that read the storage, such as query_data_mart or update_data_mart_definition for a SQL Data Mart, return a setting-up message: repeat them in a minute. A connector definition saves at once, and connector runs wait until access is ready. Call validate_storage_access to check.';
+  'OWOX sets up access to the new storage. This usually takes 1 to 5 minutes. Until then, calls that read the storage, such as query_data_mart or update_data_mart_definition for a SQL Data Mart, return a setting-up message: repeat them in a minute. A connector definition saves at once, and connector runs wait until access is ready. Call validate_storage_access to check. Next, to load data, create a connector Data Mart on this storage with create_data_mart and this storage_id.';
 
 @Injectable()
 export class CreateOwoxStorageTool implements McpToolDefinition<Input> {

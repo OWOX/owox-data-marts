@@ -1,6 +1,9 @@
+import { z } from 'zod';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import type { McpProjectContextFacade } from '../../../idp/facades/mcp-project-context.facade';
 import type { ProjectSettingsFacade } from '../../../project-settings/facades/project-settings.facade';
+import type { McpDataMartsFacade } from '../../../data-marts/facades/mcp-data-marts.facade';
+import type { PublicOriginService } from '../../../common/config/public-origin.service';
 import { GetProjectContextTool } from './project-context.tool';
 
 describe('GetProjectContextTool', () => {
@@ -13,6 +16,13 @@ describe('GetProjectContextTool', () => {
     scopes: ['mcp:read'],
     authFlow: 'mcp',
   };
+  // A project with a published Data Mart, so that these tests get no getting_started.
+  const dataMarts = {
+    listDataMarts: jest.fn().mockResolvedValue({ dataMarts: [{ id: 'dm-1', title: 'Orders' }] }),
+  } as unknown as jest.Mocked<McpDataMartsFacade>;
+  const publicOrigin = {
+    getPublicOrigin: () => 'https://app.owox.com',
+  } as unknown as jest.Mocked<PublicOriginService>;
 
   it('returns current MCP project context and switching guidance', async () => {
     const projectContext = {
@@ -29,7 +39,12 @@ describe('GetProjectContextTool', () => {
     const projectSettings = {
       getDescription: jest.fn().mockResolvedValue('Revenue means net revenue after refunds.'),
     } as unknown as jest.Mocked<ProjectSettingsFacade>;
-    const tool = new GetProjectContextTool(projectContext, projectSettings);
+    const tool = new GetProjectContextTool(
+      projectContext,
+      projectSettings,
+      dataMarts,
+      publicOrigin
+    );
 
     await expect(tool.handler({}, context)).resolves.toEqual({
       structuredContent: {
@@ -90,7 +105,12 @@ describe('GetProjectContextTool', () => {
     const projectSettings = {
       getDescription: jest.fn().mockResolvedValue(description),
     } as unknown as jest.Mocked<ProjectSettingsFacade>;
-    const tool = new GetProjectContextTool(projectContext, projectSettings);
+    const tool = new GetProjectContextTool(
+      projectContext,
+      projectSettings,
+      dataMarts,
+      publicOrigin
+    );
 
     const result = await tool.handler({}, context);
     const structuredContent = result.structuredContent as {
@@ -124,7 +144,12 @@ describe('GetProjectContextTool', () => {
     const projectSettings = {
       getDescription: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<ProjectSettingsFacade>;
-    const tool = new GetProjectContextTool(projectContext, projectSettings);
+    const tool = new GetProjectContextTool(
+      projectContext,
+      projectSettings,
+      dataMarts,
+      publicOrigin
+    );
 
     const result = await tool.handler({}, context);
     const structuredContent = result.structuredContent as {
@@ -149,7 +174,12 @@ describe('GetProjectContextTool', () => {
     const projectSettings = {
       getDescription: jest.fn().mockRejectedValue(new Error('Project settings unavailable')),
     } as unknown as jest.Mocked<ProjectSettingsFacade>;
-    const tool = new GetProjectContextTool(projectContext, projectSettings);
+    const tool = new GetProjectContextTool(
+      projectContext,
+      projectSettings,
+      dataMarts,
+      publicOrigin
+    );
 
     const result = await tool.handler({}, context);
 
@@ -168,7 +198,9 @@ describe('GetProjectContextTool', () => {
   it('rejects explicit project_id input', () => {
     const tool = new GetProjectContextTool(
       {} as McpProjectContextFacade,
-      {} as ProjectSettingsFacade
+      {} as ProjectSettingsFacade,
+      dataMarts,
+      publicOrigin
     );
 
     expect(() => tool.parseInput({ project_id: 'project-2' })).toThrow();
@@ -177,7 +209,9 @@ describe('GetProjectContextTool', () => {
   it('describes when to use it and how to explain project switching', () => {
     const tool = new GetProjectContextTool(
       {} as McpProjectContextFacade,
-      {} as ProjectSettingsFacade
+      {} as ProjectSettingsFacade,
+      dataMarts,
+      publicOrigin
     );
 
     expect(tool).toMatchObject({
@@ -199,5 +233,55 @@ describe('GetProjectContextTool', () => {
     expect(tool.description).toContain('before the first project-specific operation');
     expect(tool.description).toContain('disconnect and reconnect');
     expect(tool.description).toContain('choose the desired project');
+  });
+
+  describe('a project without a published Data Mart', () => {
+    const projectContext = {
+      getProjectContext: jest.fn().mockResolvedValue({
+        project: { id: 'project-1', title: 'New', status: 'active', roles: ['admin'] },
+      }),
+    } as unknown as jest.Mocked<McpProjectContextFacade>;
+    const projectSettings = {
+      getDescription: jest.fn().mockResolvedValue(null),
+    } as unknown as jest.Mocked<ProjectSettingsFacade>;
+    const writer: McpAuthContext = {
+      ...context,
+      roles: ['admin'],
+      scopes: ['mcp:read', 'mcp:write'],
+    };
+
+    // The first call of a conversation must tell the agent that the project is empty.
+    it('returns getting_started so that the agent knows the project is empty', async () => {
+      const empty = {
+        listDataMarts: jest.fn().mockResolvedValue({ dataMarts: [] }),
+      } as unknown as jest.Mocked<McpDataMartsFacade>;
+      const tool = new GetProjectContextTool(projectContext, projectSettings, empty, publicOrigin);
+
+      const result = await tool.handler({}, writer);
+      const output = z.object(tool.outputSchema).strict().parse(result.structuredContent);
+
+      expect(output.getting_started).toMatchObject({
+        reason: 'no_published_data_marts',
+        can_create_data_marts: true,
+      });
+      expect(output.getting_started?.instructions).toContain('create_owox_storage');
+    });
+
+    it('returns the project context without getting_started when the lookup fails', async () => {
+      const failing = {
+        listDataMarts: jest.fn().mockRejectedValue(new Error('db down')),
+      } as unknown as jest.Mocked<McpDataMartsFacade>;
+      const tool = new GetProjectContextTool(
+        projectContext,
+        projectSettings,
+        failing,
+        publicOrigin
+      );
+
+      const result = await tool.handler({}, writer);
+
+      expect(result.structuredContent).toMatchObject({ current_project: { id: 'project-1' } });
+      expect(result.structuredContent).not.toHaveProperty('getting_started');
+    });
   });
 });

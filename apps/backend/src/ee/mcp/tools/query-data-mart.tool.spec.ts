@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { QueryDataMartTool } from './query-data-mart.tool';
 import { GetDataMartDetailsTool } from './data-mart-details.tool';
@@ -44,9 +45,13 @@ describe('QueryDataMartTool', () => {
   const publicOrigin = {
     getPublicOrigin: jest.fn(() => 'https://app.owox.com'),
   } as unknown as jest.Mocked<PublicOriginService>;
-  const tool = new QueryDataMartTool(facade as never, cls as never, publicOrigin);
+  const reports = { getDataMartReports: jest.fn() };
+  const tool = new QueryDataMartTool(facade as never, cls as never, publicOrigin, reports as never);
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    reports.getDataMartReports.mockResolvedValue({ reports: [] });
+  });
 
   it('exposes the MCP contract', () => {
     expect(tool.name).toBe('query_data_mart');
@@ -928,6 +933,73 @@ describe('QueryDataMartTool', () => {
       expect(msg).toContain('orders__unique_count');
       expect(msg).toContain(clause);
       expect(facade.queryDataMart).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('report offer', () => {
+    const answered = {
+      columns: ['name', 'value'],
+      columnMetadata: [
+        { name: 'name', displayName: 'Customer name' },
+        { name: 'value', displayName: 'Revenue' },
+      ],
+      rows: [['alpha', '1']],
+      returnedRows: 1,
+      truncated: false,
+      totals: null,
+      dataMart: { id: 'dm1', title: 'Orders' },
+    };
+    const answer = async () => {
+      const result = await tool.handler(
+        { data_mart_id: 'dm1', fields: ['name', 'value'] },
+        AUTH_CTX as never
+      );
+      expect(result.isError).toBeFalsy();
+      return result.structuredContent as { next_step?: string };
+    };
+    const nextStepOf = async () => (await answer()).next_step;
+
+    it('offers a report with a schedule, and the reason, when the Data Mart has no report', async () => {
+      facade.queryDataMart.mockResolvedValue(answered);
+
+      const output = await answer();
+      const nextStep = output.next_step;
+
+      expect(z.object(tool.outputSchema).strict().safeParse(output).success).toBe(true);
+      expect(reports.getDataMartReports).toHaveBeenCalledWith({
+        dataMartId: 'dm1',
+        projectId: 'p1',
+        userId: 'u1',
+        roles: ['admin'],
+      });
+      expect(nextStep).toContain('one time in this conversation');
+      expect(nextStep).toMatch(/add_report[^]*create_report_run_schedule/);
+      expect(nextStep).toContain('Reason: ');
+      expect(nextStep).toContain('list_data_mart_run_schedules');
+      expect(nextStep).toContain('Skip what the user already has or refused');
+      expect(nextStep).toContain('only when the user agrees');
+    });
+
+    it('offers nothing when the Data Mart already has a report', async () => {
+      facade.queryDataMart.mockResolvedValue(answered);
+      reports.getDataMartReports.mockResolvedValue({ reports: [{ id: 'r1' }] });
+
+      expect(await nextStepOf()).toBeUndefined();
+    });
+
+    it('offers nothing when the query returns no rows', async () => {
+      facade.queryDataMart.mockResolvedValue({ ...answered, rows: [], returnedRows: 0 });
+
+      expect(await nextStepOf()).toBeUndefined();
+      expect(reports.getDataMartReports).not.toHaveBeenCalled();
+    });
+
+    // The offer is optional: a failed lookup must not fail the answer.
+    it('returns the rows without an offer when the report lookup fails', async () => {
+      facade.queryDataMart.mockResolvedValue(answered);
+      reports.getDataMartReports.mockRejectedValue(new Error('db down'));
+
+      expect(await nextStepOf()).toBeUndefined();
     });
   });
 
@@ -1849,7 +1921,8 @@ describe('QueryDataMartTool on the real query path', () => {
     const tool = new QueryDataMartTool(
       facade,
       { update: jest.fn() } as never,
-      { getPublicOrigin: () => 'https://app.owox.com' } as never
+      { getPublicOrigin: () => 'https://app.owox.com' } as never,
+      { getDataMartReports: jest.fn().mockResolvedValue({ reports: [] }) } as never
     );
 
     await expect(

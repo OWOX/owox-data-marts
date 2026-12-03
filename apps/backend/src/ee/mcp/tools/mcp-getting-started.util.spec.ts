@@ -73,6 +73,20 @@ describe('MCP getting-started guidance', () => {
     expect(guidance.instructions).not.toContain('MCP works only with published Data Marts');
   });
 
+  // A new project has no Storage, and the agent must know that the setup ends with a report.
+  it('starts a creator with write scope at a Storage and ends at a report', async () => {
+    const { instructions } = await buildGettingStarted(
+      { dataMarts: facadeWith({}), publicOrigin },
+      { ...baseContext, scopes: ['mcp:read', 'mcp:write'] }
+    );
+
+    expect(instructions).toMatch(/list_storages[^]*owox_storage_offer[^]*create_owox_storage/);
+    expect(instructions.indexOf('create_owox_storage')).toBeLessThan(
+      instructions.indexOf('create_data_mart on')
+    );
+    expect(instructions).toMatch(/add_report[^]*schedule/);
+  });
+
   it('keeps read-only creator guidance in the web app until write scope is available', async () => {
     const guidance = await buildGettingStarted(
       { dataMarts: facadeWith({}), publicOrigin },

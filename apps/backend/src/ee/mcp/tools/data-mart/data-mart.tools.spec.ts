@@ -117,6 +117,8 @@ describe('Data Mart management tools', () => {
     const nextStep = await publish('CONNECTOR');
 
     expect(nextStep).toContain('until should_poll is false');
+    // A failed first load must still lead to a working Data Mart, not end the setup.
+    expect(nextStep).toMatch(/If the load fails[^\n]*error_summary[^\n]*run_data_mart/);
     expect(nextStep).toMatch(/create_data_mart_run_schedule[^\n]*Reason: /);
     expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
     expect(nextStep).toContain('only when the user agrees');

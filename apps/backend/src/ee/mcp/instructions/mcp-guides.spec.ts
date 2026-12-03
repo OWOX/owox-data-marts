@@ -183,6 +183,17 @@ describe('MCP guides', () => {
     expect(MCP_GUIDES.storages_destinations).toContain('Write its SQL in GoogleSQL.');
   });
 
+  it('offers to save a chat answer as a report with a schedule', () => {
+    const offer = MCP_GUIDES.reporting
+      .split('\n')
+      .find(line => line.includes('query_data_mart returns next_step'));
+
+    expect(offer).toContain('add_report');
+    expect(offer).toContain('create_report_run_schedule');
+    expect(offer).toContain('one time');
+    expect(offer).toContain('only when the user agrees');
+  });
+
   it('offers a schedule and a report after the first load, with a reason for each', () => {
     const offer = MCP_GUIDES.data_mart_runs
       .split('\n')

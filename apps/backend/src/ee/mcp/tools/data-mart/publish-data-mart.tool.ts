@@ -20,6 +20,7 @@ const REPORT_REASON =
 
 const CONNECTOR_NEXT_STEP =
   'OWOX now loads the data for the first time. Find this run with list_data_mart_runs and poll get_data_mart_run until should_poll is false. Then tell the user the result.\n' +
+  'If the load fails, explain error_summary to the user, help them fix the cause, such as the Credential or the connector settings, then start a new load with run_data_mart and follow it the same way.\n' +
   'After a successful load, offer the user two steps, and give the reason for each in one short sentence:\n' +
   '- A run schedule (create_data_mart_run_schedule). Reason: without a schedule, OWOX loads the data only this one time, and the data gets old.\n' +
   `- A report (add_report; first call get_owox_guide({topic: "reporting"})). Reason: ${REPORT_REASON}.\n` +
