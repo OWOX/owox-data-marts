@@ -220,6 +220,8 @@ export function CredentialSelectField({
           aria-describedby={ariaDescribedBy}
         >
           <CredentialInlineCreate
+            // The form reads the providers once, so other fitting providers start a new form.
+            key={allowedIds.join(',')}
             definitions={definitions}
             allowedDefinitionIds={allowedIds}
             customConnectorPrefill={customConnectorPrefill}

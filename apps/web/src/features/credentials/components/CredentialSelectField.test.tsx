@@ -30,6 +30,17 @@ vi.mock('./CredentialConfigSheet', () => ({
   },
 }));
 
+vi.mock('./CredentialInlineCreate', async () => {
+  const { useState } = await import('react');
+  return {
+    // Like the real form, it reads the offered providers once, when it mounts.
+    CredentialInlineCreate: ({ allowedDefinitionIds }: { allowedDefinitionIds: string[] }) => {
+      const [offered] = useState(allowedDefinitionIds.join(','));
+      return <div data-testid='inlineOffered'>{offered}</div>;
+    },
+  };
+});
+
 const FIBERY_LOGO = 'data:image/png;base64,AAAA';
 
 function credential(
@@ -148,6 +159,23 @@ describe('CredentialSelectField', () => {
 
     expect(onCreated).toHaveBeenCalledWith(created, 'sheet');
     expect(onChange).toHaveBeenCalledWith('new', 'created');
+  });
+
+  it('starts the inline block again with the new providers when the fitting providers change', () => {
+    const props = {
+      isNew: true,
+      value: null,
+      summary: null,
+      onChange: vi.fn(),
+    };
+    const { rerender } = render(
+      <CredentialSelectField allowedDefinitionIds={['google-sheets-oauth']} {...props} />
+    );
+    expect(screen.getByTestId('inlineOffered')).toHaveTextContent('google-sheets-oauth');
+
+    rerender(<CredentialSelectField allowedDefinitionIds={['google-chat-webhook']} {...props} />);
+
+    expect(screen.getByTestId('inlineOffered')).toHaveTextContent('google-chat-webhook');
   });
 
   describe('custom connector Credentials', () => {
