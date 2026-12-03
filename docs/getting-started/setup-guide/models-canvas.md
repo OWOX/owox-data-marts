@@ -4,7 +4,7 @@ The **Models** canvas draws the Data Marts of one storage as an entity-relations
 
 ## Where to find it
 
-Open **Data Marts → Models** and pick a storage. The canvas remembers the storage you looked at last. It also keeps the card positions you arranged by dragging, per storage, in your browser.
+In the sidebar, expand **Data Marts** and open **Models**. Then pick a storage. The canvas remembers the storage you looked at last. It also keeps the card positions you arranged by dragging, per storage, in your browser.
 
 Click a card to highlight every relationship it takes part in. Click it again, or the empty canvas, to clear the highlight. The arrow icon on a card opens that Data Mart in a new tab. Click an arrow between two cards to open its relationship, see [Edit a relationship](#edit-a-relationship).
 

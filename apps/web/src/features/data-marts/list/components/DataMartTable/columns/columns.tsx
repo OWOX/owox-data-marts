@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import { UserAvatarGroup } from '../../../../../../shared/components/UserAvatarGroup/UserAvatarGroup';
 import { UserReference } from '../../../../../../shared/components/UserReference';
@@ -15,8 +16,14 @@ import type { ConnectorListItem } from '../../../../../connectors/shared/model/t
 import { RawBase64Icon } from '../../../../../../shared';
 import { SortableHeader, ToggleColumnsHeader } from '../../../../../../shared/components/Table';
 import { ContextBadges } from '../../../../../../features/contexts/components/ContextBadges/ContextBadges';
+import type { ContextSummary } from '../../../../../contexts/types/context.types';
 import { Check } from 'lucide-react';
 import { DataLastUpdatedValue } from '../../../../shared/components/DataLastUpdatedValue';
+
+/** Filters the list by a context that the user clicks in a row. `DataMartTable` provides it. */
+export const ContextClickContext = createContext<((context: ContextSummary) => void) | undefined>(
+  undefined
+);
 
 interface DataMartTableColumnsProps {
   onDeleteSuccess?: () => void;
@@ -355,8 +362,15 @@ export const getDataMartColumns = ({
         {dataMartColumnLabels[DataMartColumnKey.CONTEXTS]}
       </SortableHeader>
     ),
-    cell: ({ row }) => {
-      return <ContextBadges contexts={row.original.contexts} />;
+    cell: function ContextsCell({ row }) {
+      const onContextClick = useContext(ContextClickContext);
+      return (
+        <ContextBadges
+          contexts={row.original.contexts}
+          singleLine
+          onContextClick={onContextClick}
+        />
+      );
     },
   },
   {

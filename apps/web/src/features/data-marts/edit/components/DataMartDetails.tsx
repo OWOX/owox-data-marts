@@ -22,7 +22,7 @@ import { checkVisible } from '../../../../utils';
 import { ConnectorRunView } from '../../../connectors/edit/components/ConnectorRunSheet/ConnectorRunView.tsx';
 import { DataStorageType } from '../../../data-storage';
 import { useAuth } from '../../../idp';
-import { useIsMcpSetupPromoAvailable } from '../../../mcp-promo';
+import { McpPromoCard, buildMcpPrompt, useIsMcpSetupPromoAvailable } from '../../../mcp-promo';
 import {
   DataMartDefinitionType,
   DataMartRunStatus,
@@ -182,7 +182,7 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
       { replace: true, state: remainingState }
     );
 
-    // A connector or table preset opens a modal over the toast; the Data Setup card has the prompt.
+    // A connector or table preset opens a modal over the toast; the AI assistant button has the prompt.
     const params = new URLSearchParams(location.search);
     const presetType = getDataMartPreset(params.get('preset')?.toLowerCase())?.definitionType;
     const opensModal =
@@ -377,6 +377,8 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
       : 'Publish to enable reports and scheduled runs',
   };
 
+  const aiAssistantPlacement = isPublished ? 'data_mart_header_maintain' : 'data_mart_header';
+
   // Config for connector run sheet
   const connectorRunSheet = (
     <ConnectorRunView
@@ -530,6 +532,21 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
               </Tooltip>
             )}
           </div>
+          {projectId && (
+            <McpPromoCard
+              // The page stays mounted when the user goes to another Data Mart; each one counts as shown.
+              key={`${dataMart.id}:${aiAssistantPlacement}`}
+              variant='icon'
+              placement={aiAssistantPlacement}
+              mcpPart='setup'
+              title={
+                isPublished
+                  ? 'Maintain it with your AI assistant'
+                  : 'Set it up with your AI assistant'
+              }
+              prompt={buildMcpPrompt(aiAssistantPlacement, { projectId, dataMartId: dataMart.id })}
+            />
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant='ghost' className='size-7 md:size-8 lg:size-9'>

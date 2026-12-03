@@ -48,6 +48,8 @@ const DataMartsPageContent = () => {
     () => [...connectors, ...customConnectors],
     [connectors, customConnectors]
   );
+  // New columns would mount every cell again, and the cells would lose their state.
+  const columns = useMemo(() => getDataMartColumns({ connectors: allConnectors }), [allConnectors]);
 
   useEffect(() => {
     void loadDataMarts();
@@ -70,7 +72,7 @@ const DataMartsPageContent = () => {
       <div className='dm-page-content'>
         <DataMartTable
           connectors={allConnectors}
-          columns={getDataMartColumns({ connectors: allConnectors })}
+          columns={columns}
           data={items}
           deleteDataMart={deleteDataMart}
           publishDataMart={publishDataMart}

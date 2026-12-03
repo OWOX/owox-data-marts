@@ -6,7 +6,6 @@ import {
   FileText,
   HistoryIcon,
   Network,
-  Bookmark,
   KeyRound,
   Plug,
 } from 'lucide-react';
@@ -27,11 +26,6 @@ export const MainMenuItems: MainMenuItem[] = [
         title: 'Reports',
         url: '/data-marts/reports',
         icon: FileText,
-      },
-      {
-        title: 'Insights',
-        url: '/data-marts/insights',
-        icon: Bookmark,
       },
       {
         title: 'Triggers',

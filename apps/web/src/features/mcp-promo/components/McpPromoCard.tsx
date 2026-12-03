@@ -1,5 +1,6 @@
 import { type RefObject, useRef } from 'react';
 import { ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
+import { Button } from '@owox/ui/components/button';
 import {
   Dialog,
   DialogContent,
@@ -8,6 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@owox/ui/components/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
 import { cn } from '@owox/ui/lib/utils';
 import { ChatGPTIcon, ClaudeIcon } from '../../../shared/icons';
 import { type McpPromoEventContext, trackMcpPromoClicked } from '../analytics';
@@ -25,10 +27,11 @@ interface McpPromoCardProps {
   prompt: string;
   title: string;
   /**
+   * `icon`: an icon-only button that opens the same dialog as the default row.
    * `section`: one line under the Save / Cancel actions of a form.
    * `hint`: one sentence for a stuck user, inside a clickable card.
    */
-  variant?: 'default' | 'section' | 'hint';
+  variant?: 'default' | 'icon' | 'section' | 'hint';
   /** Kept by a parent that outlives this card, so a remount does not send shown again. */
   shownRef?: RefObject<boolean>;
 }
@@ -90,6 +93,7 @@ export function McpPromoCard({
   shownRef,
 }: McpPromoCardProps) {
   const ownShownRef = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
   const isAvailable = useIsMcpPromoAvailable();
   const isSetupAvailable = useIsMcpSetupPromoAvailable();
   const visible = mcpPart === 'setup' ? isSetupAvailable : isAvailable;
@@ -128,26 +132,53 @@ export function McpPromoCard({
         if (open) trackMcpPromoClicked({ ...ctx, action: 'details' });
       }}
     >
-      <DialogTrigger asChild>
-        <button
-          type='button'
-          className='group bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md border-b border-gray-200 px-4 py-3 text-left text-sm transition-colors outline-none hover:bg-gray-200/60 focus-visible:bg-gray-200/60 focus-visible:ring-[3px] dark:border-white/2 dark:bg-white/2 dark:hover:bg-white/8 dark:focus-visible:bg-white/8'
-        >
-          <AiAssistantIcons />
-          {/* The subtitle wraps to a clipped second line when the row has no room for it. */}
-          <span className='flex h-5 min-w-0 flex-1 flex-wrap gap-x-2 overflow-hidden'>
-            <span className='truncate font-medium'>{title}</span>
-            <span className='text-muted-foreground whitespace-nowrap'>
-              Opens Claude or ChatGPT with a ready prompt
+      {variant === 'icon' ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DialogTrigger asChild>
+              <Button
+                variant='outline'
+                size='icon'
+                // The size follows the "more" button of the Data Mart header.
+                className='size-7 md:size-8 lg:size-9'
+                aria-label='AI assistant'
+              >
+                <Sparkles className='h-4 w-4 lg:h-5 lg:w-5' aria-hidden />
+              </Button>
+            </DialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent side='bottom'>AI assistant</TooltipContent>
+        </Tooltip>
+      ) : (
+        <DialogTrigger asChild>
+          <button
+            type='button'
+            className='group bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md border-b border-gray-200 px-4 py-3 text-left text-sm transition-colors outline-none hover:bg-gray-200/60 focus-visible:bg-gray-200/60 focus-visible:ring-[3px] dark:border-white/2 dark:bg-white/2 dark:hover:bg-white/8 dark:focus-visible:bg-white/8'
+          >
+            <AiAssistantIcons />
+            {/* The subtitle wraps to a clipped second line when the row has no room for it. */}
+            <span className='flex h-5 min-w-0 flex-1 flex-wrap gap-x-2 overflow-hidden'>
+              <span className='truncate font-medium'>{title}</span>
+              <span className='text-muted-foreground whitespace-nowrap'>
+                Opens Claude or ChatGPT with a ready prompt
+              </span>
             </span>
-          </span>
-          <ChevronRight
-            className='text-muted-foreground group-hover:text-foreground group-focus-visible:text-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5'
-            aria-hidden
-          />
-        </button>
-      </DialogTrigger>
-      <DialogContent>
+            <ChevronRight
+              className='text-muted-foreground group-hover:text-foreground group-focus-visible:text-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5'
+              aria-hidden
+            />
+          </button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        ref={contentRef}
+        tabIndex={-1}
+        // The first tabbable element is the copy button; focusing it opens its tooltip.
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          contentRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

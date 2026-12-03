@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -22,13 +22,12 @@ const mocks = vi.hoisted(() => ({
   },
   cache: {} as Record<string, unknown>,
   statusCode: 'DRAFT',
-  mcpServerUrl: 'https://mcp.example.com' as string | undefined,
   trackEvent: vi.fn(),
 }));
 
 vi.mock('../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
 vi.mock('../../../features/idp', () => ({
-  useAuth: () => ({ user: { mcpServerUrl: mocks.mcpServerUrl } }),
+  useAuth: () => ({ user: { mcpServerUrl: 'https://mcp.example.com' } }),
   useRole: () => ({ canEdit: true }),
 }));
 vi.mock('../../../features/idp/hooks/useRole', () => ({ useIsAdmin: () => false }));
@@ -54,7 +53,9 @@ vi.mock(
   () => ({ DataMartRelationshipsContent: () => null })
 );
 vi.mock('../../../features/data-marts/data-quality', () => ({
-  DataQualityCompactStatusLink: () => null,
+  DataQualityFieldMarksProvider: ({ children }: { children: React.ReactNode }) => children,
+  // Rendered so a chip back in the card header would show in the test below.
+  DataQualityStatusChip: () => <button type='button'>Data Quality status</button>,
 }));
 vi.mock('../../../features/data-marts/edit/components/OwnersEditor', () => ({
   OwnersEditor: () => null,
@@ -112,45 +113,27 @@ describe('Data Mart promo cards', () => {
     localStorage.clear();
     mocks.trackEvent.mockClear();
     mocks.statusCode = 'DRAFT';
-    mocks.mcpServerUrl = 'https://mcp.example.com';
   });
 
-  it('offers to finish the setup of a draft on the Data Setup tab', () => {
-    wrap(<DataMartDataSetupContent />);
+  it.each(['DRAFT', 'PUBLISHED'])(
+    'shows no AI assistant row on the Data Setup tab of a %s Data Mart',
+    statusCode => {
+      mocks.statusCode = statusCode;
+      wrap(<DataMartDataSetupContent />);
 
-    expect(promptHrefs('Set it up with your AI assistant')).toContain(
-      'finish the setup of Data Mart dm-1 in project project-1'
-    );
-    expect(shown()).toEqual([
-      expect.objectContaining({ label: 'data_setup_card', context: 'setup' }),
-    ]);
-  });
-
-  it('offers to maintain a published Data Mart on the Data Setup tab', () => {
-    mocks.statusCode = 'PUBLISHED';
-    wrap(<DataMartDataSetupContent />);
-
-    expect(screen.queryByText('Set it up with your AI assistant')).not.toBeInTheDocument();
-    expect(promptHrefs('Maintain it with your AI assistant')).toContain(
-      'maintain Data Mart dm-1 in project project-1. Do not create another Data Mart.'
-    );
-    expect(shown()).toEqual([
-      expect.objectContaining({ label: 'data_setup_card_maintain', context: 'setup' }),
-    ]);
-  });
-
-  it('hides the Data Setup card without an MCP server', () => {
-    mocks.mcpServerUrl = undefined;
-    wrap(<DataMartDataSetupContent />);
-
-    expect(screen.queryByText('Set it up with your AI assistant')).not.toBeInTheDocument();
-  });
+      expect(screen.getByTestId('datamartTabDataSetup')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /AI assistant/ })).not.toBeInTheDocument();
+      expect(shown()).toEqual([]);
+    }
+  );
 
   it('shows the Overview card for a published Data Mart with its id', () => {
     mocks.statusCode = 'PUBLISHED';
     wrap(<DataMartOverviewContent />);
 
-    expect(promptHrefs('Ask this Data Mart in your AI assistant')).toContain('Data Mart dm-1');
+    expect(promptHrefs('Ask this Data Mart in your AI assistant')).toContain(
+      'answer my questions with Data Mart dm-1 in project project-1'
+    );
   });
 
   it('hides the Overview card for a draft', () => {
@@ -159,33 +142,21 @@ describe('Data Mart promo cards', () => {
     expect(screen.queryByText('Ask this Data Mart in your AI assistant')).not.toBeInTheDocument();
   });
 
-  it('asks each card for its own task', () => {
-    mocks.statusCode = 'PUBLISHED';
-    wrap(<DataMartOverviewContent />);
-    expect(promptHrefs('Ask this Data Mart in your AI assistant')).toContain(
-      'answer my questions with Data Mart dm-1 in project project-1'
-    );
-    cleanup();
-
-    mocks.statusCode = 'DRAFT';
-    wrap(<DataMartDataSetupContent />);
-    expect(promptHrefs('Set it up with your AI assistant')).toContain(
-      'finish the setup of Data Mart dm-1 in project project-1'
-    );
-  });
-
-  it('reports the placement of the Data Setup card', () => {
-    wrap(<DataMartDataSetupContent />);
-    expect(shown()).toEqual([
-      expect.objectContaining({ label: 'data_setup_card', context: 'setup' }),
-    ]);
-  });
-
   it('reports the placement of the Overview card for a published Data Mart', () => {
     mocks.statusCode = 'PUBLISHED';
     wrap(<DataMartOverviewContent />);
     expect(shown()).toEqual([
       expect.objectContaining({ label: 'overview_card', context: 'consumption' }),
     ]);
+  });
+});
+
+describe('Data Setup Output Schema card', () => {
+  it('keeps its header to the title, with no chip and no Preview data', () => {
+    wrap(<DataMartDataSetupContent />);
+
+    expect(screen.getByRole('button', { name: 'Output Schema' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Data Quality status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview data' })).not.toBeInTheDocument();
   });
 });

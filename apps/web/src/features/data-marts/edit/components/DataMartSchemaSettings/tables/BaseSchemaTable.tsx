@@ -38,6 +38,8 @@ import {
 import { useJoinedFormulaFields } from '../calculated/joined-fields-context';
 import { useFormulaDataMartId } from '../calculated/formula-data-mart-context';
 import { useCalculatedFieldIssues } from '../calculated/calculated-field-issues-context';
+import { DataQualityFieldMark } from '../../../../data-quality/components/DataQualityFieldMark';
+import { useDataQualityFieldMarks } from '../../../../data-quality/model/data-quality-field-marks';
 
 // Extended column definition with optional columnIndex property
 export type ExtendedColumnDef<T extends BaseSchemaField> = ColumnDef<T> & {
@@ -199,6 +201,7 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
 
   const joinedFormulaFields = useJoinedFormulaFields();
   const calculatedFieldIssues = useCalculatedFieldIssues();
+  const { failedChecksOf } = useDataQualityFieldMarks();
   const formulaDataMartId = useFormulaDataMartId();
 
   const defaultSaveCalculatedField = useCallback(
@@ -336,7 +339,8 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
           if (nameColumnCell) {
             return nameColumnCell({ row, updateField });
           }
-          return (
+          const failedChecks = failedChecksOf([row.original.name]);
+          const nameEditor = (
             <EditableText
               value={asString(row.getValue('name'))}
               onValueChange={value => {
@@ -344,6 +348,8 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
               }}
               placeholder={'Field name is required'}
               isBold={true}
+              // Only as wide as the name, so the mark stands right after it.
+              className={failedChecks.length > 0 ? 'w-auto min-w-0' : undefined}
               trailingContent={
                 row.original.isHiddenForReporting ? (
                   <Tooltip>
@@ -355,6 +361,14 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
                 ) : undefined
               }
             />
+          );
+          if (failedChecks.length === 0) return nameEditor;
+          // Beside the editor, not inside it: the editor trigger is itself a button.
+          return (
+            <div className='flex items-center'>
+              {nameEditor}
+              <DataQualityFieldMark checks={failedChecks} />
+            </div>
           );
         },
         enableHiding: false,
@@ -576,6 +590,7 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
       handleDeleteRow,
       onFieldsChange,
       calculatedFieldIssues,
+      failedChecksOf,
       nameColumnHeader,
       nameColumnCell,
       primaryKeyColumnCell,

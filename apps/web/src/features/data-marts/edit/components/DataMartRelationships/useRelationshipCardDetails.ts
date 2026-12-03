@@ -1,12 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import toast from 'react-hot-toast';
-import {
-  apiErrorMessage,
-  wasErrorToastShown,
-  type AxiosRequestConfig,
-} from '../../../../../app/api';
+import type { AxiosRequestConfig } from '../../../../../app/api';
 import { dataMartService } from '../../../shared/services/data-mart.service';
 import type { DataMartDefinitionType } from '../../../shared/enums/data-mart-definition-type.enum';
 import type { DataMartIconValue } from '../../../shared/enums/data-mart-icon.enum';
@@ -20,11 +15,8 @@ import {
   fetchModelCanvasTopology,
   modelCanvasTopologyQueryKey,
 } from '../../../model-canvas/model/use-model-canvas';
-import {
-  dataQualityQueryKeys,
-  useDataQualitySummaries,
-} from '../../../data-quality/model/use-data-quality-workspace';
-import { dataQualityService } from '../../../data-quality/api/data-quality.service';
+import { useDataQualitySummaries } from '../../../data-quality/model/use-data-quality-workspace';
+import { useStartDataQualityRun } from '../../../data-quality/model/use-start-data-quality-run';
 import { dataStorageApiService } from '../../../../data-storage/shared/api';
 import type { RelationshipCardDetails } from './relationship-card';
 
@@ -169,35 +161,11 @@ export function useRelationshipCardDetails({
     () => (enabled ? [root.id, ...targetIds] : []),
     [enabled, root.id, targetIds]
   );
-  const {
-    data: qualitySummaries,
-    isFetched: isQualityFetched,
-    refetch: refetchQuality,
-  } = useDataQualitySummaries(projectId, qualityIds);
-
-  const runQuality = useCallback(
-    async (dataMartId: string) => {
-      try {
-        await dataQualityService.startRun(dataMartId);
-      } catch (caught) {
-        // A refused run (no right to edit that Data Mart, say) already has its toast.
-        if (!wasErrorToastShown(caught)) {
-          toast.error(apiErrorMessage(caught, 'Failed to start Data Quality run'));
-        }
-        return;
-      }
-      toast.success('Data Quality run queued');
-      // The cards poll the summaries; the rest of the page — the Data Quality
-      // status on Data Setup, the header — reads this Data Mart's own queries.
-      await Promise.all([
-        refetchQuality(),
-        queryClient.invalidateQueries({
-          queryKey: dataQualityQueryKeys.root(projectId, dataMartId),
-        }),
-      ]);
-    },
-    [queryClient, projectId, refetchQuality]
+  const { data: qualitySummaries, isFetched: isQualityFetched } = useDataQualitySummaries(
+    projectId,
+    qualityIds
   );
+  const { startRun: runQuality } = useStartDataQualityRun(projectId);
 
   const definitionTypes = useMemo(
     () =>

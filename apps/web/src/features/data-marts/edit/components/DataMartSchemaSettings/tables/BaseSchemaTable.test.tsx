@@ -467,6 +467,34 @@ it('calls AI callbacks when header buttons are clicked', () => {
   expect(onGenerateDescriptions).toHaveBeenCalledTimes(1);
 });
 
+describe('BaseSchemaTable — toolbar', () => {
+  it('puts Preview data at the right end of the toolbar row and the quality status before the buttons', () => {
+    render(
+      <AthenaSchemaTable
+        fields={[buildAthenaField()]}
+        onFieldsChange={() => {}}
+        schemaToolbar={{
+          ...mockSchemaToolbar,
+          qualityStatus: <button type='button'>Data Quality status</button>,
+          previewAction: <button type='button'>Preview data</button>,
+        }}
+      />
+    );
+
+    const preview = screen.getByRole('button', { name: 'Preview data' });
+    const [toolbarAddField] = screen.getAllByRole('button', { name: 'Add new field' });
+    expect(preview.parentElement).toBe(toolbarAddField.parentElement);
+    expect(preview.previousElementSibling).toBe(toolbarAddField);
+
+    const quality = screen.getByRole('button', { name: 'Data Quality status' });
+    const refresh = screen.getByRole('button', { name: 'Refresh schema' });
+    expect(
+      quality.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(quality.parentElement?.nextElementSibling).toBe(refresh);
+  });
+});
+
 describe('BaseSchemaTable — row separators', () => {
   // The cells are painted `bg-muted` in the dark theme, where the ordinary border colour is that
   // very shade; the rows, the table's bottom edge and the footer divider therefore all draw with

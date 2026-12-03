@@ -60,17 +60,19 @@ export function TableToolbar<TData extends BaseSchemaField>({
         />
       </div>
       <div className='flex flex-shrink-0 items-center gap-2'>
-        {statusCounts && (
+        {(statusCounts ?? schemaToolbar.qualityStatus) && (
           <div className='mr-3 flex items-center gap-4 border-r pr-4'>
-            {Object.entries(statusCounts).map(([status, count]) => {
-              if (count === 0) return null;
-              return (
-                <div key={status} className='flex items-center gap-1'>
-                  <SchemaFieldStatusIcon status={status as DataMartSchemaFieldStatus} />
-                  <span className='text-sm font-medium text-gray-500'>{count}</span>
-                </div>
-              );
-            })}
+            {statusCounts &&
+              Object.entries(statusCounts).map(([status, count]) => {
+                if (count === 0) return null;
+                return (
+                  <div key={status} className='flex items-center gap-1'>
+                    <SchemaFieldStatusIcon status={status as DataMartSchemaFieldStatus} />
+                    <span className='text-sm font-medium text-gray-500'>{count}</span>
+                  </div>
+                );
+              })}
+            {schemaToolbar.qualityStatus}
           </div>
         )}
         {schemaToolbar.showAiHelper && (
@@ -141,6 +143,8 @@ export function TableToolbar<TData extends BaseSchemaField>({
           </TooltipTrigger>
           <TooltipContent>Add new field</TooltipContent>
         </Tooltip>
+
+        {schemaToolbar.previewAction}
       </div>
     </div>
   );

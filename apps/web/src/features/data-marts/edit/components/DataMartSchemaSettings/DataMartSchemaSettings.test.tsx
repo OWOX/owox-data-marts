@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataStorageType } from '../../../../data-storage/shared/model/types/data-storage-type.enum';
 import {
@@ -9,7 +9,7 @@ import {
   type BigQueryDataMartSchema,
   type DataMartSchema,
 } from '../../../shared/types/data-mart-schema.types';
-import { DataMartDefinitionType } from '../../../shared';
+import { DataMartDefinitionType, DataMartStatus } from '../../../shared';
 import type { DataMartContextType } from '../../model/context/types';
 import { DataMartSchemaSettings } from './DataMartSchemaSettings';
 import type { SchemaToolbar } from './types/schema-toolbar';
@@ -40,6 +40,7 @@ const testState = vi.hoisted(() => ({
   generateAllFieldDescriptions: vi.fn(),
   generateAllFieldAliases: vi.fn(),
   generateAllFieldMetadata: vi.fn(),
+  previewDataMart: vi.fn(),
 }));
 
 vi.mock('react-hot-toast', () => ({
@@ -51,8 +52,18 @@ vi.mock('react-router', async importOriginal => {
   return {
     ...actual,
     useOutletContext: () => testState.outletContext,
+    useParams: () => ({ projectId: 'project-1' }),
   };
 });
+
+vi.mock('../../../shared/services/data-mart.service', () => ({
+  dataMartService: { previewDataMart: testState.previewDataMart },
+}));
+
+// The real chip reads the Data Quality summary through React Query.
+vi.mock('../../../data-quality/components/DataQualityStatusChip', () => ({
+  DataQualityStatusChip: () => <button type='button'>Data Quality status</button>,
+}));
 
 // The joined-field autocomplete source. Mocked rather than provided: these tests render the
 // component bare, and the real hook is a React Query call that needs a QueryClientProvider.
@@ -100,12 +111,6 @@ vi.mock('@owox/ui/components/dropdown-menu', () => ({
   ),
 }));
 
-vi.mock('@owox/ui/components/tooltip', () => ({
-  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-  TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-
 vi.mock('./SchemaContent', () => ({
   SchemaContent: ({
     schema,
@@ -133,6 +138,10 @@ vi.mock('./SchemaContent', () => ({
         </div>
         <div data-testid='calculated-field-issues'>
           {[...calculatedIssues].map(([name, missing]) => `${name}:${missing.join('|')}`).join(',')}
+        </div>
+        <div data-testid='schema-toolbar'>
+          {schemaToolbar.qualityStatus}
+          {schemaToolbar.previewAction}
         </div>
         {schema && (
           <>
@@ -227,6 +236,9 @@ function createContext(id: string, schema: BigQueryDataMartSchema): DataMartCont
   const context = {
     dataMart: {
       id,
+      title: 'Orders',
+      status: { code: DataMartStatus.DRAFT },
+      definition: {},
       schema,
       storage: { type: DataStorageType.GOOGLE_BIGQUERY },
     },
@@ -602,7 +614,12 @@ describe('DataMartSchemaSettings calculated-field save feedback', () => {
       // the edit anyway — for a reason unrelated to the bug this test targets.
       const [schema] = useState(() => createSchema(false, 'Existing alias'));
       testState.outletContext = {
-        dataMart: { id: 'data-mart-a', schema, storage: { type: DataStorageType.GOOGLE_BIGQUERY } },
+        dataMart: {
+          id: 'data-mart-a',
+          status: { code: DataMartStatus.DRAFT },
+          schema,
+          storage: { type: DataStorageType.GOOGLE_BIGQUERY },
+        },
         isLoading,
         error: null,
         isSchemaActualizationLoading: false,
@@ -675,6 +692,7 @@ describe('DataMartSchemaSettings calculated-field save feedback', () => {
         testState.outletContext = {
           dataMart: {
             id: 'data-mart-a',
+            status: { code: DataMartStatus.DRAFT },
             schema: savedSchema,
             storage: { type: DataStorageType.GOOGLE_BIGQUERY },
           },
@@ -1023,4 +1041,356 @@ describe('DataMartSchemaSettings broken calculated fields', () => {
     });
     expect(testState.invalidateBlendableSchema).not.toHaveBeenCalled();
   });
+});
+
+describe('DataMartSchemaSettings data preview', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    testState.previewDataMart.mockReset();
+    testState.blendableSchema = undefined;
+    testState.blendableSchemaIsError = false;
+  });
+
+  const previewResponse = (rowCount: number) => ({
+    columns: [{ name: 'id', type: 'INTEGER' }],
+    rows: Array.from({ length: rowCount }, (_, i) => [i + 1]),
+    rowCount,
+    limit: rowCount,
+    truncated: false,
+  });
+
+  function renderSettings(context = createContext('data-mart-a', createSchema(false))) {
+    testState.outletContext = context;
+    return render(<DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />);
+  }
+
+  const clickPreviewData = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+  };
+  const clickShowSchema = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Show Schema' }));
+  };
+
+  it('puts the Data Quality chip and then Preview data into the schema toolbar', () => {
+    renderSettings();
+
+    const toolbarButtons = within(screen.getByTestId('schema-toolbar')).getAllByRole('button');
+    expect(toolbarButtons.map(button => button.textContent)).toEqual([
+      'Data Quality status',
+      'Preview data',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Show Schema' })).not.toBeInTheDocument();
+  });
+
+  it('starts the default request on the first click and shows its running state in place of the schema', async () => {
+    testState.previewDataMart.mockReturnValue(new Promise(() => undefined));
+    renderSettings();
+
+    clickPreviewData();
+
+    expect(testState.previewDataMart).toHaveBeenCalledWith(
+      'data-mart-a',
+      { limit: 10 },
+      expect.any(AbortSignal)
+    );
+    expect(await screen.findByRole('button', { name: 'Running preview…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Show Schema' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Data Quality status' })).toBeInTheDocument();
+    expect(screen.getByTestId('schema-toolbar')).not.toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Preview data' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('brings the schema back and shows the same rows again without a second run', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    renderSettings();
+    clickPreviewData();
+    expect(await screen.findByText('(2 rows)')).toBeVisible();
+
+    clickShowSchema();
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByText('(2 rows)')).not.toBeVisible();
+
+    clickPreviewData();
+
+    expect(screen.getByText('(2 rows)')).toBeVisible();
+    expect(testState.previewDataMart).toHaveBeenCalledOnce();
+  });
+
+  it('shows the first run in flight again and starts no second query', async () => {
+    testState.previewDataMart.mockReturnValue(new Promise(() => undefined));
+    renderSettings();
+    clickPreviewData();
+    await screen.findByRole('button', { name: 'Running preview…' });
+    clickShowSchema();
+    expect(screen.queryByRole('button', { name: 'Running preview…' })).not.toBeInTheDocument();
+
+    clickPreviewData();
+
+    expect(screen.getByRole('button', { name: 'Running preview…' })).toBeDisabled();
+    expect(testState.previewDataMart).toHaveBeenCalledOnce();
+  });
+
+  it('moves the focus to the toggle of the view that shows', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    renderSettings();
+    const previewData = screen.getByRole('button', { name: 'Preview data' });
+    act(() => {
+      previewData.focus();
+    });
+
+    fireEvent.click(previewData);
+    await screen.findByText('(2 rows)');
+
+    expect(screen.getByRole('button', { name: 'Show Schema' })).toHaveFocus();
+
+    clickShowSchema();
+
+    expect(screen.getByRole('button', { name: 'Preview data' })).toHaveFocus();
+  });
+
+  it('moves the focus out of a closing unsaved-changes dialog to Show Schema', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    const context = createContext('data-mart-a', createSchema(false));
+    const held: { action?: (resolved: DataMartSchema) => void | Promise<void> } = {};
+    context.runGuarded = vi.fn((action: (resolved: DataMartSchema) => void | Promise<void>) => {
+      held.action = action;
+    });
+    testState.outletContext = context;
+    render(
+      <>
+        <div role='alertdialog' data-state='open'>
+          <button type='button'>Save &amp; continue</button>
+        </div>
+        <DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />
+      </>
+    );
+    clickPreviewData();
+    const saveAndContinue = screen.getByRole('button', { name: 'Save & continue' });
+    act(() => {
+      saveAndContinue.focus();
+    });
+
+    // "Save & continue": the dialog starts its closing animation in the commit that runs the action.
+    await act(async () => {
+      screen.getByRole('alertdialog').setAttribute('data-state', 'closed');
+      await held.action?.(createSchema(false));
+    });
+
+    expect(screen.getByRole('button', { name: 'Show Schema' })).toHaveFocus();
+  });
+
+  it('leaves a focus that the user put outside the section where it is', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    testState.outletContext = createContext('data-mart-a', createSchema(false));
+    const page = (navigationKey?: string) => (
+      <>
+        <button type='button'>Elsewhere</button>
+        <DataMartSchemaSettings
+          definitionType={DataMartDefinitionType.SQL}
+          referencedField={navigationKey && 'id'}
+          fieldNavigationKey={navigationKey}
+        />
+      </>
+    );
+    const { rerender } = render(page());
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    act(() => {
+      elsewhere.focus();
+    });
+
+    rerender(page('data-mart-a:link'));
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('shows the schema and its error box when Save & continue is rejected while the preview shows', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    const context = createContext('data-mart-a', createSchema(false));
+    context.updateDataMartSchema = vi.fn().mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          errorDetails: {
+            errors: [{ code: 'FORMULA_LEVEL_MIXING', field: 'ctr', message: 'Row-level column.' }],
+          },
+        },
+      },
+    });
+    const registerSchemaGuard = vi.fn();
+    context.registerSchemaGuard = registerSchemaGuard;
+    // The first run starts at once. The next guarded action waits in the dialog.
+    context.runGuarded = vi.fn().mockImplementationOnce((action: () => Promise<void>) => {
+      void action();
+    });
+    renderSettings(context);
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+    clickShowSchema();
+    fireEvent.click(screen.getByRole('button', { name: 'Add metric ctr' }));
+    clickPreviewData();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
+
+    // "Save & continue" saves first, and the server rejects the save.
+    const registration = registerSchemaGuard.mock.calls.at(-1)?.[0] as {
+      save: () => Promise<unknown>;
+    };
+    await act(async () => {
+      await registration.save().catch(() => undefined);
+    });
+
+    const errorBox = screen.getByRole('alert');
+    expect(errorBox).toHaveTextContent('ctr');
+    expect(errorBox).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Show Schema' })).not.toBeInTheDocument();
+  });
+
+  it('runs again when the last run failed', async () => {
+    testState.previewDataMart.mockRejectedValueOnce({ response: { data: { message: 'boom' } } });
+    renderSettings();
+    clickPreviewData();
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+    clickShowSchema();
+
+    testState.previewDataMart.mockResolvedValueOnce(previewResponse(2));
+    clickPreviewData();
+
+    expect(testState.previewDataMart).toHaveBeenCalledTimes(2);
+    expect(testState.previewDataMart).toHaveBeenLastCalledWith(
+      'data-mart-a',
+      { limit: 10 },
+      expect.any(AbortSignal)
+    );
+    expect(await screen.findByText('(2 rows)')).toBeVisible();
+  });
+
+  it('runs the applied request again when a later run failed', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    renderSettings();
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+    fireEvent.change(screen.getByLabelText('Limit'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
+    });
+    testState.previewDataMart.mockRejectedValueOnce({ response: { data: { message: 'boom' } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
+    await screen.findByRole('alert');
+    clickShowSchema();
+
+    clickPreviewData();
+
+    expect(testState.previewDataMart).toHaveBeenLastCalledWith(
+      'data-mart-a',
+      { limit: 30 },
+      expect.any(AbortSignal)
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps an unsaved schema edit through the preview and back', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    renderSettings();
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+    clickShowSchema();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add metric ctr' }));
+    clickPreviewData();
+    clickShowSchema();
+
+    expect(screen.getByTestId('draft-calculated-fields')).toHaveTextContent('ctr=SUM(clicks)');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(testState.previewDataMart).toHaveBeenCalledOnce();
+  });
+
+  it('stays on the schema and starts no run when the unsaved-changes dialog is cancelled', async () => {
+    testState.previewDataMart.mockRejectedValueOnce({ response: { data: { message: 'boom' } } });
+    const context = createContext('data-mart-a', createSchema(false));
+    // The first run starts at once. Then the dialog holds the next action, and Cancel drops it.
+    context.runGuarded = vi.fn().mockImplementationOnce((action: () => Promise<void>) => {
+      void action();
+    });
+    renderSettings(context);
+    clickPreviewData();
+    await screen.findByRole('alert');
+    clickShowSchema();
+
+    clickPreviewData();
+
+    expect(context.runGuarded).toHaveBeenLastCalledWith(expect.any(Function), {
+      intent: 'preview',
+    });
+    expect(testState.previewDataMart).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show Schema' })).not.toBeInTheDocument();
+  });
+
+  it('shows the schema when a link targets a field while the preview shows', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    const { rerender } = renderSettings();
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+
+    rerender(
+      <DataMartSchemaSettings
+        definitionType={DataMartDefinitionType.SQL}
+        referencedField='id'
+        fieldNavigationKey='data-mart-a:link'
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByText('(2 rows)')).not.toBeVisible();
+  });
+
+  it('opens another Data Mart on its schema, without the preview of the previous one', async () => {
+    testState.previewDataMart.mockResolvedValue(previewResponse(2));
+    const { rerender } = renderSettings();
+    clickPreviewData();
+    await screen.findByText('(2 rows)');
+
+    testState.outletContext = createContext('data-mart-b', createSchema(false));
+    rerender(<DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />);
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByText('(2 rows)')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['without an Input Source', { definition: null }, 'Set up the Input Source to preview data.'],
+    [
+      'without schema fields',
+      { schema: { type: 'bigquery-data-mart-schema', fields: [] } },
+      'Refresh the schema to preview data.',
+    ],
+  ])(
+    'disables Preview data %s and gives the reason on keyboard focus',
+    async (_, dataMart, reason) => {
+      const context = createContext('data-mart-a', createSchema(false));
+      renderSettings({
+        ...context,
+        dataMart: { ...context.dataMart, ...dataMart },
+      } as unknown as DataMartContextType);
+
+      const button = screen.getByRole('button', { name: 'Preview data' });
+      expect(button).toBeDisabled();
+      const trigger = button.closest('[data-slot="tooltip-trigger"]');
+      if (!(trigger instanceof HTMLElement)) throw new Error('tooltip trigger not rendered');
+      expect(trigger).toHaveAttribute('tabindex', '0');
+      act(() => {
+        trigger.focus();
+      });
+      expect(trigger).toHaveFocus();
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(reason);
+    }
+  );
 });
