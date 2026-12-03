@@ -120,6 +120,7 @@ describe('Data Mart management tools', () => {
     expect(nextStep).toMatch(/create_data_mart_run_schedule[^\n]*Reason: /);
     expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
     expect(nextStep).toContain('only when the user agrees');
+    expect(nextStep).toContain('Skip what the user already has or refused');
   });
 
   it('after a SQL publish, offers a report with its reason and no run schedule', async () => {
@@ -128,6 +129,7 @@ describe('Data Mart management tools', () => {
     expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
     expect(nextStep).not.toContain('create_data_mart_run_schedule');
     expect(nextStep).toContain('only when the user agrees');
+    expect(nextStep).toContain('Skip what the user already has or refused');
   });
 
   it('does not expose provider exception payloads', async () => {

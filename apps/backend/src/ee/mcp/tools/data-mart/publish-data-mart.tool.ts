@@ -23,11 +23,11 @@ const CONNECTOR_NEXT_STEP =
   'After a successful load, offer the user two steps, and give the reason for each in one short sentence:\n' +
   '- A run schedule (create_data_mart_run_schedule). Reason: without a schedule, OWOX loads the data only this one time, and the data gets old.\n' +
   `- A report (add_report; first call get_owox_guide({topic: "reporting"})). Reason: ${REPORT_REASON}.\n` +
-  'Create them only when the user agrees.';
+  'Skip what the user already has or refused. Create them only when the user agrees.';
 
 const REPORT_NEXT_STEP =
   'The Data Mart is ready for reports. Offer the user a report (add_report; first call get_owox_guide({topic: "reporting"})), and give the reason in one short sentence. ' +
-  `Reason: ${REPORT_REASON}, and a report schedule keeps the data current. Create the report only when the user agrees.`;
+  `Reason: ${REPORT_REASON}, and a report schedule keeps the data current. Skip what the user already has or refused. Create the report only when the user agrees.`;
 
 @Injectable()
 export class PublishDataMartTool implements McpToolDefinition<Input> {
