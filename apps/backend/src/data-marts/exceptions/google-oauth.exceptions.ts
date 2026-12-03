@@ -168,6 +168,14 @@ export class ServiceAccountRequiresFolderException extends GoogleOAuthException 
   }
 }
 
+export type DestinationFolderAccessReason =
+  | 'drive_api_disabled'
+  | 'not_found'
+  | 'forbidden'
+  | 'not_folder'
+  | 'not_shared_drive'
+  | 'cannot_add_files';
+
 /**
  * Raised at destination save time when the configured Drive folder is not usable
  * for service-account auto-creation (missing, not a folder, not in a Shared
@@ -175,7 +183,12 @@ export class ServiceAccountRequiresFolderException extends GoogleOAuthException 
  * can fix the folder before saving.
  */
 export class DestinationFolderAccessException extends GoogleOAuthException {
-  constructor(message: string, details?: unknown) {
+  /** The message names the service account, so a caller that must not show Credential values uses `reason`. */
+  constructor(
+    message: string,
+    public readonly reason: DestinationFolderAccessReason,
+    details?: unknown
+  ) {
     super(message, 'DESTINATION_FOLDER_ACCESS', HttpStatus.BAD_REQUEST, details);
     this.name = 'DestinationFolderAccessException';
   }

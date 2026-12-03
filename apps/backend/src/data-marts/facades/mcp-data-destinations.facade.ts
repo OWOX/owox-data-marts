@@ -90,3 +90,7 @@ export interface McpDataDestinationsFacade {
     id: string
   ): Promise<McpDestinationMutationResponse>;
 }
+
+/** MCP maps each folder failure reason to its own fixed text: the exception message names the service account. */
+export { DestinationFolderAccessException } from '../exceptions/google-oauth.exceptions';
+export type { DestinationFolderAccessReason } from '../exceptions/google-oauth.exceptions';

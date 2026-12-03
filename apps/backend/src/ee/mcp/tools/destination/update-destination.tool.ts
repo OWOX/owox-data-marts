@@ -61,7 +61,7 @@ export class UpdateDestinationTool implements McpToolDefinition<Input> {
   readonly description =
     'Update Destination settings. For Google Chat, emails replaces webhook delivery, and credential_id replaces saved recipients with webhook delivery. ' +
     'Changing the Google account can clear an omitted Drive folder. ' +
-    'On folder access errors with a service account, grant it permission to create files in the Shared Drive folder. ' +
+    'On folder access errors with a service account, do the fix that the error message gives. ' +
     'On folder access errors with Google sign-in, select the folder through the OWOX Picker with the connected account.';
   readonly zodSchema = inputSchema;
   readonly outputSchema = destinationDetailsOutput;

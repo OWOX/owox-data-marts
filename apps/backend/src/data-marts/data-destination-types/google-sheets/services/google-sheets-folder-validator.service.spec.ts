@@ -279,4 +279,30 @@ describe('GoogleSheetsFolderValidator', () => {
       validator.validateConfiguredFolder(destination({ folderId: 'f1' }))
     ).rejects.toThrow(DestinationFolderAccessException);
   });
+
+  it.each([
+    [{ accessible: false, failure: { reason: 'drive_api_disabled' } }, 'drive_api_disabled'],
+    [{ accessible: false, failure: { reason: 'forbidden' } }, 'forbidden'],
+    [{ accessible: false, failure: { reason: 'not_found' } }, 'not_found'],
+    [{ accessible: false }, 'not_found'],
+    [{ accessible: true, isFolder: false }, 'not_folder'],
+    [{ accessible: true, isFolder: true, isSharedDrive: false }, 'not_shared_drive'],
+    [
+      { accessible: true, isFolder: true, isSharedDrive: true, canAddChildren: false },
+      'cannot_add_files',
+    ],
+  ])('names the failure %j as %s', async (access, reason) => {
+    const { validator } = createValidator(SA_CREDENTIAL);
+    mockGetFolderAccess.mockResolvedValue({
+      isFolder: false,
+      isSharedDrive: false,
+      canAddChildren: false,
+      ...access,
+    });
+
+    const error = await captureFailure(validator);
+
+    expect(error).toBeInstanceOf(DestinationFolderAccessException);
+    expect((error as DestinationFolderAccessException).reason).toBe(reason);
+  });
 });

@@ -61,24 +61,28 @@ export class GoogleSheetsFolderValidator {
           saEmail,
           serviceAccountKey.project_id
         ),
+        access.failure?.reason ?? 'not_found',
         { folderId, reason: access.failure?.reason }
       );
     }
     if (!access.isFolder) {
       throw new DestinationFolderAccessException(
         'The provided Google Drive folder ID does not point to a folder.',
+        'not_folder',
         { folderId }
       );
     }
     if (!access.isSharedDrive) {
       throw new DestinationFolderAccessException(
         'The folder must be located in a Shared Drive. My Drive folders are not supported for service-account auto-creation.',
+        'not_shared_drive',
         { folderId }
       );
     }
     if (!access.canAddChildren) {
       throw new DestinationFolderAccessException(
         `The service account (${saEmail}) cannot create files in this folder. Add it as a Shared Drive member with the Content Manager role (Viewer/Commenter is not enough).`,
+        'cannot_add_files',
         { folderId }
       );
     }

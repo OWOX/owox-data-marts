@@ -7,12 +7,29 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
+import {
+  DestinationFolderAccessException,
+  type DestinationFolderAccessReason,
+} from '../../../../data-marts/facades/mcp-data-destinations.facade';
 import { logMcpToolError } from '../../observability/log-mcp-tool-error';
 
 const SAFE_BAD_REQUEST_MESSAGES = new Set([
   'Only Looker Studio destinations support key rotation.',
   'Only Google Sheets destinations support a Drive folder.',
 ]);
+
+const SERVICE_ACCOUNT_EMAIL_HINT = 'The service account email shows on the Credential in OWOX.';
+
+const FOLDER_ACCESS_MESSAGES: Record<DestinationFolderAccessReason, string> = {
+  drive_api_disabled:
+    'The Google Drive API is not enabled in the Google Cloud project of the service account. Enable the Google Drive API in that project, wait one minute, then try again. The Google Sheets API alone is not sufficient.',
+  not_found: `The Drive folder was not found, or the service account is not a member of its Shared Drive. Make sure that the folder URL is correct. Add the service account to the Shared Drive with the Content Manager role. A sharing link is not sufficient. ${SERVICE_ACCOUNT_EMAIL_HINT}`,
+  forbidden: `Google Drive denied the service account access to this folder. Add the service account to the Shared Drive with the Content Manager role. Make sure that no Drive sharing policy of the organization blocks it. ${SERVICE_ACCOUNT_EMAIL_HINT}`,
+  not_folder:
+    'The Drive URL does not point to a folder. Use the URL of a folder in a Shared Drive.',
+  not_shared_drive: 'The folder must be in a Shared Drive. Folders in My Drive are not supported.',
+  cannot_add_files: `The service account cannot create files in this folder. Give it the Content Manager role in the Shared Drive. The Viewer and Commenter roles are not sufficient. ${SERVICE_ACCOUNT_EMAIL_HINT}`,
+};
 
 /** Provider errors can contain saved Credential values. Return only fixed messages. */
 export async function destinationToolCall<T>(
@@ -26,6 +43,13 @@ export async function destinationToolCall<T>(
     if (error instanceof BadRequestException && SAFE_BAD_REQUEST_MESSAGES.has(error.message)) {
       // Rebuild the exception to discard extra fields in its response.
       throw new BadRequestException(error.message);
+    }
+    // An unknown reason falls through to the generic 400 message below.
+    if (
+      error instanceof DestinationFolderAccessException &&
+      Object.hasOwn(FOLDER_ACCESS_MESSAGES, error.reason)
+    ) {
+      throw new BadRequestException(FOLDER_ACCESS_MESSAGES[error.reason]);
     }
     if (status === 403) {
       throw new ForbiddenException('You do not have permission for this Destination operation.');

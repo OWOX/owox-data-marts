@@ -112,7 +112,7 @@ export class AddDestinationTool implements McpToolDefinition<AddDestinationInput
     'The browser form title names the Credential.\n\n' +
     'Call get_credential_setup_status with setup_id. Repeat while the status is pending. ' +
     'When completed, call add_destination with the exact credential_id, requested title, and drive_folder_url if supplied.\n\n' +
-    'On folder access errors with a service account, grant it permission to create files in the Shared Drive folder. ' +
+    'On folder access errors with a service account, do the fix that the error message gives. ' +
     'On folder access errors with Google sign-in, select the folder through the OWOX Picker with the connected account.\n\n' +
     'For email, slack, and teams, supply emails. ' +
     'For google_chat, supply emails for channel-email delivery or credential_id for webhook delivery. ' +

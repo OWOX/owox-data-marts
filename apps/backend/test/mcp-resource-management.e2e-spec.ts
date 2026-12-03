@@ -775,13 +775,14 @@ describe('Storage and Destination management through MCP', () => {
       );
 
       validateFolder.mockRejectedValueOnce(
-        new DestinationFolderAccessException(secret, { folderId: secret })
+        new DestinationFolderAccessException(secret, 'forbidden', { folderId: secret })
       );
-      await denied(client, 'update_destination', {
+      const folderDenied = await denied(client, 'update_destination', {
         destination_id,
         credential_id: firstCredentialId,
         drive_folder_url: firstFolder,
       });
+      expect(JSON.stringify(folderDenied)).toContain('Google Drive denied');
       expect(await boundDestinationCredentialId(app, destination_id as string)).toBe(
         secondCredentialId
       );
