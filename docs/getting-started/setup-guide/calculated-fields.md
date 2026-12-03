@@ -106,6 +106,8 @@ When the report also pulls fields from a **joined** Data Mart, each aggregate ca
 4. Press **Save**. The save is what validates every formula.
 5. Open a report on this Data Mart and select the new field as a column — see [Using the Field in a Report](#using-the-field-in-a-report).
 
+![Output Schema of a Data Mart with ten warehouse fields and a calculated field named ctr at the bottom: type FLOAT, formula SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0), marked with the calculated-field icon. The Add Calculated Field button is under the table, next to Add Field.](../../res/screens/calculated-field-output-schema.png)
+
 ## Formula Examples
 
 Replace the field names with your own. Each ratio guards its denominator with `NULLIF` and multiplies by `1.0`, so that it neither fails on a zero nor truncates on Redshift and Athena — [Writing the Formula](#writing-the-formula) explains both. Declare a floating-point type for a ratio.
@@ -144,6 +146,8 @@ The editor is plain SQL with autocomplete. Type any word character to open the s
 2. **Guarded division** — a snippet that expands to `SUM(numerator) / NULLIF(SUM(denominator), 0)`, so a zero denominator yields `NULL` instead of failing the query. It guards the **denominator** only. Over two integer columns that division still truncates on Redshift and Athena — see [Dividing one integer by another](#dividing-one-integer-by-another).
 3. **Aggregate functions** — the aggregate names OWOX recognises for your storage's dialect (see the table below).
 4. **Scalar functions** — a curated selection of that dialect's scalar functions, together with the SQL words a `CASE` expression is built from (`CASE`, `WHEN`, `THEN`, `ELSE`, `END`, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS NOT NULL`).
+
+![The formula editor open on the ctr field with SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0); clicks and impressions are drawn as pills. The suggestion list shows the Data Mart's fields with their types, ctr marked as an aggregated formula, and the guarded division snippet.](../../res/screens/calculated-field-formula-editor.png)
 
 A recognised field is drawn as a pill and behaves as one unit: the caret never lands inside it, and `Backspace` beside it removes the whole reference in one step, which a single undo brings back. Hover a pill that names a **joined** field — in the editor or on the row — and it tells you which Data Mart that field comes from, which the join alias on its own does not.
 
@@ -327,6 +331,8 @@ Two outcomes are **warnings** and do not block the save:
 A calculated field enters a query only when a report **names** it — as a selected column, in a filter, or in a sort. Sorting by one requires selecting it as well; filtering by one does not, and is its own case [below](#filtering-by-a-calculated-field). If a field the formula references is gone, a report that selects, filters or sorts by it is refused naming exactly what is missing, instead of quietly returning `NULL` — whether that field is one the formula names itself or one further down a chain of calculated fields.
 
 A **metric** additionally appears in the report's **Totals**, recomputed over the whole filtered dataset — as itself, not summed or averaged — and works on a report that also pulls joined columns, at the report's own grain.
+
+![Report Columns in the Create new report panel with stat_time_day, impressions, clicks and ctr selected. impressions and clicks show the Σ aggregation control; the calculated metric ctr shows only a filter control.](../../res/screens/calculated-field-report-columns.png)
 
 A **dimension** groups the report by its expression instead, exactly as an ordinary column would — unless that report aggregates it, which is its own case [below](#aggregating-a-dimension) — and is absent from Totals. A report that **joins** another Data Mart is no different: the dimension is one of that report's grouping keys, the joined metrics beside it are computed at that grain, and if the report aggregates nothing at all the formula is projected once per row. When a metric filter drops some groups, Totals covers exactly the rows the report is left showing.
 
