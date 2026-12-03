@@ -7,7 +7,8 @@ into plugin settings or plugin code.
 Open **Credentials** from the project sidebar to create and manage them. Choose a provider, enter a
 name and secret, set owners and contexts, and decide whether other project members may use or
 maintain the Credential. The secret is write-only: it can be replaced, but it is never displayed
-after saving.
+after saving. In every list of providers, the sign-in providers (a Google account or a connector's
+OAuth2) come first, and a new Credential starts on one of them when the list has one.
 
 To share a Credential with a colleague, open it and click **Copy link**. The page address holds the
 open Credential too, so you can also copy it from the browser. The link opens the same Credential

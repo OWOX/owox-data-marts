@@ -195,19 +195,19 @@ function CredentialFormBody({
       definition =>
         definition.auth?.type !== 'oauth' || oauthAvailable[definition.auth.client ?? 'storage']
     );
-    // The inline block opens on a sign-in (OAuth or a connector variant); the stable sort keeps list order.
-    if (layout === 'inline') {
-      const signIn = (definition: CredentialDefinition) =>
-        Number(definition.auth?.type === 'oauth' || sourceAuthVariant(definition.id) !== null);
-      options.sort((a, b) => signIn(b) - signIn(a));
-    }
+    // A sign-in (Google OAuth or a connector's OAuth2) comes first and opens; the stable sort keeps list order.
+    const signIn = (definition: CredentialDefinition) =>
+      Number(
+        definition.auth?.type === 'oauth' || sourceAuthVariant(definition.id)?.variant === 'oauth2'
+      );
+    options.sort((a, b) => signIn(b) - signIn(a));
     if (addedDefinition && !options.some(definition => definition.id === addedDefinition.id)) {
       options.push(addedDefinition);
     }
     if (isEditMode || !allowedDefinitionIds) return options;
     const allowed = new Set(allowedDefinitionIds);
     return options.filter(definition => allowed.has(definition.id));
-  }, [addedDefinition, allowedDefinitionIds, definitions, isEditMode, layout, oauthAvailable]);
+  }, [addedDefinition, allowedDefinitionIds, definitions, isEditMode, oauthAvailable]);
   const defaultDefinitionId = credential
     ? credential.definition.id
     : initialDefinitionId && definitionOptions.some(({ id }) => id === initialDefinitionId)

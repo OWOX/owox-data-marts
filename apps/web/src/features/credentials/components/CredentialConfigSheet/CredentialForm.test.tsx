@@ -634,6 +634,19 @@ describe('CredentialForm', () => {
       ],
     };
 
+    it('opens on the OAuth provider and lists it first in its group', async () => {
+      renderForm({ definitions: [googleDefinition, googleOAuthDefinition] });
+
+      const input = screen.getByRole('combobox', { name: 'Provider' });
+      expect(input).toHaveValue('BigQuery Google account');
+      fireEvent.mouseDown(input, { button: 0 });
+      const options = await within(document.body).findAllByRole('option');
+      expect(options.map(option => option.textContent)).toEqual([
+        'BigQuery Google account',
+        'BigQuery Service Account',
+      ]);
+    });
+
     it('lists only the allowed providers and presets the one that fits', async () => {
       renderForm({
         definitions: [openAiDefinition, githubDefinition, snowflakeDefinition],
@@ -981,8 +994,8 @@ describe('CredentialForm', () => {
         fireEvent.mouseDown(input, { button: 0 });
         const options = await within(document.body).findAllByRole('option');
         expect(options.map(option => option.textContent)).toEqual([
-          'BigQuery Service Account',
           'Sheets Google account',
+          'BigQuery Service Account',
         ]);
       } finally {
         mocks.byClient = null;
@@ -1788,6 +1801,28 @@ describe('CredentialForm', () => {
         'aria-selected',
         'true'
       );
+    });
+
+    it('puts a connector OAuth2 tab before its service account tab', () => {
+      connectorOAuth.getSettings.mockResolvedValue({ isEnabled: false, vars: {} });
+      const variant = (name: string, displayName: string): CredentialDefinition => ({
+        ...fieldsDefinition,
+        id: `source:GoogleAds:${name}`,
+        displayName,
+        connectors: ['GoogleAds'],
+      });
+      renderForm({
+        layout: 'inline',
+        definitions: [
+          variant('service_account', 'Google Ads service account'),
+          variant('oauth2', 'Google Ads Google account'),
+        ],
+      });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Google Ads Google account',
+        'Google Ads service account',
+      ]);
     });
 
     it('shows the Service Account fields without tabs when OAuth is not available', () => {
