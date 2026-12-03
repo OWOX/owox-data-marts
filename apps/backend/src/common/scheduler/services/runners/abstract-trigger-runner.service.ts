@@ -2,7 +2,8 @@ import { Trigger } from '../../shared/entities/trigger.entity';
 import { TriggerStatus } from '../../shared/entities/trigger-status';
 import { TriggerHandler } from '../../shared/trigger-handler.interface';
 import { Logger } from '@nestjs/common';
-import { QueryFailedError, Repository } from 'typeorm';
+import { FindOptionsWhere, QueryFailedError, Repository } from 'typeorm';
+import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { SystemTimeService } from '../system-time.service';
 import { TriggerRunnerService } from './trigger-runner.interface';
 import { GracefulShutdownService } from '../graceful-shutdown.service';
@@ -97,6 +98,7 @@ export abstract class AbstractTriggerRunnerService<
   protected async processTriggerSafely(trigger: T): Promise<void> {
     const repository = this.handler.getTriggerRepository();
     let processId: string | null = null;
+    let handlerStarted = false;
 
     // Check if the application is shutting down
     if (this.shutdownService.isInShutdownMode()) {
@@ -113,11 +115,12 @@ export abstract class AbstractTriggerRunnerService<
       );
 
       await this.updateTriggerStatus(trigger, TriggerStatus.PROCESSING, repository);
+      handlerStarted = true;
       await this.executeTrigger(trigger, repository);
 
       this.logger.debug(`[${this.handlerName}] Successfully processed trigger: ${trigger.id}`);
     } catch (error) {
-      await this.handleTriggerError(error, trigger, repository);
+      await this.handleTriggerError(error, trigger, repository, handlerStarted);
     } finally {
       // Always unregister the process, even if an error occurred
       if (processId) {
@@ -154,17 +157,22 @@ export abstract class AbstractTriggerRunnerService<
    * @param error The error that occurred
    * @param trigger The trigger that was being processed
    * @param repository The repository for the trigger entity
+   * @param handlerStarted Whether the trigger reached PROCESSING before the error
    * @returns A promise that resolves when the error has been handled
    */
   private async handleTriggerError(
     error: unknown,
     trigger: T,
-    repository: Repository<T>
+    repository: Repository<T>,
+    handlerStarted: boolean
   ): Promise<void> {
     if (this.isTransientConcurrencyError(error)) {
       this.logger.warn(
         `[${this.handlerName}] Transient concurrency error for trigger ${trigger.id} (${error instanceof Error ? error.message : 'unknown'}). Skipping — will be retried.`
       );
+      if (!handlerStarted) {
+        await this.releaseClaim(trigger, repository);
+      }
       return;
     }
 
@@ -195,6 +203,29 @@ export abstract class AbstractTriggerRunnerService<
   ): Promise<void> {
     trigger.status = status;
     await repository.save(trigger);
+  }
+
+  /**
+   * Returns a claimed trigger to IDLE when its handler did not start.
+   *
+   * Without this, the trigger stays READY, which no fetcher claims, until the stuck-trigger
+   * timeout. The update changes only a row that is still READY, so it does not overwrite a
+   * status that another instance set. If it fails, the stuck-trigger recovery still applies.
+   *
+   * @param trigger The claimed trigger
+   * @param repository The repository for the trigger entity
+   */
+  private async releaseClaim(trigger: T, repository: Repository<T>): Promise<void> {
+    try {
+      await repository.update(
+        { id: trigger.id, status: TriggerStatus.READY } as FindOptionsWhere<T>,
+        { status: TriggerStatus.IDLE, version: () => 'version + 1' } as QueryDeepPartialEntity<T>
+      );
+    } catch (releaseError) {
+      this.logger.warn(
+        `[${this.handlerName}] Failed to return trigger ${trigger.id} to IDLE: ${releaseError instanceof Error ? releaseError.message : 'unknown'}`
+      );
+    }
   }
 
   /**
