@@ -578,7 +578,7 @@ Optional, node-level; keeps or drops each raw record **before** transformations 
 
 A record where `path` is missing never matches `equals`, `contains` or `inList`, and always matches `notEquals` — so `notEquals` keeps records that lack the field.
 
-For more than one condition, make `recordFilter` an array. A record stays only when all conditions hold:
+For more than one condition, make `recordFilter` an array. A record stays only when all conditions hold. An empty array is refused:
 
 ```json
 [

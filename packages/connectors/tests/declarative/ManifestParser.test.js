@@ -972,7 +972,7 @@ describe('ManifestParser', () => {
           { path: ['t'], operator: 'isNull' },
           { path: ['m'], operator: 'bogus' },
         ]),
-      /operator "bogus" is not supported/
+      /recordFilter\[1\] operator "bogus" is not supported/
     );
     assert.throws(() => parse([]), /at least one condition/);
     assert.throws(() => parse([[{ path: ['t'], operator: 'isNull' }]]), /must be an object/);

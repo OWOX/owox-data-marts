@@ -1,6 +1,7 @@
 import { Button } from '@owox/ui/components/button';
 import { Input } from '@owox/ui/components/input';
 import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { useBuilder } from '../../../shared/model/hooks/useBuilder';
 import { type RecordFilter, type RecordFilterOperator } from '../../../shared/model/manifest.types';
 import { setAtPath, toDotPath } from '../../../shared/model/manifestPath';
@@ -64,8 +65,8 @@ function ConditionFields({ set, raw }: { set: SetInCondition; raw: unknown }) {
         <OptionSelect
           ariaLabel='Filter operator'
           value={rf.operator}
-          onValueChange={raw => {
-            const operator = raw as RecordFilterOperator;
+          onValueChange={picked => {
+            const operator = picked as RecordFilterOperator;
             const next: RecordFilter = { path: filterPath, operator };
             if (
               (operator === 'equals' ||
@@ -145,9 +146,21 @@ export function RecordFilterEditor({ nodeName }: { nodeName: string }) {
       )
     );
   };
+  // The path input is uncontrolled, so a removed condition must remount the ones after it.
+  const [removals, setRemovals] = useState(0);
   const removeAt = (i: number) => {
     const rest = conditions.filter((_, idx) => idx !== i);
-    setPath(base, rest.length === 1 ? rest[0] : rest);
+    const [only] = rest;
+    setRemovals(n => n + 1);
+    // No condition left: no filter. One left: an object, unless Code mode put a non-object there.
+    setPath(
+      base,
+      rest.length === 0
+        ? undefined
+        : rest.length === 1 && only && typeof only === 'object'
+          ? only
+          : rest
+    );
   };
 
   return (
@@ -168,8 +181,6 @@ export function RecordFilterEditor({ nodeName }: { nodeName: string }) {
           A record stays only when all conditions match.
         </p>
       )}
-      {/* The key carries the count: the path input is uncontrolled, so a removed condition
-          must remount the ones after it. */}
       {conditions.length === 1 && !isList && (
         <ConditionFields
           set={(rel, value) => {
@@ -181,7 +192,7 @@ export function RecordFilterEditor({ nodeName }: { nodeName: string }) {
       {isList &&
         conditions.map((c, i) => (
           <div
-            key={`${conditions.length}-${i}`}
+            key={`${removals}-${i}`}
             className='flex flex-col gap-3 rounded-lg border p-3'
             data-testid={`record-filter-condition-${i}`}
           >
