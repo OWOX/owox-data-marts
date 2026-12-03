@@ -133,7 +133,7 @@ function EmailLinkErasure({ origin, link }: { origin: string; link: EmailLink })
         </p>
         <p className='text-muted-foreground text-sm'>
           Your Cloud profile and personal data will be deleted after the request is confirmed. To
-          cancel while the request is pending, sign in and open My account.
+          cancel while the request is pending, sign in and open My profile.
         </p>
       </>
     ) : (
@@ -152,8 +152,7 @@ function EmailLinkErasure({ origin, link }: { origin: string; link: EmailLink })
     <>
       <p className='text-muted-foreground text-sm'>
         Request deletion of your Cloud profile and personal data. After the request is confirmed,
-        your name, email addresses, and phone number are anonymized or removed, and you are
-        unsubscribed from OWOX emails.
+        they are deleted, and you no longer get OWOX emails.
       </p>
       <Button
         variant='destructive'
