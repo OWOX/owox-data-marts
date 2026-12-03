@@ -40,7 +40,7 @@ NOTE: BigQuery usage costs will be applied to this project.
 
 ### Select a Credential
 
-The **Credential** field selects the key this Storage uses. The list shows the Credentials that fit BigQuery and that you can use. If exactly one fits a new Storage, it is selected for you. If no Credential fits, the field shows the provider options in place, with the Google account first. Click **Add Credential** to save a key. If Credentials exist, click **+ Create new Credential** to add one without leaving the form. The new Credential is selected. See [Credentials](../../project/credentials.md).
+The **Credential** field selects the key this Storage uses. The list shows the Credentials that fit BigQuery and that you can use. A new Storage selects the Credential that you chose last for a new BigQuery Storage in this browser. If there is none, it selects the only fitting Credential. If no Credential fits, the field shows the provider options in place, with the Google account first. Click **Add Credential** to save a key. If Credentials exist, click **+ Create new Credential** to add one without leaving the form. The new Credential is selected. See [Credentials](../../project/credentials.md).
 
 OWOX Data Marts supports two kinds of BigQuery Credential:
 

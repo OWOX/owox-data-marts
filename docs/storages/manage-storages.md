@@ -47,8 +47,8 @@ takes a Credential.
 - The **Credential** field lists the Credentials that fit the Storage type, that you can use and that
   are enabled (a disabled one stays shown only on the Storage already using it).
   **+ Create new Credential** opens the Credential form beside the Storage form; saving it selects
-  the new Credential. If exactly one Credential fits a new Storage, it is selected for you. A new
-  Storage also selects the Credential you chose last for this Storage type in this browser.
+  the new Credential. A new Storage selects the Credential that you chose last for a new Storage
+  of this type in this browser. If there is none, it selects the only fitting Credential.
   If no Credential fits, the field shows the provider options in place: sign-in options first, then
   the key fields. Click **Add Credential** to save a key. The new Credential is selected.
 - A Storage shows when its Credential cannot be used: **Credential disabled**, **Reconnect the

@@ -119,7 +119,7 @@ Service Account.
 
 ## Source providers
 
-A Connector Data Mart selects a Credential in the **Credential** field of each configuration instead of holding a key. If no Credential fits, the field shows the provider options in place, and **Add Credential** saves a key. If Credentials exist, **+ Create new Credential** opens the Credential form beside the configuration with the provider chosen. Both ways select the new Credential. A new configuration selects the Credential you chose last for this connector in this browser, or else the only fitting Credential. The field names a new Credential automatically and does not share it. Fields that pick data, such as account IDs, stay in the configuration. The Credentials page groups the providers:
+A Connector Data Mart selects a Credential in the **Credential** field of each configuration instead of holding a key. If no Credential fits, the field shows the provider options in place, and **Add Credential** saves a key. If Credentials exist, **+ Create new Credential** opens the Credential form beside the configuration with the provider chosen. Both ways select the new Credential. A new configuration selects the Credential that you chose last for a new configuration of this connector in this browser. If there is none, it selects the only fitting Credential. The field names a new Credential automatically and does not share it. Fields that pick data, such as account IDs, stay in the configuration. The Credentials page groups the providers:
 
 | Group             | Providers                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------ |

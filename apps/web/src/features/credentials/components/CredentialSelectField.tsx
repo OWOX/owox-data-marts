@@ -119,6 +119,8 @@ export function CredentialSelectField({
       mountedRef.current = false;
     };
   }, []);
+  // Only a choice for a new consumer is a preference for the next new one.
+  const rememberKey = isNew ? lastPickedKey : null;
   // `current` is false for a create from a Sheet that is closed or no longer the open one.
   const handleCreated = (
     credential: Credential,
@@ -133,7 +135,7 @@ export function CredentialSelectField({
     )
       return;
     setCreated(credential);
-    if (lastPickedKey) rememberPicked(lastPickedKey, credential.id);
+    if (rememberKey) rememberPicked(rememberKey, credential.id);
     onChange(credential.id, 'created');
     if (surface === 'inline') focusAfterInlineCreate.current = true;
     else focusField();
@@ -244,7 +246,7 @@ export function CredentialSelectField({
               setCreating(openSeq.current);
               return;
             }
-            if (lastPickedKey) rememberPicked(lastPickedKey, next);
+            if (rememberKey) rememberPicked(rememberKey, next);
             onChange(next, 'existing');
           }}
           ariaLabel='Credential'

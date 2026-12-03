@@ -788,6 +788,24 @@ describe('ConsumerCredentialField', () => {
       expect(localStorage.getItem(KEY)).toBe('cred-new');
     });
 
+    it('does not remember a pick in an existing configuration', async () => {
+      credentialsState.credentials = [
+        credential({ id: 'a', title: 'Key A' }),
+        credential({ id: 'b', title: 'Key B' }),
+      ];
+      renderWithUser({ isNew: false });
+      fireEvent.click((await openOptions()).find(option => option.textContent.includes('Key A'))!);
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('does not remember a Credential created for an existing configuration', () => {
+      renderWithUser({ isNew: false });
+      act(() => {
+        inline.props!.onCreated(credential({ id: 'cred-new' }));
+      });
+      expect(localStorage.length).toBe(0);
+    });
+
     it('does not remember without a signed-in user', async () => {
       credentialsState.credentials = [
         credential({ id: 'a', title: 'Key A' }),

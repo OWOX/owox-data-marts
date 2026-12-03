@@ -63,7 +63,7 @@ Select **Google Sheets** from the **Destination Type** dropdown.
 
 #### 4. Select a Credential
 
-In the **Credential** field, select a **Google Service Account** or **Sheets Destination Google account** Credential that you can use. If exactly one fits, a new Destination selects it for you.
+In the **Credential** field, select a **Google Service Account** or **Sheets Destination Google account** Credential that you can use. A new Destination selects the Credential that you chose last for a new Google Sheets Destination in this browser. If there is none, it selects the only fitting Credential.
 
 If no Credential fits, the field shows the provider options in place, with the Google account first. Click **Connect with Google**. Or open the **Google Service Account** tab, paste the key and click **Add Credential**. If Credentials exist, click **+ Create new Credential** to add one without leaving the form:
 
