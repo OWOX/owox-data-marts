@@ -958,6 +958,27 @@ describe('ManifestParser', () => {
     );
   });
 
+  it('accepts an array of recordFilter conditions and checks each one', () => {
+    const parse = recordFilter => new ManifestParser().parse(nodeManifest({ recordFilter }));
+    assert.doesNotThrow(() =>
+      parse([
+        { path: ['t'], operator: 'equals', value: 'GRID' },
+        { path: ['m'], operator: 'isNotNull' },
+      ])
+    );
+    assert.throws(
+      () =>
+        parse([
+          { path: ['t'], operator: 'isNull' },
+          { path: ['m'], operator: 'bogus' },
+        ]),
+      /recordFilter\[1\] operator "bogus" is not supported/
+    );
+    assert.throws(() => parse([]), /at least one condition/);
+    assert.throws(() => parse([[{ path: ['t'], operator: 'isNull' }]]), /must be an object/);
+    assert.throws(() => parse(null), /must be an object/);
+  });
+
   const pgManifest = pagination =>
     JSON.stringify({
       version: '1.0',
@@ -2813,6 +2834,22 @@ describe('ManifestParser key parameters', () => {
       { parameter: 'auth.token', node: 'items', position: 'transformations.add' },
       { parameter: 'ApiKey', node: 'items', position: 'recordFilter' },
       { parameter: 'ApiKey', node: 'items', position: 'valueList' },
+    ]);
+  });
+
+  it('keyParameterMisuse reports a key parameter in any condition of a recordFilter array', () => {
+    const model = parse(
+      withApiKey({
+        node: {
+          recordFilter: [
+            { path: ['id'], operator: 'isNotNull' },
+            { path: ['id'], operator: 'inList', valuesFromParameter: 'ApiKey' },
+          ],
+        },
+      })
+    );
+    assert.deepStrictEqual(model.keyParameterMisuse, [
+      { parameter: 'ApiKey', node: 'items', position: 'recordFilter' },
     ]);
   });
 

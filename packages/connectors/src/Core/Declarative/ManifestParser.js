@@ -837,10 +837,18 @@ export class ManifestParser {
       }
       // After the router checks, so partitionField is valid. Only while authoring, as above.
       if (authoring) assertResolvableStreamSlice(nodeName, node);
-      if (node.recordFilter !== undefined) {
-        const rf = node.recordFilter;
+      if (Array.isArray(node.recordFilter) && node.recordFilter.length === 0) {
+        throw new Error(
+          `ManifestParser: node "${nodeName}" recordFilter must have at least one condition`
+        );
+      }
+      // One condition, or an array of conditions that must all hold.
+      const conditions = node.recordFilter === undefined ? [] : [].concat(node.recordFilter);
+      for (const [i, rf] of conditions.entries()) {
+        // In an array, the message names the condition that failed.
+        const where = Array.isArray(node.recordFilter) ? `recordFilter[${i}]` : 'recordFilter';
         if (typeof rf !== 'object' || rf === null || Array.isArray(rf)) {
-          throw new Error(`ManifestParser: node "${nodeName}" recordFilter must be an object`);
+          throw new Error(`ManifestParser: node "${nodeName}" ${where} must be an object`);
         }
         if (
           !Array.isArray(rf.path) ||
@@ -848,12 +856,12 @@ export class ManifestParser {
           !rf.path.every(p => typeof p === 'string')
         ) {
           throw new Error(
-            `ManifestParser: node "${nodeName}" recordFilter requires a non-empty string path`
+            `ManifestParser: node "${nodeName}" ${where} requires a non-empty string path`
           );
         }
         if (!RECORD_FILTER_OPERATORS.has(rf.operator)) {
           throw new Error(
-            `ManifestParser: node "${nodeName}" recordFilter operator "${rf.operator}" is not supported`
+            `ManifestParser: node "${nodeName}" ${where} operator "${rf.operator}" is not supported`
           );
         }
         if (
@@ -861,7 +869,7 @@ export class ManifestParser {
           typeof rf.value !== 'string'
         ) {
           throw new Error(
-            `ManifestParser: node "${nodeName}" recordFilter "${rf.operator}" requires a string value`
+            `ManifestParser: node "${nodeName}" ${where} "${rf.operator}" requires a string value`
           );
         }
         if (rf.operator === 'inList') {
@@ -869,17 +877,17 @@ export class ManifestParser {
           const hasParam = rf.valuesFromParameter !== undefined;
           if (hasValue && typeof rf.value !== 'string') {
             throw new Error(
-              `ManifestParser: node "${nodeName}" recordFilter inList value must be a string`
+              `ManifestParser: node "${nodeName}" ${where} inList value must be a string`
             );
           }
           if (hasParam && (typeof rf.valuesFromParameter !== 'string' || !rf.valuesFromParameter)) {
             throw new Error(
-              `ManifestParser: node "${nodeName}" recordFilter inList valuesFromParameter must be a non-empty string`
+              `ManifestParser: node "${nodeName}" ${where} inList valuesFromParameter must be a non-empty string`
             );
           }
           if (hasValue === hasParam) {
             throw new Error(
-              `ManifestParser: node "${nodeName}" recordFilter inList requires exactly one of value or valuesFromParameter`
+              `ManifestParser: node "${nodeName}" ${where} inList requires exactly one of value or valuesFromParameter`
             );
           }
         }
@@ -1180,9 +1188,10 @@ export class ManifestParser {
       for (const t of Array.isArray(node?.transformations) ? node.transformations : []) {
         if (t?.type === 'add') report(templateRefs(t.value), nodeName, 'transformations.add');
       }
-      const rf = node?.recordFilter;
-      if (rf?.operator === 'inList' && rf.valuesFromParameter) {
-        report([rf.valuesFromParameter], nodeName, 'recordFilter');
+      for (const rf of [].concat(node?.recordFilter ?? [])) {
+        if (rf?.operator === 'inList' && rf.valuesFromParameter) {
+          report([rf.valuesFromParameter], nodeName, 'recordFilter');
+        }
       }
       const pr = node?.partitionRouter;
       if (pr?.type === 'list' && pr.valuesFromParameter) {

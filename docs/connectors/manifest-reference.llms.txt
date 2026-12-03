@@ -473,7 +473,14 @@ Optional, node-level; keeps or drops each raw record BEFORE transformations run.
 
 A record where `path` is missing never matches `equals`, `contains` or `inList`, and always matches `notEquals` — so `notEquals` keeps records that lack the field.
 
-Only ONE `recordFilter` per node (it is a single object, not an array).
+`recordFilter` is one condition object, or an ARRAY of condition objects. With an array, a record stays only when ALL conditions hold (AND); an empty array is refused. There is no OR between conditions; for OR on one field use `inList`.
+
+```json
+[
+  { "path": ["status"], "operator": "equals", "value": "ACTIVE" },
+  { "path": ["deleted_at"], "operator": "isNull" }
+]
+```
 
 ## 15. `errorHandler` — actions × backoff
 

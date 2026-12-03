@@ -117,4 +117,77 @@ describe('RecordFilterEditor', () => {
 
     expect(storedFilter()).toEqual({ path: ['stats', 'clicks'], operator: 'isNull' });
   });
+
+  const TWO =
+    '{"nodes":{"items":{"recordSelector":{},"recordFilter":[{"path":["a"],"operator":"isNull"},{"path":["b"],"operator":"equals","value":"x"}]}}}';
+
+  it('adds a second condition and stores the two as an array', () => {
+    renderEditor(
+      '{"nodes":{"items":{"recordSelector":{},"recordFilter":{"path":["a"],"operator":"isNull"}}}}'
+    );
+    fireEvent.click(screen.getByLabelText('Add condition'));
+    expect(storedFilter()).toEqual([
+      { path: ['a'], operator: 'isNull' },
+      { path: [], operator: 'isNotNull' },
+    ]);
+  });
+
+  it('edits one condition of an array and leaves the other', () => {
+    renderEditor(TWO);
+    fireEvent.change(screen.getAllByPlaceholderText('sheetType')[1], { target: { value: 'c.d' } });
+    expect(storedFilter()).toEqual([
+      { path: ['a'], operator: 'isNull' },
+      { path: ['c', 'd'], operator: 'equals', value: 'x' },
+    ]);
+  });
+
+  it('removes a condition, shows the one that stays, and stores it as an object', () => {
+    renderEditor(TWO);
+    fireEvent.click(screen.getByLabelText('Remove condition 1'));
+    expect(storedFilter()).toEqual({ path: ['b'], operator: 'equals', value: 'x' });
+    expect(fieldPathInput().value).toBe('b');
+  });
+
+  it('removes the first of three conditions and shows the paths of the two that stay', () => {
+    renderEditor(
+      '{"nodes":{"items":{"recordSelector":{},"recordFilter":[{"path":["a"],"operator":"isNull"},{"path":["b"],"operator":"isNull"},{"path":["c"],"operator":"isNull"}]}}}'
+    );
+    fireEvent.click(screen.getByLabelText('Remove condition 1'));
+    expect(
+      screen.getAllByPlaceholderText<HTMLInputElement>('sheetType').map(input => input.value)
+    ).toEqual(['b', 'c']);
+  });
+
+  it('changes the operator of one condition of an array and leaves the other', () => {
+    renderEditor(TWO);
+    fireEvent.change(screen.getAllByLabelText('Filter operator')[1], {
+      target: { value: 'isNotNull' },
+    });
+    expect(storedFilter()).toEqual([
+      { path: ['a'], operator: 'isNull' },
+      { path: ['b'], operator: 'isNotNull' },
+    ]);
+  });
+
+  it('removes the filter when the only condition of an array is removed', () => {
+    renderEditor(
+      '{"nodes":{"items":{"recordSelector":{},"recordFilter":[{"path":["a"],"operator":"isNull"}]}}}'
+    );
+    fireEvent.click(screen.getByLabelText('Remove condition 1'));
+    expect(storedFilter()).toBeUndefined();
+    expect(screen.getByLabelText('Enable record filter')).not.toBeChecked();
+  });
+
+  it('keeps a half-typed path of another condition when a condition is added', () => {
+    renderEditor(TWO);
+    const input = screen.getAllByPlaceholderText('sheetType')[0];
+    fireEvent.change(input, { target: { value: 'stats.' } });
+    fireEvent.click(screen.getByLabelText('Add condition'));
+    expect(screen.getAllByPlaceholderText('sheetType')[0]).toHaveValue('stats.');
+  });
+
+  it('renders an array that holds a non-object entry', () => {
+    renderEditor('{"nodes":{"items":{"recordSelector":{},"recordFilter":[null,"x"]}}}');
+    expect(screen.getAllByPlaceholderText('sheetType')).toHaveLength(2);
+  });
 });
