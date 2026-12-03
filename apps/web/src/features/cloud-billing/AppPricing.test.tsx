@@ -145,9 +145,24 @@ it('offers current-plan details and support while an existing paid subscription 
   );
   expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
     'href',
-    'https://support.owox.com/hc/en-us/requests/new'
+    'mailto:bi@owox.com'
   );
   expect(screen.queryByRole('button', { name: /^Select / })).not.toBeInTheDocument();
+});
+
+it('opens the support chat from "Contact support" when Intercom is loaded', async () => {
+  const intercom = vi.fn();
+  window.Intercom = intercom;
+  try {
+    renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
+    const link = await screen.findByRole('link', { name: 'Contact support' });
+
+    // fireEvent returns false when the handler cancelled the navigation to the email address.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(intercom).toHaveBeenCalledWith('show');
+  } finally {
+    delete window.Intercom;
+  }
 });
 
 describe('App Pricing recovery from an unpaid subscription', () => {
