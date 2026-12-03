@@ -2,12 +2,12 @@ import { z } from 'zod';
 import type { AnnouncedRelease, ReleaseChapter } from '../model/types';
 
 /**
- * Published by the documentation build from the changelog: the recent releases, newest first,
- * with their dates, changes and what's-new videos.
+ * Published by owox.com with its changelog page: the recent releases, newest first, with their
+ * dates, changes and what's-new videos. `releasedAt` is midnight UTC of the release day.
  */
-export const RELEASE_FEED_URL = 'https://docs.owox.com/docs/releases.json';
+export const RELEASE_FEED_URL = 'https://www.owox.com/product/changelog/releases.json';
 
-// The same shapes the documentation build writes (apps/docs/scripts/release-feed.mjs).
+// The same shapes owox.com writes into the feed.
 const releaseSchema = z.object({
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   releasedAt: z.iso.datetime().nullable().catch(null),
