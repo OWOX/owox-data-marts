@@ -377,7 +377,7 @@ describe('ConsumerCredentialField', () => {
     expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveFocus();
   });
 
-  it('does not bind a Credential created in the block after the Storage type changed', () => {
+  it('does not bind a Credential created in the block after the fitting providers changed', () => {
     const onChange = vi.fn();
     const field = (consumerType: string) => (
       <AuthContext.Provider
@@ -404,6 +404,34 @@ describe('ConsumerCredentialField', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(screen.getByTestId('inlineCreate')).toBeInTheDocument();
+    expect(trackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'storage_credential_created', label: 'GOOGLE_BIGQUERY' })
+    );
+  });
+
+  it('does not bind a Credential created in the block after the field unmounted', () => {
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <AuthContext.Provider
+        value={{ user: { id: 'u1', projectId: 'p1' } } as unknown as AuthContextType}
+      >
+        <ConsumerCredentialField
+          consumer='storage'
+          consumerType='GOOGLE_BIGQUERY'
+          isNew
+          value={null}
+          summary={null}
+          onChange={onChange}
+        />
+      </AuthContext.Provider>
+    );
+    const lateCreate = inline.props!.onCreated;
+
+    unmount();
+    lateCreate(credential({ id: 'cred-bq' }));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
     expect(trackEvent).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'storage_credential_created', label: 'GOOGLE_BIGQUERY' })
     );

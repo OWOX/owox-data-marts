@@ -106,11 +106,19 @@ export function CredentialSelectField({
   const focusAfterInlineCreate = useRef(false);
   // Shown until the refetched list has it.
   const [created, setCreated] = useState<Credential | null>(null);
-  // Hosts keep the field mounted across a type change, so a late create checks the latest fit.
+  // The fitting providers can change while a create is pending, so a late create checks the latest fit.
   const allowedIdsRef = useRef(allowedIds);
   useEffect(() => {
     allowedIdsRef.current = allowedIds;
   }, [allowedIds]);
+  // A Destination type change unmounts the field; a create that ends after that must not bind.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // `current` is false for a create from a Sheet that is closed or no longer the open one.
   const handleCreated = (
     credential: Credential,
@@ -118,7 +126,12 @@ export function CredentialSelectField({
     current = true
   ) => {
     onCreated?.(credential, surface);
-    if (!current || !allowedIdsRef.current.includes(credential.definition.id)) return;
+    if (
+      !current ||
+      !mountedRef.current ||
+      !allowedIdsRef.current.includes(credential.definition.id)
+    )
+      return;
     setCreated(credential);
     if (lastPickedKey) rememberPicked(lastPickedKey, credential.id);
     onChange(credential.id, 'created');
