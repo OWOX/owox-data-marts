@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { McpAuthContext } from '../../auth/mcp-auth-context';
 import type { McpDataMartManagementFacade } from '../../../../data-marts/facades/mcp-data-mart-management.facade';
 import { PublicOriginService } from '../../../../common/config/public-origin.service';
@@ -97,6 +98,40 @@ describe('Data Mart management tools', () => {
       )
     ).rejects.toThrow('You do not have permission');
   });
+  const publish = async (definitionType: string) => {
+    const dataMarts = {
+      publish: jest.fn().mockResolvedValue({ ...summary, status: 'PUBLISHED', definitionType }),
+    };
+    const tool = new PublishDataMartTool(
+      dataMarts as unknown as McpDataMartManagementFacade,
+      origin
+    );
+    const result = await tool.handler({ data_mart_id: 'mart' }, context);
+    expect(z.object(tool.outputSchema).strict().parse(result.structuredContent)).toEqual(
+      result.structuredContent
+    );
+    return (result.structuredContent as { next_step: string }).next_step;
+  };
+
+  it('after a connector publish, tells the agent to follow the first load, then offer a schedule and a report with a reason for each', async () => {
+    const nextStep = await publish('CONNECTOR');
+
+    expect(nextStep).toContain('until should_poll is false');
+    expect(nextStep).toMatch(/create_data_mart_run_schedule[^\n]*Reason: /);
+    expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
+    expect(nextStep).toContain('only when the user agrees');
+    expect(nextStep).toContain('Skip what the user already has or refused');
+  });
+
+  it('after a SQL publish, offers a report with its reason and no run schedule', async () => {
+    const nextStep = await publish('SQL');
+
+    expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
+    expect(nextStep).not.toContain('create_data_mart_run_schedule');
+    expect(nextStep).toContain('only when the user agrees');
+    expect(nextStep).toContain('Skip what the user already has or refused');
+  });
+
   it('does not expose provider exception payloads', async () => {
     await expect(
       dataMartToolCall(async () => {
