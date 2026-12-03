@@ -4,8 +4,8 @@ export type McpPromoPlacement =
   | 'sidebar_connect'
   | 'create_data_mart'
   | 'data_setup_toast'
-  | 'data_setup_card'
-  | 'data_setup_card_maintain'
+  | 'data_mart_header'
+  | 'data_mart_header_maintain'
   | 'overview_card'
   | 'storage_sheet'
   | 'storage_sheet_maintain'
@@ -22,7 +22,6 @@ export type McpPromoPlacement =
   | 'empty_project'
   | 'reports_hint'
   | 'reports_promo'
-  | 'destinations_tab_card'
   | 'destinations_empty_tab'
   | 'setup_checklist';
 export type McpPart = 'consumption' | 'setup' | 'both';

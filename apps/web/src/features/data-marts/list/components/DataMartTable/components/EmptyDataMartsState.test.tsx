@@ -31,6 +31,16 @@ const renderState = () =>
 
 const leftHeadings = ['Connect a data source', 'Use existing SQL, Table or start from scratch'];
 
+// The illustration is decorative and hidden from assistive technology, so the test finds it by its rings.
+const rings = (container: HTMLElement) => container.querySelector('.animate-ring-pulse');
+
+// A unit test computes no layout. It checks what keeps the rings from taking clicks from the content.
+const expectDecorativeIllustration = (container: HTMLElement) => {
+  expect(rings(container)?.closest('[aria-hidden="true"]')).toHaveClass('pointer-events-none');
+  expect(screen.getByRole('heading', { level: 2 }).parentElement).toHaveClass('relative');
+  expect(screen.getByRole('link', { name: 'Core concepts' }).parentElement).toHaveClass('relative');
+};
+
 describe('EmptyDataMartsState', () => {
   beforeEach(() => {
     mocks.mcpServerUrl = undefined;
@@ -84,10 +94,26 @@ describe('EmptyDataMartsState', () => {
     expect(mocks.trackEvent).not.toHaveBeenCalled();
   });
 
+  it('shows the illustration only when the Set it up with AI block is absent', () => {
+    mocks.mcpServerUrl = 'https://mcp.owox.com/mcp';
+    const { container, unmount } = renderState();
+
+    expect(screen.getByRole('heading', { name: 'Set it up with AI' })).toBeInTheDocument();
+    expect(rings(container)).toBeNull();
+    unmount();
+
+    mocks.canEdit = false;
+    const viewer = renderState();
+
+    expect(screen.queryByRole('heading', { name: 'Set it up with AI' })).toBeNull();
+    expectDecorativeIllustration(viewer.container);
+  });
+
   it('looks as before without an MCP server url', () => {
-    renderState();
+    const { container } = renderState();
 
     expect(headings()).toEqual(leftHeadings);
     expect(mocks.trackEvent).not.toHaveBeenCalled();
+    expectDecorativeIllustration(container);
   });
 });

@@ -26,11 +26,11 @@ const cases: [McpPromptPlacement, string][] = [
     'help me finish the setup of Data Mart dm1 in project p1. Do not create another Data Mart.',
   ],
   [
-    'data_setup_card',
+    'data_mart_header',
     'help me finish the setup of Data Mart dm1 in project p1. Do not create another Data Mart.',
   ],
   [
-    'data_setup_card_maintain',
+    'data_mart_header_maintain',
     'help me maintain Data Mart dm1 in project p1. Do not create another Data Mart.',
   ],
   ['overview_card', 'answer my questions with Data Mart dm1 in project p1.'],
@@ -89,8 +89,8 @@ describe('buildMcpPrompt', () => {
 
   it('throws when a required id is missing', () => {
     expect(() => buildMcpPrompt('overview_card', { projectId: 'p1' })).toThrow();
-    expect(() => buildMcpPrompt('data_setup_card', { projectId: 'p1' })).toThrow();
-    expect(() => buildMcpPrompt('data_setup_card_maintain', { projectId: 'p1' })).toThrow();
+    expect(() => buildMcpPrompt('data_mart_header', { projectId: 'p1' })).toThrow();
+    expect(() => buildMcpPrompt('data_mart_header_maintain', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('storage_sheet', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('storage_sheet_maintain', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('destination_sheet_maintain', { projectId: 'p1' })).toThrow();

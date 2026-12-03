@@ -11,11 +11,17 @@ import type { HelpMenuItem } from './types';
 interface HelpMenuContentProps {
   items: HelpMenuItem[];
   onClose?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function HelpMenuContent({ items, onClose }: HelpMenuContentProps) {
+export function HelpMenuContent({ items, onClose, onCloseAutoFocus }: HelpMenuContentProps) {
   return (
-    <DropdownMenuContent align='end' side='right' className='w-56'>
+    <DropdownMenuContent
+      align='end'
+      side='right'
+      className='w-56'
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
       {items.map((item, index) => {
         if (item.type === 'separator') {
           return <DropdownMenuSeparator key={`sep-${String(index)}`} />;

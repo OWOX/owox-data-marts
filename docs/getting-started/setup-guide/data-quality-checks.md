@@ -83,6 +83,8 @@ Checks can finish as **Passed**, **Failed**, **Not applicable**, or **Execution 
 
 Data Quality runs also appear in:
 
+- The **Data Setup** tab, where a status chip in the **Output Schema** section, after the field counts, summarizes the latest result
+- The **Output Schema** fields, where a mark after a field name shows a failed check
 - The Data Mart's **Run History**
 - Project-level **Run History**
 - The Models canvas, where status icons summarize the latest result

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Loader2, RotateCw, TriangleAlert, X } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
 import { Input } from '@owox/ui/components/input';
@@ -11,20 +11,24 @@ import type { PreviewFilterTypes } from './preview-filter-types';
 import {
   PREVIEW_DEFAULT_LIMIT,
   PREVIEW_MAX_LIMIT,
+  type DataMartPreviewState,
   type PreviewRequest,
-  useDataMartPreview,
 } from './useDataMartPreview';
 
 interface DataMartPreviewPanelProps {
-  dataMartId: string;
   /** Changes identity whenever the saved schema changes — marks an older preview as outdated. */
   savedSchemaVersion: unknown;
   /** Comparison type per top-level saved field — decides which columns offer a filter. */
   filterTypes?: PreviewFilterTypes;
-  /** Why the preview cannot run right now; the button is disabled with this as its hint. */
-  disabledReason?: string | null;
-  /** Wraps a run so unsaved schema edits are saved or discarded first. */
-  runGuarded: (action: () => void | Promise<void>) => void;
+  preview: Omit<DataMartPreviewState, 'run'>;
+  /** Why the preview cannot run right now; null when it can. */
+  disabledReason: string | null;
+  /** Starts a run after unsaved schema edits are saved or discarded. */
+  start: (request: PreviewRequest) => void;
+  /** Shown at the right of the first row, behind a separator: Re-run does not act on it. */
+  status: ReactNode;
+  /** Shown at the right end of the first row, after Re-run. */
+  actions: ReactNode;
 }
 
 function parseLimit(value: string): number | null {
@@ -85,16 +89,17 @@ function nextRowsSchemaSnapshot(
  * Data Setup preview: reads a sample of the Data Mart's rows from the warehouse. Every run —
  * the first one, Re-run, a new limit or a filter change — is a new warehouse query. It is not a
  * Data Mart run: nothing is recorded in Run History and no credits are consumed. Paging through the
- * returned rows is local.
+ * returned rows is local. Until the first run starts, the panel renders nothing.
  */
 export function DataMartPreviewPanel({
-  dataMartId,
   savedSchemaVersion,
   filterTypes,
+  preview: { result, appliedRequest, isLoading, error, cancel },
   disabledReason,
-  runGuarded,
+  start,
+  status,
+  actions,
 }: DataMartPreviewPanelProps) {
-  const { result, appliedRequest, isLoading, error, run, cancel } = useDataMartPreview(dataMartId);
   const [limitInput, setLimitInput] = useState(String(PREVIEW_DEFAULT_LIMIT));
 
   // The saved schema the shown rows were read with. Taken when the rows ARRIVE, not on click: a run
@@ -123,15 +128,6 @@ export function DataMartPreviewPanel({
   // The limit the Update button would apply; null while the field is unchanged or invalid.
   const pendingLimit = parsedLimit !== null && parsedLimit !== appliedLimit ? parsedLimit : null;
 
-  const start = useCallback(
-    (request: PreviewRequest) => {
-      runGuarded(async () => {
-        await run(request);
-      });
-    },
-    [runGuarded, run]
-  );
-
   // Re-runs with the applied request, changing only what the caller passes.
   const restart = useCallback(
     (change: Partial<PreviewRequest>) => {
@@ -156,88 +152,94 @@ export function DataMartPreviewPanel({
   );
 
   const isDisabled = Boolean(disabledReason);
+  const hasRun = result !== null || error !== null;
 
-  if (!result && !error) {
-    return (
-      <div className='rounded-lg border border-dashed px-6 py-8 text-center'>
-        <p className='text-foreground text-sm font-medium'>
-          Preview real data from your Input Source.
-        </p>
-        <p className='text-muted-foreground mx-auto mt-1 max-w-md text-xs'>
-          Running a preview executes a query in your data warehouse. Showing the first{' '}
-          {PREVIEW_DEFAULT_LIMIT} rows by default.
-        </p>
-        <div className='mt-4 flex items-center justify-center gap-2'>
-          <Button
+  const firstRow = (
+    <div className='flex flex-wrap items-center justify-between gap-2'>
+      <div className='flex flex-wrap items-center gap-2'>
+        <span className='text-sm font-medium'>Preview Results</span>
+        {result && (
+          <span className='text-muted-foreground text-sm'>
+            ({result.rowCount} {result.rowCount === 1 ? 'row' : 'rows'})
+          </span>
+        )}
+        {appliedFilters.length > 0 && (
+          <button
+            type='button'
+            disabled={isLoading}
             onClick={() => {
-              start({ limit: PREVIEW_DEFAULT_LIMIT, filters: [], sort: null });
+              restart({ filters: [] });
             }}
-            disabled={isDisabled || isLoading}
-            title={disabledReason ?? undefined}
+            className='bg-primary/10 text-primary hover:bg-primary/15 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium disabled:opacity-50'
+            aria-label='Clear all filters'
           >
-            {isLoading && <Loader2 className='size-4 animate-spin' />}
-            {isLoading ? 'Running preview…' : 'Preview data'}
-          </Button>
-          {isLoading && (
+            {appliedFilters.length} {appliedFilters.length === 1 ? 'filter' : 'filters'}
+            <X className='size-3' />
+          </button>
+        )}
+      </div>
+      <div className='flex items-center gap-2'>
+        {/* The same separator as in the schema toolbar; an absent status leaves no lone line. */}
+        <div className='mr-3 flex items-center border-r pr-4 empty:hidden'>{status}</div>
+        {hasRun && (
+          <>
+            {isLoading && (
+              <Button variant='ghost' size='sm' onClick={cancel}>
+                Cancel
+              </Button>
+            )}
+            <Button
+              variant='outline'
+              disabled={isDisabled || isLoading}
+              title={disabledReason ?? undefined}
+              onClick={() => {
+                restart({});
+              }}
+            >
+              {isLoading ? (
+                <Loader2 className='size-4 animate-spin' />
+              ) : (
+                <RotateCw className='size-4' />
+              )}
+              Re-run
+            </Button>
+          </>
+        )}
+        {actions}
+      </div>
+    </div>
+  );
+
+  if (!hasRun) {
+    if (!isLoading) return null;
+    return (
+      <div className='space-y-3'>
+        {firstRow}
+        <div className='rounded-lg border border-dashed px-6 py-8 text-center'>
+          <p className='text-foreground text-sm font-medium'>
+            Preview real data from your Input Source.
+          </p>
+          <p className='text-muted-foreground mx-auto mt-1 max-w-md text-xs'>
+            Running a preview executes a query in your data warehouse. Showing the first{' '}
+            {PREVIEW_DEFAULT_LIMIT} rows by default.
+          </p>
+          <div className='mt-4 flex items-center justify-center gap-2'>
+            <Button disabled>
+              <Loader2 className='size-4 animate-spin' />
+              Running preview…
+            </Button>
             <Button variant='ghost' onClick={cancel}>
               Cancel
             </Button>
-          )}
+          </div>
         </div>
-        {disabledReason && <p className='text-muted-foreground mt-2 text-xs'>{disabledReason}</p>}
       </div>
     );
   }
 
   return (
     <div className='space-y-3'>
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex flex-wrap items-center gap-2'>
-          <span className='text-sm font-medium'>Preview Results</span>
-          {result && (
-            <span className='text-muted-foreground text-sm'>
-              ({result.rowCount} {result.rowCount === 1 ? 'row' : 'rows'})
-            </span>
-          )}
-          {appliedFilters.length > 0 && (
-            <button
-              type='button'
-              disabled={isLoading}
-              onClick={() => {
-                restart({ filters: [] });
-              }}
-              className='bg-primary/10 text-primary hover:bg-primary/15 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium disabled:opacity-50'
-              aria-label='Clear all filters'
-            >
-              {appliedFilters.length} {appliedFilters.length === 1 ? 'filter' : 'filters'}
-              <X className='size-3' />
-            </button>
-          )}
-        </div>
-        <div className='flex items-center gap-2'>
-          {isLoading && (
-            <Button variant='ghost' size='sm' onClick={cancel}>
-              Cancel
-            </Button>
-          )}
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={isDisabled || isLoading}
-            title={disabledReason ?? undefined}
-            onClick={() => {
-              restart({});
-            }}
-          >
-            {isLoading ? (
-              <Loader2 className='size-4 animate-spin' />
-            ) : (
-              <RotateCw className='size-4' />
-            )}
-            Re-run
-          </Button>
-        </div>
-      </div>
+      {firstRow}
 
       {appliedFilters.length > 0 && (
         <div className='flex flex-wrap gap-2'>

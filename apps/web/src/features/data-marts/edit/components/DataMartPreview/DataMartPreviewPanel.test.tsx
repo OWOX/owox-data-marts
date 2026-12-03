@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useLayoutEffect, useState, type ComponentProps } from 'react';
 import { DataMartPreviewPanel } from './DataMartPreviewPanel';
 import type { PreviewDataMartResponseDto } from '../../../shared/types/api';
 import type { DataMartSchema } from '../../../shared/types/data-mart-schema.types';
 import { previewFilterTypesFromSchema } from './preview-filter-types';
+import {
+  PREVIEW_DEFAULT_LIMIT,
+  type PreviewRequest,
+  useDataMartPreview,
+} from './useDataMartPreview';
 
 vi.mock('@owox/ui/components/popover', () => ({
   Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -46,9 +52,53 @@ function deferred<T>() {
 
 const OUTDATED_NOTE = /The schema changed since this preview/;
 
-const runImmediately = (action: () => void | Promise<void>) => {
+type RunGuarded = (action: () => void | Promise<void>) => void;
+
+const runImmediately: RunGuarded = action => {
   void action();
 };
+
+/**
+ * The panel with a run of its own, keyed by Data Mart like the Output Schema section keys it.
+ * "Start preview" stands in for the section's "Preview data" button.
+ */
+function Preview({
+  dataMartId = 'dm1',
+  runGuarded = runImmediately,
+  ...props
+}: Partial<ComponentProps<typeof DataMartPreviewPanel>> & {
+  dataMartId?: string;
+  runGuarded?: RunGuarded;
+}) {
+  const { run, ...preview } = useDataMartPreview(dataMartId);
+  const start = (request: PreviewRequest) => {
+    runGuarded(() => run(request));
+  };
+  return (
+    <>
+      <button
+        type='button'
+        onClick={() => {
+          start({ limit: PREVIEW_DEFAULT_LIMIT, filters: [], sort: null });
+        }}
+      >
+        Start preview
+      </button>
+      <DataMartPreviewPanel
+        key={dataMartId}
+        savedSchemaVersion={1}
+        preview={preview}
+        disabledReason={null}
+        start={start}
+        status={<span>Section status</span>}
+        actions={<span>Section actions</span>}
+        {...props}
+      />
+    </>
+  );
+}
+
+const RUNNING_TEXT = 'Preview real data from your Input Source.';
 
 describe('DataMartPreviewPanel', () => {
   beforeEach(() => {
@@ -56,25 +106,94 @@ describe('DataMartPreviewPanel', () => {
     trackEvent.mockReset();
   });
 
-  it('runs the first preview with the default limit and shows the rows', async () => {
-    previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
+  it('renders nothing before a run', () => {
+    const { container } = render(
+      <DataMartPreviewPanel
+        savedSchemaVersion={1}
+        preview={{
+          result: null,
+          appliedRequest: null,
+          isLoading: false,
+          error: null,
+          cancel: vi.fn(),
+        }}
+        disabledReason={null}
+        start={vi.fn()}
+        status={<span>Section status</span>}
+        actions={<span>Section actions</span>}
+      />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the rows of a run', async () => {
+    previewDataMart.mockResolvedValue(response(2));
+    render(<Preview />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
 
     expect(await screen.findByText('(2 rows)')).toBeInTheDocument();
     expect(previewDataMart).toHaveBeenCalledWith('dm1', { limit: 10 }, expect.any(AbortSignal));
   });
 
+  it('shows the running block of the first run under the first row and its actions', async () => {
+    previewDataMart.mockReturnValue(deferred<PreviewDataMartResponseDto>().promise);
+    render(<Preview />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
+
+    expect(await screen.findByText(RUNNING_TEXT)).toBeInTheDocument();
+    expect(screen.getByText('Preview Results')).toBeInTheDocument();
+    expect(screen.getByText('Section actions')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Re-run' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Running preview…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('returns to nothing when the first run is cancelled', async () => {
+    previewDataMart.mockReturnValue(deferred<PreviewDataMartResponseDto>().promise);
+    render(<Preview />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByText(RUNNING_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByText('Preview Results')).not.toBeInTheDocument();
+    expect(screen.queryByText('Section actions')).not.toBeInTheDocument();
+  });
+
+  it('ends the first row with Re-run and then the actions', async () => {
+    previewDataMart.mockResolvedValue(response(2));
+    render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
+    await screen.findByText('(2 rows)');
+
+    const reRun = screen.getByRole('button', { name: 'Re-run' });
+    const actions = screen.getByText('Section actions');
+    expect(reRun.parentElement).toBe(actions.parentElement);
+    expect(actions.parentElement?.lastElementChild).toBe(actions);
+    expect(actions.previousElementSibling).toBe(reRun);
+  });
+
+  it('puts the status on the right, behind a separator, before Re-run', async () => {
+    previewDataMart.mockResolvedValue(response(2));
+    render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
+    await screen.findByText('(2 rows)');
+
+    const statusGroup = screen.getByText('Section status').parentElement;
+    const reRun = screen.getByRole('button', { name: 'Re-run' });
+    expect(statusGroup).toHaveClass('border-r');
+    expect(statusGroup?.parentElement).toBe(reRun.parentElement);
+    expect(statusGroup?.parentElement?.firstElementChild).toBe(statusGroup);
+  });
+
   it('reports a successful preview to product analytics', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
+    render(<Preview />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
 
     await screen.findByText('(2 rows)');
     expect(trackEvent).toHaveBeenCalledWith(
@@ -93,11 +212,9 @@ describe('DataMartPreviewPanel', () => {
 
   it('reports a failed preview to product analytics', async () => {
     previewDataMart.mockRejectedValue({ response: { data: { message: 'boom' } } });
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
+    render(<Preview />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
 
     await screen.findByRole('alert');
     expect(trackEvent).toHaveBeenCalledWith(
@@ -119,39 +236,21 @@ describe('DataMartPreviewPanel', () => {
           });
         })
     );
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
+    render(<Preview />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Preview data' })).toBeEnabled();
+      expect(screen.queryByText(RUNNING_TEXT)).not.toBeInTheDocument();
     });
     expect(trackEvent).not.toHaveBeenCalled();
   });
 
-  it('disables the button and explains why when preview cannot run', () => {
-    render(
-      <DataMartPreviewPanel
-        dataMartId='dm1'
-        savedSchemaVersion={1}
-        disabledReason='Refresh the schema to preview data.'
-        runGuarded={runImmediately}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: 'Preview data' })).toBeDisabled();
-    expect(screen.getByText('Refresh the schema to preview data.')).toBeInTheDocument();
-  });
-
   it('re-queries the warehouse with the new limit on Update', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
 
     fireEvent.change(screen.getByLabelText('Limit'), { target: { value: '30' } });
@@ -168,10 +267,8 @@ describe('DataMartPreviewPanel', () => {
 
   it('keeps a filter being typed when the parent re-renders, then applies it as a WHERE filter', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    const { rerender } = render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    const { rerender } = render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
 
     const countryPopover = screen
@@ -184,9 +281,7 @@ describe('DataMartPreviewPanel', () => {
 
     // A parent re-render hands a new callback identity; the headers must not remount.
     rerender(
-      <DataMartPreviewPanel
-        dataMartId='dm1'
-        savedSchemaVersion={1}
+      <Preview
         runGuarded={action => {
           void action();
         }}
@@ -213,11 +308,9 @@ describe('DataMartPreviewPanel', () => {
     previewDataMart.mockRejectedValue({
       response: { data: { message: 'The data warehouse could not run the preview query: boom' } },
     });
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
+    render(<Preview />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The data warehouse could not run the preview query: boom'
@@ -228,18 +321,14 @@ describe('DataMartPreviewPanel', () => {
     previewDataMart.mockResolvedValue(response(2));
     // The guard holds the action while the dialog saves the edits, then runs it.
     const held: { action?: () => void | Promise<void> } = {};
-    const holdAction = (action: () => void | Promise<void>) => {
+    const holdAction: RunGuarded = action => {
       held.action = action;
     };
-    const { rerender } = render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={holdAction} />
-    );
+    const { rerender } = render(<Preview runGuarded={holdAction} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     // "Save & continue": the save replaces the saved schema, and only then does the run start.
-    rerender(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={2} runGuarded={holdAction} />
-    );
+    rerender(<Preview runGuarded={holdAction} savedSchemaVersion={2} />);
     const { action } = held;
     if (!action) throw new Error('guarded action not captured');
     act(() => {
@@ -249,42 +338,29 @@ describe('DataMartPreviewPanel', () => {
     expect(await screen.findByText('(2 rows)')).toBeInTheDocument();
     expect(screen.queryByText(OUTDATED_NOTE)).not.toBeInTheDocument();
 
-    rerender(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={3} runGuarded={holdAction} />
-    );
+    rerender(<Preview runGuarded={holdAction} savedSchemaVersion={3} />);
     expect(screen.getByText(OUTDATED_NOTE)).toBeInTheDocument();
   });
 
   it('flags a preview as outdated when the schema is saved while it is in flight', async () => {
     const pending = deferred<PreviewDataMartResponseDto>();
     previewDataMart.mockReturnValue(pending.promise);
-    const { rerender } = render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
+    const { rerender } = render(<Preview />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     expect(await screen.findByText('Running preview…')).toBeInTheDocument();
     // The main Save button lands while the warehouse query is still running.
-    rerender(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={2} runGuarded={runImmediately} />
-    );
+    rerender(<Preview savedSchemaVersion={2} />);
     pending.resolve(response(2));
 
     expect(await screen.findByText('(2 rows)')).toBeInTheDocument();
     expect(screen.getByText(OUTDATED_NOTE)).toBeInTheDocument();
   });
 
-  it('drops the previous Data Mart rows and aborts its query when keyed to another Data Mart', async () => {
+  it('drops the previous Data Mart rows and aborts its query when another Data Mart opens', async () => {
     previewDataMart.mockResolvedValueOnce(response(2));
-    const { rerender } = render(
-      <DataMartPreviewPanel
-        key='dm1'
-        dataMartId='dm1'
-        savedSchemaVersion={1}
-        runGuarded={runImmediately}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    const { rerender } = render(<Preview dataMartId='dm1' />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
 
     // A Re-run still in flight when the user navigates to another Data Mart.
@@ -293,20 +369,58 @@ describe('DataMartPreviewPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
     const signal = previewDataMart.mock.calls[1][2] as AbortSignal;
 
-    rerender(
-      <DataMartPreviewPanel
-        key='dm2'
-        dataMartId='dm2'
-        savedSchemaVersion={1}
-        runGuarded={runImmediately}
-      />
-    );
+    rerender(<Preview dataMartId='dm2' />);
     expect(signal.aborted).toBe(true);
-    pending.resolve(response(5));
+    await act(async () => {
+      pending.resolve(response(5));
+      await pending.promise;
+    });
 
-    expect(await screen.findByRole('button', { name: 'Preview data' })).toBeInTheDocument();
+    expect(screen.queryByText('Preview Results')).not.toBeInTheDocument();
     expect(screen.queryByText('(2 rows)')).not.toBeInTheDocument();
     expect(screen.queryByText('(5 rows)')).not.toBeInTheDocument();
+  });
+
+  it('keeps a late response of the previous Data Mart out of the next one', async () => {
+    const pending = deferred<PreviewDataMartResponseDto>();
+    previewDataMart.mockReturnValueOnce(pending.promise);
+    const dataMartLoaded = deferred<undefined>();
+    // On the page the next Data Mart comes from a fetch result, not from a click. React commits
+    // that render at once and can run passive effects a task later. The old response lands
+    // right after the commit.
+    function Page() {
+      const [dataMartId, setDataMartId] = useState('dm1');
+      useEffect(() => {
+        void dataMartLoaded.promise.then(() => {
+          setDataMartId('dm2');
+        });
+      }, []);
+      useLayoutEffect(() => {
+        if (dataMartId === 'dm2') pending.resolve(response(5));
+      }, [dataMartId]);
+      return <Preview dataMartId={dataMartId} />;
+    }
+    render(<Page />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
+    const signal = previewDataMart.mock.calls[0][2] as AbortSignal;
+
+    // Outside act, React schedules the update as it does for a real fetch result.
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = environment.IS_REACT_ACT_ENVIRONMENT;
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      dataMartLoaded.resolve(undefined);
+      // Resolves when the next Data Mart has committed.
+      await pending.promise;
+      // Time for passive effects and a late state update to run.
+      await new Promise(resolve => setTimeout(resolve, 20));
+    } finally {
+      environment.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+
+    expect(screen.queryByText('Preview Results')).not.toBeInTheDocument();
+    expect(screen.queryByText('(5 rows)')).not.toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
   });
 
   it('offers filters by the saved field type: none for REPEATED fields', async () => {
@@ -334,14 +448,9 @@ describe('DataMartPreviewPanel', () => {
       rows: [['UA', '["a"]', '[{"sku":"x"}]']],
     });
     render(
-      <DataMartPreviewPanel
-        dataMartId='dm1'
-        savedSchemaVersion={schema}
-        filterTypes={previewFilterTypesFromSchema(schema)}
-        runGuarded={runImmediately}
-      />
+      <Preview savedSchemaVersion={schema} filterTypes={previewFilterTypesFromSchema(schema)} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(1 row)');
 
     expect(screen.getByRole('button', { name: 'Filter country' })).toBeInTheDocument();
@@ -351,15 +460,8 @@ describe('DataMartPreviewPanel', () => {
 
   it('falls back to the reported column type for a field missing from the saved schema', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel
-        dataMartId='dm1'
-        savedSchemaVersion={1}
-        filterTypes={new Map([['id', 'ARRAY<INTEGER>']])}
-        runGuarded={runImmediately}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    render(<Preview filterTypes={new Map([['id', 'ARRAY<INTEGER>']])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
 
     expect(screen.queryByRole('button', { name: 'Filter id' })).not.toBeInTheDocument();
@@ -368,10 +470,8 @@ describe('DataMartPreviewPanel', () => {
 
   it('sorts in the warehouse: asc, then desc, then no sort, keeping filters and limit', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
 
     const sortCountry = () => screen.getByRole('button', { name: 'Sort by country' });
@@ -412,10 +512,8 @@ describe('DataMartPreviewPanel', () => {
 
   it('keeps the sort when the limit changes', async () => {
     previewDataMart.mockResolvedValue(response(2));
-    render(
-      <DataMartPreviewPanel dataMartId='dm1' savedSchemaVersion={1} runGuarded={runImmediately} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    render(<Preview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(2 rows)');
     fireEvent.click(screen.getByRole('button', { name: 'Sort by id' }));
     await waitFor(() => {
@@ -456,14 +554,9 @@ describe('DataMartPreviewPanel', () => {
       rows: [['UA', '["a"]', '{"isBot":false}']],
     });
     render(
-      <DataMartPreviewPanel
-        dataMartId='dm1'
-        savedSchemaVersion={schema}
-        filterTypes={previewFilterTypesFromSchema(schema)}
-        runGuarded={runImmediately}
-      />
+      <Preview savedSchemaVersion={schema} filterTypes={previewFilterTypesFromSchema(schema)} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start preview' }));
     await screen.findByText('(1 row)');
 
     expect(screen.getByRole('button', { name: 'Sort by country' })).toBeInTheDocument();

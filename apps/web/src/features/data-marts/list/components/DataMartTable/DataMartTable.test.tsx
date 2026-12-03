@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataMartTable } from './DataMartTable';
+import { DataMartColumnKey, getDataMartColumns } from './columns';
 import type { DataMartListItem } from '../../model/types';
 import { DataMartStatus } from '../../../shared';
 import { dataMartService } from '../../../shared/services/data-mart.service';
+
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), trackEvent: vi.fn() }));
 
 vi.mock('../../../../../shared/hooks', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../../../shared/hooks')>();
@@ -18,10 +21,15 @@ vi.mock('../../../../../shared/hooks', async importOriginal => {
     useProjectRoute: () => ({
       projectId: 'project-1',
       scope: (path: string) => `/ui/project-1${path}`,
-      navigate: vi.fn(),
+      navigate: mocks.navigate,
     }),
   };
 });
+
+vi.mock('../../../../../utils/data-layer', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../utils/data-layer')>()),
+  trackEvent: mocks.trackEvent,
+}));
 
 vi.mock('../../model/hooks/useDataMartHealthStatusPrefetch', () => ({
   useDataMartHealthStatusPrefetch: vi.fn(),
@@ -30,6 +38,10 @@ vi.mock('../../model/hooks/useDataMartHealthStatusPrefetch', () => ({
 describe('DataMartTable', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    mocks.navigate.mockClear();
+    mocks.trackEvent.mockClear();
+    // The applied filters persist in localStorage.
+    localStorage.clear();
   });
 
   it('reports only the Data Marts visible on the current page', async () => {
@@ -147,6 +159,56 @@ describe('DataMartTable', () => {
 
     expect(screen.getByRole('heading', { name: 'Publish Draft Data Marts?' })).toBeVisible();
   });
+
+  it('filters by a context clicked in a row, in place of the context filter, and stays on the list', () => {
+    const finance = { id: 'ctx-finance', name: 'Finance' };
+    const marketing = { id: 'ctx-marketing', name: 'Marketing' };
+    const data: DataMartListItem[] = [
+      { ...buildDataMart('mart-1', 'Orders'), contexts: [finance] },
+      { ...buildDataMart('mart-2', 'Customers'), contexts: [marketing] },
+      { ...buildDataMart('mart-3', 'Refunds'), contexts: [finance, marketing] },
+      {
+        ...buildDataMart('mart-4', 'Draft invoices'),
+        status: { code: DataMartStatus.DRAFT, displayName: 'Draft', description: 'Draft' },
+        contexts: [finance],
+      },
+    ];
+    const filters = [
+      { f: 'status', o: 'eq', v: ['PUBLISHED'] },
+      { f: 'contexts', o: 'eq', v: [marketing.id] },
+    ];
+    const contextsColumn = getDataMartColumns().filter(
+      column => column.id === DataMartColumnKey.CONTEXTS
+    );
+    renderTableData(data, {
+      url: `/?filters=${encodeURIComponent(JSON.stringify(filters))}`,
+      extraColumns: contextsColumn,
+    });
+    expect(screen.queryByText('Orders')).toBeNull();
+    const financeOnRefunds = () =>
+      within(screen.getByText('Refunds').closest('tr') as HTMLElement).getByRole('button', {
+        name: 'Finance',
+      });
+
+    fireEvent.click(financeOnRefunds());
+
+    expect(screen.getByText('Orders')).toBeInTheDocument();
+    expect(screen.getByText('Refunds')).toBeInTheDocument();
+    expect(screen.queryByText('Customers')).toBeNull();
+    expect(screen.queryByText('Draft invoices')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filters (2 applied)' })).toBeInTheDocument();
+    const filtersApplied = () =>
+      mocks.trackEvent.mock.calls.filter(
+        ([event]) => (event as { event: string }).event === 'table_filters_applied'
+      );
+    expect(filtersApplied()).toHaveLength(1);
+    expect(filtersApplied()[0][0]).toMatchObject({ details: 'status:eq,contexts:eq' });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+
+    // The list is already filtered by this context alone: nothing to apply.
+    fireEvent.click(financeOnRefunds());
+    expect(filtersApplied()).toHaveLength(1);
+  });
 });
 
 function renderTable(dataMart: DataMartListItem) {
@@ -158,12 +220,18 @@ function renderTableData(
   {
     deleteDataMart = vi.fn(),
     onVisibleDataMartIdsChange,
+    url,
+    extraColumns,
   }: {
     deleteDataMart?: (id: string) => Promise<void>;
     onVisibleDataMartIdsChange?: (ids: string[]) => void;
+    url?: string;
+    extraColumns?: ColumnDef<DataMartListItem>[];
   } = {}
 ) {
-  return render(renderTableElement(data, { deleteDataMart, onVisibleDataMartIdsChange }));
+  return render(
+    renderTableElement(data, { deleteDataMart, onVisibleDataMartIdsChange, url, extraColumns })
+  );
 }
 
 function renderTableElement(
@@ -171,17 +239,22 @@ function renderTableElement(
   {
     deleteDataMart,
     onVisibleDataMartIdsChange,
+    url = '/',
+    extraColumns = [],
   }: {
     deleteDataMart: (id: string) => Promise<void>;
     onVisibleDataMartIdsChange?: (ids: string[]) => void;
+    url?: string;
+    extraColumns?: ColumnDef<DataMartListItem>[];
   }
 ) {
   const columns: ColumnDef<DataMartListItem>[] = [
     { accessorKey: 'title', header: 'Title', cell: ({ row }) => row.original.title },
+    ...extraColumns,
   ];
 
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <QueryClientProvider client={new QueryClient()}>
         <DataMartTable
           columns={columns}

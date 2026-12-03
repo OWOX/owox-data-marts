@@ -31,7 +31,6 @@ describe('ConnectAiAssistantPromoActions', () => {
 
   it.each([
     ['project_reports_page', 'reports_list'],
-    ['dm_page_destinations_tab', 'ai_assistant_card'],
     ['dm_page_destinations_tab', 'empty_state'],
   ])('keeps the exact UTM-tagged guide link for %s / %s', (medium, campaign) => {
     render(<ConnectAiAssistantPromoActions ctx={CTX} utmMedium={medium} utmCampaign={campaign} />);

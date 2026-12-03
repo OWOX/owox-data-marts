@@ -1,11 +1,18 @@
 import { Button } from '@owox/ui/components/button';
 import { extractApiError } from '../../../../../app/api';
-import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Columns3, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DataMartPreviewButton } from '../DataMartPreview/DataMartPreviewButton';
 import { DataMartPreviewPanel } from '../DataMartPreview/DataMartPreviewPanel';
 import { previewFilterTypesFromSchema } from '../DataMartPreview/preview-filter-types';
+import {
+  PREVIEW_DEFAULT_LIMIT,
+  type PreviewRequest,
+  useDataMartPreview,
+} from '../DataMartPreview/useDataMartPreview';
+import { DataQualityStatusChip } from '../../../data-quality';
 import toast from 'react-hot-toast';
-import { useOutletContext } from 'react-router';
+import { useOutletContext, useParams } from 'react-router';
 import type {
   AthenaSchemaField,
   BigQuerySchemaField,
@@ -51,6 +58,7 @@ import { resolveCalculatedFieldIssues } from '../../../shared/utils/calculated-f
 interface DataMartSchemaSettingsProps {
   definitionType: DataMartDefinitionType | null;
   referencedField?: string | null;
+  /** Changes on each navigation to a schema field or to the Output Schema section. */
   fieldNavigationKey?: string;
 }
 
@@ -227,15 +235,53 @@ export function DataMartSchemaSettings({
     () => JSON.stringify(initialSchema?.fields ?? []),
     [initialSchema]
   );
+  const previewFilterTypes = useMemo(
+    () => previewFilterTypesFromSchema(initialSchema),
+    [initialSchema]
+  );
+  const { projectId = '' } = useParams<{ projectId: string }>();
+  const { run: runPreview, ...preview } = useDataMartPreview(dataMartId);
   const previewDisabledReason = !dataMart?.definition
     ? 'Set up the Input Source to preview data.'
     : !initialSchema?.fields.length
       ? 'Refresh the schema to preview data.'
       : null;
-  const previewFilterTypes = useMemo(
-    () => previewFilterTypesFromSchema(initialSchema),
-    [initialSchema]
+
+  // The preview takes the place of the schema. Both stay mounted, so unsaved edits, the search
+  // text and the preview's limit are the same after each switch.
+  const [view, setView] = useState<'schema' | 'preview'>('schema');
+  // A link to a field or to the Output Schema section must show the schema.
+  const [viewNavigationKey, setViewNavigationKey] = useState(fieldNavigationKey);
+  if (viewNavigationKey !== fieldNavigationKey) {
+    setViewNavigationKey(fieldNavigationKey);
+    if (fieldNavigationKey) setView('schema');
+  }
+
+  // Preview reads the SAVED schema, so unsaved edits are saved or discarded first. The view
+  // changes when the run starts: a cancelled dialog leaves the schema on screen.
+  const startPreview = useCallback(
+    (request: PreviewRequest) => {
+      const action = async () => {
+        setView('preview');
+        await runPreview(request);
+      };
+      if (runGuarded) runGuarded(action, { intent: 'preview' });
+      else void action();
+    },
+    [runGuarded, runPreview]
   );
+
+  // A preview is a paid warehouse query: a toggle shows the rows already read or the run in
+  // flight, and reads again only when there is nothing to show.
+  const handlePreviewClick = () => {
+    if (preview.isLoading || (preview.result !== null && preview.error === null)) {
+      setView('preview');
+      return;
+    }
+    startPreview(
+      preview.appliedRequest ?? { limit: PREVIEW_DEFAULT_LIMIT, filters: [], sort: null }
+    );
+  };
 
   const { schema, isDirty, updateSchema, resetSchema, markSchemaSaved, keepUnsavedEdits } =
     useSchemaState(initialSchema);
@@ -258,6 +304,37 @@ export function DataMartSchemaSettings({
     warningsByField,
     reset: resetCalculatedFieldFeedback,
   } = useCalculatedFieldSave(saveSchemaMutation);
+
+  // The errors of a rejected save show in a box inside the schema, so new errors show the schema.
+  const [viewErrors, setViewErrors] = useState(errorsByField);
+  if (viewErrors !== errorsByField) {
+    setViewErrors(errorsByField);
+    if (Object.keys(errorsByField).length > 0) setView('schema');
+  }
+  // Nothing to show after a cancelled first run, or on another Data Mart.
+  const isPreviewShown =
+    view === 'preview' && (preview.result !== null || preview.error !== null || preview.isLoading);
+
+  // Each toggle hides itself, so the focus goes to the toggle of the view that shows. A passive
+  // effect, because a closing guard dialog keeps its focus trap until the passive effects run.
+  const previewPartRef = useRef<HTMLDivElement>(null);
+  const schemaPartRef = useRef<HTMLDivElement>(null);
+  const previewDataRef = useRef<HTMLButtonElement>(null);
+  const showSchemaRef = useRef<HTMLButtonElement>(null);
+  const focusedViewRef = useRef(isPreviewShown);
+  useEffect(() => {
+    if (focusedViewRef.current === isPreviewShown) return;
+    focusedViewRef.current = isPreviewShown;
+    const hiddenPart = isPreviewShown ? schemaPartRef.current : previewPartRef.current;
+    const focused = document.activeElement;
+    // A focus the user put somewhere else stays there.
+    const isFocusLost =
+      !focused ||
+      focused === document.body ||
+      hiddenPart?.contains(focused) === true ||
+      focused.closest('[role="alertdialog"][data-state="closed"]') !== null;
+    if (isFocusLost) (isPreviewShown ? showSchemaRef : previewDataRef).current?.focus();
+  }, [isPreviewShown]);
 
   // The joined Data Marts' fields a calculated field's formula may reference. Report-safe readers
   // share this default query entry, and a relationship change invalidates every cached variant so
@@ -413,7 +490,8 @@ export function DataMartSchemaSettings({
       } catch (error) {
         // The dialog can only render a string, and an axios rejection's own `message` is
         // "Request failed with status code 400" — which names neither the field nor the fix. The
-        // field-grouped detail is already on screen behind the dialog; point at it.
+        // field-grouped detail is on screen behind the dialog (new errors switch a shown preview
+        // back to the schema); point at it.
         throw new Error(
           rejectedFormulaMessage(error) ??
             extractApiError(error).message ??
@@ -460,15 +538,6 @@ export function DataMartSchemaSettings({
       { intent: 'refresh' }
     );
   }, [runGuarded, runSchemaActualization, invalidateBlendableSchema]);
-
-  // Preview reads the SAVED schema, so unsaved edits are saved or discarded first.
-  const runPreviewGuarded = useCallback(
-    (action: () => void | Promise<void>) => {
-      if (runGuarded) runGuarded(action, { intent: 'preview' });
-      else void action();
-    },
-    [runGuarded]
-  );
 
   // Handle discard
   const handleDiscard = useCallback(() => {
@@ -600,8 +669,26 @@ export function DataMartSchemaSettings({
   const isAiBusy = aiPendingScope !== null;
   const hasFields = !!schema && schema.fields.length > 0;
 
+  const qualityChip =
+    dataMart && projectId ? (
+      <DataQualityStatusChip
+        projectId={projectId}
+        dataMartId={dataMart.id}
+        dataMartTitle={dataMart.title}
+      />
+    ) : null;
+
   const schemaToolbar: SchemaToolbar = {
     showAiHelper,
+
+    qualityStatus: qualityChip,
+    previewAction: (
+      <DataMartPreviewButton
+        ref={previewDataRef}
+        disabledReason={previewDisabledReason}
+        onClick={handlePreviewClick}
+      />
+    ),
 
     refresh: {
       disabled: !definitionType || isSchemaOperationInProgress,
@@ -646,95 +733,111 @@ export function DataMartSchemaSettings({
   }
 
   return (
-    <div className='space-y-4'>
-      <JoinedFormulaFieldsContext.Provider value={joinedFormulaFields}>
-        <CalculatedFieldIssuesContext.Provider value={calculatedFieldIssues}>
-          <FormulaDataMartIdContext.Provider value={dataMartId}>
-            <DraftCalculatedFieldsContext.Provider value={draftCalculatedFields}>
-              <DraftPrimaryKeyFieldsContext.Provider value={draftPrimaryKeyFields}>
-                <SchemaFieldReferenceProvider
-                  fieldName={referencedField}
-                  navigationKey={fieldNavigationKey}
-                  fields={schema?.fields ?? []}
-                >
-                  <SchemaContent
-                    schema={schema}
-                    storageType={dataMart.storage.type}
-                    onFieldsChange={handleSchemaFieldsChange}
-                    aiHelper={
-                      showAiHelper
-                        ? {
-                            pendingScope: aiPendingScope,
-                            onGenerateFieldAlias: handleGenerateFieldAlias,
-                            onGenerateFieldDescription: handleGenerateFieldDescription,
-                          }
-                        : undefined
-                    }
-                    schemaToolbar={schemaToolbar}
-                  />
-                </SchemaFieldReferenceProvider>
-              </DraftPrimaryKeyFieldsContext.Provider>
-            </DraftCalculatedFieldsContext.Provider>
-          </FormulaDataMartIdContext.Provider>
-        </CalculatedFieldIssuesContext.Provider>
-      </JoinedFormulaFieldsContext.Provider>
-      {Object.keys(errorsByField).length > 0 && (
-        <div
-          role='alert'
-          className='border-destructive/30 bg-destructive/5 text-destructive space-y-1 rounded-md border px-3 py-2 text-sm'
-        >
-          <p className='font-medium'>Fix these calculated fields, then save again:</p>
-          <ViolationsByFieldList violationsByField={errorsByField} />
-        </div>
-      )}
-      {Object.keys(warningsByField).length > 0 && (
-        // Saved successfully — amber, not red, and `status` (not `alert`) so this never reads as
-        // a failure (unlike the destructive block above, which blocks the save). Still a polite
-        // live region: worth announcing, just not as urgently as an error.
-        <div
-          role='status'
-          className='flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200'
-        >
-          <TriangleAlert className='mt-0.5 size-4 shrink-0' />
-          <div className='space-y-1'>
-            <p className='font-medium'>Saved — worth a look:</p>
-            <ViolationsByFieldList violationsByField={warningsByField} />
-          </div>
-        </div>
-      )}
-      <div className='align-items-center mt-4 flex justify-between'>
-        <div className='flex items-center gap-2'>
-          <Button
-            variant={'default'}
-            onClick={handleSave}
-            disabled={!isDirty || isSchemaOperationInProgress}
-          >
-            Save
-          </Button>
-          <Button
-            type='button'
-            variant='ghost'
-            onClick={handleDiscard}
-            disabled={!isDirty || isSchemaOperationInProgress}
-          >
-            Discard
-          </Button>
-        </div>
-
-        <div className='flex items-center gap-2'></div>
-      </div>
-      <div className='border-border mt-6 border-t pt-6'>
+    <>
+      <div ref={previewPartRef} hidden={!isPreviewShown}>
         {/* Keyed by Data Mart: this outlet stays mounted when navigating between Data Marts, and
-            one Data Mart's rows, filters or in-flight query must not land in another's panel. */}
+          one Data Mart's limit or outdated-rows state must not carry over to another's panel. */}
         <DataMartPreviewPanel
           key={dataMartId}
-          dataMartId={dataMartId}
           savedSchemaVersion={savedSchemaVersion}
           filterTypes={previewFilterTypes}
+          preview={preview}
           disabledReason={previewDisabledReason}
-          runGuarded={runPreviewGuarded}
+          start={startPreview}
+          status={qualityChip}
+          actions={
+            <Button
+              ref={showSchemaRef}
+              type='button'
+              variant='outline'
+              onClick={() => {
+                setView('schema');
+              }}
+            >
+              <Columns3 className='h-4 w-4' />
+              Show Schema
+            </Button>
+          }
         />
       </div>
-    </div>
+      <div ref={schemaPartRef} hidden={isPreviewShown} className='space-y-4'>
+        <JoinedFormulaFieldsContext.Provider value={joinedFormulaFields}>
+          <CalculatedFieldIssuesContext.Provider value={calculatedFieldIssues}>
+            <FormulaDataMartIdContext.Provider value={dataMartId}>
+              <DraftCalculatedFieldsContext.Provider value={draftCalculatedFields}>
+                <DraftPrimaryKeyFieldsContext.Provider value={draftPrimaryKeyFields}>
+                  <SchemaFieldReferenceProvider
+                    fieldName={referencedField}
+                    navigationKey={fieldNavigationKey}
+                    fields={schema?.fields ?? []}
+                  >
+                    <SchemaContent
+                      schema={schema}
+                      storageType={dataMart.storage.type}
+                      onFieldsChange={handleSchemaFieldsChange}
+                      aiHelper={
+                        showAiHelper
+                          ? {
+                              pendingScope: aiPendingScope,
+                              onGenerateFieldAlias: handleGenerateFieldAlias,
+                              onGenerateFieldDescription: handleGenerateFieldDescription,
+                            }
+                          : undefined
+                      }
+                      schemaToolbar={schemaToolbar}
+                    />
+                  </SchemaFieldReferenceProvider>
+                </DraftPrimaryKeyFieldsContext.Provider>
+              </DraftCalculatedFieldsContext.Provider>
+            </FormulaDataMartIdContext.Provider>
+          </CalculatedFieldIssuesContext.Provider>
+        </JoinedFormulaFieldsContext.Provider>
+        {Object.keys(errorsByField).length > 0 && (
+          <div
+            role='alert'
+            className='border-destructive/30 bg-destructive/5 text-destructive space-y-1 rounded-md border px-3 py-2 text-sm'
+          >
+            <p className='font-medium'>Fix these calculated fields, then save again:</p>
+            <ViolationsByFieldList violationsByField={errorsByField} />
+          </div>
+        )}
+        {Object.keys(warningsByField).length > 0 && (
+          // Saved successfully — amber, not red, and `status` (not `alert`) so this never reads as
+          // a failure (unlike the destructive block above, which blocks the save). Still a polite
+          // live region: worth announcing, just not as urgently as an error.
+          <div
+            role='status'
+            className='flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200'
+          >
+            <TriangleAlert className='mt-0.5 size-4 shrink-0' />
+            <div className='space-y-1'>
+              <p className='font-medium'>Saved — worth a look:</p>
+              <ViolationsByFieldList violationsByField={warningsByField} />
+            </div>
+          </div>
+        )}
+        <div className='align-items-center mt-4 flex justify-between'>
+          <div className='flex items-center gap-2'>
+            <Button
+              variant={'default'}
+              onClick={handleSave}
+              disabled={!isDirty || isSchemaOperationInProgress}
+            >
+              Save
+            </Button>
+            <Button
+              type='button'
+              variant='ghost'
+              onClick={handleDiscard}
+              disabled={!isDirty || isSchemaOperationInProgress}
+            >
+              Discard
+            </Button>
+          </div>
+
+          <div className='flex items-center gap-2'></div>
+        </div>
+      </div>
+    </>
   );
 }

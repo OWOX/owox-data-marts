@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const trackEvent = vi.hoisted(() => vi.fn());
@@ -20,7 +20,7 @@ const events = (event: string) =>
 
 const card = (
   <McpPromoCard
-    placement='data_setup_card'
+    placement='data_mart_header'
     mcpPart='setup'
     prompt='Do the thing.'
     title='Finish with AI'
@@ -58,6 +58,44 @@ describe('McpPromoCard', () => {
     );
     expect(events('mcp_promo_clicked').map(payload => payload.value)).toEqual(['details']);
     expect(events('mcp_promo_shown')).toHaveLength(1);
+  });
+
+  it('keeps the copy tooltip closed when the dialog opens', () => {
+    render(card);
+    fireEvent.click(row());
+    const dialog = screen.getByRole('dialog', { name: 'Finish with AI' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(dialog).toHaveFocus();
+  });
+
+  it('renders the icon variant as an icon-only button that opens the same dialog', async () => {
+    render(
+      <McpPromoCard
+        variant='icon'
+        placement='data_mart_header'
+        mcpPart='setup'
+        prompt='Do the thing.'
+        title='Finish with AI'
+      />
+    );
+    const button = screen.getByRole('button', { name: 'AI assistant' });
+    expect(button).toHaveTextContent('');
+    expect(screen.queryByText('Finish with AI')).toBeNull();
+
+    act(() => {
+      button.focus();
+    });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('AI assistant');
+
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Finish with AI' });
+    expect(within(dialog).getByText('Do the thing.')).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(events('mcp_promo_clicked').map(payload => payload.value)).toEqual(['details']);
+    expect(events('mcp_promo_shown')).toEqual([
+      expect.objectContaining({ label: 'data_mart_header', context: 'setup' }),
+    ]);
   });
 
   it('renders nothing without an MCP server url', () => {

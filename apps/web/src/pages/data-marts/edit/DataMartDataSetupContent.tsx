@@ -19,9 +19,7 @@ import {
 import { DatabaseIcon, CodeIcon, Columns3 } from 'lucide-react';
 import { DataMartRelationshipsContent } from '../../../features/data-marts/edit/components/DataMartRelationships/DataMartRelationshipsContent';
 import type { DataMartDefinitionType } from '../../../features/data-marts/shared';
-import { DataQualityCompactStatusLink } from '../../../features/data-marts/data-quality';
-import { DataMartStatus } from '../../../features/data-marts/shared/enums/data-mart-status.enum';
-import { McpPromoCard, buildMcpPrompt } from '../../../features/mcp-promo';
+import { DataQualityFieldMarksProvider } from '../../../features/data-marts/data-quality';
 import { OUTPUT_SCHEMA_SECTION } from '../../../features/data-marts/shared/utils/output-schema-link';
 
 export default function DataMartDataSetupContent() {
@@ -34,26 +32,11 @@ export default function DataMartDataSetupContent() {
     initialDefinitionType
   );
   const [sqlRevalidateVersion, setSqlRevalidateVersion] = useState(0);
-  const promoPlacement =
-    dataMart?.status.code === DataMartStatus.PUBLISHED
-      ? 'data_setup_card_maintain'
-      : 'data_setup_card';
+  const isOutputSchemaSection = searchParams.get('section') === OUTPUT_SCHEMA_SECTION;
+  const navigationKey = dataMart ? `${dataMart.id}:${location.key}` : undefined;
 
   return (
     <div className={'flex flex-col gap-4'} data-testid='datamartTabDataSetup'>
-      {dataMart && projectId && (
-        <McpPromoCard
-          key={promoPlacement}
-          placement={promoPlacement}
-          mcpPart='setup'
-          title={
-            promoPlacement === 'data_setup_card'
-              ? 'Set it up with your AI assistant'
-              : 'Maintain it with your AI assistant'
-          }
-          prompt={buildMcpPrompt(promoPlacement, { projectId, dataMartId: dataMart.id })}
-        />
-      )}
       <CollapsibleCard collapsible name={'data-storage'}>
         <CollapsibleCardHeader>
           <CollapsibleCardHeaderTitle
@@ -117,21 +100,18 @@ export default function DataMartDataSetupContent() {
         </CollapsibleCardHeader>
         <CollapsibleCardContent>
           <CollapsibleCardReveal
-            navigationKey={
-              dataMart && searchParams.get('section') === OUTPUT_SCHEMA_SECTION
-                ? `${dataMart.id}:${location.key}`
-                : undefined
-            }
+            navigationKey={isOutputSchemaSection ? navigationKey : undefined}
           />
-          {dataMart && projectId && (
-            <DataQualityCompactStatusLink projectId={projectId} dataMartId={dataMart.id} />
-          )}
           {dataMart && (
-            <DataMartSchemaSettings
-              definitionType={definitionType}
-              referencedField={searchParams.get('field')}
-              fieldNavigationKey={`${dataMart.id}:${location.key}`}
-            />
+            <DataQualityFieldMarksProvider projectId={projectId} dataMartId={dataMart.id}>
+              <DataMartSchemaSettings
+                definitionType={definitionType}
+                referencedField={searchParams.get('field')}
+                fieldNavigationKey={
+                  searchParams.has('field') || isOutputSchemaSection ? navigationKey : undefined
+                }
+              />
+            </DataQualityFieldMarksProvider>
           )}
         </CollapsibleCardContent>
         <CollapsibleCardFooter></CollapsibleCardFooter>

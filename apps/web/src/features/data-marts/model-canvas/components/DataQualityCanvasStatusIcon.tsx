@@ -1,5 +1,5 @@
-import { LoaderCircle, Play, ShieldAlert, ShieldX } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@owox/ui/components/popover';
+import { ShieldAlert, ShieldX } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@owox/ui/components/popover';
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { DataQualityCompactSummary } from '../../shared/types';
@@ -7,7 +7,8 @@ import {
   DATA_QUALITY_STATUS_TEXT_CLASSES,
   getDataQualityStatusVisual,
 } from '../../shared/utils/data-quality-status';
-import { formatDateShort } from '../../../../utils/date-formatters';
+import { DataQualitySummaryDetails } from '../../data-quality/components/DataQualitySummaryDetails';
+import { pluralizeCount } from '../model/erd-node';
 
 interface DataQualityCanvasStatusIconProps {
   dataMartTitle: string;
@@ -18,10 +19,6 @@ interface DataQualityCanvasStatusIconProps {
 
 const PREVIEW_OPEN_DELAY_MS = 100;
 const PREVIEW_CLOSE_DELAY_MS = 200;
-
-function pluralize(count: number, singular: string): string {
-  return `${count} ${singular}${count === 1 ? '' : 's'}`;
-}
 
 export function DataQualityCanvasStatusIcon({
   dataMartTitle,
@@ -71,16 +68,9 @@ export function DataQualityCanvasStatusIcon({
     (summary.state === 'ISSUES' || summary.state === 'EXECUTION_FAILED') &&
     resultIndicators.length > 0;
   const resultIndicatorLabel = resultIndicators
-    .map(indicator => pluralize(indicator.count, indicator.singular))
+    .map(indicator => pluralizeCount(indicator.count, indicator.singular))
     .join(', ');
   const actionLabel = `Open Data Quality for ${dataMartTitle}: ${presentation.label}${showResultIndicators ? `, ${resultIndicatorLabel}` : ''}`;
-  const isActive = presentation.isActive;
-  const timeLabel =
-    summary.state === 'QUEUED'
-      ? 'Queued'
-      : summary.state === 'RUNNING'
-        ? 'Started'
-        : 'Last checked';
 
   function clearOpenTimer() {
     if (openTimerRef.current === null) return;
@@ -154,16 +144,8 @@ export function DataQualityCanvasStatusIcon({
     setIsOpen(false);
   }
 
-  function handleOpenQualityClick(event: MouseEvent<HTMLButtonElement>) {
-    event.stopPropagation();
-    event.preventDefault();
-    onOpenQuality();
-  }
-
-  async function handleRunQualityClick(event: MouseEvent<HTMLButtonElement>) {
-    event.stopPropagation();
-    event.preventDefault();
-    if (isActive || isStartingQuality) return;
+  async function handleRunQuality() {
+    if (presentation.isActive || isStartingQuality) return;
 
     setIsStartingQuality(true);
     try {
@@ -237,7 +219,7 @@ export function DataQualityCanvasStatusIcon({
         >
           {showResultIndicators ? (
             resultIndicators.map(indicator => {
-              const label = pluralize(indicator.count, indicator.singular);
+              const label = pluralizeCount(indicator.count, indicator.singular);
               const IndicatorIcon = indicator.icon;
               return (
                 <span
@@ -293,80 +275,16 @@ export function DataQualityCanvasStatusIcon({
           event.stopPropagation();
         }}
       >
-        <div className='border-border flex items-center justify-between gap-3 border-b pb-2'>
-          <PopoverTitle className='text-sm font-semibold whitespace-nowrap'>
-            Data Quality checks
-          </PopoverTitle>
-          <span
-            className={`${DATA_QUALITY_STATUS_TEXT_CLASSES[presentation.tone]} shrink-0 font-medium whitespace-nowrap`}
-          >
-            {presentation.label}
-          </span>
-        </div>
-        <div className='text-muted-foreground space-y-1 py-2'>
-          {summary.enabledChecks > 0 && <p>{summary.enabledChecks} enabled</p>}
-          {isActive ? (
-            <p>Terminal results will be available after this run finishes.</p>
-          ) : (
-            <>
-              {summary.passedChecks > 0 && <p>{summary.passedChecks} passed</p>}
-              {summary.notApplicableChecks > 0 && (
-                <p>{summary.notApplicableChecks} not applicable</p>
-              )}
-              {summary.errorChecks > 0 && (
-                <p>{pluralize(summary.errorChecks, 'execution error')}</p>
-              )}
-              {summary.errorFindings > 0 && (
-                <p>{pluralize(summary.errorFindings, 'critical finding')}</p>
-              )}
-              {summary.warningFindings > 0 && (
-                <p>{pluralize(summary.warningFindings, 'warning finding')}</p>
-              )}
-              {summary.noticeFindings > 0 && (
-                <p>{pluralize(summary.noticeFindings, 'notice finding')}</p>
-              )}
-            </>
-          )}
-          {summary.lastRunAt && (
-            <p className='text-foreground pt-2 pb-1 font-medium'>
-              {`${timeLabel} ${formatDateShort(summary.lastRunAt)}`}
-            </p>
-          )}
-        </div>
-        <div className='grid grid-cols-2 gap-2'>
-          <button
-            ref={openActionRef}
-            type='button'
-            className='border-input bg-background hover:bg-muted inline-flex cursor-pointer items-center justify-center rounded-md border px-3 py-1.5 font-medium transition-colors'
-            aria-label={`Open Data Quality page for ${dataMartTitle}`}
-            onPointerDown={event => {
-              event.stopPropagation();
-            }}
-            onClick={handleOpenQualityClick}
-          >
-            Open
-          </button>
-          <button
-            type='button'
-            className='bg-primary text-primary-foreground hover:bg-primary/90 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50'
-            aria-label={`Run Quality for ${dataMartTitle}`}
-            title={isActive ? 'A Data Quality run is already active' : undefined}
-            disabled={isActive || isStartingQuality}
-            onPointerDown={event => {
-              event.stopPropagation();
-            }}
-            onClick={event => {
-              void handleRunQualityClick(event);
-            }}
-          >
-            {isStartingQuality ? (
-              <LoaderCircle className='size-3.5 animate-spin' aria-hidden='true' />
-            ) : (
-              <Play className='size-3.5' aria-hidden='true' />
-            )}
-            {isStartingQuality ? 'Starting…' : 'Run checks'}
-          </button>
-        </div>
+        <DataQualitySummaryDetails
+          dataMartTitle={dataMartTitle}
+          summary={summary}
+          isStartingQuality={isStartingQuality}
+          onOpenQuality={onOpenQuality}
+          onRunQuality={() => {
+            void handleRunQuality();
+          }}
+          openActionRef={openActionRef}
+        />
       </PopoverContent>
     </Popover>
   );
