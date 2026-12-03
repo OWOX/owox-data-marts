@@ -15,7 +15,7 @@ describe('trackCredentialCreated', () => {
     trackEvent.mockReset();
   });
 
-  it('sends a null surface and no details when no surface is given', () => {
+  it('sends no surface and no details when no surface is given', () => {
     trackCredentialCreated('storage', 'GOOGLE_BIGQUERY', credential, undefined, undefined);
 
     expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
@@ -25,12 +25,11 @@ describe('trackCredentialCreated', () => {
       label: 'GOOGLE_BIGQUERY',
       context: null,
       value: null,
-      surface: null,
     });
     expect(trackEvent.mock.calls[0][0]).not.toHaveProperty('details');
   });
 
-  it.each(['inline', 'sheet'] as const)('sends the %s surface and the same in details', surface => {
+  it.each(['inline', 'sheet'] as const)('sends the %s surface only in details', surface => {
     trackCredentialCreated('destination', 'GOOGLE_SHEETS', credential, 'data-mart', surface);
 
     expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
@@ -40,7 +39,6 @@ describe('trackCredentialCreated', () => {
       label: 'GOOGLE_SHEETS',
       context: 'data-mart',
       value: null,
-      surface,
       details: JSON.stringify({ surface }),
     });
   });

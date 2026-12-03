@@ -29,7 +29,6 @@ export function trackCredentialCreated(
     label: consumerType,
     context: from ?? null,
     value: null,
-    surface: surface ?? null,
     ...(surface && { details: JSON.stringify({ surface }) }),
   });
 }

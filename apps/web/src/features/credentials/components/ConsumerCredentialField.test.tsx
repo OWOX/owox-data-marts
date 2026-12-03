@@ -355,7 +355,10 @@ describe('ConsumerCredentialField', () => {
     expect(screen.getByRole('combobox', { name: 'Credential' })).toBeInTheDocument();
     expect(screen.queryByTestId('inlineCreate')).toBeNull();
     expect(trackEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ event: 'storage_credential_created', surface: 'inline' })
+      expect.objectContaining({
+        event: 'storage_credential_created',
+        details: JSON.stringify({ surface: 'inline' }),
+      })
     );
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveFocus();
@@ -580,7 +583,6 @@ describe('ConsumerCredentialField', () => {
       label: 'GOOGLE_BIGQUERY',
       context: null,
       value: null,
-      surface: 'sheet',
       details: JSON.stringify({ surface: 'sheet' }),
     });
   });
@@ -894,7 +896,6 @@ describe('ConsumerCredentialField for a Destination', () => {
       label: 'GOOGLE_SHEETS',
       context: null,
       value: null,
-      surface: 'sheet',
       details: JSON.stringify({ surface: 'sheet' }),
     });
   });
@@ -945,7 +946,6 @@ describe('ConsumerCredentialField for a Data Mart configuration', () => {
       label: 'FacebookMarketing',
       context: 'data-mart',
       value: null,
-      surface: 'sheet',
       details: JSON.stringify({ surface: 'sheet' }),
     });
   });
