@@ -3,6 +3,7 @@ export {
   InstallPluginDialog,
   PluginCard,
   PluginCredentialsCard,
+  PluginMobileBar,
   PluginPageMessage,
   PluginReleaseIssuesCard,
   PluginSchedulesCard,
@@ -21,6 +22,7 @@ export { describeVisibility, type GalleryVisibility, type PluginAudience } from 
 export { createPluginHostBridge, type FetchRuntimeToken } from './runtime/pluginHostBridge';
 export { fetchRuntimeToken } from './runtime/fetchRuntimeToken';
 export { normalizeUnsavedMessage } from './runtime/pluginMessage';
+export { INITIAL_BAR_STATE, nextBarState } from './runtime/pluginBarState';
 export { fetchUserToken } from './runtime/fetchUserToken';
 export { createUserTokenChannel } from './runtime/userTokenChannel';
 export {

@@ -185,6 +185,8 @@ export type PluginRequest =
   | { id: string; kind: 'copyLink'; path?: string }
   /** The merged state of the plugin's loading work; `progress` is a fraction from 0 to 1. */
   | { id: string; kind: 'loading'; active: boolean; progress?: number }
+  /** The document scroll offset and range in CSS pixels; the host clamps `top` to `[0, max]`. */
+  | { id: string; kind: 'scroll'; top: number; max: number }
   /** Whether the plugin screen has unsaved changes; `message` is plain text for the host's leave dialog. */
   | { id: string; kind: 'unsaved'; dirty: boolean; message?: string };
 

@@ -168,6 +168,20 @@ try {
   reloads.
 - An older host shows no bar, and the calls do not fail.
 
+## The menu bar on a phone
+
+On a screen narrower than 768 px, the host shows a 44 px bar above your plugin. The bar holds the
+menu button and the plugin name. You write no code for it.
+
+The bar hides when the member scrolls down. It shows again when the member scrolls up, and always at
+the top of the page. The SDK sends the scroll position of the document to the host.
+
+- Let the document scroll. The SDK reports only the scroll of the document. A scroll inside an inner
+  element, such as a grid or a list, does not move the bar.
+- The page needs room to scroll. A page that is only a little higher than the frame keeps the bar.
+- A plugin that is built with an older SDK keeps the bar visible.
+- An older host ignores the reports, and the calls do not fail.
+
 ## Unsaved changes
 
 Tell the host when your screen has changes that the member has not saved. The host then asks before

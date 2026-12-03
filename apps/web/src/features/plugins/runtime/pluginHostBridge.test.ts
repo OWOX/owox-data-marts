@@ -79,6 +79,7 @@ interface Harness {
   onRouteChange: ReturnType<typeof vi.fn>;
   onCopyLink: ReturnType<typeof vi.fn>;
   onLoadingChange: ReturnType<typeof vi.fn>;
+  onScroll: ReturnType<typeof vi.fn>;
   onUnsavedChange: ReturnType<typeof vi.fn>;
   onBroken: ReturnType<typeof vi.fn>;
 }
@@ -100,6 +101,7 @@ async function harness(
   const onRouteChange = vi.fn();
   const onCopyLink = vi.fn(() => Promise.resolve());
   const onLoadingChange = vi.fn();
+  const onScroll = vi.fn();
   const onUnsavedChange = vi.fn();
   const onBroken = vi.fn();
   const fetchRuntimeToken = vi.fn(() =>
@@ -117,6 +119,7 @@ async function harness(
     onRouteChange,
     onCopyLink,
     onLoadingChange,
+    onScroll,
     onUnsavedChange,
     onBroken,
     ...extra,
@@ -173,6 +176,7 @@ async function harness(
     onRouteChange,
     onCopyLink,
     onLoadingChange,
+    onScroll,
     onUnsavedChange,
     onBroken,
   };
@@ -1905,6 +1909,58 @@ describe('plugin host bridge', () => {
         error: { code: 'PROTOCOL_ERROR', message: 'The loading state is invalid' },
       });
       expect(h.onLoadingChange).not.toHaveBeenCalled();
+    });
+
+    it('hands the scroll position to the host, clamps top to max, and answers nothing', async () => {
+      const h = await harness();
+
+      h.tell({ kind: 'scroll', top: 120, max: 400 });
+      h.tell({ kind: 'scroll', top: 500, max: 400 });
+      await flush();
+
+      expect(h.onScroll.mock.calls).toEqual([[{ top: 120, max: 400 }], [{ top: 400, max: 400 }]]);
+      expect(h.fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts the scroll position 0 of a page that does not scroll', async () => {
+      const h = await harness();
+
+      h.tell({ kind: 'scroll', top: 0, max: 0 });
+      await flush();
+
+      expect(h.onScroll).toHaveBeenCalledWith({ top: 0, max: 0 });
+    });
+
+    it('does not throw when the host has no scroll handler', async () => {
+      const h = await harness(undefined, true, PLUGIN_PROTOCOL_VERSION, { onScroll: undefined });
+
+      h.tell({ kind: 'scroll', top: 1, max: 2 });
+      await flush();
+
+      expect(h.onBroken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { top: -1, max: 10 },
+      { top: 1, max: -1 },
+      { top: Number.NaN, max: 10 },
+      { top: 1, max: Number.POSITIVE_INFINITY },
+      { top: '1', max: 10 },
+      { top: 1, max: '10' },
+      { top: 1 },
+    ])('refuses the scroll position %j', async position => {
+      const h = await harness();
+
+      const response = await h.send({
+        kind: 'scroll',
+        ...position,
+      } as unknown as PluginRequestInput);
+
+      expect(response).toMatchObject({
+        ok: false,
+        error: { code: 'PROTOCOL_ERROR', message: 'The scroll position is invalid' },
+      });
+      expect(h.onScroll).not.toHaveBeenCalled();
     });
 
     it('passes the unsaved state to the page and answers nothing', async () => {

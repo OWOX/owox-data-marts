@@ -15,6 +15,7 @@ import {
 } from './iframe-transport.js';
 import { createPluginCredentials, type PluginCredentials } from './credentials.js';
 import { createPluginLoading, type PluginLoading } from './loading.js';
+import { reportScroll } from './scroll.js';
 import {
   isHostInit,
   PLUGIN_PROTOCOL_VERSION,
@@ -261,11 +262,17 @@ function bind(
     teardown.abort();
     // A reloaded frame gets no new channel, so the host would otherwise wait for this page.
     port.postMessage({ id: crypto.randomUUID(), kind: 'loading', active: false });
+    // The same reason: a bar that the last report hid must show again.
+    port.postMessage({ id: crypto.randomUUID(), kind: 'scroll', top: 0, max: 0 });
     // A page in the back/forward cache comes back with its edits, so the flag stays.
     if (!event.persisted) {
       port.postMessage({ id: crypto.randomUUID(), kind: 'unsaved', dirty: false });
     }
   });
+
+  reportScroll(position => {
+    port.postMessage({ id: crypto.randomUUID(), kind: 'scroll', ...position });
+  }, teardown.signal);
 
   const requester = createIframeRequester(port);
   const owox = new OWOXApiClient({ transport: createIframeTransport(requester) });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPluginLoading } from '../app/api/api-loading';
 import type { User } from '../features/idp/types';
 import MainLayout from './MainLayout';
+import { useSuppressLayoutTrigger } from './LayoutTriggerContext';
 import { CloudProjectCreationProvider } from '../features/project-settings/management/CloudProjectCreationProvider';
 
 const currentUser = vi.hoisted(() => ({
@@ -106,15 +107,53 @@ describe('MainLayout', () => {
     expect(screen.queryByTestId('restricted-project-sidebar')).not.toBeInTheDocument();
     expect(screen.getByText('Request access page')).toBeInTheDocument();
   });
+
+  describe('on a phone', () => {
+    const desktopWidth = window.innerWidth;
+    beforeEach(() => {
+      window.innerWidth = 402;
+    });
+    afterEach(() => {
+      window.innerWidth = desktopWidth;
+    });
+
+    it.each<{ roles: User['roles'] }>([{ roles: [] }, { roles: ['viewer'] }])(
+      'shows the floating menu button on a page without its own (roles $roles)',
+      ({ roles }) => {
+        currentUser.value = user(roles);
+
+        renderLayout();
+
+        expect(screen.getByRole('button', { name: 'Toggle Sidebar' })).toBeInTheDocument();
+      }
+    );
+
+    it.each<{ roles: User['roles'] }>([{ roles: [] }, { roles: ['viewer'] }])(
+      'leaves the menu button to a page that draws its own (roles $roles)',
+      ({ roles }) => {
+        currentUser.value = user(roles);
+
+        renderLayout(<PageWithOwnMenuButton />);
+
+        expect(screen.getByText('Plugin page')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Toggle Sidebar' })).not.toBeInTheDocument();
+      }
+    );
+  });
 });
 
-function renderLayout() {
+function PageWithOwnMenuButton() {
+  useSuppressLayoutTrigger();
+  return <div>Plugin page</div>;
+}
+
+function renderLayout(page: ReactNode = <div>Request access page</div>) {
   return render(
     <CloudProjectCreationProvider>
       <MemoryRouter initialEntries={['/ui/project-1/request-access']}>
         <Routes>
           <Route path='/ui/:projectId' element={<MainLayout />}>
-            <Route path='request-access' element={<div>Request access page</div>} />
+            <Route path='request-access' element={page} />
           </Route>
         </Routes>
       </MemoryRouter>

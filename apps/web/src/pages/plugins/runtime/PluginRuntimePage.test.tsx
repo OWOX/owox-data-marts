@@ -1,10 +1,13 @@
+import { SidebarProvider } from '@owox/ui/components/sidebar';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createContext, useContext, type ReactNode } from 'react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PluginMobileBar as ActualPluginMobileBar } from '../../../features/plugins/components/PluginMobileBar';
 import { PluginPageMessage as ActualPluginPageMessage } from '../../../features/plugins/components/PluginPageMessage';
+import { LayoutTriggerContext } from '../../../layouts/LayoutTriggerContext';
 
 const navigate = vi.fn();
 vi.mock('react-router', async () => {
@@ -35,6 +38,7 @@ interface CapturedBridgeOptions {
   onRouteChange?: (route: string) => void;
   onCopyLink?: (route: string | undefined) => Promise<void> | void;
   onLoadingChange?: (state: { active: boolean; progress?: number }) => void;
+  onScroll?: (position: { top: number; max: number }) => void;
   onUnsavedChange?: (state: { dirty: boolean; message?: string }) => void;
 }
 const bridgeOptions: CapturedBridgeOptions = {};
@@ -47,6 +51,7 @@ interface CapturedTokenChannel {
 }
 const tokenChannels: CapturedTokenChannel[] = [];
 const copyLink = vi.fn(() => Promise.resolve());
+const setTriggerSuppressed = vi.fn();
 
 vi.mock('../../../features/plugins', async () => ({
   ...(await vi.importActual<typeof import('../../../features/plugins/runtime/pluginRoute')>(
@@ -54,6 +59,9 @@ vi.mock('../../../features/plugins', async () => ({
   )),
   ...(await vi.importActual<typeof import('../../../features/plugins/runtime/pluginMessage')>(
     '../../../features/plugins/runtime/pluginMessage'
+  )),
+  ...(await vi.importActual<typeof import('../../../features/plugins/runtime/pluginBarState')>(
+    '../../../features/plugins/runtime/pluginBarState'
   )),
   pluginsService: { getEntryPoint: vi.fn() },
   // The bridge has its own suite; here it only needs to not explode, so the page's
@@ -68,6 +76,7 @@ vi.mock('../../../features/plugins', async () => ({
     bridgeOptions.onRouteChange = options.onRouteChange;
     bridgeOptions.onCopyLink = options.onCopyLink;
     bridgeOptions.onLoadingChange = options.onLoadingChange;
+    bridgeOptions.onScroll = options.onScroll;
     bridgeOptions.onUnsavedChange = options.onUnsavedChange;
     return { dispose: () => undefined };
   },
@@ -80,6 +89,7 @@ vi.mock('../../../features/plugins', async () => ({
   fetchRuntimeToken: () => () => Promise.resolve({ runtimeToken: 't', expiresIn: 900 }),
   useCopyLink: () => ({ copyLink, fallbackDialog: null }),
   PluginPageMessage: ActualPluginPageMessage,
+  PluginMobileBar: ActualPluginMobileBar,
 }));
 
 import { getLoadingProgress, isApiLoading } from '../../../app/api/api-loading';
@@ -108,9 +118,13 @@ function renderPage(initialRoute = '/', initialEntries = [OPEN_BASE]) {
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <RenderedChildrenContext.Provider value={children}>
-        <RouterProvider router={router} />
-      </RenderedChildrenContext.Provider>
+      <SidebarProvider>
+        <LayoutTriggerContext.Provider value={setTriggerSuppressed}>
+          <RenderedChildrenContext.Provider value={children}>
+            <RouterProvider router={router} />
+          </RenderedChildrenContext.Provider>
+        </LayoutTriggerContext.Provider>
+      </SidebarProvider>
     </QueryClientProvider>
   );
   const view = render(
@@ -311,6 +325,118 @@ describe('PluginRuntimePage', () => {
     expect(screen.queryByTitle('Example Plugin')).not.toBeInTheDocument();
     expect(screen.getByText('This plugin could not be opened')).toBeInTheDocument();
     expect(screen.getByText(/did not complete the handshake/)).toBeInTheDocument();
+  });
+
+  describe('the menu bar on a phone', () => {
+    const bar = () => screen.getByRole('button', { name: 'Toggle Sidebar' }).parentElement;
+    const frameBox = () => screen.getByTitle('Example Plugin').parentElement;
+    const scroll = (top: number, max = 1000) => {
+      act(() => {
+        bridgeOptions.onScroll?.({ top, max });
+      });
+    };
+
+    it('takes the menu button from the layout while the plugin is open', () => {
+      const view = renderPage();
+      expect(setTriggerSuppressed).toHaveBeenLastCalledWith(true);
+
+      view.unmount();
+
+      expect(setTriggerSuppressed).toHaveBeenLastCalledWith(false);
+    });
+
+    it('shows the bar without a name while the plugin loads', () => {
+      getEntryPoint.mockReturnValue(new Promise(() => undefined));
+      renderPage();
+
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      expect(bar()?.textContent).toBe('Toggle Sidebar');
+    });
+
+    it('shows the bar when the plugin cannot be opened', async () => {
+      getEntryPoint.mockRejectedValue({ response: { status: 404 } });
+      renderPage();
+
+      await screen.findByText('This plugin could not be opened');
+      expect(bar()).not.toHaveAttribute('inert');
+    });
+
+    it('shows the bar when the bridge breaks after the bar was hidden', async () => {
+      await mountWithBridge();
+      scroll(120);
+      expect(bar()).toHaveAttribute('inert');
+
+      act(() => {
+        bridgeOptions.onBroken?.();
+      });
+
+      expect(bar()).not.toHaveAttribute('inert');
+    });
+
+    it('keeps the same frame and bridge while the bar hides, shows and resets', async () => {
+      await mountWithBridge();
+      const frame = screen.getByTitle('Example Plugin');
+
+      scroll(120);
+      scroll(60);
+      scroll(0);
+
+      expect(screen.getByTitle('Example Plugin')).toBe(frame);
+      expect(bridgeCreations).toBe(1);
+    });
+
+    it('shows the plugin name and puts the plugin below the bar', async () => {
+      await mountWithBridge();
+
+      expect(bar()).toHaveTextContent('Example Plugin');
+      expect(bar()).not.toHaveAttribute('inert');
+      expect(frameBox()).toHaveClass('max-md:pt-11');
+    });
+
+    it('hides the bar on scroll down and gives the plugin the full height', async () => {
+      await mountWithBridge();
+
+      scroll(120);
+
+      expect(bar()).toHaveAttribute('inert');
+      expect(frameBox()).not.toHaveClass('max-md:pt-11');
+    });
+
+    it('shows the bar over the plugin on scroll up', async () => {
+      await mountWithBridge();
+      scroll(120);
+
+      scroll(60);
+
+      expect(bar()).not.toHaveAttribute('inert');
+      expect(frameBox()).not.toHaveClass('max-md:pt-11');
+    });
+
+    it('puts the plugin below the bar again at the top', async () => {
+      await mountWithBridge();
+      scroll(120);
+
+      scroll(0);
+
+      expect(bar()).not.toHaveAttribute('inert');
+      expect(frameBox()).toHaveClass('max-md:pt-11');
+    });
+
+    it('shows the bar again for the next installation', async () => {
+      const view = renderPage();
+      await waitFor(() => {
+        expect(bridgeCreations).toBe(1);
+      });
+      scroll(120);
+
+      view.rerender(<PluginRuntime installationId='i2' initialRoute='/' openBase={OPEN_BASE} />);
+      await waitFor(() => {
+        expect(bridgeCreations).toBe(2);
+      });
+
+      expect(bar()).not.toHaveAttribute('inert');
+      expect(frameBox()).toHaveClass('max-md:pt-11');
+    });
   });
 
   /**

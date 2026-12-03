@@ -723,6 +723,57 @@ describe('ctx.ui.startLoading', () => {
   });
 });
 
+describe('scroll reports', () => {
+  beforeEach(() => {
+    __resetForTests();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    // The page-hide event removes the document listener of the scroll reports.
+    window.dispatchEvent(new Event('pagehide'));
+    Reflect.deleteProperty(document, 'scrollingElement');
+    vi.useRealTimers();
+    unframe();
+  });
+
+  async function connectedScroll() {
+    const scroller = { scrollTop: 37, scrollHeight: 900, clientHeight: 400 };
+    Object.defineProperty(document, 'scrollingElement', { value: scroller, configurable: true });
+    const parent = pretendToBeFramed();
+    const channel = new MessageChannel();
+    const raw: unknown[] = [];
+    channel.port1.onmessage = event => {
+      if ((event.data as { kind?: string }).kind === 'scroll') raw.push(event.data);
+    };
+    channel.port1.start();
+
+    const pending = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    deliverFromParent(parent, hostInit(), [channel.port2]);
+    await pending;
+    return { raw, flush: () => vi.advanceTimersByTimeAsync(0) };
+  }
+
+  it('posts the document scroll position as a scroll request', async () => {
+    const { raw, flush } = await connectedScroll();
+
+    document.dispatchEvent(new Event('scroll'));
+    await flush();
+
+    expect(raw).toEqual([{ id: expect.any(String), kind: 'scroll', top: 37, max: 500 }]);
+  });
+
+  it('resets the position when the plugin page goes away', async () => {
+    const { raw, flush } = await connectedScroll();
+
+    window.dispatchEvent(new Event('pagehide'));
+    await flush();
+
+    expect(raw).toContainEqual({ id: expect.any(String), kind: 'scroll', top: 0, max: 0 });
+  });
+});
+
 describe('ctx.ui.setUnsaved', () => {
   beforeEach(() => {
     __resetForTests();

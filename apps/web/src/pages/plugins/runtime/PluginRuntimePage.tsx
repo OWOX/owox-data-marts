@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, type NavigateFunction } from 'react-router';
 import {
   appendRoute,
@@ -8,7 +8,10 @@ import {
   createUserTokenChannel,
   fetchRuntimeToken,
   fetchUserToken,
+  INITIAL_BAR_STATE,
+  nextBarState,
   normalizeUnsavedMessage,
+  PluginMobileBar,
   PluginPageMessage,
   pluginsService,
   routeFromLocation,
@@ -19,6 +22,7 @@ import { useAuth } from '../../../features/idp';
 import { useProjectId, useProjectRoute, useUnsavedChangesGuard } from '../../../shared/hooks';
 import { UnsavedChangesConfirmationDialog } from '../../../shared/components/UnsavedChangesConfirmationDialog';
 import { isSameOrNestedPath } from '../../../components/AppSidebar/menu-item-active';
+import { useSuppressLayoutTrigger } from '../../../layouts/LayoutTriggerContext';
 
 /**
  * Exactly two sandbox tokens for a plugin without the privileged mark, and never a third.
@@ -66,6 +70,8 @@ export function PluginRuntime({
   const frameRef = useRef<HTMLIFrameElement>(null);
   /** Set when the bridge closes the channel itself, e.g. a failed handshake. */
   const [broken, setBroken] = useState(false);
+  const [bar, setBar] = useState(INITIAL_BAR_STATE);
+  useSuppressLayoutTrigger();
 
   const unsavedRef = useRef(false);
   const [unsaved, setUnsaved] = useState<{ dirty: boolean; message?: string }>({ dirty: false });
@@ -236,6 +242,9 @@ export function PluginRuntime({
       onRouteChange,
       onCopyLink,
       onLoadingChange: setPluginLoading,
+      onScroll: position => {
+        setBar(state => nextBarState(state, position));
+      },
       onUnsavedChange: ({ dirty, message }) => {
         markUnsaved(dirty, message);
       },
@@ -260,6 +269,8 @@ export function PluginRuntime({
       // A closed plugin cannot stop its own loading, so the bar must not wait for it.
       setPluginLoading({ active: false });
       markUnsaved(false);
+      // A new bridge starts at the top, and a closed plugin cannot show the bar again.
+      setBar(INITIAL_BAR_STATE);
     };
     // `broken` is a dependency because it unmounts the frame: without it, clearing the
     // flag for the next installation would leave the remounted frame with no bridge.
@@ -277,12 +288,19 @@ export function PluginRuntime({
     pluginOrigin,
   ]);
 
+  const withBar = (content: ReactNode) => (
+    <div className='relative h-full'>
+      <PluginMobileBar name={data?.displayName} hidden={bar.hidden} />
+      <div className={bar.padded ? 'h-full max-md:pt-11' : 'h-full'}>{content}</div>
+    </div>
+  );
+
   if (isLoading) {
-    return <PluginPageMessage title='Loading…' />;
+    return withBar(<PluginPageMessage title='Loading…' />);
   }
 
   if (error || !data) {
-    return (
+    return withBar(
       <PluginPageMessage
         title={isSuspended(error) ? 'Temporarily unavailable' : 'This plugin could not be opened'}
         description={
@@ -300,7 +318,7 @@ export function PluginRuntime({
   // Unmounting the frame is the point: the channel is already closed, so leaving it
   // painted shows a plugin that answers nothing and reads as merely slow.
   if (broken) {
-    return (
+    return withBar(
       <PluginPageMessage
         title='This plugin could not be opened'
         description='It did not complete the handshake with OWOX. Reload the page to try again, and tell the publisher if it keeps happening.'
@@ -311,14 +329,16 @@ export function PluginRuntime({
 
   return (
     <>
-      <iframe
-        ref={frameRef}
-        sandbox={isPrivileged ? PRIVILEGED_SANDBOX : SANDBOX}
-        allow={isPrivileged ? PRIVILEGED_ALLOW : ''}
-        referrerPolicy='no-referrer'
-        title={data.displayName}
-        className='h-full w-full border-0'
-      />
+      {withBar(
+        <iframe
+          ref={frameRef}
+          sandbox={isPrivileged ? PRIVILEGED_SANDBOX : SANDBOX}
+          allow={isPrivileged ? PRIVILEGED_ALLOW : ''}
+          referrerPolicy='no-referrer'
+          title={data.displayName}
+          className='h-full w-full border-0'
+        />
+      )}
       {fallbackDialog}
       <UnsavedChangesConfirmationDialog
         open={blocked}
