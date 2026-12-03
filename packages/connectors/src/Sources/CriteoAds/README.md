@@ -11,6 +11,21 @@ The **Criteo Source** allows you to transfer raw data from Criteo advertising se
 | `placement_categories` | Performance metrics broken down by content category. |
 | `transactions` | Transaction-level data with individual order details attributed to Criteo ads. |
 
+### Breakdown dimensions of `statistics`
+
+`Device`, `Os`, `Channel`, `Category`, `Coupon`, and `MarketingObjective` are optional
+breakdowns. Criteo returns one row per value of every breakdown you select, and the
+connector stores each of those rows: a selected breakdown becomes part of the row's
+unique key, next to `CampaignId`, `AdvertiserId`, `AdsetId`, `AdId`, and `Day`. A
+breakdown is identified by its ID field when you select it (for example `CategoryId`),
+otherwise by its name field. A value Criteo leaves empty is stored as an empty string.
+
+Rows loaded before you add or remove a breakdown keep their earlier granularity, and a
+re-import of the same days does not replace them. To change the breakdowns of a Data
+Mart that already holds data, load the new selection into a new Data Mart, or delete the
+earlier rows of the period before you import it again. Otherwise the same clicks,
+displays, and cost are counted twice.
+
 > **Note:** Breakdown by publisher **domain** is not available in the Criteo `2026-07` API.
 > For the closest equivalent, use the `placements` endpoint, which breaks performance down
 > by individual placement.
