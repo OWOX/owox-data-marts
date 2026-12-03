@@ -20,11 +20,19 @@ unique key, next to `CampaignId`, `AdvertiserId`, `AdsetId`, `AdId`, and `Day`. 
 breakdown is identified by its ID field when you select it (for example `CategoryId`),
 otherwise by its name field. A value Criteo leaves empty is stored as an empty string.
 
-Rows loaded before you add or remove a breakdown keep their earlier granularity, and a
-re-import of the same days does not replace them. To change the breakdowns of a Data
-Mart that already holds data, load the new selection into a new Data Mart, or delete the
-earlier rows of the period before you import it again. Otherwise the same clicks,
-displays, and cost are counted twice.
+Changing the selected breakdowns of a Data Mart that already holds data changes the
+unique key, and the rows loaded earlier are not converted:
+
+- **Adding a breakdown.** Earlier rows have no value in the new key column, so the days
+  you import again are added next to them and counted twice. Adding the ID field of a
+  breakdown that is selected by its name (for example `CategoryId` next to `Category`),
+  or removing it, changes the key in the same way.
+- **Removing a breakdown.** Each row you import again matches all the earlier rows of
+  its ad and day, one per breakdown value, and overwrites every one of them with the
+  day's total. The metrics are multiplied by the number of values.
+
+To change the breakdowns, load the new selection into a new Data Mart, or delete the
+earlier rows of the period before you import it again.
 
 > **Note:** Breakdown by publisher **domain** is not available in the Criteo `2026-07` API.
 > For the closest equivalent, use the `placements` endpoint, which breaks performance down
