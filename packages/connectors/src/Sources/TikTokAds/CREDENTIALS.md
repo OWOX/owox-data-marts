@@ -20,9 +20,12 @@ must be assigned to the ad account.
 
 ## OAuth
 
-1. In the Credential form (**Credentials** page, or **+ Create new Credential** beside the Data Mart's **Credential** field), click **Continue with TikTok**.
-2. Log in with a TikTok account that can access the advertiser account.
-3. Approve access for the advertiser accounts you want to import.
+1. Open the Credential form:
+   - In a Data Mart: if no Credential fits yet, the **Credential** field already shows the sign-in button. Otherwise, open the field and click **+ Create new Credential**.
+   - On the **Credentials** page: click **Add Credential** and choose **TikTok Ads** in **Provider**.
+2. Click **Continue with TikTok**.
+3. Log in with a TikTok account that can access the advertiser account.
+4. Approve access for the advertiser accounts you want to import.
 
 ![Set Up Connector panel with the Continue with TikTok button highlighted](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/f59c1aa8-7dbf-4c37-98da-76117c16c300/public)
 

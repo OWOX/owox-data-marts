@@ -2,7 +2,7 @@
 
 Before you begin, please ensure that:
 
-- You have already obtained all required credentials, as described in [CREDENTIALS](CREDENTIALS.md).  
+- You have chosen an authentication method in [CREDENTIALS](CREDENTIALS.md): sign in with Microsoft or Google (OAuth), or obtain all required credentials manually.  
 - You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
 
 ![Microsoft Ads Storage](res/microsoft_storage.png)
@@ -17,8 +17,9 @@ Before you begin, please ensure that:
 
 1. Select **Connector** as the input source type.  
 2. Click **Set up connector** and choose **Microsoft Ads**.  
-3. Fill in the required fields with the credentials you obtained in the [CREDENTIALS](CREDENTIALS.md) guide.  
-   - If the form offers **Sign in with Microsoft** and **Sign in with Google**, use the one you sign in to Microsoft Advertising with.  
+3. Fill in the required fields:
+   - **Credential** – select a Microsoft Ads Credential. To create one, click **Sign in with Microsoft** (OAuth): the field shows the button itself if no Credential fits yet, otherwise open the field and click **+ Create new Credential** first. If the form also offers **Sign in with Google**, use the one you sign in to Microsoft Advertising with. To use your own app, click **Manually** and enter the credentials you obtained in the [CREDENTIALS](CREDENTIALS.md) guide. If there is no sign-in button, the form shows these fields at once.  
+   - **Account ID(s)** and **Customer ID** – see [Step 6 of the CREDENTIALS guide](CREDENTIALS.md#step-6-get-account-id-and-customer-id).  
    - Leave the other fields as default.  
    - Proceed to the next step.
 

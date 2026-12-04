@@ -1,6 +1,13 @@
 # How to obtain the credentials for the Microsoft Ads source
 
-During this process, you will obtain the following credentials required for the Microsoft Ads source:
+You can connect OWOX Data Marts to Microsoft Ads in two ways:
+
+1. [**OAuth**](#oauth): use this method when **Sign in with Microsoft** appears. You need only the **Account ID** and **Customer ID**.
+2. **Manual credentials**: use this method for manual setup. Follow Steps 1–7 to obtain all the credentials listed below.
+
+> **Self-hosted deployments:** The **Sign in with Microsoft** button appears only when your server has Microsoft Ads OAuth configured. If it is not available, use the manual credentials.
+
+For manual setup, you will obtain the following credentials required for the Microsoft Ads source:
 
 - **Account ID**  
 - **Customer ID**  
@@ -8,6 +15,24 @@ During this process, you will obtain the following credentials required for the 
 - **Client ID**  
 - **Client Secret**  
 - **Refresh Token**
+
+## OAuth
+
+1. Open the Credential form:
+   - In a Data Mart: if no Credential fits yet, the **Credential** field already shows the sign-in button. Otherwise, open the field and click **+ Create new Credential**.
+   - On the **Credentials** page: click **Add Credential** and choose **Microsoft Ads** in **Provider**.
+2. Click **Sign in with Microsoft**. If you sign in to Microsoft Advertising with Google, click **Sign in with Google** instead: see [If You Sign In to Microsoft Advertising with Google](#if-you-sign-in-to-microsoft-advertising-with-google).
+3. In the sign-in window, choose the account of the Microsoft Advertising user that can access the Account ID and Customer ID you want to import, and accept the requested access.
+4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account ID(s)** and **Customer ID** from [Step 6](#step-6-get-account-id-and-customer-id).
+
+![Microsoft Sign In](res/microsoft_signin.png)
+
+To check the connection later, open the Credential on the **Credentials** page: it shows **Connected as** with the name of the signed-in user.
+
+With OAuth you skip Steps 1–5 and Step 7: you need no Azure app and no Developer Token of your own.
+
+To enter your own values instead, click **Manually** under the button. **Back to OAuth** returns to the button.
 
 ## If You Sign In to Microsoft Advertising with Google
 

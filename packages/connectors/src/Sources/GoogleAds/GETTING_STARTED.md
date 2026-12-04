@@ -2,7 +2,7 @@
 
 Before proceeding, please make sure that:
 
-- You have already created a credentials, as described in [CREDENTIALS](CREDENTIALS.md).  
+- You have chosen an authentication method: sign in with Google (OAuth button), or create the credentials described in [CREDENTIALS](CREDENTIALS.md).  
 - You [have run **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.
 
 ![Google Ads Storage](res/googleads_storage.png)
@@ -31,18 +31,21 @@ Before proceeding, please make sure that:
 
 ### For **OAuth2 Authentication** (with OAuth button)
 
-If your OWOX Data Marts instance has OAuth pre-configured by an administrator, you will see a **"Sign in with Google"** button. This is the recommended approach — it handles token exchange automatically.
+If your OWOX Data Marts instance has OAuth pre-configured by an administrator, the **Google Ads** provider shows a **"Sign in with Google"** button. This is the recommended approach — it handles token exchange automatically.
 
-1. Click **Sign in with Google**.
+1. In the **Credential** field, click **Sign in with Google** on the **Google Ads** tab. If Credentials already exist, open the field, click **+ Create new Credential**, keep **Google Ads** in the **Provider** field, and click **Sign in with Google**.
 2. In the popup, select your Google account and grant access.
 3. The following OAuth scopes are requested:
    - `https://www.googleapis.com/auth/adwords` — access to Google Ads data
    - `https://www.googleapis.com/auth/userinfo.email` — to display your connected email
-4. After successful authorization, you will see **"Connected as your-email\@example.com"**.
+4. After successful authorization, the Credential is saved and selected in the **Credential** field. To check the connection later, open it on the **Credentials** page: the button shows **"Connected as your-email\@example.com"**.
 5. Fill in the remaining fields:
    - **Customer ID** – the ID of the **ad account** you want to retrieve data from.
+   - **Login Customer ID** – only if you access that account through a Manager (MCC) account.
 
 > ℹ️ The Developer Token, Client ID, and Client Secret are managed by your instance administrator via environment variables and do not need to be entered manually.
+
+![Google Ads Sign In with Google](res/googleads_signin.png)
 
 ### For **OAuth2 Authentication** (manual credentials)
 

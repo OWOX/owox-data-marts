@@ -15,11 +15,16 @@ OAuth gives most users the shortest path. OWOX Data Marts renews supported OAuth
 
 ## OAuth
 
-1. In the Credential form (**Credentials** page, or **+ Create new Credential** beside the Data Mart's **Credential** field), click **Continue with Facebook**.
-2. Log in with a Facebook account that can access the ad account, then confirm access. The button shows **Authenticated as...** after a successful login.
-3. Select the Credential in the Data Mart's connector configuration and enter the numeric Account ID. Do not include the `act_` prefix. To import from multiple accounts, separate IDs with commas or semicolons.
+1. Open the Credential form:
+   - In a Data Mart: if no Credential fits yet, the **Credential** field already shows the sign-in button. Otherwise, open the field and click **+ Create new Credential**.
+   - On the **Credentials** page: click **Add Credential** and choose **Facebook Ads** in **Provider**.
+2. Click **Continue with Facebook**.
+3. Log in with a Facebook account that can access the ad account, then confirm access. OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
+4. In the Data Mart's connector configuration, check that this Credential is selected and enter the numeric Account ID. Do not include the `act_` prefix. To import from multiple accounts, separate IDs with commas or semicolons.
 
 See [where to find Account IDs](GETTING_STARTED.md#set-up-the-connector).
+
+To check the connection later, open the Credential on the **Credentials** page: the button shows **Authenticated as** with the Facebook user's name.
 
 Reconnect with Facebook in these cases:
 

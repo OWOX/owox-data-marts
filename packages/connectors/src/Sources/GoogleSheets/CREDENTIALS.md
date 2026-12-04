@@ -7,7 +7,7 @@ The Google Sheets source supports two authentication methods:
 
 ## OAuth2
 
-Use OAuth2 when a business user should connect a spreadsheet from their own Google account. Create a **Sheets Source Google account** Credential and click **Connect with Google**; the Google Picker opens there, and the Credential's page has **Add spreadsheet** for adding more files. The Data Mart's configuration lists the spreadsheets the selected Credential can open.
+Use OAuth2 when a business user should connect a spreadsheet from their own Google account. Create a **Sheets Source Google account** Credential and click **Sign in with Google**; the Google Picker opens there, and the Credential's page has **Add spreadsheet** for adding more files. The Data Mart's configuration lists the spreadsheets the selected Credential can open.
 
 Required environment variables for the Google Sheets source connector:
 

@@ -12,7 +12,7 @@ Here's everything you need to know about the LinkedIn Pages Connector:
 
 - [**Getting Started**](GETTING_STARTED.md) – quick setup instructions.
 - [**README**](README.md) – general overview and usage.
-- [**Credentials Guide**](CREDENTIALS.md) – how to obtain and configure required access tokens.
+- [**Credentials Guide**](CREDENTIALS.md) – connect with OAuth or a refresh token.
 - [**Q&A Section**](https://github.com/OWOX/owox-data-marts/discussions/categories/q-a) – answers to common questions and issues.
 
 ## Support & Feedback

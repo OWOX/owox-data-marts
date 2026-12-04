@@ -2,7 +2,7 @@
 
 Before proceeding, please make sure that:
 
-- You have created a **refresh token** (as described in [CREDENTIALS](CREDENTIALS)) and securely saved your **Client ID** and **Primary Client Secret**.  
+- You have chosen an authentication method in [CREDENTIALS](CREDENTIALS): sign in with LinkedIn (OAuth), or create a **refresh token** and securely save your **Client ID** and **Primary Client Secret**.  
 - You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
 
 ![LinkedIn Pages Storage](res/linkedin_pages_storage.png)
@@ -20,9 +20,7 @@ Before proceeding, please make sure that:
 1. Select **Connector** as the input source type.
 2. Click **Set up connector** and choose **LinkedIn Pages**.  
 3. Fill in the required fields:
-    - **Client ID** – paste the ID you saved earlier.
-    - **Primary Client Secret** – paste the secret you saved earlier.
-    - **Refresh Token** – paste the token you created following the [CREDENTIALS](CREDENTIALS) tutorial.
+    - **Credential** – select a LinkedIn Pages Credential. To create one, click **Continue with LinkedIn** and allow access (OAuth): the field shows the button itself if no Credential fits yet, otherwise open the field and click **+ Create new Credential** first. To use your own LinkedIn app, click **Manually** and enter your Client ID, Primary Client Secret and Refresh Token (see the [CREDENTIALS](CREDENTIALS) tutorial). If there is no sign-in button, the form shows these fields at once.
     - **Organization URNs** – you can find this value on your LinkedIn company page.
     - Leave the other fields as default and proceed to the next step.
 
