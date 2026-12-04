@@ -21,6 +21,7 @@ import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
+import { MCP_DEFAULT_SCHEDULE } from '../instructions/mcp-guides';
 import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
 import {
   queryDataMartInputSchema,
@@ -64,6 +65,7 @@ const SAVE_AS_REPORT_NEXT_STEP =
   'This Data Mart has no report. If the user will need these numbers again, offer one time in this conversation to save this query as a report with a schedule, and give the reason in one short sentence. ' +
   'Reason: a report sends the data to Google Sheets, Looker Studio, email or a chat, and its schedule keeps the data current, so the user does not need to ask again. ' +
   'To save it, call get_owox_guide({topic: "reporting"}), then add_report with the same fields, filters, slices, aggregations, date_buckets and sort, then create_report_run_schedule. A Looker Studio report needs no schedule. ' +
+  `${MCP_DEFAULT_SCHEDULE} ` +
   'For a connector Data Mart, also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. ' +
   'Skip what the user already has or refused. Create them only when the user agrees.';
 

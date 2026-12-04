@@ -235,6 +235,9 @@ describe('AddDestinationTool', () => {
 
     const nextStep = (result.structuredContent as { next_step: string }).next_step;
     expect(nextStep).toMatch(/add_report with this destination_id[^\n]*Reason: /);
+    expect(nextStep).toMatch(
+      /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+    );
     expect(nextStep).toContain('only when the user agrees');
     expect(nextStep).toContain('Skip what the user already has or refused');
     expect(z.object(tool.outputSchema).strict().parse(result.structuredContent)).toEqual(

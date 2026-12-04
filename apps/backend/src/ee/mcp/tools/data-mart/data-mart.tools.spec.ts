@@ -121,6 +121,9 @@ describe('Data Mart management tools', () => {
     expect(nextStep).toMatch(/If the load fails[^\n]*error_summary[^\n]*run_data_mart/);
     expect(nextStep).toMatch(/create_data_mart_run_schedule[^\n]*Reason: /);
     expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
+    expect(nextStep).toMatch(
+      /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+    );
     expect(nextStep).toContain('only when the user agrees');
     expect(nextStep).toContain('Skip what the user already has or refused');
   });
@@ -130,6 +133,9 @@ describe('Data Mart management tools', () => {
 
     expect(nextStep).toMatch(/add_report[^\n]*Reason: /);
     expect(nextStep).not.toContain('create_data_mart_run_schedule');
+    expect(nextStep).toMatch(
+      /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+    );
     expect(nextStep).toContain('only when the user agrees');
     expect(nextStep).toContain('Skip what the user already has or refused');
   });

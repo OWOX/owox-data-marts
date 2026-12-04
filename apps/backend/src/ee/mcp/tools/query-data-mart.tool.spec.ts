@@ -976,6 +976,9 @@ describe('QueryDataMartTool', () => {
       expect(nextStep).toMatch(/add_report[^]*create_report_run_schedule/);
       expect(nextStep).toContain('Reason: ');
       expect(nextStep).toContain('list_data_mart_run_schedules');
+      expect(nextStep).toMatch(
+        /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+      );
       expect(nextStep).toContain('Skip what the user already has or refused');
       expect(nextStep).toContain('only when the user agrees');
     });

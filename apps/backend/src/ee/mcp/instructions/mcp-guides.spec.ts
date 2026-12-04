@@ -204,4 +204,14 @@ describe('MCP guides', () => {
     expect(offer).toContain('one short reason');
     expect(offer).toContain('only when the user agrees');
   });
+
+  // An agent left to choose can propose an hourly schedule, so both guides give the daily default of the web app.
+  it('gives a daily schedule as the default in the reporting and the runs guides', () => {
+    expect(MCP_GUIDES.reporting).toMatch(
+      /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+    );
+    expect(MCP_GUIDES.data_mart_runs).toMatch(
+      /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+    );
+  });
 });
