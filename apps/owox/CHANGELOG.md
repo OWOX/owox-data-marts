@@ -2,7 +2,7 @@
 
 ## 0.47.0
 
-### Minor Changes
+### Minor Changes 0.47.0
 
 - 515cb06: **An AI assistant now offers to turn your chat answers into a report that updates on a schedule**
 - c9278dc: **Clear Google Drive folder errors when an AI assistant sets up a Google Sheets Destination**
@@ -94,7 +94,7 @@
 
   <!-- markdownlint-disable-file MD041 MD036 -->
 
-### Patch Changes
+### Patch Changes 0.47.0
 
 - @owox/internal-helpers@0.47.0
 - @owox/idp-protocol@0.47.0

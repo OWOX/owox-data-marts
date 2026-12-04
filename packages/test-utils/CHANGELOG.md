@@ -2,7 +2,7 @@
 
 ## 26.0.0
 
-### Patch Changes
+### Patch Changes 26.0.0
 
 - @owox/idp-protocol@0.47.0
 
