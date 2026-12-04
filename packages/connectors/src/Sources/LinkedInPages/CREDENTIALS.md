@@ -13,16 +13,21 @@ You can connect in two ways:
 
 ## OAuth
 
-1. In the Credential form (**Credentials** page, or **+ Create new Credential** beside the Data Mart's **Credential** field), click **Continue with LinkedIn**.
-2. In the LinkedIn window, sign in and click **Allow**. OWOX Data Marts asks for access to your organization's posts and page data (`r_organization_social`, `rw_organization_admin`).
-3. The window closes and OWOX Data Marts saves the Credential. The button then shows **Connected as LinkedIn Pages User**.
-4. Select the Credential in the Data Mart's connector configuration and enter the **Organization URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector).
+1. Open the Credential form:
+   - In a Data Mart: if no Credential fits yet, the **Credential** field already shows the sign-in button. Otherwise, open the field and click **+ Create new Credential**.
+   - On the **Credentials** page: click **Add Credential** and choose **LinkedIn Pages** in **Provider**.
+2. Click **Continue with LinkedIn**.
+3. In the LinkedIn window, sign in and click **Allow**. OWOX Data Marts asks for access to your organization's posts and page data (`r_organization_social`, `rw_organization_admin`).
+4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Organization URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector).
 
 ![LinkedIn Pages Continue with LinkedIn](res/linkedin_pages_signin.png)
 
+To check the connection later, open the Credential on the **Credentials** page: the button shows **Connected as** with the Credential's name (**LinkedIn Pages**, unless you changed it).
+
 To enter your own app's values instead, click **Manually** under the button. **Back to OAuth** returns to the button.
 
-Click the button again to reconnect when LinkedIn stops accepting the grant, for example after you revoke the access or the signed-in user loses access to the company page.
+Open the Credential and click the button again to reconnect when LinkedIn stops accepting the grant, for example after you revoke the access or the signed-in user loses access to the company page.
 
 ## Refresh Token
 
@@ -121,7 +126,7 @@ After the token is generated, **copy and securely store your Refresh Token**.
 
 ## ✅ You’re Ready to Go
 
-Save the **Client ID**, **Primary Client Secret**, and **Refresh Token** in a Credential (on the **Credentials** page, or with **+ Create new Credential** beside the **Credential** field of the Data Mart's connector configuration). If the Credential form shows **Continue with LinkedIn**, click **Manually** first. Then use the Credential as described in the [Getting Started guide](GETTING_STARTED.md) to connect to LinkedIn Pages data source.
+Save the **Client ID**, **Primary Client Secret**, and **Refresh Token** in a Credential (on the **Credentials** page, or in the **Credential** field of the Data Mart's connector configuration). If the Credential form shows **Continue with LinkedIn**, click **Manually** first. Then use the Credential as described in the [Getting Started guide](GETTING_STARTED.md) to connect to LinkedIn Pages data source.
 
 ## Troubleshooting and Support
 

@@ -20,7 +20,7 @@ Before proceeding, please make sure that:
 1. Select **Connector** as the input source type.
 2. Click **Set up connector** and choose **LinkedIn Pages**.  
 3. Fill in the required fields:
-    - **Credential** – select a LinkedIn Pages Credential, or click **+ Create new Credential**. In the Credential form, click **Continue with LinkedIn** and allow access (OAuth). If the button does not appear, or you use your own LinkedIn app, enter your Client ID, Primary Client Secret and Refresh Token instead (see the [CREDENTIALS](CREDENTIALS) tutorial).
+    - **Credential** – select a LinkedIn Pages Credential. To create one, click **Continue with LinkedIn** and allow access (OAuth): the field shows the button itself if no Credential fits yet, otherwise open the field and click **+ Create new Credential** first. To use your own LinkedIn app, click **Manually** and enter your Client ID, Primary Client Secret and Refresh Token (see the [CREDENTIALS](CREDENTIALS) tutorial). If there is no sign-in button, the form shows these fields at once.
     - **Organization URNs** – you can find this value on your LinkedIn company page.
     - Leave the other fields as default and proceed to the next step.
 

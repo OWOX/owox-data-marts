@@ -18,12 +18,17 @@ For manual setup, you will obtain the following credentials required for the Mic
 
 ## OAuth
 
-1. In the Credential form (**Credentials** page, or **+ Create new Credential** beside the Data Mart's **Credential** field), click **Sign in with Microsoft**. If you sign in to Microsoft Advertising with Google, click **Sign in with Google** instead: see [If You Sign In to Microsoft Advertising with Google](#if-you-sign-in-to-microsoft-advertising-with-google).
-2. In the sign-in window, choose the account of the Microsoft Advertising user that can access the Account ID and Customer ID you want to import, and accept the requested access.
-3. The window closes and OWOX Data Marts saves the Credential. The form then shows **Connected as** with the name of the signed-in user.
-4. Select the Credential in the Data Mart's connector configuration and enter the **Account ID(s)** and **Customer ID** from [Step 6](#step-6-get-account-id-and-customer-id).
+1. Open the Credential form:
+   - In a Data Mart: if no Credential fits yet, the **Credential** field already shows the sign-in button. Otherwise, open the field and click **+ Create new Credential**.
+   - On the **Credentials** page: click **Add Credential** and choose **Microsoft Ads** in **Provider**.
+2. Click **Sign in with Microsoft**. If you sign in to Microsoft Advertising with Google, click **Sign in with Google** instead: see [If You Sign In to Microsoft Advertising with Google](#if-you-sign-in-to-microsoft-advertising-with-google).
+3. In the sign-in window, choose the account of the Microsoft Advertising user that can access the Account ID and Customer ID you want to import, and accept the requested access.
+4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account ID(s)** and **Customer ID** from [Step 6](#step-6-get-account-id-and-customer-id).
 
 ![Microsoft Sign In](res/microsoft_signin.png)
+
+To check the connection later, open the Credential on the **Credentials** page: it shows **Connected as** with the name of the signed-in user.
 
 With OAuth you skip Steps 1–5 and Step 7: you need no Azure app and no Developer Token of your own.
 

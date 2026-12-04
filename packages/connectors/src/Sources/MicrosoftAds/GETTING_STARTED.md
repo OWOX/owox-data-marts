@@ -18,7 +18,7 @@ Before you begin, please ensure that:
 1. Select **Connector** as the input source type.  
 2. Click **Set up connector** and choose **Microsoft Ads**.  
 3. Fill in the required fields:
-   - **Credential** – select a Microsoft Ads Credential, or click **+ Create new Credential**. In the Credential form, click **Sign in with Microsoft** (OAuth). If the form also offers **Sign in with Google**, use the one you sign in to Microsoft Advertising with. If no sign-in button appears, or you use your own app, enter the credentials you obtained in the [CREDENTIALS](CREDENTIALS.md) guide instead.  
+   - **Credential** – select a Microsoft Ads Credential. To create one, click **Sign in with Microsoft** (OAuth): the field shows the button itself if no Credential fits yet, otherwise open the field and click **+ Create new Credential** first. If the form also offers **Sign in with Google**, use the one you sign in to Microsoft Advertising with. To use your own app, click **Manually** and enter the credentials you obtained in the [CREDENTIALS](CREDENTIALS.md) guide. If there is no sign-in button, the form shows these fields at once.  
    - **Account ID(s)** and **Customer ID** – see [Step 6 of the CREDENTIALS guide](CREDENTIALS.md#step-6-get-account-id-and-customer-id).  
    - Leave the other fields as default.  
    - Proceed to the next step.
