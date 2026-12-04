@@ -53,6 +53,13 @@ export interface PluginHelloMessage {
   nonce: string;
 }
 
+/** Sent on the port after host-init. An older SDK drops it: it carries no request id. */
+export interface PluginHostThemeMessage {
+  owox: 'host-theme';
+  v: number;
+  theme: 'light' | 'dark';
+}
+
 /** Ambient information the host chooses to reveal. Display only: no tokens, ever. */
 export interface PluginHostContext {
   readonly pluginId: string;

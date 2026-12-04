@@ -26,6 +26,8 @@ vi.mock('../../../shared/hooks', async () => ({
 }));
 const user = { id: 'u1', fullName: 'A Member' };
 let authUser = user;
+let resolvedTheme: string | undefined = 'light';
+vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme }) }));
 vi.mock('../../../app/store/hooks', () => ({
   useProject: () => ({ title: 'Acme Project' }),
 }));
@@ -34,7 +36,7 @@ vi.mock('../../../features/idp', () => ({
   useAuth: () => ({ user: authUser }),
 }));
 interface CapturedBridgeOptions {
-  context?: { route?: string; actions?: true; schedules?: true };
+  context?: { route?: string; actions?: true; schedules?: true; theme?: 'light' | 'dark' };
   pluginOrigin?: string;
   onBroken?: () => void;
   onOpenExternal?: (url: string) => void;
@@ -47,6 +49,7 @@ interface CapturedBridgeOptions {
 }
 const bridgeOptions: CapturedBridgeOptions = {};
 let bridgeCreations = 0;
+const bridgeSetTheme = vi.fn();
 interface CapturedTokenChannel {
   pluginOrigin: string;
   session: { projectId: string; userId: string };
@@ -82,7 +85,7 @@ vi.mock('../../../features/plugins', async () => ({
     bridgeOptions.onLoadingChange = options.onLoadingChange;
     bridgeOptions.onScroll = options.onScroll;
     bridgeOptions.onUnsavedChange = options.onUnsavedChange;
-    return { dispose: () => undefined };
+    return { dispose: () => undefined, setTheme: bridgeSetTheme };
   },
   createUserTokenChannel: (options: Omit<CapturedTokenChannel, 'dispose'>) => {
     const dispose = vi.fn();
@@ -156,6 +159,7 @@ describe('PluginRuntimePage', () => {
     bridgeCreations = 0;
     tokenChannels.length = 0;
     authUser = user;
+    resolvedTheme = 'light';
     getEntryPoint.mockResolvedValue(ENTRY);
     window.history.replaceState(null, '', OPEN_BASE);
   });
@@ -814,6 +818,40 @@ describe('PluginRuntimePage', () => {
 
     expect(bridgeCreations).toBe(1);
     expect(copyLink).toHaveBeenCalledWith(`${window.location.origin}${OPEN_BASE}/d/5`);
+  });
+
+  it('hands the current theme to a new bridge', async () => {
+    resolvedTheme = 'dark';
+    await mountWithBridge();
+    expect(bridgeOptions.context?.theme).toBe('dark');
+  });
+
+  it('treats an unresolved theme as light', async () => {
+    resolvedTheme = undefined;
+    await mountWithBridge();
+    expect(bridgeOptions.context?.theme).toBe('light');
+  });
+
+  it('sends a theme change to the open plugin without a new bridge', async () => {
+    const view = await mountWithBridge();
+    resolvedTheme = 'dark';
+    view.rerender(<PluginRuntime installationId='i1' initialRoute='/' openBase={OPEN_BASE} />);
+    expect(bridgeSetTheme).toHaveBeenLastCalledWith('dark');
+    expect(bridgeCreations).toBe(1);
+  });
+
+  it('gives a bridge rebuilt in the same render as a theme change the new theme', async () => {
+    const view = renderPage('/');
+    await waitFor(() => {
+      expect(bridgeCreations).toBe(1);
+    });
+    resolvedTheme = 'dark';
+    authUser = { ...user, id: 'u2' };
+    view.rerender(<PluginRuntime installationId='i1' initialRoute='/' openBase={OPEN_BASE} />);
+    await waitFor(() => {
+      expect(bridgeCreations).toBe(2);
+    });
+    expect(bridgeOptions.context?.theme).toBe('dark');
   });
 
   it('starts a rebuilt bridge at the last reported page', async () => {
