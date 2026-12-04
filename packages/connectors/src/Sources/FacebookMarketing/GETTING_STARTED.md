@@ -31,7 +31,7 @@ If you have no storage yet, choose **Create new storage** in the **Storage** dro
 2. Choose **Facebook Ads**.
 3. Choose your authentication method.
 
-For OAuth, click **Continue with Facebook**, then sign in with a Facebook user who can access the ad account. If the button does not appear, use the **Access Token** method.
+For OAuth, click **Continue with Facebook**, then sign in with a Facebook user who can access the ad account. In a Data Mart, the **Credential** field shows the button itself if no Credential fits yet; otherwise, open the field and click **+ Create new Credential** first. If the button does not appear, use the **Access Token** method.
 
 For manual authentication, fill in these fields:
 

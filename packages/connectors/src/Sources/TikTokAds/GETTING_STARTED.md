@@ -34,7 +34,8 @@ If you have no storage yet, choose **Create new storage** in the **Storage** dro
 ![Definition Type dropdown with the Connector option selected](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/740574ba-3e2e-49f7-9ee9-41c1d7075700/public)
 
 For OAuth, click **Continue with TikTok**, then sign in with a TikTok user who can access the
-advertiser account. If the button does not appear, use the **Access Token** method.
+advertiser account. In a Data Mart, the **Credential** field shows the button itself if no Credential fits yet; otherwise, open the field and click **+ Create new Credential** first.
+If the button does not appear, use the **Access Token** method.
 
 ![Set Up Connector panel comparing the Continue with TikTok button and the manual Access Token fields](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/6f78606d-2ba8-49c2-a70f-21c21c64eb00/public)
 
