@@ -1,6 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
-import { Children, isValidElement, useEffect } from 'react';
+import { Children, isValidElement, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AthenaSchemaField,
@@ -482,9 +482,9 @@ describe('BaseSchemaTable — toolbar', () => {
     );
 
     const preview = screen.getByRole('button', { name: 'Preview data' });
-    const [toolbarAddField] = screen.getAllByRole('button', { name: 'Add new field' });
-    expect(preview.parentElement).toBe(toolbarAddField.parentElement);
-    expect(preview.previousElementSibling).toBe(toolbarAddField);
+    const addField = screen.getByRole('button', { name: 'Add field' });
+    expect(preview.parentElement).toBe(addField.parentElement);
+    expect(preview.previousElementSibling).toBe(addField);
 
     const quality = screen.getByRole('button', { name: 'Data Quality status' });
     const refresh = screen.getByRole('button', { name: 'Refresh schema' });
@@ -492,6 +492,63 @@ describe('BaseSchemaTable — toolbar', () => {
       quality.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(quality.parentElement?.nextElementSibling).toBe(refresh);
+    expect(refresh.nextElementSibling).toBe(addField);
+  });
+});
+
+describe('BaseSchemaTable — a field that the user adds', () => {
+  function EditableTable({ initial }: { initial: AthenaSchemaField[] }) {
+    const [fields, setFields] = useState(initial);
+    return (
+      <AthenaSchemaTable
+        fields={fields}
+        onFieldsChange={setFields}
+        schemaToolbar={mockSchemaToolbar}
+      />
+    );
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['scrolls a new row below the window into view', 2000, 1],
+    ['does not move the page for a new row inside the window', 100, 0],
+  ])('%s and focuses its name', (_, top, scrollCount) => {
+    const scroll = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, top, 100, 40)
+    );
+    render(<EditableTable initial={[buildAthenaField({ name: 'clicks' })]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add new field' }));
+
+    const newRow = screen.getAllByRole('row')[2];
+    expect(within(newRow).getByRole('button', { name: 'Field name is required' })).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(scrollCount);
+    if (scrollCount) expect(scroll.mock.instances[0]).toBe(newRow);
+  });
+
+  it('clears the search filter, so the new row shows', async () => {
+    render(
+      <EditableTable
+        initial={[buildAthenaField({ name: 'clicks' }), buildAthenaField({ name: 'cost' })]}
+      />
+    );
+    const search = screen.getByRole('textbox', { name: 'Search fields' });
+    fireEvent.change(search, { target: { value: 'clicks' } });
+    await waitFor(() => {
+      expect(screen.queryByText('cost')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add calculated field' }));
+
+    expect(search).toHaveValue('');
+    expect(screen.getByText('cost')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Field name is required' })).toHaveFocus();
   });
 });
 
@@ -518,7 +575,7 @@ describe('BaseSchemaTable — row separators', () => {
     const body = document.querySelector('[data-slot="table-body"]');
     expect(body).toHaveClass('border-border-on-muted');
 
-    const addCalculated = screen.getAllByRole('button', { name: 'Add calculated field' }).at(-1);
+    const addCalculated = screen.getByRole('button', { name: 'Add calculated field' });
     expect(addCalculated).toHaveClass('border-l', 'border-border-on-muted');
   });
 
@@ -1096,8 +1153,7 @@ describe('BaseSchemaTable — calculated field row', () => {
       />
     );
 
-    // Two buttons trigger the same action — the toolbar's and the bottom row's; either does.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add calculated field' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add calculated field' }));
 
     expect(onFieldsChange).toHaveBeenCalledTimes(1);
     const [updatedFields] = onFieldsChange.mock.calls[0] as [AthenaSchemaField[]];
@@ -1125,15 +1181,12 @@ describe('BaseSchemaTable — calculated field row', () => {
       />
     );
 
-    // Last of each: the toolbar carries the same two actions above the table.
-    const addField = screen.getAllByRole('button', { name: 'Add new field' }).at(-1);
-    const addMetric = screen.getAllByRole('button', { name: 'Add calculated field' }).at(-1);
-    expect(addField).toBeDefined();
-    expect(addMetric).toBeDefined();
-    expect(addField?.parentElement).toBe(addMetric?.parentElement);
+    const addField = screen.getByRole('button', { name: 'Add new field' });
+    const addMetric = screen.getByRole('button', { name: 'Add calculated field' });
+    expect(addField.parentElement).toBe(addMetric.parentElement);
     for (const button of [addField, addMetric]) {
-      expect(button?.className).toMatch(/(^|\s)flex-1(\s|$)/);
-      expect(button?.className).not.toMatch(/(^|\s)w-full(\s|$)/);
+      expect(button.className).toMatch(/(^|\s)flex-1(\s|$)/);
+      expect(button.className).not.toMatch(/(^|\s)w-full(\s|$)/);
     }
   });
 
@@ -1148,14 +1201,14 @@ describe('BaseSchemaTable — calculated field row', () => {
       />
     );
 
-    const addField = screen.getAllByRole('button', { name: 'Add new field' }).at(-1);
-    const addCalculated = screen.getAllByRole('button', { name: 'Add calculated field' }).at(-1);
+    const addField = screen.getByRole('button', { name: 'Add new field' });
+    const addCalculated = screen.getByRole('button', { name: 'Add calculated field' });
 
-    expect(addField?.className).toMatch(/(^|\s)rounded-br-none(\s|$)/);
-    expect(addCalculated?.className).toMatch(/(^|\s)rounded-bl-none(\s|$)/);
+    expect(addField.className).toMatch(/(^|\s)rounded-br-none(\s|$)/);
+    expect(addCalculated.className).toMatch(/(^|\s)rounded-bl-none(\s|$)/);
     // The OUTER corners of the footer row are untouched — only the junction was the complaint.
-    expect(addField?.className).not.toMatch(/(^|\s)rounded-bl-none(\s|$)/);
-    expect(addCalculated?.className).not.toMatch(/(^|\s)rounded-br-none(\s|$)/);
+    expect(addField.className).not.toMatch(/(^|\s)rounded-bl-none(\s|$)/);
+    expect(addCalculated.className).not.toMatch(/(^|\s)rounded-br-none(\s|$)/);
   });
 
   it('offers the joined fields published on the page, storing the reference with its path', () => {

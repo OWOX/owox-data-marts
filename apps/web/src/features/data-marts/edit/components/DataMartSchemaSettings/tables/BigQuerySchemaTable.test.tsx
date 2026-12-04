@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { Children, isValidElement, useEffect } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Children, isValidElement, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BigQuerySchemaField } from '../../../../shared/types/data-mart-schema.types';
 import {
@@ -250,15 +250,14 @@ describe('BigQuerySchemaTable — calculated field (flattened-index correctness)
     // one button — the case that must keep looking the way it did before the row was split.
     render(<BigQuerySchemaTable fields={[buildIdField()]} schemaToolbar={mockSchemaToolbar} />);
 
-    // The toolbar above the table carries "Add Field" too; the bottom row's is the last one.
-    const addField = screen.getAllByRole('button', { name: 'Add new field' }).at(-1);
+    const addField = screen.getByRole('button', { name: 'Add new field' });
     expect(screen.queryByRole('button', { name: 'Add calculated field' })).not.toBeInTheDocument();
-    expect(addField?.parentElement?.children).toHaveLength(1);
+    expect(addField.parentElement?.children).toHaveLength(1);
     // `flex-1` on the only child still fills the row; happy-dom has no layout to measure.
-    expect(addField?.className).toMatch(/(^|\s)flex-1(\s|$)/);
+    expect(addField.className).toMatch(/(^|\s)flex-1(\s|$)/);
     // …and it keeps BOTH bottom corners. The inner one is squared only where the two halves meet,
     // so squaring it unconditionally would flatten a corner of the card on every such table.
-    expect(addField?.className).not.toMatch(/(^|\s)rounded-br-none(\s|$)/);
+    expect(addField.className).not.toMatch(/(^|\s)rounded-br-none(\s|$)/);
   });
 
   it('editing an existing calculated field updates only it, leaving the RECORD field and its nested children untouched', () => {
@@ -319,7 +318,7 @@ describe('BigQuerySchemaTable — calculated field (flattened-index correctness)
       />
     );
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add calculated field' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add calculated field' }));
 
     expect(onFieldsChange).toHaveBeenCalledTimes(1);
     const [updated] = onFieldsChange.mock.calls[0] as [BigQuerySchemaField[]];
@@ -380,5 +379,90 @@ describe('BigQuerySchemaTable — calculated field (flattened-index correctness)
       name: 'ctr',
       calculated: { formula: 'SUM({{ref field="id"}}) * 2' },
     });
+  });
+});
+
+describe('BigQuerySchemaTable — a field that the user adds', () => {
+  function EditableTable() {
+    const [fields, setFields] = useState([buildIdField(), buildPayloadField()]);
+    return (
+      <BigQuerySchemaTable
+        fields={fields}
+        onFieldsChange={setFields}
+        schemaToolbar={mockSchemaToolbar}
+      />
+    );
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the focus on the new field when the search had opened a record', async () => {
+    const scroll = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 2000, 100, 40)
+    );
+    render(<EditableTable />);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search fields' }), {
+      target: { value: 'value' },
+    });
+    // The search hides `id` and opens `payload` to show its nested `value`.
+    expect(await screen.findByRole('button', { name: 'value' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'id' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add new field' }));
+
+    // The record is closed again: header + id, payload and the new field
+    await waitFor(() => {
+      expect(screen.getAllByRole('row')).toHaveLength(1 + 3);
+    });
+    const newRow = screen.getAllByRole('row')[3];
+    expect(within(newRow).getByRole('button', { name: 'Field name is required' })).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(newRow);
+  });
+
+  it('focuses a new top-level field from the toolbar menu, at the end below an expanded record', async () => {
+    render(<EditableTable />);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand nested fields' }));
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add field' }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Field' }));
+
+    // header + id, payload, payload.value and the new field
+    await waitFor(() => {
+      expect(screen.getAllByRole('row')).toHaveLength(1 + 4);
+    });
+    const newRow = screen.getAllByRole('row')[4];
+    expect(within(newRow).getByRole('button', { name: 'Field name is required' })).toHaveFocus();
+  });
+
+  it('leaves a nested field added inside a record as before: no scroll and no focus', () => {
+    const scroll = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 2000, 100, 40)
+    );
+    render(<EditableTable />);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand nested fields' }));
+
+    const payloadRow = screen.getAllByRole('row')[2];
+    fireEvent.pointerDown(within(payloadRow).getByRole('button', { name: 'Row actions' }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add nested field' }));
+
+    expect(screen.getAllByRole('row')).toHaveLength(1 + 4);
+    expect(screen.getByRole('button', { name: 'Field name is required' })).not.toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
   });
 });
