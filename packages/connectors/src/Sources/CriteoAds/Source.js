@@ -130,6 +130,17 @@ const CRITEO_SUPPORTED_CURRENCIES = new Set([
   'TWD',
   'CLP',
 ]);
+// Breakdown dimensions of the statistics report: selecting one makes Criteo return
+// a row per value of it, so it has to join the node's unique keys. Each entry lists
+// the fields that name one breakdown, the stable ID before its label.
+const CRITEO_STATISTICS_BREAKDOWNS = [
+  ['Device'],
+  ['Os'],
+  ['ChannelId', 'Channel'],
+  ['CategoryId', 'Category'],
+  ['CouponId', 'Coupon'],
+  ['MarketingObjectiveId', 'MarketingObjective'],
+];
 
 export class CriteoAdsSource extends AbstractSource {
   constructor(context) {
@@ -213,6 +224,12 @@ export class CriteoAdsSource extends AbstractSource {
 
     this.fieldsSchema = CriteoAdsFieldsSchema;
 
+    // The field selection as configured. The engine re-points the shared Fields
+    // parameter at one node at a time while it runs
+    // (AbstractConnector._wireSelectedFields), so reading it later can return
+    // another node's fields.
+    this._configuredFields = this.parseFields(this.context);
+
     // Access-token expiry tracking so long imports refresh proactively (see getAccessToken).
     this._accessTokenExpiresAt = 0;
     this._accessTokenRefreshAt = 0;
@@ -243,6 +260,38 @@ export class CriteoAdsSource extends AbstractSource {
     const fieldsValue = context.getParameter('Fields')?.value;
     if (!fieldsValue) return {};
     return CriteoAdsHelper.parseFields(fieldsValue);
+  }
+
+  /**
+   * The columns storage merges a node on. For statistics the schema's unique keys
+   * stop at the ad and the day, while every selected breakdown dimension makes
+   * Criteo return a row per value of it. Merged on the schema keys alone, those
+   * rows overwrite each other and the table keeps one arbitrary value per ad and day.
+   * @param {string} nodeName
+   * @returns {Array<string>}
+   */
+  getUniqueKeysForNode(nodeName) {
+    const schemaKeys = this.fieldsSchema[nodeName]?.uniqueKeys ?? [];
+    return [...schemaKeys, ...this._getBreakdownKeys(nodeName)];
+  }
+
+  /**
+   * The selected breakdown dimensions that identify a row of a node: for each
+   * breakdown its ID when selected, otherwise its label, so a renamed value
+   * updates its rows on re-import instead of adding a second set.
+   * @param {string} nodeName
+   * @returns {Array<string>}
+   * @private
+   */
+  _getBreakdownKeys(nodeName) {
+    if (nodeName !== 'statistics') {
+      return [];
+    }
+
+    const selectedFields = this._configuredFields[nodeName] ?? [];
+    return CRITEO_STATISTICS_BREAKDOWNS.map(fieldNames =>
+      fieldNames.find(fieldName => selectedFields.includes(fieldName))
+    ).filter(Boolean);
   }
 
   /**
@@ -881,6 +930,17 @@ export class CriteoAdsSource extends AbstractSource {
       rows = rows.map(row => ({ ...row, day: date }));
     }
 
-    return this._filterBySchema(rows, nodeName, fields);
+    const filteredRows = this._filterBySchema(rows, nodeName, fields);
+    const breakdownKeys = this._getBreakdownKeys(nodeName);
+    if (breakdownKeys.length === 0) {
+      return filteredRows;
+    }
+
+    // NULL never equals NULL in a MERGE condition: a row with a NULL key would be
+    // inserted again on every re-import instead of updated.
+    return filteredRows.map(row => ({
+      ...row,
+      ...Object.fromEntries(breakdownKeys.map(key => [key, row[key] ?? ''])),
+    }));
   }
 }
