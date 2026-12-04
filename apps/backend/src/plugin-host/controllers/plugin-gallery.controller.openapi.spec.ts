@@ -80,6 +80,8 @@ describe('PluginGalleryController OpenAPI', () => {
       'description',
       'currentSemver',
       'currentVersionId',
+      // Release date of the version members already see; it names no repository.
+      'currentReleasedAt',
       'visibleViaScopes',
       'suspended',
       'installationState',
