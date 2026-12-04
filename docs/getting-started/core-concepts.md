@@ -59,6 +59,25 @@ All other types of Data Marts query data directly from the **Storage**.
 
 > ☝️ **Data Marts** empower Data Analysts to control and hand off business-ready data.
 
+#### Change the Input Source
+
+You can change the Input Source of a Data Mart after it is set up. A table can become a SQL query, a view can point to a table, and so on. The new source is in the same Storage.
+
+1. Open the **Data Setup** tab of the Data Mart. In **Input Source**, pick another **Definition Type** and enter the new source.
+2. Click **Save**. A dialog says what the change keeps and how many relationships and reports depend on the Data Mart. It also lists the Data Marts that reference this one.
+3. Click **Change input source**.
+
+The Data Mart keeps its relationships, its reports with their columns, and the aliases and descriptions of its fields. A published Data Mart stays published.
+
+The Output Schema is refreshed right after the change. A field that the new source does not have is marked as disconnected, and a field whose type changed is flagged. Check the reports and relationships built on those fields.
+
+The new source is checked before the change is saved. A table that cannot be reached or a query that does not run is refused, and the Data Mart keeps its working source.
+
+What to know:
+
+- A Data Mart based on a connector keeps its Input Source, and no other Data Mart can be switched to a connector.
+- A Data Mart in a Legacy Google BigQuery storage is always defined with SQL, so it has no other type to switch to.
+
 ### Source
 
 [**Source**](../connectors/) is a service that holds data you want to manipulate—for example, Facebook Ads, TikTok Ads, Google Analytics, Salesforce, Google Sheets, etc. You can find [the available connectors here](https://docs.owox.com/#data-sources).
