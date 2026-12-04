@@ -85,6 +85,30 @@ describe('parseReleaseFeed', () => {
     ).toEqual([]);
   });
 
+  it('drops a patch release, so a fix alone does not open the card', () => {
+    const versions = parseReleaseFeed({
+      releases: [
+        {
+          version: '0.30.1',
+          releasedAt: '2026-07-23T00:00:00.000Z',
+          videoUrl: null,
+          chapters: [],
+          changes: ['Fixed the report schedule'],
+        },
+        {
+          version: '0.30.0',
+          releasedAt: '2026-07-23T00:00:00.000Z',
+          videoUrl: null,
+          chapters: [],
+          changes: ['Count unique records'],
+        },
+        { version: '1.0.0', videoUrl: VIDEO },
+      ],
+    }).map(release => release.version);
+
+    expect(versions).toEqual(['0.30.0', '1.0.0']);
+  });
+
   it('treats a malformed date, chapter list or change list as missing', () => {
     expect(
       parseReleaseFeed({

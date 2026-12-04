@@ -98,7 +98,11 @@ owox.com, an entry written this way appears there as its title alone.
 cut; the other `CHANGELOG.md` files receive only dependency lines. Do not edit
 their entries and do not write for them. The only manual edit is the release
 video and its chapter lines under `### Minor Changes <version>` in
-`apps/owox/CHANGELOG.md`, which the What's New feed reads.
+`apps/owox/CHANGELOG.md`. The documentation build publishes them in
+`docs.owox.com/docs/releases.json`, the feed that app versions 0.46 and earlier
+read for their What's New card. Later versions read
+`www.owox.com/product/changelog/releases.json`, which owox.com publishes with
+its changelog page, and take the video and its chapters from there.
 
 ## Contributor Workflow
 
