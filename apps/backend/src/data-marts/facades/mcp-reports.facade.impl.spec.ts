@@ -2510,38 +2510,38 @@ describe('McpReportsFacadeImpl.getReportOutputSchema', () => {
       })
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+});
 
-  // query_data_mart asks this after each answer, so it counts the reports instead of loading them.
-  describe('hasDataMartReports', () => {
-    it('counts the reports of a Data Mart that the user can see', async () => {
-      const { facade, reportService, listReportsByDataMartService } = createFacade();
-      reportService.countByDataMartIdAndProjectId.mockResolvedValue(2);
+// query_data_mart asks this after each answer, so it counts the reports instead of loading them.
+describe('McpReportsFacadeImpl.hasDataMartReports', () => {
+  it('counts the reports of a Data Mart that the user can see', async () => {
+    const { facade, reportService, listReportsByDataMartService } = createFacade();
+    reportService.countByDataMartIdAndProjectId.mockResolvedValue(2);
 
-      await expect(facade.hasDataMartReports(request)).resolves.toBe(true);
-      expect(reportService.countByDataMartIdAndProjectId).toHaveBeenCalledWith('dm-1', 'project-1');
-      expect(listReportsByDataMartService.run).not.toHaveBeenCalled();
-    });
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(true);
+    expect(reportService.countByDataMartIdAndProjectId).toHaveBeenCalledWith('dm-1', 'project-1');
+    expect(listReportsByDataMartService.run).not.toHaveBeenCalled();
+  });
 
-    it('is false for a Data Mart without reports', async () => {
-      const { facade } = createFacade();
+  it('is false for a Data Mart without reports', async () => {
+    const { facade } = createFacade();
 
-      await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
-    });
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
+  });
 
-    it('does not count the reports of a Data Mart that the user cannot see', async () => {
-      const { facade, reportService, accessDecisionService } = createFacade();
-      accessDecisionService.canAccess.mockResolvedValue(false);
+  it('does not count the reports of a Data Mart that the user cannot see', async () => {
+    const { facade, reportService, accessDecisionService } = createFacade();
+    accessDecisionService.canAccess.mockResolvedValue(false);
 
-      await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
-      expect(accessDecisionService.canAccess).toHaveBeenCalledWith(
-        'user-1',
-        ['viewer'],
-        'DATA_MART',
-        'dm-1',
-        'SEE',
-        'project-1'
-      );
-      expect(reportService.countByDataMartIdAndProjectId).not.toHaveBeenCalled();
-    });
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
+    expect(accessDecisionService.canAccess).toHaveBeenCalledWith(
+      'user-1',
+      ['viewer'],
+      'DATA_MART',
+      'dm-1',
+      'SEE',
+      'project-1'
+    );
+    expect(reportService.countByDataMartIdAndProjectId).not.toHaveBeenCalled();
   });
 });

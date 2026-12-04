@@ -978,13 +978,16 @@ describe('QueryDataMartTool', () => {
       expect(nextStep).toContain('list_data_mart_run_schedules');
       // A user who has only reporting access cannot create a run schedule.
       expect(nextStep).toContain('ask a Data Mart owner');
+      expect(nextStep).toMatch(
+        /Project Admin, a Data Mart owner or a user with maintenance access[^.]*create_data_mart_run_schedule/
+      );
       // A report that keeps the dates of the query sends the same past period on each run.
       expect(nextStep).toMatch(
-        /fixed dates[^]*relative operator[^]*in_last_n_days[^]*If it is not clear, ask/
+        /fixed dates in the filters and slices[^]*relative operator[^]*in_last_n_days[^]*If it is not clear, ask/
       );
       expect(nextStep).toContain('joined Unique Count field');
       expect(nextStep).toMatch(
-        /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
+        /daily schedule[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*time zone that the user named[^]*UTC[^]*same time_zone[^]*more frequent schedule only when the user asks/
       );
       expect(nextStep).toContain('Skip what the user already has or refused');
       expect(nextStep).toContain('only when the user agrees');

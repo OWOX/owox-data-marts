@@ -68,9 +68,9 @@ const SAVE_AS_REPORT_OFFER =
   'To save it, call get_owox_guide({topic: "reporting"}), then add_report with the same fields, filters, slices, aggregations, date_buckets and sort, then create_report_run_schedule. A Looker Studio report needs no schedule. ' +
   `${MCP_SAVED_QUERY_RULE} ${MCP_DEFAULT_SCHEDULE} `;
 
-// Only a connector Data Mart has run schedules, and only an owner or a maintainer can create one.
+// Only a connector Data Mart has run schedules, and only an admin, an owner or a maintainer can create one.
 const CONNECTOR_RUN_SCHEDULE_CHECK =
-  'This is a connector Data Mart, so also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. Only a Data Mart owner or a user with maintenance access can create a run schedule. If the user cannot, tell them to ask a Data Mart owner. ';
+  'This is a connector Data Mart, so also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. Only a Project Admin, a Data Mart owner or a user with maintenance access can create one (create_data_mart_run_schedule). If the user cannot, tell them to ask a Data Mart owner. ';
 
 const OFFER_CONSENT =
   'Skip what the user already has or refused. Create them only when the user agrees.';

@@ -17,10 +17,10 @@ export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
 // An agent left to choose can propose an hourly schedule. The web app has the same default.
 // A report keeps its filters, so fixed dates of a chat question send the same past period on each run.
 export const MCP_SAVED_QUERY_RULE =
-  'Replace fixed dates in the filters with a relative operator, such as in_last_n_days, this_month or last_week, so that each run gets the current period. Keep fixed dates only when the user wants a fixed period. If it is not clear, ask the user. Do not put a joined Unique Count field (for example "orders__unique_count") in fields.';
+  'Replace fixed dates in the filters and slices with a relative operator, such as in_last_n_days, this_month or last_week, so that each run gets the current period. Keep fixed dates only when the user wants a fixed period. If it is not clear, ask the user. Do not put a joined Unique Count field (for example "orders__unique_count") in fields.';
 
 export const MCP_DEFAULT_SCHEDULE =
-  "When you offer a schedule and the user does not say how often, offer a daily schedule in the user's time zone: the report at 09:00 and, for a connector Data Mart, the run schedule at 08:00, so the report gets the new data. Offer a more frequent schedule only when the user asks for it.";
+  'When you offer a schedule and the user does not say how often, offer a daily schedule: the report at 09:00 and, for a connector Data Mart, the run schedule at 08:00, so the report gets the new data. Use the time zone that the user named. If the user named none, use UTC and tell the user that the times are in UTC. Give the run schedule and the report the same time_zone. Offer a more frequent schedule only when the user asks for it.';
 
 export const MCP_GUIDES: Record<McpGuideTopic, string> = {
   reporting: `OWOX guide: Reporting: exports and delivery

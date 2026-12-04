@@ -87,6 +87,10 @@ describe('MCP getting-started guidance', () => {
       instructions.indexOf('create_data_mart on')
     );
     expect(instructions).toMatch(/add_report[^]*schedule/);
+    // A SQL, table or view Data Mart has no first load, so the report offer comes after publication.
+    expect(instructions).toMatch(
+      /After publication \(for a connector Data Mart, after the first successful load\), offer a report/
+    );
   });
 
   it('keeps read-only creator guidance in the web app until write scope is available', async () => {
