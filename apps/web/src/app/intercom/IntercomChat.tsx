@@ -3,7 +3,7 @@ import { useFlags } from '../store/hooks';
 import { RequestStatus } from '../../shared/types/request-status';
 import { isViewOnlySession, useAuth, type User } from '../../features/idp';
 import apiClient from '../api/apiClient';
-import { resetIntercomLauncher } from './intercomUtils';
+import { markIntercomBooted, resetIntercomLauncher } from './intercomUtils';
 
 declare global {
   interface Window {
@@ -89,6 +89,7 @@ async function initializeIntercom(appId: string, user: User): Promise<void> {
   try {
     if (window.Intercom) {
       window.Intercom('boot', payload);
+      markIntercomBooted();
     }
   } catch (err) {
     console.warn('Failed to boot Intercom', err);

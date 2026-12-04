@@ -16,6 +16,11 @@ vi.mock('../idp/hooks/useAuthState', () => ({
 }));
 vi.mock('../idp/hooks/useRole', () => ({ useCanEdit: () => true }));
 vi.mock('../../shared/hooks/useProjectId', () => ({ useProjectId: () => 'project-1' }));
+const isIntercomBooted = vi.hoisted(() => vi.fn(() => false));
+vi.mock('../../app/intercom/intercomUtils', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../app/intercom/intercomUtils')>()),
+  isIntercomBooted,
+}));
 
 const plans: PricingPlan[] = [
   {
@@ -150,9 +155,10 @@ it('offers current-plan details and support while an existing paid subscription 
   expect(screen.queryByRole('button', { name: /^Select / })).not.toBeInTheDocument();
 });
 
-it('opens the support chat from "Contact support" when Intercom is loaded', async () => {
+it('opens the support chat from "Contact support" when Intercom has booted', async () => {
   const intercom = vi.fn();
   window.Intercom = intercom;
+  isIntercomBooted.mockReturnValue(true);
   try {
     renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
     const link = await screen.findByRole('link', { name: 'Contact support' });
@@ -160,6 +166,21 @@ it('opens the support chat from "Contact support" when Intercom is loaded', asyn
     // fireEvent returns false when the handler cancelled the navigation to the email address.
     expect(fireEvent.click(link)).toBe(false);
     expect(intercom).toHaveBeenCalledWith('show');
+  } finally {
+    isIntercomBooted.mockReturnValue(false);
+    delete window.Intercom;
+  }
+});
+
+it('leaves "Contact support" to the email address when Intercom is loaded but has not booted', async () => {
+  const intercom = vi.fn();
+  window.Intercom = intercom;
+  try {
+    renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
+    const link = await screen.findByRole('link', { name: 'Contact support' });
+
+    expect(fireEvent.click(link)).toBe(true);
+    expect(intercom).not.toHaveBeenCalled();
   } finally {
     delete window.Intercom;
   }

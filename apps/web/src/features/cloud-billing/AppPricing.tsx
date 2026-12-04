@@ -20,7 +20,7 @@ import {
 } from '@owox/ui/components/card';
 import { Skeleton } from '@owox/ui/components/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@owox/ui/components/tabs';
-import { openIntercom } from '../../app/intercom/intercomUtils';
+import { isIntercomBooted, openIntercom } from '../../app/intercom/intercomUtils';
 import { useProjectRoute } from '../../shared/hooks';
 import { useUser } from '../idp/hooks/useAuthState';
 import { useCanEdit } from '../idp/hooks/useRole';
@@ -70,10 +70,11 @@ const pricingCardClass =
 const priceClass = 'text-3xl leading-tight font-semibold tabular-nums';
 const supportEmailUrl = 'mailto:bi@owox.com';
 
-// Support answers in the Intercom messenger. Where it is not loaded (Intercom is not
-// configured, or the session is view-only), the link's own address opens an email instead.
+// Support answers in the Intercom messenger. Where it has not booted (Intercom is not
+// configured, the session is view-only, or its JWT was not issued), the link's own address
+// opens an email instead.
 function openSupportChat(event: MouseEvent<HTMLAnchorElement>) {
-  if (!window.Intercom) return;
+  if (!isIntercomBooted()) return;
   event.preventDefault();
   openIntercom();
 }
