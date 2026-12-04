@@ -10,15 +10,18 @@ import { getAccountApiOrigin } from './use-account-api-origin';
 import { EmailTopicSwitches } from './EmailTopicSwitches';
 import {
   downloadPersonalDataByLink,
+  InvalidAccountLinkError,
   parseAccountLink,
+  requestErasureByLink,
   updateEmailPreferenceByLink,
+  type AccountLinkAction,
   type EmailLink,
   type SignedEmailPreferences,
   type SubscriptionLink,
 } from './account-link.service';
 
 /** Public capability-link flow: no authentication, project initialization or analytics. */
-export function AccountLinkPage({ action }: { action: 'subscriptions' | 'export' }) {
+export function AccountLinkPage({ action }: { action: AccountLinkAction }) {
   const [params] = useSearchParams();
   const location = useLocation();
   const link = useMemo(() => parseAccountLink(params, action), [params, action]);
@@ -30,7 +33,7 @@ export function AccountLinkPage({ action }: { action: 'subscriptions' | 'export'
     refetchOnReconnect: false,
   });
   const origin = getAccountApiOrigin(flags.data);
-  const title = action === 'subscriptions' ? 'Email preferences' : 'Personal data';
+  const title = TITLES[action];
 
   let content: ReactNode;
   if (!link.success) {
@@ -56,6 +59,8 @@ export function AccountLinkPage({ action }: { action: 'subscriptions' | 'export'
         link={link.data as SubscriptionLink}
       />
     );
+  } else if (action === 'erasure') {
+    content = <EmailLinkErasure key={location.key} origin={origin} link={link.data} />;
   } else {
     content = <EmailLinkExport key={location.key} origin={origin} link={link.data} />;
   }
@@ -72,6 +77,12 @@ export function AccountLinkPage({ action }: { action: 'subscriptions' | 'export'
     </ThemeProvider>
   );
 }
+
+const TITLES: Record<AccountLinkAction, string> = {
+  subscriptions: 'Email preferences',
+  export: 'Personal data',
+  erasure: 'Profile deletion',
+};
 
 function LinkError({ children }: { children: ReactNode }) {
   return (
@@ -102,6 +113,61 @@ function EmailLinkExport({ origin, link }: { origin: string; link: EmailLink }) 
       {download.isError && (
         <LinkError>
           Could not download your data. Open the link from your email and try again.
+        </LinkError>
+      )}
+    </>
+  );
+}
+
+function EmailLinkErasure({ origin, link }: { origin: string; link: EmailLink }) {
+  const erasure = useMutation({
+    mutationFn: () => requestErasureByLink(origin, link),
+    gcTime: 0,
+  });
+
+  if (erasure.isSuccess) {
+    return erasure.data === 'created' ? (
+      <>
+        <p role='status'>
+          <StatusLabel type={StatusTypeEnum.SUCCESS}>Deletion requested</StatusLabel>
+        </p>
+        <p className='text-muted-foreground text-sm'>
+          Your Cloud profile and personal data will be deleted after the request is confirmed. To
+          cancel while the request is pending, sign in and open My profile.
+        </p>
+      </>
+    ) : (
+      <>
+        <p role='status'>
+          <StatusLabel type={StatusTypeEnum.INFO}>Request already exists</StatusLabel>
+        </p>
+        <p className='text-muted-foreground text-sm'>
+          A deletion request for this profile already exists, so no new request was created.
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p className='text-muted-foreground text-sm'>
+        Request deletion of your Cloud profile and personal data. After the request is confirmed,
+        they are deleted, and you no longer get OWOX emails.
+      </p>
+      <Button
+        variant='destructive'
+        disabled={erasure.isPending}
+        onClick={() => {
+          erasure.mutate();
+        }}
+      >
+        {erasure.isPending ? 'Requesting deletion...' : 'Request profile deletion'}
+      </Button>
+      {erasure.isError && (
+        <LinkError>
+          {erasure.error instanceof InvalidAccountLinkError
+            ? 'This link is invalid, or the profile was already deleted. Open the full link from your OWOX email.'
+            : 'Could not request profile deletion. Try again.'}
         </LinkError>
       )}
     </>
