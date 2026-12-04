@@ -14,7 +14,7 @@ function renderBar(props: { name?: string; hidden: boolean }, onOpenChange = vi.
 }
 
 describe('PluginMobileBar', () => {
-  it('shows the menu button and the plugin name', () => {
+  it('shows the menu button and the name', () => {
     renderBar({ name: 'Data Explorer', hidden: false });
 
     expect(screen.getByText('Data Explorer')).toBeInTheDocument();

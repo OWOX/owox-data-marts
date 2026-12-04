@@ -26,6 +26,10 @@ vi.mock('../../../shared/hooks', async () => ({
 }));
 const user = { id: 'u1', fullName: 'A Member' };
 let authUser = user;
+vi.mock('../../../app/store/hooks', () => ({
+  useProject: () => ({ title: 'Acme Project' }),
+}));
+
 vi.mock('../../../features/idp', () => ({
   useAuth: () => ({ user: authUser }),
 }));
@@ -345,12 +349,12 @@ describe('PluginRuntimePage', () => {
       expect(setTriggerSuppressed).toHaveBeenLastCalledWith(false);
     });
 
-    it('shows the bar without a name while the plugin loads', () => {
+    it('shows the bar with the project name while the plugin loads', () => {
       getEntryPoint.mockReturnValue(new Promise(() => undefined));
       renderPage();
 
       expect(screen.getByText('Loading…')).toBeInTheDocument();
-      expect(bar()?.textContent).toBe('Toggle Sidebar');
+      expect(bar()).toHaveTextContent('Acme Project');
     });
 
     it('shows the bar when the plugin cannot be opened', async () => {
@@ -385,10 +389,11 @@ describe('PluginRuntimePage', () => {
       expect(bridgeCreations).toBe(1);
     });
 
-    it('shows the plugin name and puts the plugin below the bar', async () => {
+    it('shows the project name, not the plugin name, and puts the plugin below the bar', async () => {
       await mountWithBridge();
 
-      expect(bar()).toHaveTextContent('Example Plugin');
+      expect(bar()).toHaveTextContent('Acme Project');
+      expect(bar()).not.toHaveTextContent('Example Plugin');
       expect(bar()).not.toHaveAttribute('inert');
       expect(frameBox()).toHaveClass('max-md:pt-11');
     });

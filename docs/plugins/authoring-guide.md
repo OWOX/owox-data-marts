@@ -446,7 +446,7 @@ try {
 ### The menu bar on a phone
 
 On a screen narrower than 768 px, the host shows a 44 px bar above your plugin. The bar holds the
-menu button and the plugin name. You write no code for it.
+menu button and the project name. You write no code for it.
 
 The bar hides when the member scrolls down. It shows again when the member scrolls up, and always at
 the top of the page. The SDK sends the scroll position of the document to the host.

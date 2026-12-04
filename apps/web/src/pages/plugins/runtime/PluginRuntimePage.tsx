@@ -18,6 +18,7 @@ import {
   useCopyLink,
 } from '../../../features/plugins';
 import { setPluginLoading } from '../../../app/api/api-loading';
+import { useProject } from '../../../app/store/hooks';
 import { useAuth } from '../../../features/idp';
 import { useProjectId, useProjectRoute, useUnsavedChangesGuard } from '../../../shared/hooks';
 import { UnsavedChangesConfirmationDialog } from '../../../shared/components/UnsavedChangesConfirmationDialog';
@@ -71,6 +72,8 @@ export function PluginRuntime({
   /** Set when the bridge closes the channel itself, e.g. a failed handshake. */
   const [broken, setBroken] = useState(false);
   const [bar, setBar] = useState(INITIAL_BAR_STATE);
+  // The plugin shows its own name, so the bar shows the project name, as the sidebar does.
+  const { title: projectTitle } = useProject();
   useSuppressLayoutTrigger();
 
   const unsavedRef = useRef(false);
@@ -290,7 +293,7 @@ export function PluginRuntime({
 
   const withBar = (content: ReactNode) => (
     <div className='relative h-full'>
-      <PluginMobileBar name={data?.displayName} hidden={bar.hidden} />
+      <PluginMobileBar name={projectTitle ?? undefined} hidden={bar.hidden} />
       <div className={bar.padded ? 'h-full max-md:pt-11' : 'h-full'}>{content}</div>
     </div>
   );
