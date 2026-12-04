@@ -7,6 +7,7 @@ import {
   type McpDataMartManagementFacade,
 } from '../../../../data-marts/facades/mcp-data-mart-management.facade';
 import type { McpAuthContext } from '../../auth/mcp-auth-context';
+import { MCP_DEFAULT_SCHEDULE } from '../../instructions/mcp-guides';
 import { jsonToolResult, type McpToolDefinition, type McpToolResult } from '../mcp-tool.definition';
 import { DataMartToolMapper } from './data-mart-tool.mapper';
 import { dataMartToolCall } from './data-mart-tool-error';
@@ -20,14 +21,16 @@ const REPORT_REASON =
 
 const CONNECTOR_NEXT_STEP =
   'OWOX now loads the data for the first time. Find this run with list_data_mart_runs and poll get_data_mart_run until should_poll is false. Then tell the user the result.\n' +
+  'If the load fails, explain error_summary to the user, help them fix the cause, such as the Credential or the connector settings, then start a new load with run_data_mart and follow it the same way.\n' +
   'After a successful load, offer the user two steps, and give the reason for each in one short sentence:\n' +
   '- A run schedule (create_data_mart_run_schedule). Reason: without a schedule, OWOX loads the data only this one time, and the data gets old.\n' +
   `- A report (add_report; first call get_owox_guide({topic: "reporting"})). Reason: ${REPORT_REASON}.\n` +
+  `${MCP_DEFAULT_SCHEDULE}\n` +
   'Skip what the user already has or refused. Create them only when the user agrees.';
 
 const REPORT_NEXT_STEP =
   'The Data Mart is ready for reports. Offer the user a report (add_report; first call get_owox_guide({topic: "reporting"})), and give the reason in one short sentence. ' +
-  `Reason: ${REPORT_REASON}, and a report schedule keeps the data current. Skip what the user already has or refused. Create the report only when the user agrees.`;
+  `Reason: ${REPORT_REASON}, and a report schedule keeps the data current. ${MCP_DEFAULT_SCHEDULE} Skip what the user already has or refused. Create the report only when the user agrees.`;
 
 @Injectable()
 export class PublishDataMartTool implements McpToolDefinition<Input> {

@@ -149,6 +149,9 @@ describe('Storage MCP tools', () => {
     // A SQL save runs a dry run, which reads the storage, so it returns the setting-up message.
     expect(output.next_step).toContain('update_data_mart_definition for a SQL Data Mart');
     expect(output.next_step).not.toContain('You can create Data Marts on it now');
+    // A connector Data Mart can be set up during the access setup; its runs wait.
+    expect(output.next_step).toMatch(/connector Data Mart[^]*create_data_mart/);
+    expect(output.next_step).toMatch(/create_data_mart[^]*only when the user agrees/);
     expect(tool.description).not.toContain('ready for Data Marts at once');
   });
 

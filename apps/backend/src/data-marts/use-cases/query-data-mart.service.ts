@@ -470,6 +470,7 @@ export class QueryDataMartService {
         dataMart: {
           id: dataMart.id,
           title: dataMart.title,
+          definitionType: dataMart.definitionType,
         },
         executedSql: executionSqlQuery,
       };

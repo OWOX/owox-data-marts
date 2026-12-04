@@ -353,6 +353,8 @@ export interface McpGetReportOutputSchemaResponse {
 
 export interface McpReportsFacade {
   getDataMartReports(request: McpGetDataMartReportsRequest): Promise<McpGetDataMartReportsResponse>;
+  /** True when a Data Mart that the user can see has at least one report. Counts, loads nothing. */
+  hasDataMartReports(request: McpGetDataMartReportsRequest): Promise<boolean>;
   /**
    * Creates a report, branching on the destination's type. Google Sheets:
    * auto-creates a new Sheet, then creates the report pointing at it (the

@@ -1,4 +1,5 @@
-import { Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { castError } from '@owox/internal-helpers';
+import { Inject, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 import type { McpScope } from '@owox/idp-protocol';
 import {
@@ -12,10 +13,16 @@ import { ProjectOperationBlockedException } from '../../../common/exceptions/pro
 import { ProjectBlockedReason } from '../../../data-marts/enums/project-blocked-reason.enum';
 import { StorageCredentialUnavailableException } from '../../../data-marts/exceptions/storage-credential-unavailable.exception';
 import { OWOX_STORAGE_SETTING_UP_CODE } from '../../../data-marts/facades/mcp-storage-management.facade';
+import {
+  MCP_REPORTS_FACADE,
+  type McpReportsFacade,
+} from '../../../data-marts/facades/mcp-reports.facade';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
+import { MCP_DEFAULT_SCHEDULE, MCP_SAVED_QUERY_RULE } from '../instructions/mcp-guides';
+import { DataMartDefinitionType } from '../../../data-marts/enums/data-mart-definition-type.enum';
 import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
 import {
   queryDataMartInputSchema,
@@ -53,6 +60,21 @@ import { unavailableSourceDataLastUpdated } from '../../../data-marts/dto/schema
 const TOTALS_UNAVAILABLE_MESSAGE =
   'Totals could not be computed for this query. Do not substitute a total summed from the returned rows — they are only the returned page.';
 
+// A user who only asks in the chat gets numbers one time. The offer turns them into a report
+// that OWOX keeps current, and it carries its reason, because the agent offers only what it can explain.
+const SAVE_AS_REPORT_OFFER =
+  'This Data Mart has no report. If the user will need these numbers again, offer one time in this conversation to save this query as a report with a schedule, and give the reason in one short sentence. ' +
+  'Reason: a report sends the data to Google Sheets, Looker Studio, email or a chat, and its schedule keeps the data current, so the user does not need to ask again. ' +
+  'To save it, call get_owox_guide({topic: "reporting"}), then add_report with the same fields, filters, slices, aggregations, date_buckets and sort, then create_report_run_schedule. A Looker Studio report needs no schedule. ' +
+  `${MCP_SAVED_QUERY_RULE} ${MCP_DEFAULT_SCHEDULE} `;
+
+// Only a connector Data Mart has run schedules, and only an admin, an owner or a maintainer can create one.
+const CONNECTOR_RUN_SCHEDULE_CHECK =
+  'This is a connector Data Mart, so also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. Only a Project Admin, a Data Mart owner or a user with maintenance access can create one (create_data_mart_run_schedule). If the user cannot, tell them to ask a Data Mart owner. ';
+
+const OFFER_CONSENT =
+  'Skip what the user already has or refused. Create them only when the user agrees.';
+
 // The instruction hands the model a ready-to-say business phrasing ("August 4, 2026 at 09:46 UTC")
 // instead of the raw ISO-8601 value, which business users cannot read. The ISO value itself stays
 // in the structured block. en-US month names: the tool contract is English.
@@ -78,6 +100,7 @@ function formatUtcTimestampForHumans(iso: string): string {
 
 @Injectable()
 export class QueryDataMartTool implements McpToolDefinition<QueryDataMartInput> {
+  private readonly logger = new Logger(QueryDataMartTool.name);
   readonly name = 'query_data_mart';
   readonly description = `Query an OWOX data mart. Returns rows in a compact table, plus server-side totals over all matching rows (not only the returned ones). Each call costs credits, records a run, and may replace an OWOX-managed technical view when the Data Mart has a SQL definition.
 
@@ -173,6 +196,12 @@ Slices or filters (both apply BEFORE the aggregations you request):
       data_last_updated: z.enum(['measured_by_owox', 'not_available']),
     }),
     _instruction: z.string(),
+    next_step: z
+      .string()
+      .optional()
+      .describe(
+        'Present when the Data Mart has no report: what to offer the user, and the reason.'
+      ),
   };
   readonly annotations = {
     title: 'Query Data Mart',
@@ -187,7 +216,9 @@ Slices or filters (both apply BEFORE the aggregations you request):
     @Inject(MCP_DATA_MARTS_FACADE)
     private readonly dataMarts: McpDataMartsFacade,
     private readonly cls: ClsContextService,
-    private readonly publicOriginService: PublicOriginService
+    private readonly publicOriginService: PublicOriginService,
+    @Inject(MCP_REPORTS_FACADE)
+    private readonly reports: McpReportsFacade
   ) {}
 
   // The SDK already validates against zodSchema before handler(); this strict re-parse guards
@@ -300,6 +331,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
               : ''
           }`
         : ' The source last-updated time is unknown here; if asked how current the data is, say OWOX could not determine it rather than implying it is fresh or stale.';
+      const nextStep = rowCount > 0 ? await this.reportOffer(context, res.dataMart) : undefined;
       const structuredContent = {
         columns: headerColumns,
         column_metadata: res.columnMetadata.map((column, index) => ({
@@ -349,6 +381,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
         _instruction: isTruncated
           ? `IMPORTANT: Rows are incomplete. Tell the user explicitly that the result was truncated and that any conclusion based on rows may be incomplete. State the Data Mart source. Server-provided totals still cover all matching rows; do not describe a value you calculate from returned rows as an OWOX-calculated total.${totalsKeyInstruction}${dataLastUpdatedInstruction}`
           : `State which Data Mart supplied the data. Identify server-provided rows and totals as taken from or calculated by OWOX. If you perform arithmetic from those values yourself, label it as an AI-side calculation.${totalsKeyInstruction}${dataLastUpdatedInstruction}`,
+        ...(nextStep ? { next_step: nextStep } : {}),
       };
 
       return {
@@ -362,6 +395,35 @@ Slices or filters (both apply BEFORE the aggregations you request):
       };
     } catch (err) {
       return this.mapError(err);
+    }
+  }
+
+  /** The offer is optional, so a failed lookup returns the rows without it. */
+  private async reportOffer(
+    context: McpAuthContext,
+    dataMart: { id: string; definitionType?: DataMartDefinitionType | null }
+  ): Promise<string | undefined> {
+    const dataMartId = dataMart.id;
+    try {
+      const hasReports = await this.reports.hasDataMartReports({
+        dataMartId,
+        projectId: context.projectId,
+        userId: context.userId,
+        roles: context.roles,
+      });
+      if (hasReports) return undefined;
+      const runScheduleCheck =
+        dataMart.definitionType === DataMartDefinitionType.CONNECTOR
+          ? CONNECTOR_RUN_SCHEDULE_CHECK
+          : '';
+      return SAVE_AS_REPORT_OFFER + runScheduleCheck + OFFER_CONSENT;
+    } catch (error: unknown) {
+      this.logger.warn('Failed to check the reports of a Data Mart for the MCP report offer', {
+        projectId: context.projectId,
+        dataMartId,
+        error: castError(error).message,
+      });
+      return undefined;
     }
   }
 

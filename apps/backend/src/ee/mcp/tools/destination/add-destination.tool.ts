@@ -16,6 +16,7 @@ import {
   MCP_NON_CREATABLE_DESTINATION_TYPES,
 } from '../../../../data-marts/facades/mcp-destination-type';
 import type { McpAuthContext } from '../../auth/mcp-auth-context';
+import { MCP_DEFAULT_SCHEDULE } from '../../instructions/mcp-guides';
 import { jsonToolResult, type McpToolDefinition, type McpToolResult } from '../mcp-tool.definition';
 import { buildDataDestinationsUiPath } from '../data-mart-ui-path';
 import { LOOKER_STUDIO_DESTINATION_GUIDE_URL } from '../mcp-docs-urls';
@@ -103,7 +104,7 @@ type AddDestinationInput = z.infer<typeof inputSchema>;
 // The agent offers a report only if it knows why it matters, so the step carries its reason.
 const REPORT_NEXT_STEP =
   'The Destination is only the place for the data. Offer the user a report that sends a Data Mart to it (add_report with this destination_id; first call get_owox_guide({topic: "reporting"})), and give the reason in one short sentence. ' +
-  'Reason: without a report, no data gets to this Destination. Skip what the user already has or refused. Create the report only when the user agrees.';
+  `Reason: without a report, no data gets to this Destination. ${MCP_DEFAULT_SCHEDULE} Skip what the user already has or refused. Create the report only when the user agrees.`;
 
 @Injectable()
 export class AddDestinationTool implements McpToolDefinition<AddDestinationInput> {

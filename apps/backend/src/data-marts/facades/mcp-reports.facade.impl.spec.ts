@@ -231,6 +231,7 @@ function createMocks() {
     } as unknown as jest.Mocked<OutputControlsValidatorService>,
     reportService: {
       existsByDataMartIdAndDestinationIdAndProjectId: jest.fn().mockResolvedValue(false),
+      countByDataMartIdAndProjectId: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<ReportService>,
     getReportOutputSchemaService: {
       run: jest.fn().mockResolvedValue([]),
@@ -2508,5 +2509,39 @@ describe('McpReportsFacadeImpl.getReportOutputSchema', () => {
         reportId: 'report-1',
       })
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+// query_data_mart asks this after each answer, so it counts the reports instead of loading them.
+describe('McpReportsFacadeImpl.hasDataMartReports', () => {
+  it('counts the reports of a Data Mart that the user can see', async () => {
+    const { facade, reportService, listReportsByDataMartService } = createFacade();
+    reportService.countByDataMartIdAndProjectId.mockResolvedValue(2);
+
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(true);
+    expect(reportService.countByDataMartIdAndProjectId).toHaveBeenCalledWith('dm-1', 'project-1');
+    expect(listReportsByDataMartService.run).not.toHaveBeenCalled();
+  });
+
+  it('is false for a Data Mart without reports', async () => {
+    const { facade } = createFacade();
+
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
+  });
+
+  it('does not count the reports of a Data Mart that the user cannot see', async () => {
+    const { facade, reportService, accessDecisionService } = createFacade();
+    accessDecisionService.canAccess.mockResolvedValue(false);
+
+    await expect(facade.hasDataMartReports(request)).resolves.toBe(false);
+    expect(accessDecisionService.canAccess).toHaveBeenCalledWith(
+      'user-1',
+      ['viewer'],
+      'DATA_MART',
+      'dm-1',
+      'SEE',
+      'project-1'
+    );
+    expect(reportService.countByDataMartIdAndProjectId).not.toHaveBeenCalled();
   });
 });
