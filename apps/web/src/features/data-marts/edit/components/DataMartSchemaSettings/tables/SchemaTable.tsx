@@ -87,7 +87,7 @@ interface SchemaTableProps<T extends BaseSchemaField> {
   rowCellSpan?: RowCellSpan<T>;
   onFieldsChange?: (fields: T[]) => void;
   onAddRow?: () => void;
-  /** Second toolbar action beside "Add Field"; omit to hide it. */
+  /** Second add action, in the toolbar's add menu and under the table; omit to hide it. */
   onAddCalculatedField?: () => void;
   fieldsForStatusCount?: T[]; // Separate array of fields used for status counting
   onSearchChange?: (searchValue: string) => void; // Callback for search value changes
@@ -202,6 +202,37 @@ export function SchemaTable<T extends BaseSchemaField>({
     }
   }, [searchValue, onSearchChange]);
 
+  // A new field is appended, so after an add the last row is the new one. Count the top-level
+  // fields (BigQuery passes them for the status counts): a record that opens or closes changes
+  // the number of rows, not this count.
+  const lastNameCell = useRef<HTMLTableCellElement | null>(null);
+  const topLevelCount = (fieldsForStatusCount ?? fields).length;
+  const topLevelCountBeforeAdd = useRef<number | null>(null);
+  const revealAdded = (add: () => void) => () => {
+    topLevelCountBeforeAdd.current = topLevelCount;
+    handleFilterChange('');
+    // Tell the parent now, not in the effect above: records that the search opened then close in
+    // the render of the add, so the new row does not move after it gets the focus.
+    prevSearchValueRef.current = '';
+    onSearchChange?.('');
+    add();
+  };
+  const addField = onAddRow && revealAdded(onAddRow);
+  const addCalculatedField = onAddCalculatedField && revealAdded(onAddCalculatedField);
+
+  useEffect(() => {
+    const countBefore = topLevelCountBeforeAdd.current;
+    topLevelCountBeforeAdd.current = null;
+    const cell = lastNameCell.current;
+    const row = cell?.closest('tr');
+    if (countBefore === null || topLevelCount <= countBefore || !cell || !row) return;
+    const { top, bottom } = row.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) {
+      row.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+    cell.querySelector<HTMLElement>('[role="button"]')?.focus({ preventScroll: true });
+  }, [fields, topLevelCount]);
+
   // Calculate status counts
   const statusCounts = useMemo(() => {
     const counts: Record<DataMartSchemaFieldStatus, number> = {
@@ -228,12 +259,12 @@ export function SchemaTable<T extends BaseSchemaField>({
 
   return (
     <div className='space-y-4'>
-      {onAddRow && (
+      {addField && (
         <TableToolbar
           table={table}
           searchInputId={searchInputId}
-          onAddField={onAddRow}
-          onAddCalculatedField={onAddCalculatedField}
+          onAddField={addField}
+          onAddCalculatedField={addCalculatedField}
           filterValue={filterValue}
           onFilterChange={handleFilterChange}
           statusCounts={statusCounts}
@@ -280,6 +311,11 @@ export function SchemaTable<T extends BaseSchemaField>({
                     ('path' in row.original
                       ? row.original.path === reference.path
                       : row.original.name === reference.name);
+                  const nameCellRef = isReferenced
+                    ? referencedCell
+                    : row.index === fields.length - 1
+                      ? lastNameCell
+                      : undefined;
                   const cells = row.getVisibleCells();
                   const band = rowCellSpan?.bandFor(row);
                   const spannedIds = band?.length ? new Set(band) : undefined;
@@ -320,9 +356,7 @@ export function SchemaTable<T extends BaseSchemaField>({
                         return (
                           <TableCell
                             key={cell.id}
-                            ref={
-                              isReferenced && cell.column.id === 'name' ? referencedCell : undefined
-                            }
+                            ref={cell.column.id === 'name' ? nameCellRef : undefined}
                             data-referenced-field={
                               isReferenced && cell.column.id === 'name' ? reference.name : undefined
                             }
@@ -367,7 +401,7 @@ export function SchemaTable<T extends BaseSchemaField>({
           </TableBody>
         </Table>
       </div>
-      {onAddRow && (
+      {addField && (
         // `flex-1`, not `w-full`: Button's own base class sets `shrink-0`, so two 100%-wide
         // buttons overflowed this row by exactly its width and pushed the second one out of the
         // card. Growing from a zero basis splits the row between them, and leaves a lone
@@ -380,21 +414,21 @@ export function SchemaTable<T extends BaseSchemaField>({
               // The two halves are one footer, not two pills: the corner each keeps on the side
               // they meet notched their junction. Only the INNER corner goes, and only when there
               // is something to meet — a lone "Add Field" fills the row and keeps both.
-              onAddCalculatedField && 'rounded-br-none'
+              addCalculatedField && 'rounded-br-none'
             )}
-            onClick={onAddRow}
+            onClick={addField}
             disabled={isSchemaActualizationLoading}
             aria-label='Add new field'
           >
             <Plus className='h-4 w-4' aria-hidden='true' />
             Add Field
           </Button>
-          {onAddCalculatedField && (
+          {addCalculatedField && (
             <Button
               variant='outline'
               // `border-border-on-muted`, like the rows: the divider sits on a `dark:bg-muted` surface.
               className='bg-background dark:bg-muted border-border-on-muted flex-1 rounded-t-none rounded-bl-none border-0 border-l'
-              onClick={onAddCalculatedField}
+              onClick={addCalculatedField}
               disabled={isSchemaActualizationLoading}
               aria-label='Add calculated field'
             >

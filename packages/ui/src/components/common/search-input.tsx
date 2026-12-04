@@ -1,4 +1,5 @@
 import { Input } from '@owox/ui/components/input';
+import { cn } from '@owox/ui/lib/utils';
 import { Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -18,6 +19,8 @@ interface SearchInputProps {
   debounceTime?: number;
   /** Optional CSS class name */
   className?: string;
+  /** Width classes for the wrapper. Replaces the default fixed widths. */
+  wrapperClassName?: string;
   /** Accessibility label for the input */
   'aria-label'?: string;
 }
@@ -33,6 +36,7 @@ export function SearchInput({
   onChange,
   debounceTime = 500,
   className,
+  wrapperClassName,
   'aria-label': ariaLabel,
 }: SearchInputProps) {
   // Local state to track input value before debouncing
@@ -40,36 +44,40 @@ export function SearchInput({
 
   // Only update local state from external value on initial render or when value is cleared externally
   const isFirstRender = useRef(true);
+  // The one pending debounce. A later keystroke, a clear from outside or an unmount cancels it.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     // Only update if value is empty or on first render
     if (value === '' || isFirstRender.current) {
+      clearTimeout(timer.current);
       setInputValue(value);
       isFirstRender.current = false;
     }
   }, [value]);
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+    },
+    []
+  );
 
   // Handle input change with debounce
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const newValue = event.target.value;
       setInputValue(newValue);
-
-      // Set up debounce timer
-      const timer = setTimeout(() => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
         onChange(newValue);
       }, debounceTime);
-
-      // Clean up timer on next change
-      return () => {
-        clearTimeout(timer);
-      };
     },
     [onChange, debounceTime]
   );
 
   return (
-    <div className='relative w-48 md:w-52 lg:w-96 xl:w-128'>
+    <div className={cn('relative', wrapperClassName ?? 'w-48 md:w-52 lg:w-96 xl:w-128')}>
       <Search
         className='text-muted-foreground absolute top-2.5 left-2 h-4 w-4'
         aria-hidden='true'
