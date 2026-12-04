@@ -15,6 +15,10 @@ export const MCP_GUIDE_TOPICS = [
 export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
 
 // An agent left to choose can propose an hourly schedule. The web app has the same default.
+// A report keeps its filters, so fixed dates of a chat question send the same past period on each run.
+export const MCP_SAVED_QUERY_RULE =
+  'Replace fixed dates in the filters with a relative operator, such as in_last_n_days, this_month or last_week, so that each run gets the current period. Keep fixed dates only when the user wants a fixed period. If it is not clear, ask the user. Do not put a joined Unique Count field (for example "orders__unique_count") in fields.';
+
 export const MCP_DEFAULT_SCHEDULE =
   "When you offer a schedule and the user does not say how often, offer a daily schedule in the user's time zone: the report at 09:00 and, for a connector Data Mart, the run schedule at 08:00, so the report gets the new data. Offer a more frequent schedule only when the user asks for it.";
 
@@ -22,7 +26,7 @@ export const MCP_GUIDES: Record<McpGuideTopic, string> = {
   reporting: `OWOX guide: Reporting: exports and delivery
 
 - query_data_mart returns a bounded set of rows for analysis in the conversation. For a user-requested OWOX-managed export or recurring delivery to a configured destination (Google Sheets, email, Slack, Microsoft Teams, Google Chat, or Looker Studio), use add_report and the report run or schedule tools. Reports can deliver the complete result and retain a run history. If the user requests another file format or destination, explain the available OWOX report destinations and their limits.
-- When query_data_mart returns next_step, the Data Mart has no report. If the user will need the numbers again, offer one time in the conversation to save the query as a report (add_report with the same fields and output controls) with a schedule (create_report_run_schedule), and give one short reason. Skip it when the user refused. Create them only when the user agrees.
+- When query_data_mart returns next_step, the Data Mart has no report. If the user will need the numbers again, offer one time in the conversation to save the query as a report (add_report with the same fields and output controls) with a schedule (create_report_run_schedule), and give one short reason. ${MCP_SAVED_QUERY_RULE} Skip it when the user refused. Create them only when the user agrees.
 - ${MCP_DEFAULT_SCHEDULE}
 - Before changing reports, destinations, or schedules, use the corresponding read tool to identify the exact entity. Never guess IDs.
 - A request to refresh or deliver a Google Sheets, email, Slack, Microsoft Teams or Google Chat report regularly, such as "every Monday at 9:00 Kyiv time", needs an OWOX schedule. Never create a reminder or a scheduled task in your own app for it. That task does not run the report, OWOX shows no schedule, and the user thinks the report refreshes. First call list_report_run_schedules and find the report. If the report has a schedule, change it with update_report_run_schedule. If it has none, call create_report_run_schedule. After add_report, if the user has not said how often the report must refresh, offer a schedule, and create it only when the user agrees. A Looker Studio report reads fresh data on each request and needs no schedule.

@@ -937,6 +937,24 @@ export class McpReportsFacadeImpl implements McpReportsFacade {
     return expanded;
   }
 
+  async hasDataMartReports(request: McpGetDataMartReportsRequest): Promise<boolean> {
+    const canSee = await this.accessDecisionService.canAccess(
+      request.userId,
+      request.roles,
+      EntityType.DATA_MART,
+      request.dataMartId,
+      Action.SEE,
+      request.projectId
+    );
+    if (!canSee) return false;
+    return (
+      (await this.reportService.countByDataMartIdAndProjectId(
+        request.dataMartId,
+        request.projectId
+      )) > 0
+    );
+  }
+
   async getDataMartReports(
     request: McpGetDataMartReportsRequest
   ): Promise<McpGetDataMartReportsResponse> {

@@ -1,4 +1,5 @@
 import type { FilterConfig } from '../dto/schemas/filter-config.schema';
+import type { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import type { AggregationConfig } from '../dto/schemas/aggregation-config.schema';
 import type { DateTruncConfig } from '../dto/schemas/date-trunc-config.schema';
 import type { SortConfig } from '../dto/schemas/sort-config.schema';
@@ -188,6 +189,7 @@ export interface McpQueryDataMartResponse {
   dataMart: {
     id: string;
     title: string;
+    definitionType?: DataMartDefinitionType | null;
   };
   executedSql?: string;
 }

@@ -81,6 +81,8 @@ describe('MCP getting-started guidance', () => {
     );
 
     expect(instructions).toMatch(/list_storages[^]*owox_storage_offer[^]*create_owox_storage/);
+    // The location of an OWOX Storage cannot change, so the agent must not create one by itself.
+    expect(instructions).toMatch(/create_owox_storage[^\n]*Create it only when the user agrees/);
     expect(instructions.indexOf('create_owox_storage')).toBeLessThan(
       instructions.indexOf('create_data_mart on')
     );

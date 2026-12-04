@@ -191,6 +191,10 @@ describe('MCP guides', () => {
     expect(offer).toContain('add_report');
     expect(offer).toContain('create_report_run_schedule');
     expect(offer).toContain('one time');
+    expect(offer).toMatch(
+      /fixed dates[^]*relative operator[^]*in_last_n_days[^]*If it is not clear, ask/
+    );
+    expect(offer).toContain('joined Unique Count field');
     expect(offer).toContain('only when the user agrees');
   });
 

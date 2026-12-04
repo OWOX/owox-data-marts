@@ -39,7 +39,11 @@ export class GetProjectContextTool implements McpToolDefinition<GetProjectContex
       created_at: z.string(),
     }),
     project_switching: z.string(),
-    getting_started: gettingStartedSchema.optional(),
+    getting_started: gettingStartedSchema
+      .optional()
+      .describe(
+        'Present only when the user sees no published Data Mart: links and next steps for creating the first one.'
+      ),
   };
   readonly annotations = {
     title: 'Get Project Context',
@@ -58,7 +62,7 @@ export class GetProjectContextTool implements McpToolDefinition<GetProjectContex
     private readonly projectSettings: ProjectSettingsFacade,
     @Inject(MCP_DATA_MARTS_FACADE)
     private readonly dataMarts: McpDataMartsFacade,
-    private readonly publicOrigin: PublicOriginService
+    private readonly publicOriginService: PublicOriginService
   ) {}
 
   parseInput(input: unknown): GetProjectContextInput {
@@ -83,7 +87,7 @@ export class GetProjectContextTool implements McpToolDefinition<GetProjectContex
       }),
       // The first call of a conversation tells the agent that the project is empty.
       resolveGettingStarted(
-        { dataMarts: this.dataMarts, publicOrigin: this.publicOrigin.getPublicOrigin() },
+        { dataMarts: this.dataMarts, publicOrigin: this.publicOriginService.getPublicOrigin() },
         context
       ).catch((error: unknown) => {
         this.logger.warn('Failed to check published Data Marts for MCP project context', {

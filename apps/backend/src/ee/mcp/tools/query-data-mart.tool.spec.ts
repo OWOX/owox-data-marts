@@ -45,12 +45,12 @@ describe('QueryDataMartTool', () => {
   const publicOrigin = {
     getPublicOrigin: jest.fn(() => 'https://app.owox.com'),
   } as unknown as jest.Mocked<PublicOriginService>;
-  const reports = { getDataMartReports: jest.fn() };
+  const reports = { hasDataMartReports: jest.fn() };
   const tool = new QueryDataMartTool(facade as never, cls as never, publicOrigin, reports as never);
 
   beforeEach(() => {
     jest.clearAllMocks();
-    reports.getDataMartReports.mockResolvedValue({ reports: [] });
+    reports.hasDataMartReports.mockResolvedValue(false);
   });
 
   it('exposes the MCP contract', () => {
@@ -947,7 +947,7 @@ describe('QueryDataMartTool', () => {
       returnedRows: 1,
       truncated: false,
       totals: null,
-      dataMart: { id: 'dm1', title: 'Orders' },
+      dataMart: { id: 'dm1', title: 'Orders', definitionType: 'CONNECTOR' },
     };
     const answer = async () => {
       const result = await tool.handler(
@@ -966,7 +966,7 @@ describe('QueryDataMartTool', () => {
       const nextStep = output.next_step;
 
       expect(z.object(tool.outputSchema).strict().safeParse(output).success).toBe(true);
-      expect(reports.getDataMartReports).toHaveBeenCalledWith({
+      expect(reports.hasDataMartReports).toHaveBeenCalledWith({
         dataMartId: 'dm1',
         projectId: 'p1',
         userId: 'u1',
@@ -976,6 +976,13 @@ describe('QueryDataMartTool', () => {
       expect(nextStep).toMatch(/add_report[^]*create_report_run_schedule/);
       expect(nextStep).toContain('Reason: ');
       expect(nextStep).toContain('list_data_mart_run_schedules');
+      // A user who has only reporting access cannot create a run schedule.
+      expect(nextStep).toContain('ask a Data Mart owner');
+      // A report that keeps the dates of the query sends the same past period on each run.
+      expect(nextStep).toMatch(
+        /fixed dates[^]*relative operator[^]*in_last_n_days[^]*If it is not clear, ask/
+      );
+      expect(nextStep).toContain('joined Unique Count field');
       expect(nextStep).toMatch(
         /daily schedule in the user's time zone[^]*09:00[^]*connector Data Mart, the run schedule at 08:00[^]*more frequent schedule only when the user asks/
       );
@@ -983,9 +990,22 @@ describe('QueryDataMartTool', () => {
       expect(nextStep).toContain('only when the user agrees');
     });
 
+    // A SQL or table Data Mart has no run schedule, so the check would tell the user a wrong thing.
+    it('does not ask for a run schedule of a Data Mart that is not a connector Data Mart', async () => {
+      facade.queryDataMart.mockResolvedValue({
+        ...answered,
+        dataMart: { ...answered.dataMart, definitionType: 'SQL' },
+      });
+
+      const nextStep = await nextStepOf();
+
+      expect(nextStep).toMatch(/add_report[^]*create_report_run_schedule/);
+      expect(nextStep).not.toContain('list_data_mart_run_schedules');
+    });
+
     it('offers nothing when the Data Mart already has a report', async () => {
       facade.queryDataMart.mockResolvedValue(answered);
-      reports.getDataMartReports.mockResolvedValue({ reports: [{ id: 'r1' }] });
+      reports.hasDataMartReports.mockResolvedValue(true);
 
       expect(await nextStepOf()).toBeUndefined();
     });
@@ -994,13 +1014,13 @@ describe('QueryDataMartTool', () => {
       facade.queryDataMart.mockResolvedValue({ ...answered, rows: [], returnedRows: 0 });
 
       expect(await nextStepOf()).toBeUndefined();
-      expect(reports.getDataMartReports).not.toHaveBeenCalled();
+      expect(reports.hasDataMartReports).not.toHaveBeenCalled();
     });
 
     // The offer is optional: a failed lookup must not fail the answer.
     it('returns the rows without an offer when the report lookup fails', async () => {
       facade.queryDataMart.mockResolvedValue(answered);
-      reports.getDataMartReports.mockRejectedValue(new Error('db down'));
+      reports.hasDataMartReports.mockRejectedValue(new Error('db down'));
 
       expect(await nextStepOf()).toBeUndefined();
     });
@@ -1925,7 +1945,7 @@ describe('QueryDataMartTool on the real query path', () => {
       facade,
       { update: jest.fn() } as never,
       { getPublicOrigin: () => 'https://app.owox.com' } as never,
-      { getDataMartReports: jest.fn().mockResolvedValue({ reports: [] }) } as never
+      { hasDataMartReports: jest.fn().mockResolvedValue(false) } as never
     );
 
     await expect(

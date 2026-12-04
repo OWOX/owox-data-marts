@@ -151,6 +151,7 @@ describe('Storage MCP tools', () => {
     expect(output.next_step).not.toContain('You can create Data Marts on it now');
     // A connector Data Mart can be set up during the access setup; its runs wait.
     expect(output.next_step).toMatch(/connector Data Mart[^]*create_data_mart/);
+    expect(output.next_step).toMatch(/create_data_mart[^]*only when the user agrees/);
     expect(tool.description).not.toContain('ready for Data Marts at once');
   });
 

@@ -21,7 +21,8 @@ import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
-import { MCP_DEFAULT_SCHEDULE } from '../instructions/mcp-guides';
+import { MCP_DEFAULT_SCHEDULE, MCP_SAVED_QUERY_RULE } from '../instructions/mcp-guides';
+import { DataMartDefinitionType } from '../../../data-marts/enums/data-mart-definition-type.enum';
 import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
 import {
   queryDataMartInputSchema,
@@ -61,12 +62,17 @@ const TOTALS_UNAVAILABLE_MESSAGE =
 
 // A user who only asks in the chat gets numbers one time. The offer turns them into a report
 // that OWOX keeps current, and it carries its reason, because the agent offers only what it can explain.
-const SAVE_AS_REPORT_NEXT_STEP =
+const SAVE_AS_REPORT_OFFER =
   'This Data Mart has no report. If the user will need these numbers again, offer one time in this conversation to save this query as a report with a schedule, and give the reason in one short sentence. ' +
   'Reason: a report sends the data to Google Sheets, Looker Studio, email or a chat, and its schedule keeps the data current, so the user does not need to ask again. ' +
   'To save it, call get_owox_guide({topic: "reporting"}), then add_report with the same fields, filters, slices, aggregations, date_buckets and sort, then create_report_run_schedule. A Looker Studio report needs no schedule. ' +
-  `${MCP_DEFAULT_SCHEDULE} ` +
-  'For a connector Data Mart, also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. ' +
+  `${MCP_SAVED_QUERY_RULE} ${MCP_DEFAULT_SCHEDULE} `;
+
+// Only a connector Data Mart has run schedules, and only an owner or a maintainer can create one.
+const CONNECTOR_RUN_SCHEDULE_CHECK =
+  'This is a connector Data Mart, so also check list_data_mart_run_schedules: without a run schedule, OWOX does not load new data. Only a Data Mart owner or a user with maintenance access can create a run schedule. If the user cannot, tell them to ask a Data Mart owner. ';
+
+const OFFER_CONSENT =
   'Skip what the user already has or refused. Create them only when the user agrees.';
 
 // The instruction hands the model a ready-to-say business phrasing ("August 4, 2026 at 09:46 UTC")
@@ -325,7 +331,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
               : ''
           }`
         : ' The source last-updated time is unknown here; if asked how current the data is, say OWOX could not determine it rather than implying it is fresh or stale.';
-      const nextStep = rowCount > 0 ? await this.reportOffer(context, res.dataMart.id) : undefined;
+      const nextStep = rowCount > 0 ? await this.reportOffer(context, res.dataMart) : undefined;
       const structuredContent = {
         columns: headerColumns,
         column_metadata: res.columnMetadata.map((column, index) => ({
@@ -395,16 +401,22 @@ Slices or filters (both apply BEFORE the aggregations you request):
   /** The offer is optional, so a failed lookup returns the rows without it. */
   private async reportOffer(
     context: McpAuthContext,
-    dataMartId: string
+    dataMart: { id: string; definitionType?: DataMartDefinitionType | null }
   ): Promise<string | undefined> {
+    const dataMartId = dataMart.id;
     try {
-      const { reports } = await this.reports.getDataMartReports({
+      const hasReports = await this.reports.hasDataMartReports({
         dataMartId,
         projectId: context.projectId,
         userId: context.userId,
         roles: context.roles,
       });
-      return reports.length === 0 ? SAVE_AS_REPORT_NEXT_STEP : undefined;
+      if (hasReports) return undefined;
+      const runScheduleCheck =
+        dataMart.definitionType === DataMartDefinitionType.CONNECTOR
+          ? CONNECTOR_RUN_SCHEDULE_CHECK
+          : '';
+      return SAVE_AS_REPORT_OFFER + runScheduleCheck + OFFER_CONSENT;
     } catch (error: unknown) {
       this.logger.warn('Failed to check the reports of a Data Mart for the MCP report offer', {
         projectId: context.projectId,
