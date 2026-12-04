@@ -7,6 +7,7 @@ export const accountLinkRoutes = [
   // Keep the Angular Platform base path for a future host redirect of already-sent links.
   { path: '/ui/p/subscriptions', action: 'subscriptions' },
   { path: '/ui/p/download-account-data', action: 'export' },
+  { path: '/ui/p/erasure-requests', action: 'erasure' },
 ] as const;
 
 const routePatterns = accountLinkRoutes.map(({ path }) => ({ path }));
