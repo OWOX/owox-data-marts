@@ -176,6 +176,15 @@ describe('TestSettingsPanel', () => {
       expect(screen.getByTestId('test-param-Region')).toBeInTheDocument();
     });
 
+    it('labels the field by its id, so focus can return to it after a create', () => {
+      setup({ credential: control({ mode: 'credential' }) });
+      expect(field.props?.id).toBe('testSettingsCredential');
+      expect(screen.getByText('Credential', { selector: 'label' })).toHaveAttribute(
+        'for',
+        'testSettingsCredential'
+      );
+    });
+
     it('lists only the fitting Credentials and prefills a new one from the manifest', () => {
       setup({ credential: control({ mode: 'credential' }) });
       expect(field.props).toMatchObject({

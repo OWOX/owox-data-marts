@@ -6,6 +6,9 @@ export type CredentialConsumer = 'storage' | 'destination' | 'connector-config';
 /** Where a Credential was created: the Credentials page, a Data Mart form or the builder. */
 export type CredentialCreatedFrom = 'credentials-page' | 'data-mart' | 'builder';
 
+/** Which part of the Credential field created it: the inline block or the Add Credential sheet. */
+export type CredentialCreateSurface = 'inline' | 'sheet';
+
 const CREATED_EVENT = {
   storage: { event: 'storage_credential_created', category: 'DataStorage' },
   destination: { event: 'destination_credential_created', category: 'DataDestination' },
@@ -17,7 +20,8 @@ export function trackCredentialCreated(
   consumer: CredentialConsumer,
   consumerType: string,
   credential: Credential,
-  from?: CredentialCreatedFrom
+  from?: CredentialCreatedFrom,
+  surface?: CredentialCreateSurface
 ) {
   trackEvent({
     ...CREATED_EVENT[consumer],
@@ -25,5 +29,6 @@ export function trackCredentialCreated(
     label: consumerType,
     context: from ?? null,
     value: null,
+    ...(surface && { details: JSON.stringify({ surface }) }),
   });
 }

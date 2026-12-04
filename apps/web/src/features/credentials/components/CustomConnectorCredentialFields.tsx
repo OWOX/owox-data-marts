@@ -17,6 +17,8 @@ interface CustomConnectorCredentialFieldsProps {
   editable: boolean;
   onHostsChange: (hosts: string) => void;
   onFieldListChange: (fieldList: CustomConnectorFieldSpec[]) => void;
+  /** 'light' drops the card of each item, for a block inside a host form field. */
+  itemVariant?: 'default' | 'light';
 }
 
 /** The hosts and field list of a custom connector Credential; its values are the form's fields. */
@@ -26,6 +28,7 @@ export function CustomConnectorCredentialFields({
   editable,
   onHostsChange,
   onFieldListChange,
+  itemVariant,
 }: CustomConnectorCredentialFieldsProps) {
   const update = (index: number, patch: Partial<CustomConnectorFieldSpec>) => {
     onFieldListChange(fieldList.map((field, i) => (i === index ? { ...field, ...patch } : field)));
@@ -33,7 +36,7 @@ export function CustomConnectorCredentialFields({
 
   return (
     <>
-      <FormItem>
+      <FormItem variant={itemVariant}>
         <HelpLabel htmlFor='customConnectorHosts'>Hosts</HelpLabel>
         <Textarea
           id='customConnectorHosts'
@@ -53,7 +56,7 @@ export function CustomConnectorCredentialFields({
         </p>
       </FormItem>
       {editable && (
-        <FormItem>
+        <FormItem variant={itemVariant}>
           <HelpLabel tooltip='Name each field as the manifest parameter it fills.'>
             Fields
           </HelpLabel>

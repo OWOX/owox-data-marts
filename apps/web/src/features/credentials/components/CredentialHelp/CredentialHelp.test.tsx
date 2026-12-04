@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { FormItem } from '@owox/ui/components/form';
 import { describe, expect, it } from 'vitest';
 import GoogleChatWebhookDescription from './GoogleChatWebhookDescription';
 import GoogleProviderChoiceDescription from './GoogleProviderChoiceDescription';
 import GoogleServiceAccountDescription from './GoogleServiceAccountDescription';
+import { HelpLabel } from './HelpLabel';
 
 const open = () => fireEvent.click(screen.getByRole('button'));
 
@@ -77,5 +79,35 @@ describe('GoogleServiceAccountDescription', () => {
     expect(
       screen.getByText(/For a Google Sheets Source or Destination, no project roles are needed/)
     ).toBeVisible();
+  });
+});
+
+// A light item has no plain `group`, so its help icon would follow an outer card's hover.
+describe('HelpLabel', () => {
+  const helpButton = () => screen.getByRole('button', { name: 'Help information' });
+
+  it('shows the help icon on hover of its own light item, not of the card around it', () => {
+    render(
+      <FormItem>
+        <FormItem variant='light' data-testid='lightItem'>
+          <HelpLabel tooltip='Paste the key'>Key</HelpLabel>
+        </FormItem>
+      </FormItem>
+    );
+
+    expect(screen.getByTestId('lightItem')).toHaveClass('group/item');
+    expect(helpButton()).toHaveClass('group-hover/item:opacity-100');
+    expect(helpButton()).not.toHaveClass('group-hover:opacity-100');
+  });
+
+  it('keeps the plain group hover in a default item', () => {
+    render(
+      <FormItem>
+        <HelpLabel tooltip='Paste the key'>Key</HelpLabel>
+      </FormItem>
+    );
+
+    expect(helpButton()).toHaveClass('group-hover:opacity-100');
+    expect(helpButton()).not.toHaveClass('group-hover/item:opacity-100');
   });
 });
