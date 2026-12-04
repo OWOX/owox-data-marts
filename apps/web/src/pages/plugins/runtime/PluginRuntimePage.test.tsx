@@ -417,6 +417,16 @@ describe('PluginRuntimePage', () => {
       expect(frameBox()).not.toHaveClass('max-md:pt-11');
     });
 
+    it('follows the scroll position while the bar is hidden', async () => {
+      await mountWithBridge();
+      scroll(120);
+      scroll(300);
+
+      scroll(280);
+
+      expect(bar()).not.toHaveAttribute('inert');
+    });
+
     it('puts the plugin below the bar again at the top', async () => {
       await mountWithBridge();
       scroll(120);

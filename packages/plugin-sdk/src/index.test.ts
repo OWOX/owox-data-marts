@@ -730,8 +730,6 @@ describe('scroll reports', () => {
   });
 
   afterEach(() => {
-    // The page-hide event removes the document listener of the scroll reports.
-    window.dispatchEvent(new Event('pagehide'));
     Reflect.deleteProperty(document, 'scrollingElement');
     vi.useRealTimers();
     unframe();

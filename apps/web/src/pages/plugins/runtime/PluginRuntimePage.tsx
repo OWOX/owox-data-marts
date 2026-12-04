@@ -72,6 +72,8 @@ export function PluginRuntime({
   /** Set when the bridge closes the channel itself, e.g. a failed handshake. */
   const [broken, setBroken] = useState(false);
   const [bar, setBar] = useState(INITIAL_BAR_STATE);
+  // The scroll anchor changes with each report. Only `hidden` and `padded` change the render.
+  const barStateRef = useRef(INITIAL_BAR_STATE);
   // The plugin shows its own name, so the bar shows the project name, as the sidebar does.
   const { title: projectTitle } = useProject();
   useSuppressLayoutTrigger();
@@ -246,7 +248,11 @@ export function PluginRuntime({
       onCopyLink,
       onLoadingChange: setPluginLoading,
       onScroll: position => {
-        setBar(state => nextBarState(state, position));
+        const next = nextBarState(barStateRef.current, position);
+        barStateRef.current = next;
+        setBar(shown =>
+          shown.hidden === next.hidden && shown.padded === next.padded ? shown : next
+        );
       },
       onUnsavedChange: ({ dirty, message }) => {
         markUnsaved(dirty, message);
@@ -273,6 +279,7 @@ export function PluginRuntime({
       setPluginLoading({ active: false });
       markUnsaved(false);
       // A new bridge starts at the top, and a closed plugin cannot show the bar again.
+      barStateRef.current = INITIAL_BAR_STATE;
       setBar(INITIAL_BAR_STATE);
     };
     // `broken` is a dependency because it unmounts the frame: without it, clearing the

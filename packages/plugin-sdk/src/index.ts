@@ -166,6 +166,8 @@ let boundPort: MessagePort | undefined;
 let connectPromise: Promise<PluginContext> | undefined;
 /** Tears down an in-flight handshake: its listener, its announcer and its deadline. */
 let abandonHandshake: (() => void) | undefined;
+/** Stops the listeners of a completed binding. Only the test reset uses it. */
+let boundTeardown: AbortController | undefined;
 
 /**
  * Completes the host handshake and returns the plugin context.
@@ -255,6 +257,7 @@ function bind(
   hostOrigin: string
 ): PluginContext {
   boundPort = port;
+  boundTeardown = teardown;
   port.start();
   port.postMessage({ owox: 'plugin-hello', v: PLUGIN_PROTOCOL_VERSION, nonce: init.nonce });
 
@@ -362,6 +365,9 @@ function bind(
  */
 export function __resetForTests(): void {
   abandonHandshake?.();
+  // A completed binding keeps document listeners that would answer the next test.
+  boundTeardown?.abort();
+  boundTeardown = undefined;
   boundPort = undefined;
   connectPromise = undefined;
 }
