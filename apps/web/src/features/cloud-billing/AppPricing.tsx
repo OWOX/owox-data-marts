@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { isAxiosError } from 'axios';
 import { Link, useSearchParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
@@ -20,6 +20,7 @@ import {
 } from '@owox/ui/components/card';
 import { Skeleton } from '@owox/ui/components/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@owox/ui/components/tabs';
+import { isIntercomBooted, openIntercom } from '../../app/intercom/intercomUtils';
 import { useProjectRoute } from '../../shared/hooks';
 import { useUser } from '../idp/hooks/useAuthState';
 import { useCanEdit } from '../idp/hooks/useRole';
@@ -67,7 +68,22 @@ const scaleFeatures = [
 const pricingCardClass =
   'dm-card flex min-w-0 flex-col gap-6 px-0! py-8! lg:row-span-4 lg:grid lg:grid-rows-subgrid lg:py-9!';
 const priceClass = 'text-3xl leading-tight font-semibold tabular-nums';
-const supportUrl = 'https://support.owox.com/hc/en-us/requests/new';
+const supportEmailUrl = 'mailto:bi@owox.com';
+
+// Support answers in the Intercom messenger. Where it has not booted (Intercom is not
+// configured, the session is view-only, or its JWT was not issued), the link's own address
+// opens an email instead.
+function openSupportChat(event: MouseEvent<HTMLAnchorElement>) {
+  if (!isIntercomBooted()) return;
+  event.preventDefault();
+  openIntercom();
+}
+
+const contactSupportLink = (
+  <a href={supportEmailUrl} onClick={openSupportChat}>
+    Contact support
+  </a>
+);
 
 function formatAmount(offer: PricingOffer, dividedBy = 1): string {
   const currencyFormat: Intl.NumberFormatOptions = { style: 'currency', currency: offer.currency };
@@ -135,11 +151,15 @@ export function AppPricing({ origin }: { origin: string }) {
     outstandingInvoice !== undefined &&
     plans.isSuccess &&
     plans.data.some(plan => plan.productId === outstandingInvoice.previousProductId);
-  const recoverPlanLink = outstandingInvoice && (
-    <a href={outstandingInvoice.invoiceUrl ?? supportUrl} target='_blank' rel='noopener noreferrer'>
-      {outstandingInvoice.invoiceUrl ? 'Pay outstanding invoice' : 'Contact support'}
-    </a>
-  );
+  const recoverPlanLink =
+    outstandingInvoice &&
+    (outstandingInvoice.invoiceUrl ? (
+      <a href={outstandingInvoice.invoiceUrl} target='_blank' rel='noopener noreferrer'>
+        Pay outstanding invoice
+      </a>
+    ) : (
+      contactSupportLink
+    ));
   const canBuy =
     canManageBilling && !outstandingInvoice && subscription.isSuccess && paidSubscription === null;
 
@@ -345,9 +365,7 @@ export function AppPricing({ origin }: { origin: string }) {
                             {isCurrentPlan ? (
                               <Link to={subscriptionUrl}>View current plan</Link>
                             ) : (
-                              <a href={supportUrl} target='_blank' rel='noopener noreferrer'>
-                                Contact support
-                              </a>
+                              contactSupportLink
                             )}
                           </Button>
                         )}

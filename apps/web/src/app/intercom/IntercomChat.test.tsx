@@ -28,7 +28,13 @@ vi.mock('../api/apiClient', () => {
   };
 });
 
+vi.mock('./intercomUtils', async importOriginal => ({
+  ...(await importOriginal<typeof import('./intercomUtils')>()),
+  markIntercomBooted: vi.fn(),
+}));
+
 const { useFlags } = await import('../store/hooks');
+const { markIntercomBooted } = await import('./intercomUtils');
 const { useAuth } = await import('../../features/idp');
 const apiClient = (await import('../api/apiClient')).default as unknown as {
   post: ReturnType<typeof vi.fn>;
@@ -205,6 +211,7 @@ describe('IntercomChat', () => {
       Name_project: user.projectTitle,
     });
     expect(payload.intercom_user_jwt).toEqual('jwt123');
+    expect(markIntercomBooted).toHaveBeenCalled();
   });
 
   it('does not inject a duplicate script and initializes immediately if script already exists', async () => {
@@ -263,6 +270,7 @@ describe('IntercomChat', () => {
 
     const bootCall = intercomSpy.mock.calls.find(call => call[0] === 'boot');
     expect(bootCall).toBeUndefined();
+    expect(markIntercomBooted).not.toHaveBeenCalled();
 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('Failed to fetch Intercom JWT'),

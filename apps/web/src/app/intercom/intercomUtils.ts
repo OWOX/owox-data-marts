@@ -65,6 +65,18 @@ export function resetIntercomLauncher(): void {
   }
 }
 
+// `window.Intercom` exists as soon as the widget script loads, but the messenger is booted
+// only after a JWT is issued. A caller with a fallback asks this, not `window.Intercom`.
+let isBooted = false;
+
+export function markIntercomBooted(): void {
+  isBooted = true;
+}
+
+export function isIntercomBooted(): boolean {
+  return isBooted;
+}
+
 export function openIntercom(): void {
   if (window.Intercom) {
     try {
