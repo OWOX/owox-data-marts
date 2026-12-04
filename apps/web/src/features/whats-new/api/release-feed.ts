@@ -9,7 +9,9 @@ export const RELEASE_FEED_URL = 'https://www.owox.com/product/changelog/releases
 
 // The same shapes owox.com writes into the feed.
 const releaseSchema = z.object({
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  // The feed also lists patch releases. They bring fixes, so they are not announced: only a
+  // version that ends in `.0` is kept.
+  version: z.string().regex(/^\d+\.\d+\.0$/),
   releasedAt: z.iso.datetime().nullable().catch(null),
   videoUrl: z
     .string()

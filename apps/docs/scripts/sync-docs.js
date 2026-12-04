@@ -71,7 +71,7 @@ async function syncDocs() {
   // 5. Publish the plain-text guides for AI assistants
   await publishLlmsGuides();
 
-  // 6. Publish the release feed the app reads to announce a new release
+  // 6. Publish the release feed that app versions 0.46 and earlier read to announce a release
   publishReleaseFeed();
 
   console.log(`Documentation sync completed successfully!`);
@@ -105,7 +105,8 @@ async function publishLlmsGuides() {
 
 /**
  * Writes /docs/releases.json: the recent releases with their dates, changes and what's-new
- * videos, which the app announces to signed-in users once per release.
+ * videos, which app versions 0.46 and earlier announce to signed-in users once per release.
+ * Later versions read the feed owox.com publishes with its changelog page.
  */
 function publishReleaseFeed() {
   const feed = fs.existsSync(CHANGELOG_PATH)
