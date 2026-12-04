@@ -34,6 +34,8 @@ export interface PluginHostBridgeOptions {
   onRouteChange: (route: string) => void;
   /** A rejection declines the copy; the plugin gets a refusal without the reason. */
   onCopyLink: (route: string | undefined) => Promise<void> | void;
+  /** The plugin's document scroll position in CSS pixels; `top` is already clamped to `[0, max]`. */
+  onScroll?: (position: { top: number; max: number }) => void;
   /** The plugin's loading bar state; `progress` is a fraction from 0 to 1, or undefined for no amount. */
   onLoadingChange?: (state: { active: boolean; progress?: number }) => void;
   /** Whether the plugin's screen holds unsaved changes; `message` is the plugin's raw text. */
@@ -82,6 +84,7 @@ const HOST_ONLY_KINDS = new Set([
   'route',
   'copyLink',
   'loading',
+  'scroll',
   'unsaved',
 ]);
 const EXECUTION_START_PATH = /^\/api\/plugins\/runtime\/actions\/[^/?#]+\/executions$/;
@@ -459,6 +462,8 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
           options.onRouteChange(request.path);
         } else if (request.kind === 'loading') {
           options.onLoadingChange?.({ active: request.active, progress: request.progress });
+        } else if (request.kind === 'scroll') {
+          options.onScroll?.({ top: Math.min(request.top, request.max), max: request.max });
         } else if (request.kind === 'unsaved') {
           options.onUnsavedChange?.({ dirty: request.dirty, message: request.message });
         } else if (request.kind === 'copyLink') {
@@ -717,6 +722,14 @@ function validateRequest(candidate: unknown): ValidatedPluginRequest {
       (progress !== undefined && !(typeof progress === 'number' && progress >= 0 && progress <= 1))
     ) {
       throw protocolError('The loading state is invalid');
+    }
+    return candidate as unknown as ValidatedPluginRequest;
+  }
+
+  if (candidate.kind === 'scroll') {
+    const { top, max } = candidate;
+    if (!isNonNegativeFinite(top) || !isNonNegativeFinite(max)) {
+      throw protocolError('The scroll position is invalid');
     }
     return candidate as unknown as ValidatedPluginRequest;
   }
@@ -996,4 +1009,8 @@ function asErrorPayload(caught: unknown): PluginErrorPayload {
     // a plugin, echoing one can expose a URL or credential included by the failing layer.
     message: 'The request could not be completed',
   };
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }

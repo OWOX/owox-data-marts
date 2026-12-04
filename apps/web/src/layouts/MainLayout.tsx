@@ -30,6 +30,7 @@ import { UserMenu } from '../components/AppSidebar/UserMenu';
 import { SidebarProjectMenu } from '../components/AppSidebar/ProjectMenu';
 import { CloudProjectListRefresh } from '../features/project-settings/management/CloudProjectCreationProvider';
 import { WhatsNewAnnouncer } from '../features/whats-new';
+import { LayoutTriggerContext } from './LayoutTriggerContext';
 
 // Constants
 const SIDEBAR_STATE_KEY = 'sidebar_state';
@@ -98,11 +99,17 @@ function RestrictedProjectSidebar() {
   );
 }
 
-function MainLayoutContent({ accountOnly }: { accountOnly: boolean }) {
+function MainLayoutContent({
+  accountOnly,
+  triggerSuppressed,
+}: {
+  accountOnly: boolean;
+  triggerSuppressed: boolean;
+}) {
   const { state, isMobile } = useSidebar();
   const user = useUser();
   const isCollapsed = state === 'collapsed';
-  const showTrigger = isMobile || isCollapsed;
+  const showTrigger = (isMobile || isCollapsed) && !triggerSuppressed;
   const { isLoading, progress } = useLoading();
   const hasEmptyProjectRoles = Array.isArray(user?.roles) && user.roles.length === 0;
   const Guards = accountOnly ? AccountAuthGuards : ProjectAuthGuards;
@@ -145,6 +152,7 @@ function MainLayout({ accountOnly = false }: { accountOnly?: boolean }) {
     // Get value as boolean, default to true if not found
     return storageService.get(SIDEBAR_STATE_KEY, 'boolean') ?? true;
   });
+  const [triggerSuppressed, setTriggerSuppressed] = useState(false);
 
   // Save state to localStorage using our service
   const handleSidebarChange = (open: boolean) => {
@@ -155,7 +163,9 @@ function MainLayout({ accountOnly = false }: { accountOnly?: boolean }) {
   return (
     <LoadingProvider>
       <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarChange}>
-        <MainLayoutContent accountOnly={accountOnly} />
+        <LayoutTriggerContext.Provider value={setTriggerSuppressed}>
+          <MainLayoutContent accountOnly={accountOnly} triggerSuppressed={triggerSuppressed} />
+        </LayoutTriggerContext.Provider>
       </SidebarProvider>
     </LoadingProvider>
   );
