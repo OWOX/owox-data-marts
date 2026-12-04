@@ -203,6 +203,24 @@ describe('iframe transport', () => {
     await expect(pending).resolves.toBe('ours');
   });
 
+  it('ignores a host message without a request id while a request waits', async () => {
+    const host = hostSide();
+
+    const pending = host.requester.send({ kind: 'api', method: 'GET', path: '/api/a' });
+    await host.waitForReceived();
+    host.answer({ owox: 'host-theme', v: 1, theme: 'dark' } as unknown as PluginResponse);
+
+    const answer: PluginResponse = {
+      id: host.received[0].id,
+      ok: true,
+      status: 200,
+      headers: {},
+      body: 'ours',
+    };
+    host.answer(answer);
+    await expect(pending).resolves.toEqual(answer);
+  });
+
   // A duplicate after settling must be a no-op rather than resolving a second time or
   // throwing from inside the message handler.
   it('ignores a duplicate answer', async () => {

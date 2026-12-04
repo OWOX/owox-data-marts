@@ -1,6 +1,7 @@
 import type {
   PluginErrorPayload,
   PluginHostContext,
+  PluginHostThemeMessage,
   PluginRequest,
   PluginResponse,
 } from './protocol';
@@ -99,6 +100,7 @@ export const FINAL_EXECUTION_STATUSES: ReadonlySet<string> = new Set([
 
 export interface PluginHostBridge {
   dispose(): void;
+  setTheme(theme: 'light' | 'dark'): void;
 }
 
 /**
@@ -116,6 +118,7 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
   let port: MessagePort | undefined;
   let inFlight = 0;
   let disposed = false;
+  let theme = options.context.theme;
   /** The nonce this host sent with host-init, and whether the frame has echoed it back. */
   let nonce: string | undefined;
   let greeted = false;
@@ -607,7 +610,7 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
         owox: 'host-init',
         v: PLUGIN_PROTOCOL_VERSION,
         nonce,
-        context: options.context,
+        context: { ...options.context, theme },
       },
       options.pluginOrigin ?? '*',
       [channel.port2]
@@ -621,7 +624,19 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
   // before anyone was listening -- and its announcement would be lost.
   options.iframe.src = options.src;
 
-  return { dispose: shutdown };
+  function setTheme(next: 'light' | 'dark'): void {
+    if (disposed || next === theme) {
+      return;
+    }
+    theme = next;
+    port?.postMessage({
+      owox: 'host-theme',
+      v: PLUGIN_PROTOCOL_VERSION,
+      theme,
+    } satisfies PluginHostThemeMessage);
+  }
+
+  return { dispose: shutdown, setTheme };
 }
 
 /** The one request the host must see answered: it cancels the execution the start creates. */

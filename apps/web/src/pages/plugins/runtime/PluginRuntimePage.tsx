@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTheme } from 'next-themes';
 import { useNavigate, type NavigateFunction } from 'react-router';
 import {
   appendRoute,
   canonicalPluginRoute,
   createPluginHostBridge,
+  type PluginHostBridge,
   createUserTokenChannel,
   fetchRuntimeToken,
   fetchUserToken,
@@ -65,6 +67,12 @@ export function PluginRuntime({
   // A non-data router hands out a new navigate on every location change; a ref keeps the bridge.
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  const { resolvedTheme } = useTheme();
+  const theme: 'light' | 'dark' = resolvedTheme === 'dark' ? 'dark' : 'light';
+  // A theme change goes to the open plugin; it must not rebuild the bridge and reload the plugin.
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const bridgeRef = useRef<PluginHostBridge | undefined>(undefined);
   const { copyLink, fallbackDialog } = useCopyLink();
   const copyLinkRef = useRef(copyLink);
   copyLinkRef.current = copyLink;
@@ -233,7 +241,7 @@ export function PluginRuntime({
         installationId,
         projectId,
         userId,
-        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+        theme: themeRef.current,
         credentialHandles: data.credentialHandles,
         actions: true,
         schedules: true,
@@ -262,6 +270,8 @@ export function PluginRuntime({
       },
     });
 
+    bridgeRef.current = bridge;
+
     const userTokenChannel =
       pluginOrigin !== undefined
         ? createUserTokenChannel({
@@ -275,6 +285,7 @@ export function PluginRuntime({
     return () => {
       userTokenChannel?.dispose();
       bridge.dispose();
+      bridgeRef.current = undefined;
       // A closed plugin cannot stop its own loading, so the bar must not wait for it.
       setPluginLoading({ active: false });
       markUnsaved(false);
@@ -297,6 +308,10 @@ export function PluginRuntime({
     broken,
     pluginOrigin,
   ]);
+
+  useEffect(() => {
+    bridgeRef.current?.setTheme(theme);
+  }, [theme]);
 
   const withBar = (content: ReactNode) => (
     <div className='relative h-full'>

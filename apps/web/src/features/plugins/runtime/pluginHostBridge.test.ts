@@ -71,6 +71,7 @@ interface Harness {
   raw: (data: unknown) => void;
   /** The nonce the host sent with host-init, as the SDK would read it. */
   nonce: string;
+  port: MessagePort;
   posted: { data: unknown; transfer?: Transferable[]; targetOrigin?: string }[];
   fetchMock: ReturnType<typeof vi.fn>;
   fetchRuntimeToken: ReturnType<typeof vi.fn>;
@@ -168,6 +169,7 @@ async function harness(
     tell,
     raw,
     nonce: init.nonce,
+    port,
     posted: frame.posted,
     fetchMock,
     fetchRuntimeToken,
@@ -2174,6 +2176,92 @@ describe('plugin host bridge', () => {
 
       expect(response.ok).toBe(false);
       expect(response.ok ? undefined : response.error).not.toHaveProperty('apiCode');
+    });
+  });
+
+  describe('theme', () => {
+    const themeMessage = (theme: 'light' | 'dark') => ({ owox: 'host-theme', v: 1, theme });
+    const listen = (port: MessagePort) => {
+      const received: unknown[] = [];
+      port.onmessage = event => received.push(event.data);
+      port.start();
+      return received;
+    };
+
+    it('posts a theme change to the plugin on the port', async () => {
+      const h = await harness();
+      const received = listen(h.port);
+
+      h.bridge.setTheme('dark');
+      await flush();
+
+      expect(received).toEqual([themeMessage('dark')]);
+    });
+
+    it('posts nothing for the theme the plugin already has', async () => {
+      const h = await harness();
+      const received = listen(h.port);
+
+      h.bridge.setTheme('light');
+      h.bridge.setTheme('dark');
+      await flush();
+
+      expect(received).toEqual([themeMessage('dark')]);
+    });
+
+    it('puts a change made before the plugin announces itself into host-init', async () => {
+      const frame = pluginFrame();
+      const bridge = createPluginHostBridge({
+        iframe: frame.iframe,
+        src: 'https://plugin.example.test/',
+        apiOrigin: API_ORIGIN,
+        context: CONTEXT,
+        fetchRuntimeToken: vi.fn(),
+        onOpenExternal: vi.fn(),
+        onNavigate: vi.fn(),
+        onRouteChange: vi.fn(),
+        onCopyLink: vi.fn(),
+      });
+
+      bridge.setTheme('dark');
+      announceReady(frame.contentWindow);
+      await flush();
+
+      expect((frame.posted[0].data as { context: { theme: string } }).context.theme).toBe('dark');
+      const received = listen(frame.posted[0].transfer?.[0] as MessagePort);
+      bridge.setTheme('light');
+      await flush();
+
+      expect(received).toEqual([themeMessage('light')]);
+      bridge.dispose();
+    });
+
+    it('posts nothing and does not throw after dispose', async () => {
+      const h = await harness();
+      const received = listen(h.port);
+
+      h.bridge.setTheme('dark');
+      await flush();
+      h.bridge.dispose();
+      expect(() => {
+        h.bridge.setTheme('light');
+      }).not.toThrow();
+      await flush();
+
+      // Only the change made before dispose arrived.
+      expect(received).toEqual([themeMessage('dark')]);
+    });
+
+    it('does not throw after a failed handshake', async () => {
+      const h = await harness(undefined, false);
+
+      h.raw({ owox: 'plugin-hello', v: PLUGIN_PROTOCOL_VERSION, nonce: 'wrong' });
+      await flush();
+
+      expect(h.onBroken).toHaveBeenCalled();
+      expect(() => {
+        h.bridge.setTheme('dark');
+      }).not.toThrow();
     });
   });
 });
