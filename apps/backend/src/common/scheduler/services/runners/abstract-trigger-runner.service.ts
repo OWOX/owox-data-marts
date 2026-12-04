@@ -2,11 +2,21 @@ import { Trigger } from '../../shared/entities/trigger.entity';
 import { TriggerStatus } from '../../shared/entities/trigger-status';
 import { TriggerHandler } from '../../shared/trigger-handler.interface';
 import { Logger } from '@nestjs/common';
+import { castError } from '@owox/internal-helpers';
 import { FindOptionsWhere, QueryFailedError, Repository } from 'typeorm';
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { SystemTimeService } from '../system-time.service';
 import { TriggerRunnerService } from './trigger-runner.interface';
 import { GracefulShutdownService } from '../graceful-shutdown.service';
+
+// Another transaction holds the lock; the statement did not run and a later try can succeed.
+const LOCK_CONFLICTS = new Set<unknown>([
+  'ER_LOCK_DEADLOCK',
+  1213,
+  'ER_LOCK_WAIT_TIMEOUT',
+  1205,
+  'SQLITE_BUSY',
+]);
 
 /**
  * Abstract base class for trigger runner services.
@@ -105,6 +115,7 @@ export abstract class AbstractTriggerRunnerService<
       this.logger.warn(
         `[${this.handlerName}] Cannot process trigger ${trigger.id}: Application is shutting down.`
       );
+      await this.releaseClaim(trigger, repository);
       return;
     }
 
@@ -209,8 +220,9 @@ export abstract class AbstractTriggerRunnerService<
    * Returns a claimed trigger to IDLE when its handler did not start.
    *
    * Without this, the trigger stays READY, which no fetcher claims, until the stuck-trigger
-   * timeout. The update changes only a row that is still READY, so it does not overwrite a
-   * status that another instance set. If it fails, the stuck-trigger recovery still applies.
+   * timeout. The update changes only the row of this claim (still READY, same version), so it
+   * does not release a claim that another instance made later. If it fails, the stuck-trigger
+   * recovery still applies.
    *
    * @param trigger The claimed trigger
    * @param repository The repository for the trigger entity
@@ -218,12 +230,16 @@ export abstract class AbstractTriggerRunnerService<
   private async releaseClaim(trigger: T, repository: Repository<T>): Promise<void> {
     try {
       await repository.update(
-        { id: trigger.id, status: TriggerStatus.READY } as FindOptionsWhere<T>,
+        {
+          id: trigger.id,
+          version: trigger.version,
+          status: TriggerStatus.READY,
+        } as FindOptionsWhere<T>,
         { status: TriggerStatus.IDLE, version: () => 'version + 1' } as QueryDeepPartialEntity<T>
       );
     } catch (releaseError) {
       this.logger.warn(
-        `[${this.handlerName}] Failed to return trigger ${trigger.id} to IDLE: ${releaseError instanceof Error ? releaseError.message : 'unknown'}`
+        `[${this.handlerName}] Failed to return trigger ${trigger.id} to IDLE: ${castError(releaseError).message}`
       );
     }
   }
@@ -245,8 +261,8 @@ export abstract class AbstractTriggerRunnerService<
    * rather than marking the trigger as failed.
    *
    * This includes:
-   * - Optimistic lock version conflicts (another instance processed the trigger)
-   * - MySQL deadlocks (concurrent transactions competing for locks)
+   * - Optimistic lock conflicts (another instance processed the trigger)
+   * - Lock conflicts: a MySQL deadlock or lock wait timeout, or a busy SQLite database
    *
    * @param error The error to check
    * @returns True if the error is a transient concurrency error, false otherwise
@@ -256,25 +272,15 @@ export abstract class AbstractTriggerRunnerService<
       return false;
     }
 
-    // TypeORM optimistic lock version mismatch
-    if (error.message.includes('version') || error.message.includes('optimistic lock')) {
+    if (error.message.includes('optimistic lock')) {
       return true;
     }
 
-    // MySQL deadlock (errno 1213, code ER_LOCK_DEADLOCK)
-    const driverError = (
-      error as QueryFailedError & {
-        driverError?: { code?: string | number; errno?: string | number };
-      }
-    ).driverError;
-    if (driverError?.code === 'ER_LOCK_DEADLOCK' || driverError?.errno === 1213) {
+    const { code, errno } = (error.driverError ?? {}) as { code?: unknown; errno?: unknown };
+    if (LOCK_CONFLICTS.has(code) || LOCK_CONFLICTS.has(errno)) {
       return true;
     }
 
-    if (error.message.includes('Deadlock found')) {
-      return true;
-    }
-
-    return false;
+    return error.message.includes('Deadlock found');
   }
 }

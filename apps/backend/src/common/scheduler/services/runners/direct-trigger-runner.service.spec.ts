@@ -6,16 +6,19 @@ import { GracefulShutdownService } from '../graceful-shutdown.service';
 import { SystemTimeService } from '../system-time.service';
 import { DirectTriggerRunnerService } from './direct-trigger-runner.service';
 
+const queryError = (message: string, driver: object = {}) =>
+  new QueryFailedError('UPDATE', [], Object.assign(new Error(message), driver));
+
 const deadlock = () =>
-  new QueryFailedError(
-    'UPDATE',
-    [],
-    new Error('Deadlock found when trying to get lock; try restarting transaction')
-  );
+  queryError('Deadlock found when trying to get lock; try restarting transaction', {
+    code: 'ER_LOCK_DEADLOCK',
+    errno: 1213,
+  });
 
 describe('DirectTriggerRunnerService', () => {
+  const isInShutdownMode = jest.fn().mockReturnValue(false);
   const shutdownService = {
-    isInShutdownMode: () => false,
+    isInShutdownMode,
     registerActiveProcess: (id: string) => id,
     unregisterActiveProcess: jest.fn(),
   } as unknown as GracefulShutdownService;
@@ -28,6 +31,7 @@ describe('DirectTriggerRunnerService', () => {
     } as unknown as TriggerHandler<Trigger>;
     const trigger = {
       id: 'trigger-1',
+      version: 5,
       status: TriggerStatus.READY,
       onSuccess: jest.fn(),
       onError: jest.fn(),
@@ -51,7 +55,7 @@ describe('DirectTriggerRunnerService', () => {
 
     expect(handleTrigger).not.toHaveBeenCalled();
     expect(repository.update).toHaveBeenCalledWith(
-      { id: 'trigger-1', status: TriggerStatus.READY },
+      { id: 'trigger-1', version: 5, status: TriggerStatus.READY },
       expect.objectContaining({ status: TriggerStatus.IDLE })
     );
     expect(trigger.onError).not.toHaveBeenCalled();
@@ -74,6 +78,52 @@ describe('DirectTriggerRunnerService', () => {
     repository.update.mockRejectedValue(deadlock());
 
     await expect(runner.runTriggers([trigger])).resolves.toBeUndefined();
+    expect(repository.update).toHaveBeenCalledTimes(1);
     expect(trigger.onError).not.toHaveBeenCalled();
+  });
+
+  it('returns a claimed trigger to IDLE when the PROCESSING update hits a lock wait timeout', async () => {
+    const lockWaitTimeout = queryError('Lock wait timeout exceeded; try restarting transaction', {
+      code: 'ER_LOCK_WAIT_TIMEOUT',
+      errno: 1205,
+    });
+    const { runner, repository, trigger } = setup(jest.fn().mockRejectedValue(lockWaitTimeout));
+
+    await runner.runTriggers([trigger]);
+
+    expect(repository.update).toHaveBeenCalledTimes(1);
+    expect(trigger.onError).not.toHaveBeenCalled();
+  });
+
+  it('marks the trigger as failed when a database error only mentions a version', async () => {
+    const save = jest
+      .fn()
+      .mockRejectedValueOnce(
+        queryError('You have an error in your SQL syntax; check your MySQL server version', {
+          code: 'ER_PARSE_ERROR',
+          errno: 1064,
+        })
+      )
+      .mockResolvedValue(undefined);
+    const { runner, repository, trigger } = setup(save);
+
+    await runner.runTriggers([trigger]);
+
+    expect(repository.update).not.toHaveBeenCalled();
+    expect(trigger.onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns a claimed trigger to IDLE when the application shuts down before it starts', async () => {
+    isInShutdownMode.mockReturnValueOnce(true);
+    const save = jest.fn();
+    const { runner, repository, trigger } = setup(save);
+
+    await runner.runTriggers([trigger]);
+
+    expect(save).not.toHaveBeenCalled();
+    expect(repository.update).toHaveBeenCalledWith(
+      { id: 'trigger-1', version: 5, status: TriggerStatus.READY },
+      expect.objectContaining({ status: TriggerStatus.IDLE })
+    );
   });
 });
