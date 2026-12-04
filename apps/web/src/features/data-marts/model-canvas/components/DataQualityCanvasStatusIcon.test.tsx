@@ -494,6 +494,46 @@ describe('DataQualityCanvasStatusIcon', () => {
     expect(onParentClick).not.toHaveBeenCalled();
   });
 
+  it('keeps the run action starting after the details close and open again', async () => {
+    let finishRun: () => void = () => undefined;
+    const onRunQuality = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finishRun = resolve;
+        })
+    );
+    render(
+      <DataQualityCanvasStatusIcon
+        dataMartTitle='Orders'
+        summary={buildSummary()}
+        onOpenQuality={vi.fn()}
+        onRunQuality={onRunQuality}
+      />
+    );
+
+    const button = screen.getByRole('button', { name: /Open Data Quality for Orders/ });
+    await openDetails(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Run Quality for Orders' }));
+    expect(screen.getByRole('button', { name: 'Run Quality for Orders' })).toBeDisabled();
+
+    fireEvent.click(button);
+    expect(
+      screen.queryByRole('region', { name: 'Data Quality checks for Orders' })
+    ).not.toBeInTheDocument();
+    await openDetails(button);
+
+    const runAction = screen.getByRole('button', { name: 'Run Quality for Orders' });
+    expect(runAction).toBeDisabled();
+    expect(runAction).toHaveTextContent('Starting…');
+    fireEvent.click(runAction);
+    expect(onRunQuality).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      finishRun();
+    });
+    expect(screen.getByRole('button', { name: 'Run Quality for Orders' })).toBeEnabled();
+  });
+
   it.each(['QUEUED', 'RUNNING'] as const)(
     'disables the run action while a quality run is %s',
     async state => {

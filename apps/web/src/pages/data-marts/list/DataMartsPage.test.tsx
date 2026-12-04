@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   fetchAvailableConnectors: vi.fn().mockResolvedValue(undefined),
   getDataMartColumns: vi.fn().mockReturnValue([]),
   loadCustomConnectors: vi.fn().mockResolvedValue([]),
+  // One list, as the real hook keeps it between renders.
+  connectors: [],
 }));
 
 vi.mock('../../../features/data-marts/list', () => ({
@@ -61,7 +63,7 @@ vi.mock('../../../features/connectors/shared/model/context', () => ({
 
 vi.mock('../../../features/connectors/shared/model/hooks/useConnector.ts', () => ({
   useConnector: () => ({
-    connectors: [],
+    connectors: mocks.connectors,
     fetchAvailableConnectors: mocks.fetchAvailableConnectors,
   }),
 }));
@@ -127,5 +129,21 @@ describe('DataMartsPage Data Quality activity', () => {
     await waitFor(() => {
       expect(mocks.getDataMartColumns).toHaveBeenLastCalledWith({ connectors: [custom] });
     });
+  });
+
+  // New columns give each cell a new component, so the cells would mount again and lose their state.
+  it('keeps the columns when the page renders again with the same connectors', async () => {
+    const custom = { name: 'MyApi', displayName: 'My API', isCustom: true };
+    mocks.loadCustomConnectors.mockResolvedValue([custom]);
+    render(<DataMartsPage />);
+    await waitFor(() => {
+      expect(mocks.getDataMartColumns).toHaveBeenLastCalledWith({ connectors: [custom] });
+    });
+    const builds = mocks.getDataMartColumns.mock.calls.length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report visible rows' }));
+
+    expect(mocks.useDataQualitySummaries).toHaveBeenLastCalledWith('project-1', ['visible-mart']);
+    expect(mocks.getDataMartColumns).toHaveBeenCalledTimes(builds);
   });
 });

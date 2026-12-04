@@ -1,15 +1,21 @@
+import type { Ref } from 'react';
 import { DropdownMenuTrigger } from '@owox/ui/components/dropdown-menu';
-import { ChevronDown, MessageCircleQuestionIcon } from 'lucide-react';
+import { ChevronDown, MessageCircleQuestionIcon, Sparkles } from 'lucide-react';
 
 interface HelpMenuTriggerProps {
   isOpen: boolean;
+  withAiAssistant: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
 
-export function HelpMenuTrigger({ isOpen }: HelpMenuTriggerProps) {
+export function HelpMenuTrigger({ isOpen, withAiAssistant, ref }: HelpMenuTriggerProps) {
+  const label = withAiAssistant ? 'Help & AI Assistant' : 'Help';
   return (
     <DropdownMenuTrigger asChild>
       <button
+        ref={ref}
         type='button'
+        aria-label={label}
         data-slot='dropdown-menu-trigger'
         data-sidebar='menu-button'
         data-size='lg'
@@ -28,7 +34,16 @@ export function HelpMenuTrigger({ isOpen }: HelpMenuTriggerProps) {
         </div>
 
         <div className='grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden'>
-          <span className='truncate font-medium'>Help</span>
+          <span className='truncate font-medium'>
+            {withAiAssistant ? (
+              <>
+                Help & <Sparkles aria-hidden className='inline size-3.5 align-text-bottom' /> AI
+                Assistant
+              </>
+            ) : (
+              label
+            )}
+          </span>
           <span className='text-muted-foreground hidden truncate text-xs'>Chat, Docs, Videos</span>
         </div>
 

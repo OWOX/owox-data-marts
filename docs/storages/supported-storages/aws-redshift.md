@@ -60,7 +60,7 @@ AWS Redshift supports two deployment types (one is required). It's based on your
 
 ### Authentication
 
-OWOX Data Marts uses AWS IAM credentials to authenticate with Redshift Data API. In the **Credential** field of the Storage form, select an **AWS access key** Credential, or click **+ Create new Credential** and enter the Access key ID and Secret access key there. The new Credential is selected when you save it. See [Credentials](../../project/credentials.md).
+OWOX Data Marts uses AWS IAM credentials to authenticate with Redshift Data API. In the **Credential** field of the Storage form, select an **AWS access key** Credential, or click **+ Create new Credential** and enter the Access key ID and Secret access key there. If no Credential fits, the field shows these key fields in place. Click **Add Credential** to save them. The new Credential is selected. See [Credentials](../../project/credentials.md).
 
 #### Access Key ID and Secret Access Key
 

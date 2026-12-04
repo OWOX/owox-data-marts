@@ -7,7 +7,7 @@ import {
 } from '@owox/ui/components/dropdown-menu';
 import type { LogCategory } from './log-category';
 import { getCategoryIcon } from './icons';
-import { countChipsThatFit } from './chips-fit';
+import { countChipsThatFit } from '../../../../../shared/utils/chips-fit';
 
 export interface CategoryFilter {
   category: LogCategory;

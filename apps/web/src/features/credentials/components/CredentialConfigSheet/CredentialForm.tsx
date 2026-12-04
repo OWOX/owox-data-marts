@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from '@owox/ui/components/select';
 import { Switch } from '@owox/ui/components/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@owox/ui/components/tabs';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
@@ -118,7 +119,7 @@ export interface CredentialFormProps {
   allowedDefinitionIds?: readonly string[];
   isSaving: boolean;
   onSubmit: (input: CreateCredentialRequest | UpdateCredentialRequest) => Promise<void>;
-  onCancel: () => void;
+  onCancel?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
   onRequestReplaceSecret?: (credential: Credential) => void;
   onRequestAddGithubDefinition?: (repository: string) => Promise<CredentialDefinition>;
@@ -131,6 +132,8 @@ export interface CredentialFormProps {
   customConnectorPrefill?: { hosts: string[]; fieldList: CustomConnectorFieldSpec[] };
   providerLogo?: string | null;
   promo?: ReactNode;
+  /** 'inline' is the create block inside a host form: provider tabs, Authentication, Add Credential. */
+  layout?: 'sheet' | 'inline';
 }
 
 export function CredentialForm(props: CredentialFormProps) {
@@ -175,9 +178,11 @@ function CredentialFormBody({
   providerLogo,
   oauthAvailable,
   promo,
+  layout = 'sheet',
 }: CredentialFormProps & { oauthAvailable: { storage: boolean; destination: boolean } }) {
   const isEditMode = credential !== null;
   const titleEdited = useRef(Boolean(initialTitle));
+  const inlineRef = useRef<HTMLDivElement>(null);
   // A saved custom connector Credential keeps its hosts and field list; a prefill fixes them too.
   const fixedCustom = isCustomConnectorMetadata(credential?.publicMetadata)
     ? credential.publicMetadata
@@ -190,6 +195,12 @@ function CredentialFormBody({
       definition =>
         definition.auth?.type !== 'oauth' || oauthAvailable[definition.auth.client ?? 'storage']
     );
+    // A sign-in (Google OAuth or a connector's OAuth2) comes first and opens; the stable sort keeps list order.
+    const signIn = (definition: CredentialDefinition) =>
+      Number(
+        definition.auth?.type === 'oauth' || sourceAuthVariant(definition.id)?.variant === 'oauth2'
+      );
+    options.sort((a, b) => signIn(b) - signIn(a));
     if (addedDefinition && !options.some(definition => definition.id === addedDefinition.id)) {
       options.push(addedDefinition);
     }
@@ -467,8 +478,11 @@ function CredentialFormBody({
     });
   };
 
+  // Inside a host form field the field is the card, so the block's items drop theirs.
+  const itemVariant = layout === 'inline' ? 'light' : 'default';
   const fieldsInputs = (
     <CredentialFieldsInputs
+      itemVariant={itemVariant}
       definitionId={selectedDefinition?.id}
       fields={definitionFields}
       values={fieldValues}
@@ -499,6 +513,225 @@ function CredentialFormBody({
       }}
     />
   );
+
+  const authentication = isOAuth ? (
+    <GoogleOAuthCredentialConnect
+      itemVariant={itemVariant}
+      credential={credential}
+      definitionId={selectedDefinition?.id ?? ''}
+      client={auth.client}
+      disabled={isEditMode && form.formState.isDirty}
+      draft={{
+        title: form.watch('title'),
+        availableForUse: form.watch('availableForUse'),
+        availableForMaintenance: form.watch('availableForMaintenance'),
+      }}
+      onConnected={connected => {
+        onOAuthConnected?.(connected);
+      }}
+    />
+  ) : usesFields ? (
+    <>
+      {isCustomConnector && (
+        <CustomConnectorCredentialFields
+          itemVariant={itemVariant}
+          hosts={form.watch('customHosts')}
+          fieldList={customFieldList}
+          editable={!fixedCustom && !isEditMode}
+          onHostsChange={hosts => {
+            form.setValue('customHosts', hosts, { shouldDirty: true });
+          }}
+          onFieldListChange={fieldList => {
+            form.setValue('customFieldList', fieldList, { shouldDirty: true });
+          }}
+        />
+      )}
+      {sourceVariant ? (
+        <SourceOAuthCredentialConnect
+          key={selectedDefinition?.id}
+          itemVariant={itemVariant}
+          connectorName={sourceVariant.connectorName}
+          providerName={(selectedDefinition ?? credential?.definition)?.displayName ?? ''}
+          variant={sourceVariant.variant}
+          credential={credential}
+          disabled={isEditMode && form.formState.isDirty}
+          draft={{
+            title: form.watch('title'),
+            availableForUse: form.watch('availableForUse'),
+            availableForMaintenance: form.watch('availableForMaintenance'),
+          }}
+          onConnected={connected => {
+            onOAuthConnected?.(connected);
+          }}
+          onConnectShownChange={setSourceConnectShown}
+        >
+          {fieldsInputs}
+        </SourceOAuthCredentialConnect>
+      ) : (
+        fieldsInputs
+      )}
+      {documentationUrl && (
+        <ExternalAnchor href={documentationUrl} className='w-fit text-sm'>
+          How to get this key
+        </ExternalAnchor>
+      )}
+      {credential && secretFieldChanged && <SecretReplacementWarning credential={credential} />}
+    </>
+  ) : credential ? (
+    <>
+      <FormItem>
+        <div className='flex items-center justify-between gap-4'>
+          <div className='flex flex-col gap-1'>
+            <FormLabel>Secret</FormLabel>
+            <span className='text-muted-foreground text-sm'>Configured</span>
+            {documentationUrl && (
+              <ExternalAnchor href={documentationUrl} className='w-fit text-sm'>
+                How to get this key
+              </ExternalAnchor>
+            )}
+          </div>
+          {onRequestReplaceSecret && (
+            <Button
+              type='button'
+              variant='outline'
+              onClick={() => {
+                onRequestReplaceSecret(credential);
+              }}
+            >
+              Replace secret
+            </Button>
+          )}
+        </div>
+      </FormItem>
+      {isServiceAccountMetadata(credential.publicMetadata) && (
+        <FormItem>
+          <FormLabel>Service account</FormLabel>
+          <FieldWithActions
+            value={credential.publicMetadata.clientEmail}
+            actions={[{ type: 'copy', tooltip: 'Copy service account email' }]}
+          />
+          <FormDescription>Share documents with this address as Editor</FormDescription>
+        </FormItem>
+      )}
+    </>
+  ) : (
+    <FormField
+      control={form.control}
+      name='secret'
+      render={({ field }) => (
+        <FormItem variant={itemVariant}>
+          <FormLabel tooltip={secretHelp?.tooltip}>{secretLabel}</FormLabel>
+          <FormControl>
+            {selectedDefinition?.auth?.type === 'google-service-account' ? (
+              <FileDropTextarea
+                {...field}
+                className='field-sizing-fixed max-h-64 min-h-[150px] resize-y overflow-y-auto font-mono'
+                rows={8}
+                spellCheck={false}
+                autoComplete='off'
+                maxLength={32_768}
+                placeholder='Paste the service account JSON key or drop the file'
+                onFileRead={content => {
+                  form.setValue('secret', content, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                }}
+                onFileReject={message => {
+                  toast.error(message);
+                }}
+              />
+            ) : (
+              <Input {...field} type='password' autoComplete='new-password' maxLength={32_768} />
+            )}
+          </FormControl>
+          {secretHelp?.Description || documentationUrl ? (
+            <FormDescription>
+              {secretHelp?.Description && <secretHelp.Description />}
+              {documentationUrl && (
+                <ExternalAnchor href={documentationUrl}>How to get this key</ExternalAnchor>
+              )}
+            </FormDescription>
+          ) : null}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  const showSave = isEditMode || !(isOAuth || sourceConnectShown);
+  const saveBusy = isSaving || form.formState.isSubmitting;
+  const saveDisabled = saveBusy || (isEditMode && !form.formState.isDirty);
+
+  if (layout === 'inline') {
+    const createInline = () => {
+      // With no <form>, the block is the scope in which focus looks for an invalid field.
+      const scope = { target: inlineRef.current };
+      void form.handleSubmit(
+        values => handleSubmit(values, scope),
+        errors => {
+          focusFirstInvalidField(errors, scope);
+        }
+      )();
+    };
+    const inlineBody = (
+      <>
+        {ProviderChoice && (
+          <div className='text-muted-foreground text-sm'>
+            <ProviderChoice definitionIds={offeredInGroup} />
+          </div>
+        )}
+        {selectedDefinition && (
+          <>
+            {authentication}
+            {showSave && (
+              <Button
+                type='button'
+                className='w-full'
+                disabled={saveDisabled}
+                onClick={createInline}
+              >
+                {saveBusy && <Loader2 className='mr-2 size-4 animate-spin' />}
+                Add Credential
+              </Button>
+            )}
+          </>
+        )}
+      </>
+    );
+    return (
+      <Form {...form}>
+        <div
+          ref={inlineRef}
+          data-testid='credentialInlineForm'
+          className='flex flex-col gap-4'
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
+            // The block sits inside the host form, so Enter must not submit that form.
+            event.preventDefault();
+            if (selectedDefinition && showSave && !saveDisabled) createInline();
+          }}
+        >
+          {definitionOptions.length > 1 ? (
+            <Tabs value={definitionId} onValueChange={handleDefinitionChange}>
+              <TabsList aria-label='Provider'>
+                {definitionOptions.map(({ id, displayName }) => (
+                  <TabsTrigger key={id} value={id}>
+                    {displayName}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value={definitionId} className='flex flex-col gap-4'>
+                {inlineBody}
+              </TabsContent>
+            </Tabs>
+          ) : (
+            inlineBody
+          )}
+        </div>
+      </Form>
+    );
+  }
 
   return (
     <Form {...form}>
@@ -669,158 +902,7 @@ function CredentialFormBody({
               name='credential-authentication'
               fields={['fields']}
             >
-              {isOAuth ? (
-                <GoogleOAuthCredentialConnect
-                  credential={credential}
-                  definitionId={selectedDefinition?.id ?? ''}
-                  client={auth.client}
-                  disabled={isEditMode && form.formState.isDirty}
-                  draft={{
-                    title: form.watch('title'),
-                    availableForUse: form.watch('availableForUse'),
-                    availableForMaintenance: form.watch('availableForMaintenance'),
-                  }}
-                  onConnected={connected => {
-                    onOAuthConnected?.(connected);
-                  }}
-                />
-              ) : usesFields ? (
-                <>
-                  {isCustomConnector && (
-                    <CustomConnectorCredentialFields
-                      hosts={form.watch('customHosts')}
-                      fieldList={customFieldList}
-                      editable={!fixedCustom && !isEditMode}
-                      onHostsChange={hosts => {
-                        form.setValue('customHosts', hosts, { shouldDirty: true });
-                      }}
-                      onFieldListChange={fieldList => {
-                        form.setValue('customFieldList', fieldList, { shouldDirty: true });
-                      }}
-                    />
-                  )}
-                  {sourceVariant ? (
-                    <SourceOAuthCredentialConnect
-                      key={selectedDefinition?.id}
-                      connectorName={sourceVariant.connectorName}
-                      providerName={
-                        (selectedDefinition ?? credential?.definition)?.displayName ?? ''
-                      }
-                      variant={sourceVariant.variant}
-                      credential={credential}
-                      disabled={isEditMode && form.formState.isDirty}
-                      draft={{
-                        title: form.watch('title'),
-                        availableForUse: form.watch('availableForUse'),
-                        availableForMaintenance: form.watch('availableForMaintenance'),
-                      }}
-                      onConnected={connected => {
-                        onOAuthConnected?.(connected);
-                      }}
-                      onConnectShownChange={setSourceConnectShown}
-                    >
-                      {fieldsInputs}
-                    </SourceOAuthCredentialConnect>
-                  ) : (
-                    fieldsInputs
-                  )}
-                  {documentationUrl && (
-                    <ExternalAnchor href={documentationUrl} className='w-fit text-sm'>
-                      How to get this key
-                    </ExternalAnchor>
-                  )}
-                  {credential && secretFieldChanged && (
-                    <SecretReplacementWarning credential={credential} />
-                  )}
-                </>
-              ) : credential ? (
-                <>
-                  <FormItem>
-                    <div className='flex items-center justify-between gap-4'>
-                      <div className='flex flex-col gap-1'>
-                        <FormLabel>Secret</FormLabel>
-                        <span className='text-muted-foreground text-sm'>Configured</span>
-                        {documentationUrl && (
-                          <ExternalAnchor href={documentationUrl} className='w-fit text-sm'>
-                            How to get this key
-                          </ExternalAnchor>
-                        )}
-                      </div>
-                      {onRequestReplaceSecret && (
-                        <Button
-                          type='button'
-                          variant='outline'
-                          onClick={() => {
-                            onRequestReplaceSecret(credential);
-                          }}
-                        >
-                          Replace secret
-                        </Button>
-                      )}
-                    </div>
-                  </FormItem>
-                  {isServiceAccountMetadata(credential.publicMetadata) && (
-                    <FormItem>
-                      <FormLabel>Service account</FormLabel>
-                      <FieldWithActions
-                        value={credential.publicMetadata.clientEmail}
-                        actions={[{ type: 'copy', tooltip: 'Copy service account email' }]}
-                      />
-                      <FormDescription>Share documents with this address as Editor</FormDescription>
-                    </FormItem>
-                  )}
-                </>
-              ) : (
-                <FormField
-                  control={form.control}
-                  name='secret'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel tooltip={secretHelp?.tooltip}>{secretLabel}</FormLabel>
-                      <FormControl>
-                        {selectedDefinition?.auth?.type === 'google-service-account' ? (
-                          <FileDropTextarea
-                            {...field}
-                            className='field-sizing-fixed max-h-64 min-h-[150px] resize-y overflow-y-auto font-mono'
-                            rows={8}
-                            spellCheck={false}
-                            autoComplete='off'
-                            maxLength={32_768}
-                            placeholder='Paste the service account JSON key or drop the file'
-                            onFileRead={content => {
-                              form.setValue('secret', content, {
-                                shouldDirty: true,
-                                shouldValidate: true,
-                              });
-                            }}
-                            onFileReject={message => {
-                              toast.error(message);
-                            }}
-                          />
-                        ) : (
-                          <Input
-                            {...field}
-                            type='password'
-                            autoComplete='new-password'
-                            maxLength={32_768}
-                          />
-                        )}
-                      </FormControl>
-                      {secretHelp?.Description || documentationUrl ? (
-                        <FormDescription>
-                          {secretHelp?.Description && <secretHelp.Description />}
-                          {documentationUrl && (
-                            <ExternalAnchor href={documentationUrl}>
-                              How to get this key
-                            </ExternalAnchor>
-                          )}
-                        </FormDescription>
-                      ) : null}
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
+              {authentication}
             </FormSection>
           )}
 
@@ -944,17 +1026,9 @@ function CredentialFormBody({
         </FormLayout>
 
         <FormActions className='shrink-0'>
-          {(isEditMode || !(isOAuth || sourceConnectShown)) && (
-            <Button
-              type='submit'
-              className='w-full'
-              disabled={
-                isSaving || form.formState.isSubmitting || (isEditMode && !form.formState.isDirty)
-              }
-            >
-              {(isSaving || form.formState.isSubmitting) && (
-                <Loader2 className='mr-2 size-4 animate-spin' />
-              )}
+          {showSave && (
+            <Button type='submit' className='w-full' disabled={saveDisabled}>
+              {saveBusy && <Loader2 className='mr-2 size-4 animate-spin' />}
               Save
             </Button>
           )}

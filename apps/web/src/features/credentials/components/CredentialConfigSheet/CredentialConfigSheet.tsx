@@ -21,6 +21,7 @@ import type {
   UpdateCredentialRequest,
 } from '../../types';
 import { useCredentialActions } from '../../useCredentials';
+import { reportSavedValidation } from '../../report-saved-validation';
 import { CredentialForm } from './CredentialForm';
 
 export interface CredentialConfigSheetProps {
@@ -158,16 +159,4 @@ export function CredentialConfigSheet({
       </SheetContent>
     </Sheet>
   );
-}
-
-function reportSavedValidation(credential: Credential, action: string): void {
-  if (credential.validationState === 'verified') {
-    toast.success(`${action}; the provider accepted it`);
-    return;
-  }
-  if (credential.validatedAt) {
-    toast(`${action}; provider validation was inconclusive`);
-    return;
-  }
-  toast.success(action);
 }

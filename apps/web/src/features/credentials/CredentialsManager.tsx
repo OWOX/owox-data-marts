@@ -13,6 +13,7 @@ import { CredentialConfigSheet, CredentialUsedByList } from './components/Creden
 import { ReplaceSecretDialog } from './components/ReplaceSecretDialog';
 import { CredentialsTable } from './CredentialsTable';
 import { credentialDeleteBlockedMessage } from './credential-delete-message';
+import { reportSavedValidation } from './report-saved-validation';
 import { servedConnector } from './served-connector';
 import { trackCredentialCreated } from './track-credential-created';
 import { useCredentialActions, useCredentialDefinitions, useCredentials } from './useCredentials';
@@ -255,16 +256,4 @@ export function CredentialsManager() {
       </ConfirmationDialog>
     </div>
   );
-}
-
-function reportSavedValidation(credential: Credential, action: string): void {
-  if (credential.validationState === 'verified') {
-    toast.success(`${action}; the provider accepted it`);
-    return;
-  }
-  if (credential.validatedAt) {
-    toast(`${action}; provider validation was inconclusive`);
-    return;
-  }
-  toast.success(action);
 }

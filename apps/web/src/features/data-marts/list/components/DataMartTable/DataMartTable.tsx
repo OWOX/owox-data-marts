@@ -17,7 +17,8 @@ import { applyFiltersToData } from '../../../../../shared/components/TableFilter
 import { DataStorageType } from '../../../../data-storage';
 import { useDataMartHealthStatusPrefetch } from '../../model/hooks/useDataMartHealthStatusPrefetch';
 import type { DataMartListItem } from '../../model/types';
-import { DataMartColumnKey } from './columns';
+import type { ContextSummary } from '../../../../contexts/types/context.types';
+import { ContextClickContext, DataMartColumnKey } from './columns';
 import { EmptyDataMartsState } from './components';
 import { DataMartsTableFilters } from './components/DataMartsTableFilters';
 import {
@@ -78,6 +79,26 @@ export function DataMartTable<TData, TValue>({
       ) as TData[],
     [data, appliedState]
   );
+
+  // A click on a context in a row filters by that context alone and keeps the other filters.
+  const filterByContext = (context: ContextSummary) => {
+    const current = appliedState.filters.filter(f => f.fieldId === DataMartColumnKey.CONTEXTS);
+    if (
+      current.length === 1 &&
+      current[0].operator === 'eq' &&
+      current[0].value.length === 1 &&
+      current[0].value[0] === context.id
+    ) {
+      return;
+    }
+    apply({
+      version: 1,
+      filters: [
+        ...appliedState.filters.filter(f => f.fieldId !== DataMartColumnKey.CONTEXTS),
+        { fieldId: DataMartColumnKey.CONTEXTS, operator: 'eq', value: [context.id] },
+      ],
+    });
+  };
 
   const [showBulkCreateFromStorage, setShowBulkCreateFromStorage] = useState(false);
 
@@ -222,75 +243,77 @@ export function DataMartTable<TData, TValue>({
   return (
     <div className='flex flex-col gap-4'>
       <div className='dm-card' data-testid='datamartTable'>
-        <BaseTable
-          tableId={tableId}
-          table={table}
-          onRowClick={handleRowClick}
-          ariaLabel='Data Marts table'
-          renderToolbarLeft={table => (
-            <>
-              {/* BTNs for selected Rows */}
-              {hasSelectedRows && (
-                <div className='mr-2 flex items-center gap-2 border-r pr-4'>
-                  <DataMartBulkActions
-                    dataMarts={selectedRows.map(row => {
-                      const dataMart = row.original as DataMartListItem;
-                      return {
-                        id: dataMart.id,
-                        status: dataMart.status.code,
-                        storageType: dataMart.storageType,
-                      };
-                    })}
-                    projectId={projectId}
-                    deleteDataMart={deleteDataMart}
-                    publishDataMart={publishDataMart}
-                    onCompleted={refetchDataMarts}
-                    onClearDataMarts={() => {
-                      table.resetRowSelection();
-                    }}
+        <ContextClickContext.Provider value={filterByContext}>
+          <BaseTable
+            tableId={tableId}
+            table={table}
+            onRowClick={handleRowClick}
+            ariaLabel='Data Marts table'
+            renderToolbarLeft={table => (
+              <>
+                {/* BTNs for selected Rows */}
+                {hasSelectedRows && (
+                  <div className='mr-2 flex items-center gap-2 border-r pr-4'>
+                    <DataMartBulkActions
+                      dataMarts={selectedRows.map(row => {
+                        const dataMart = row.original as DataMartListItem;
+                        return {
+                          id: dataMart.id,
+                          status: dataMart.status.code,
+                          storageType: dataMart.storageType,
+                        };
+                      })}
+                      projectId={projectId}
+                      deleteDataMart={deleteDataMart}
+                      publishDataMart={publishDataMart}
+                      onCompleted={refetchDataMarts}
+                      onClearDataMarts={() => {
+                        table.resetRowSelection();
+                      }}
+                    />
+                  </div>
+                )}
+                {/* Filters */}
+                <div data-testid='datamartStatusFilter'>
+                  <DataMartsTableFilters
+                    appliedState={appliedState}
+                    config={filtersConfig}
+                    onApply={apply}
+                    onClear={clear}
                   />
                 </div>
-              )}
-              {/* Filters */}
-              <div data-testid='datamartStatusFilter'>
-                <DataMartsTableFilters
-                  appliedState={appliedState}
-                  config={filtersConfig}
-                  onApply={apply}
-                  onClear={clear}
-                />
+                {/* Search */}
+                <div data-testid='datamartSearchInput'>
+                  <TableColumnSearch
+                    table={table}
+                    columnId={DataMartColumnKey.TITLE}
+                    placeholder='Search'
+                  />
+                </div>
+              </>
+            )}
+            renderToolbarRight={() => (
+              <div className='flex items-center gap-2'>
+                <Button
+                  variant='outline'
+                  onClick={() => {
+                    setShowBulkCreateFromStorage(true);
+                  }}
+                  title='Import data marts from storage resources'
+                >
+                  <Import className='h-4 w-4' />
+                  <span className='hidden lg:block'>Import…</span>
+                </Button>
+                <TableCTAButton asChild>
+                  <Link to={scope('/data-marts/create')}>
+                    <Plus className='h-4 w-4' />
+                    <span className='hidden lg:block'>New Data Mart</span>
+                  </Link>
+                </TableCTAButton>
               </div>
-              {/* Search */}
-              <div data-testid='datamartSearchInput'>
-                <TableColumnSearch
-                  table={table}
-                  columnId={DataMartColumnKey.TITLE}
-                  placeholder='Search'
-                />
-              </div>
-            </>
-          )}
-          renderToolbarRight={() => (
-            <div className='flex items-center gap-2'>
-              <Button
-                variant='outline'
-                onClick={() => {
-                  setShowBulkCreateFromStorage(true);
-                }}
-                title='Import data marts from storage resources'
-              >
-                <Import className='h-4 w-4' />
-                <span className='hidden lg:block'>Import…</span>
-              </Button>
-              <TableCTAButton asChild>
-                <Link to={scope('/data-marts/create')}>
-                  <Plus className='h-4 w-4' />
-                  <span className='hidden lg:block'>New Data Mart</span>
-                </Link>
-              </TableCTAButton>
-            </div>
-          )}
-        />
+            )}
+          />
+        </ContextClickContext.Provider>
 
         <BulkCreateFromStorageDialog
           open={showBulkCreateFromStorage}

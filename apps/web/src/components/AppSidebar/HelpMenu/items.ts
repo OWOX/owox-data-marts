@@ -1,10 +1,19 @@
 import type { HelpMenuItem } from './types';
-import { Info, Clapperboard, MessagesSquare, Rocket, Airplay, ListTodo } from 'lucide-react';
+import {
+  Info,
+  Clapperboard,
+  MessagesSquare,
+  Rocket,
+  Airplay,
+  ListTodo,
+  Sparkles,
+} from 'lucide-react';
 import { openIntercom } from '../../../app/intercom/intercomUtils';
 
 export function helpMenuItems(
   openPopover: (id: string) => void,
-  openSetupChecklist: () => void
+  openSetupChecklist: () => void,
+  openAiAssistant?: () => void
 ): HelpMenuItem[] {
   return [
     {
@@ -100,5 +109,16 @@ export function helpMenuItems(
       },
       visible: true,
     },
+    ...(openAiAssistant
+      ? [
+          {
+            type: 'menu-item' as const,
+            title: 'Let your AI do this',
+            icon: Sparkles,
+            onClick: openAiAssistant,
+            visible: true,
+          },
+        ]
+      : []),
   ];
 }

@@ -5,9 +5,11 @@ Data Preview shows a sample of real rows from a Data Mart while you set it up, s
 ## Run a preview
 
 1. Open the Data Mart and select the **Data Setup** tab.
-2. Scroll to the **Output Schema** section and click **Preview data**.
+2. In the **Output Schema** section, click **Preview data** in the row of the schema buttons.
 
-The preview runs a query in your data warehouse and shows the first 10 rows of every visible Output Schema field. Each column header shows the field name and its storage type. Use the pagination controls below the table to page through the rows you fetched.
+The preview takes the place of the schema in the section. It runs a query in your data warehouse and shows the first 10 rows of every visible Output Schema field. Each column header shows the field name and its storage type. Use the pagination controls below the table to page through the rows you fetched.
+
+To see the schema again, click **Show Schema**. When the last preview succeeded, the next click on **Preview data** shows its rows again and does not run a new query.
 
 Data Preview works for Draft and Published Data Marts. The Data Mart needs a saved Input Source and a saved Output Schema. If the schema has unsaved changes, you are asked to save or discard them first, because the preview reads the saved schema.
 

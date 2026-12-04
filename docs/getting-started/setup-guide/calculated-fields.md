@@ -1,8 +1,48 @@
-# Calculated Fields
+# Calculated Fields: Metrics and Dimensions
 
 A **calculated field** is a formula you add to a Data Mart's output schema — plain SQL in that Data Mart's own warehouse dialect, over that Data Mart's fields — which the warehouse itself evaluates as part of every query the field is selected in. Because it is computed inside the query rather than stored as a column, a ratio such as click-through rate is recomputed correctly at whatever grain the request asks for: a report broken down by day returns the true ratio of that day's sums, never an average of per-row ratios.
 
+Calculated fields are how you create **calculated metrics** and **calculated dimensions** in OWOX Data Marts. If another tool calls them custom metrics, custom dimensions, custom calculations or formula fields, this is the feature you are looking for.
+
 > 💡 A formula is either **all aggregate** or **all row-level** — never a mix. `SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0)` is a metric; `CONCAT(session_id, user_id)` is a dimension; `SUM(clicks) + impressions` is refused, because a row-level column has no defined value beside an aggregation. You do not choose which kind you are writing — OWOX reads it from the formula. The formula is checked when you **save the schema**, not when a report runs — and the resulting query is test-run against your warehouse once per save — so a broken formula is caught before anyone builds a report on it.
+
+## Calculated Metrics and Calculated Dimensions
+
+There is one feature — the calculated field — and one button, **Add Calculated Field**. Whether the field you add is a calculated metric or a calculated dimension follows from its formula, and nothing else:
+
+|                                     | Calculated metric                           | Calculated dimension                                                                                                  |
+| ----------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| The formula                         | contains at least one aggregation           | contains no aggregation at all                                                                                        |
+| Example                             | `SUM(revenue) * 1.0 / NULLIF(SUM(cost), 0)` | `CONCAT(session_id, user_id)`                                                                                         |
+| Named in the formula editor         | aggregated formula                          | row-level formula                                                                                                     |
+| `calculated.level` in the API       | `metric`                                    | `column`                                                                                                              |
+| In a report                         | already aggregated; never grouped by        | grouped by, exactly like an ordinary column — unless the report aggregates it, and then it is a metric of that report |
+| In a report's Totals                | recomputed over the whole filtered dataset  | not included                                                                                                          |
+| Can read a joined Data Mart's field | yes, inside an aggregation                  | no                                                                                                                    |
+
+A formula that mixes the two, such as `SUM(clicks) + impressions`, is refused on save.
+
+"Dimension" is what a row-level formula is by default, not a limit on it. A row-level formula that returns a number, such as `revenue - cost`, has no aggregation of its own, so a report groups by it — until you apply an aggregation such as **Sum** to it in that report, and then it is a metric there. See [Aggregating a dimension](#aggregating-a-dimension). In some reports OWOX applies that aggregation for you — see [When a Calculated Formula Is Lifted](./report-aggregations.md#when-a-calculated-formula-is-lifted).
+
+The rest of this page says **metric** for a calculated metric and **dimension** for a calculated dimension.
+
+## When to Use a Calculated Field
+
+Add a calculated field when a number or a grouping key has to be computed from other fields, and every report should compute it the same way:
+
+- **A ratio or a rate** — click-through rate, cost per click, conversion rate, ROAS, average order value. A ratio stored as a column is summed or averaged by a report, and neither is the ratio of the group. A calculated metric is recomputed from its sums for every group the report asks for.
+- **A derived grouping key** — a combined key such as `CONCAT(session_id, user_id)`, a channel group built with `CASE`, or the year taken from a date.
+- **One definition for every consumer** — the formula lives in the Data Mart, so a Google Sheets report, a Looker Studio report, an AI assistant and an API client all read the same definition instead of rebuilding it.
+- **No change to the data behind the Data Mart** — you add the field in the output schema, and the Data Mart's SQL or table stays as it is.
+
+Something else fits better in these cases:
+
+| You need                                                                                   | Use instead                                                                                                                                   |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| A plain sum, average, minimum, maximum or count of one column                              | A report aggregation on that column, with no formula — see [Report Aggregations and Totals](./report-aggregations.md).                        |
+| Grouping by day, week, month, quarter or year                                              | A date bucket on the date column — see [Date Bucketing](./report-aggregations.md#date-bucketing).                                             |
+| A window function, a subquery, or a row-level expression over a joined Data Mart's columns | The Data Mart's own SQL. A formula refuses these — see [What Actually Blocks a Save](#what-actually-blocks-a-save).                           |
+| The value in Data Preview, or in a SQL Data Mart that references this one                  | A column in the Data Mart's own SQL or table. Calculated fields are not available there — see [Limitations](#limitations-and-considerations). |
 
 ## What You Can Do
 
@@ -26,13 +66,7 @@ You type plain warehouse SQL, and you name a field by writing its name — there
 
 ### Metric or dimension — read from the formula
 
-Whether the field is a **metric** or a **dimension** follows from what you wrote, and nothing else:
-
-| Your formula                                | The field is | In a report                                                                                                           |
-| ------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- |
-| contains at least one aggregation           | a metric     | already aggregated; never grouped by                                                                                  |
-| contains no aggregation at all              | a dimension  | grouped by, exactly like an ordinary column — unless the report aggregates it, and then it is a metric of that report |
-| mixes the two (`SUM(clicks) + impressions`) | —            | refused on save                                                                                                       |
+Whether the field is a **metric** or a **dimension** follows from what you wrote, and nothing else. The table in [Calculated Metrics and Calculated Dimensions](#calculated-metrics-and-calculated-dimensions) lists the difference; this section explains the behaviour behind it.
 
 A reference to another calculated field counts for this reading, and counts as whatever **it** is: `revenue / NULLIF(cost, 0)` holds no aggregation of its own and is still a metric, because `revenue` and `cost` are. See [Referencing Another Calculated Field](#referencing-another-calculated-field).
 
@@ -59,15 +93,50 @@ When the report also pulls fields from a **joined** Data Mart, each aggregate ca
 
 ## Add a Calculated Field
 
-On the Data Mart's **Data Setup** tab, open **Output Schema** and press **Add Calculated Field**. A row is appended straight away, marked with the calculated-field icon in the status column. Fill in three things:
+1. Open the Data Mart's **Data Setup** tab and find **Output Schema**.
+2. Press **Add Calculated Field**. A row is appended straight away, marked with the calculated-field icon in the status column.
+3. Fill in three things on that row:
 
-| Column      | What to put there                                                                                                                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**    | The output column name reports and API consumers will select.                                                                                                                                             |
-| **Type**    | The field's output type, from the types your storage accepts. You choose it. On BigQuery, a save can replace it with the formula's type. For details, see [Limitations](#limitations-and-considerations). |
-| **Formula** | Click the cell to open the formula editor.                                                                                                                                                                |
+   | Column      | What to put there                                                                                                                                                                                         |
+   | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **Name**    | The output column name reports and API consumers will select.                                                                                                                                             |
+   | **Type**    | The field's output type, from the types your storage accepts. You choose it. On BigQuery, a save can replace it with the formula's type. For details, see [Limitations](#limitations-and-considerations). |
+   | **Formula** | Click the cell to open the formula editor, write the formula, and press **Apply**.                                                                                                                        |
 
-Then save the schema. The save is what validates every formula.
+4. Press **Save**. The save is what validates every formula.
+5. Open a report on this Data Mart and select the new field as a column — see [Using the Field in a Report](#using-the-field-in-a-report).
+
+![Output Schema of a Data Mart with ten warehouse fields and a calculated field named ctr at the bottom: type FLOAT, formula SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0), marked with the calculated-field icon. The Add Calculated Field button is under the table, next to Add Field.](https://cdn.owox.com/e3d8b9d0-6a35-460e-9e49-948bdbe78800/format=auto)
+
+## Formula Examples
+
+Replace the field names with your own. Each ratio guards its denominator with `NULLIF` and multiplies by `1.0`, so that it neither fails on a zero nor truncates on Redshift and Athena — [Writing the Formula](#writing-the-formula) explains both. Declare a floating-point type for a ratio.
+
+### Calculated metrics
+
+| Metric                              | Formula                                                      |
+| ----------------------------------- | ------------------------------------------------------------ |
+| Click-through rate (CTR)            | `SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0)`            |
+| Cost per click (CPC)                | `SUM(cost) * 1.0 / NULLIF(SUM(clicks), 0)`                   |
+| Cost per thousand impressions (CPM) | `SUM(cost) * 1000.0 / NULLIF(SUM(impressions), 0)`           |
+| Conversion rate                     | `SUM(conversions) * 1.0 / NULLIF(SUM(sessions), 0)`          |
+| Return on ad spend (ROAS)           | `SUM(revenue) * 1.0 / NULLIF(SUM(cost), 0)`                  |
+| Average order value (AOV)           | `SUM(revenue) * 1.0 / NULLIF(COUNT(DISTINCT order_id), 0)`   |
+| Gross profit                        | `SUM(revenue) - SUM(cost)`                                   |
+| Profit margin                       | `(SUM(revenue) - SUM(cost)) * 1.0 / NULLIF(SUM(revenue), 0)` |
+
+A metric can also be built from other calculated metrics — `roas = revenue / NULLIF(cost, 0)` over a `revenue` and a `cost` field. See [Referencing Another Calculated Field](#referencing-another-calculated-field). For a share of rows that meet a condition, such as an activation rate, see [A rate over a condition](#a-rate-over-a-condition).
+
+### Calculated dimensions
+
+| Dimension                          | Formula                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Combined key                       | `CONCAT(session_id, user_id)`                                                                  |
+| Channel group                      | `CASE WHEN medium = 'cpc' THEN 'Paid' WHEN medium = 'organic' THEN 'Organic' ELSE 'Other' END` |
+| Order year                         | `EXTRACT(YEAR FROM order_date)`                                                                |
+| Profit per row, to sum in a report | `revenue - cost`                                                                               |
+
+To group by month, week or day, bucket the date column in the report instead of writing a formula — see [Date Bucketing](./report-aggregations.md#date-bucketing).
 
 ## Writing the Formula
 
@@ -77,6 +146,8 @@ The editor is plain SQL with autocomplete. Type any word character to open the s
 2. **Guarded division** — a snippet that expands to `SUM(numerator) / NULLIF(SUM(denominator), 0)`, so a zero denominator yields `NULL` instead of failing the query. It guards the **denominator** only. Over two integer columns that division still truncates on Redshift and Athena — see [Dividing one integer by another](#dividing-one-integer-by-another).
 3. **Aggregate functions** — the aggregate names OWOX recognises for your storage's dialect (see the table below).
 4. **Scalar functions** — a curated selection of that dialect's scalar functions, together with the SQL words a `CASE` expression is built from (`CASE`, `WHEN`, `THEN`, `ELSE`, `END`, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS NOT NULL`).
+
+![The formula editor open on the ctr field with SUM(clicks) * 1.0 / NULLIF(SUM(impressions), 0); clicks and impressions are drawn as pills. The suggestion list shows the Data Mart's fields with their types, ctr marked as an aggregated formula, and the guarded division snippet.](https://cdn.owox.com/7a0131b6-1f54-4db8-acb6-2c2d907d1e00/format=auto)
 
 A recognised field is drawn as a pill and behaves as one unit: the caret never lands inside it, and `Backspace` beside it removes the whole reference in one step, which a single undo brings back. Hover a pill that names a **joined** field — in the editor or on the row — and it tells you which Data Mart that field comes from, which the join alias on its own does not.
 
@@ -137,6 +208,8 @@ and, on top of it, its own dialect's:
 | Snowflake  | `APPROX_COUNT_DISTINCT`, `APPROX_PERCENTILE`, `ARRAY_AGG`, `LISTAGG`, `MEDIAN`, `PERCENTILE_CONT`, `PERCENTILE_DISC`, `MODE`, `CORR`, `COVAR_POP`, `HLL`, `BOOLAND_AGG`, `BOOLOR_AGG` |
 | Redshift   | `LISTAGG`, `MEDIAN`, `PERCENTILE_CONT`, `PERCENTILE_DISC`, `BOOL_AND`, `BOOL_OR`                                                                                                      |
 | Databricks | `APPROX_COUNT_DISTINCT`, `APPROX_PERCENTILE`, `PERCENTILE`, `PERCENTILE_APPROX`, `COLLECT_LIST`, `COLLECT_SET`, `FIRST`, `LAST`, `CORR`, `COUNT_IF`, `BOOL_AND`, `BOOL_OR`            |
+
+On DuckDB: `APPROX_COUNT_DISTINCT`, `APPROX_QUANTILE`, `APPROX_TOP_K`, `ARBITRARY`, `ARGMAX`, `ARGMIN`, `ARG_MAX`, `ARG_MAX_NULL`, `ARG_MAX_NULLS_LAST`, `ARG_MIN`, `ARG_MIN_NULL`, `ARG_MIN_NULLS_LAST`, `ARRAY_AGG`, `BITSTRING_AGG`, `BIT_AND`, `BIT_OR`, `BIT_XOR`, `BOOL_AND`, `BOOL_OR`, `CORR`, `COUNTIF`, `COUNT_IF`, `COVAR_POP`, `COVAR_SAMP`, `ENTROPY`, `FAVG`, `FIRST`, `FSUM`, `GEOMEAN`, `GEOMETRIC_MEAN`, `GROUP_CONCAT`, `HISTOGRAM`, `HISTOGRAM_EXACT`, `KAHAN_SUM`, `KURTOSIS`, `KURTOSIS_POP`, `LAST`, `LIST`, `LISTAGG`, `MAD`, `MAX_BY`, `MEAN`, `MEDIAN`, `MIN_BY`, `MODE`, `PRODUCT`, `QUANTILE`, `QUANTILE_CONT`, `QUANTILE_DISC`, `REGR_AVGX`, `REGR_AVGY`, `REGR_COUNT`, `REGR_INTERCEPT`, `REGR_R2`, `REGR_SLOPE`, `REGR_SXX`, `REGR_SXY`, `REGR_SYY`, `RESERVOIR_QUANTILE`, `SEM`, `SKEWNESS`, `STRING_AGG`, `SUMKAHAN`
 
 > ⚠️ This list is about **recognition**, not about what your warehouse can do. A call OWOX does not recognise as an aggregate is treated as a scalar function, so the fields inside it read as bare row-level columns and the save refuses the formula with a level-mixing message. If you need an aggregate that is not listed here, wrap the row-level part in one that is, or model the field in the Data Mart's SQL instead.
 
@@ -259,6 +332,8 @@ A calculated field enters a query only when a report **names** it — as a selec
 
 A **metric** additionally appears in the report's **Totals**, recomputed over the whole filtered dataset — as itself, not summed or averaged — and works on a report that also pulls joined columns, at the report's own grain.
 
+![Report Columns in the Create new report panel with stat_time_day, impressions, clicks and ctr selected. impressions and clicks show the Σ aggregation control; the calculated metric ctr shows only a filter control.](https://cdn.owox.com/2fd4df37-b3fc-4ae6-0a93-eab58e03d000/format=auto)
+
 A **dimension** groups the report by its expression instead, exactly as an ordinary column would — unless that report aggregates it, which is its own case [below](#aggregating-a-dimension) — and is absent from Totals. A report that **joins** another Data Mart is no different: the dimension is one of that report's grouping keys, the joined metrics beside it are computed at that grain, and if the report aggregates nothing at all the formula is projected once per row. When a metric filter drops some groups, Totals covers exactly the rows the report is left showing.
 
 > ⚠️ Grouping a joined report at a fine grain — which a dimension formula makes easy to write — can leave a **joined** column summing to more than that Data Mart's own total, while Totals still shows the true one. Both numbers are right, for a reason that has nothing to do with formulas: see [Limitations](#limitations-and-considerations).
@@ -331,7 +406,7 @@ So a **metric** carries `calculated.rollupAggregations`: the functions that comb
 
 `[]` means that no function combines the values. Query the coarser grain instead. A formula OWOX cannot classify also gets `[]`. A reference to another calculated metric counts as that metric's formula, so `orders - returns` over two `COUNT` metrics gets `["SUM"]`.
 
-You find it on the field in `GET /api/data-marts/{id}`, on a metric column of a report's output schema, and in the MCP tools `get_data_mart_details_by_id` and `get_report_output_schema`. A **dimension** has no `rollupAggregations`: its `allowedAggregations` tells what a query may apply to it.
+You find it on the field in `GET /api/data-marts/{id}`, on a metric column of a report's output schema, and in the MCP tools `get_data_mart_details_by_id` and `get_report_output_schema`. `GET /api/data-marts/{id}` also returns `calculated.level` on every calculated field: `metric` for a calculated metric, `column` for a calculated dimension. A **dimension** has no `rollupAggregations`: its `allowedAggregations` tells what a query may apply to it.
 
 Three things to know:
 
@@ -356,6 +431,8 @@ Three things to know:
 - **A reference is only a reference while its text matches a field on offer.** Delete the pill and retype the name, and it re-links only if it still resolves; anything else stays plain text and is refused by name on Apply.
 - **Save the schema from the Data Mart editor.** A save that carries no user identity cannot read the join tree, so a formula naming a joined Data Mart is refused rather than saved unchecked.
 - **The declared type is your declaration, and only BigQuery checks it against the formula.** On every other storage, and for a BigQuery field that is unchanged, OWOX does not infer the type from the formula and does not verify it against it: declaring a type your storage does not accept is refused, but declaring `FLOAT` for `CONCAT(first_name, last_name)` is not. That declaration is also what decides which aggregations a report may apply, so such a field will be offered `Sum` and a report that asks for it will validate — and then the warehouse answers: some dialects reject `SUM(CONCAT(…))` outright, others coerce the value on their own terms. That coercion is where the declaration stops being harmless, and it was measured: on **Redshift** a summed text value is read as a whole number and truncated **row by row** before being added up, which published `17` where `20.25` is correct, with no error and nothing on screen to suggest it. So OWOX no longer leaves the type to the dialect to guess at. Before an aggregation that reads the value as a number — `Sum`, `Average` and the percentiles — a field declared as a floating-point or exact-decimal type is cast to that type, so the report sums the value the declaration says it is; on **BigQuery** and **Athena**, which reject that sum outright, it returns the correct total instead. An **integer** declaration is deliberately left uncast: rounding every row to a whole number before summing would be the same kind of loss, and the dialects do not even agree on which way to round. The same imposition runs on a **filter's** comparison, which is what stopped Redshift comparing a `FLOAT`-declared formula as text and returning a subset of the rows; the price is that a value the declared type cannot read now fails the query rather than being compared on some other reading of it — see [Filtering by a calculated field](#filtering-by-a-calculated-field). The rest of the design choice stands: a formula is warehouse SQL, and only the warehouse can judge what it returns. Declare the type the formula actually produces, and everything downstream — the aggregation menu, the report, the destination — follows from it correctly. On BigQuery, OWOX checks a new field on save when the warehouse test run passes. It also checks a field whose formula or type you changed, and a field whose formula reads a new field or a field whose formula you changed. A renamed field counts as a new field. A field saved while the check was skipped keeps its declared type until you change its formula or its type. OWOX reads the type the formula returns. If it differs from your declaration, OWOX writes it and shows a warning. A numeric declaration stays when the formula returns another number. A `FLOAT`, `NUMERIC` or `BIGNUMERIC` declaration also stays when the formula returns text. Types such as `BYTES`, `JSON` or `GEOGRAPHY` are not applied. To keep a type that differs from the formula result, cast the value in the formula. For example, write `CAST(EXTRACT(YEAR FROM order_date) AS STRING)` to keep a `STRING` type. When you edit a field that Reports use, its new type can make it a metric and change the aggregations a Report may use. A Report filter that the new type does not allow is refused with `INVALID_OPERATOR_FOR_TYPE`.
+- **Data Preview does not show calculated fields.** To check a formula's values, run a report that selects the field. See [Data Preview](./data-preview.md).
+- **A SQL Data Mart that references this one does not get its calculated fields.** Its columns come from this Data Mart's query or table — see [Reference another Data Mart](./sql-data-mart.md#reference-another-data-mart). Add the calculation to the referencing Data Mart instead.
 - Adding a calculated field to a schema never changes what an existing wildcard request receives — it only enters a query when a report names it, whether as a selected column, in a filter or in a sort.
 
 ## Related Links
@@ -364,3 +441,4 @@ Three things to know:
 - [Report Aggregations and Totals](./report-aggregations.md) — how grouping, aggregate functions and Totals work around a calculated field.
 - [Report Output Controls](./output-controls.md) — the filters, sorts and limits a report applies on top.
 - [Table-based Data Mart](./table-data-mart.md) — where the output schema a formula reads is defined.
+- [Design a Data Model](../best-practices/data-model-design.md#step-5-put-each-metric-where-its-rows-are) — decide which Data Mart each metric belongs to.

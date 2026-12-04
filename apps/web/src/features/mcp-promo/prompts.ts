@@ -5,8 +5,8 @@ export type McpPromptPlacement = Extract<
   McpPromoPlacement,
   | 'create_data_mart'
   | 'data_setup_toast'
-  | 'data_setup_card'
-  | 'data_setup_card_maintain'
+  | 'data_mart_header'
+  | 'data_mart_header_maintain'
   | 'overview_card'
   | 'storage_sheet'
   | 'storage_sheet_maintain'
@@ -44,9 +44,9 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
     case 'create_data_mart':
       return `help me create a Data Mart in project ${projectId}.`;
     case 'data_setup_toast':
-    case 'data_setup_card':
+    case 'data_mart_header':
       return `help me finish the setup of Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another Data Mart.`;
-    case 'data_setup_card_maintain':
+    case 'data_mart_header_maintain':
       return `help me maintain Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another Data Mart.`;
     case 'overview_card':
       return `answer my questions with Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}.`;

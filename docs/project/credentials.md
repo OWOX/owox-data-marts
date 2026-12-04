@@ -7,7 +7,8 @@ into plugin settings or plugin code.
 Open **Credentials** from the project sidebar to create and manage them. Choose a provider, enter a
 name and secret, set owners and contexts, and decide whether other project members may use or
 maintain the Credential. The secret is write-only: it can be replaced, but it is never displayed
-after saving.
+after saving. In every list of providers, the sign-in providers (a Google account or a connector's
+OAuth2) come first, and a new Credential starts on one of them when the list has one.
 
 To share a Credential with a colleague, open it and click **Copy link**. The page address holds the
 open Credential too, so you can also copy it from the browser. The link opens the same Credential
@@ -119,7 +120,7 @@ Service Account.
 
 ## Source providers
 
-A Connector Data Mart selects a Credential in the **Credential** field of each configuration instead of holding a key. **+ Create new Credential** opens the Credential form beside the configuration with the provider chosen and selects the new Credential on save. With exactly one fitting Credential, a new configuration selects it for you. Fields that pick data, such as account IDs, stay in the configuration. The Credentials page groups the providers:
+A Connector Data Mart selects a Credential in the **Credential** field of each configuration instead of holding a key. If no Credential fits, the field shows the provider options in place, and **Add Credential** saves a key. If Credentials exist, **+ Create new Credential** opens the Credential form beside the configuration with the provider chosen. Both ways select the new Credential. A new configuration selects the Credential that you chose last for a new configuration of this connector in this browser. If there is none, it selects the only fitting Credential. The field names a new Credential automatically and does not share it. Fields that pick data, such as account IDs, stay in the configuration. The Credentials page groups the providers:
 
 | Group             | Providers                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------ |

@@ -39,6 +39,7 @@ You can then:
 - Write **descriptions** for each field
 - Add a **description** to the Data Mart itself
 - Specify **join keys**
+- Add **calculated fields** — metrics and dimensions defined by a formula. See [Calculated Fields](calculated-fields.md).
 
 Click **Publish Data Mart**
 

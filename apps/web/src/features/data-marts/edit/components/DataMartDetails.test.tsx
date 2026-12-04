@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataMartDetails } from './DataMartDetails';
@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   dataMartId: 'data-mart-1',
   statusCode: 'PUBLISHED',
   dataMartLoaded: true,
+  trackEvent: vi.fn(),
 }));
+
+vi.mock('../../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
 
 vi.mock('../../../../app/store/hooks', () => ({
   useFlags: () => ({ flags: {} }),
@@ -294,6 +297,88 @@ describe('DataMartDetails setup promo', () => {
     expect(mocks.showPromo).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ step: 'USE_DATA', showOnce: true })
     );
+  });
+});
+
+describe('DataMartDetails AI assistant button', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.hasActiveRuns = false;
+    mocks.qualitySummary = null;
+    mocks.mcpServerUrl = 'https://mcp.example.com';
+    mocks.canEdit = true;
+    mocks.statusCode = 'DRAFT';
+    mocks.dataMartLoaded = true;
+    mocks.dataMartId = 'data-mart-1';
+  });
+
+  const shownPlacements = () =>
+    mocks.trackEvent.mock.calls
+      .map(([payload]) => payload)
+      .filter(payload => payload.event === 'mcp_promo_shown')
+      .map(payload => payload.label);
+
+  it('shows the button to an editor with an MCP server', () => {
+    renderDetails();
+
+    expect(screen.getByRole('button', { name: 'AI assistant' })).toBeInTheDocument();
+  });
+
+  it('hides the button without an MCP server', () => {
+    mocks.mcpServerUrl = undefined;
+
+    renderDetails();
+
+    expect(screen.queryByRole('button', { name: 'AI assistant' })).not.toBeInTheDocument();
+  });
+
+  it('hides the button from a viewer', () => {
+    mocks.canEdit = false;
+
+    renderDetails();
+
+    expect(screen.queryByRole('button', { name: 'AI assistant' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'DRAFT',
+      'Set it up with your AI assistant',
+      'help me finish the setup of Data Mart data-mart-1 in project project-1.',
+    ],
+    [
+      'PUBLISHED',
+      'Maintain it with your AI assistant',
+      'help me maintain Data Mart data-mart-1 in project project-1.',
+    ],
+  ])('opens the dialog of a %s Data Mart with its title and prompt', (statusCode, title, task) => {
+    mocks.statusCode = statusCode;
+
+    renderDetails();
+    fireEvent.click(screen.getByRole('button', { name: 'AI assistant' }));
+
+    expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(task);
+  });
+
+  it('sends shown once with the header placement and again after a publish', () => {
+    const view = renderDetails();
+    view.rerender(detailsTree());
+
+    expect(shownPlacements()).toEqual(['data_mart_header']);
+
+    mocks.statusCode = 'PUBLISHED';
+    view.rerender(detailsTree());
+
+    expect(shownPlacements()).toEqual(['data_mart_header', 'data_mart_header_maintain']);
+  });
+
+  it('sends shown again for another Data Mart that opens in place', () => {
+    const view = renderDetails();
+    mocks.dataMartId = 'data-mart-2';
+
+    view.rerender(detailsTree(undefined, '', 'data-mart-2'));
+
+    expect(shownPlacements()).toEqual(['data_mart_header', 'data_mart_header']);
   });
 });
 

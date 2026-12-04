@@ -7,10 +7,10 @@ export interface ReleaseChapter {
   label?: string;
 }
 
-/** A recent release, as the documentation build publishes it from the changelog. */
+/** A recent release, as owox.com publishes it with its changelog. */
 export interface AnnouncedRelease {
   version: string;
-  /** When the release shipped, if the documentation build knew it. */
+  /** The day the release shipped, at midnight UTC, if the feed knows it. */
   releasedAt: string | null;
   /** Cloudflare Stream player URL of the release video, once it is published. */
   videoUrl: string | null;

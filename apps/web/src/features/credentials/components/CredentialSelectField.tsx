@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@owox/ui/components/button';
 import { Combobox, type ComboboxOption } from '../../../shared/components/Combobox/combobox';
+import type { CredentialCreateSurface } from '../track-credential-created';
 import type {
   Credential,
   CredentialCategory,
@@ -11,8 +12,10 @@ import type {
 } from '../types';
 import { useCredentialDefinitions, useCredentials } from '../useCredentials';
 import { CredentialConfigSheet } from './CredentialConfigSheet';
+import { CredentialInlineCreate } from './CredentialInlineCreate';
 import { ProviderIcon } from './ProviderCombobox';
 import { servedConnector } from '../served-connector';
+import { readLastPicked, rememberPicked } from '../last-picked-credential';
 
 const CREATE_VALUE = '__create_credential__';
 
@@ -35,14 +38,16 @@ export interface CredentialSelectFieldProps {
   customConnectorPrefill?: { hosts: string[]; fieldList: CustomConnectorFieldSpec[] };
   /** Logo of the custom connector; its Credentials show it in place of the Plug icon. */
   connectorLogo?: string | null;
+  /** Where this user's last pick is remembered; without it nothing is remembered or preselected. */
+  lastPickedKey?: string | null;
   isNew: boolean;
   value: string | null;
   summary: CredentialSummary | null | undefined;
   onChange: (id: string, source: 'existing' | 'created' | 'auto') => void;
   /** Says why the kept Credential is unusable; rendered under the field while the binding is kept. */
   renderStateMark?: (summary: CredentialSummary) => ReactNode;
-  /** Called for every Credential created from the field's sheet. */
-  onCreated?: (credential: Credential) => void;
+  /** Called for every Credential created from the field's inline block or sheet. */
+  onCreated?: (credential: Credential, surface: CredentialCreateSurface) => void;
   // Given by the form's FormControl.
   id?: string;
   'aria-invalid'?: boolean;
@@ -68,6 +73,7 @@ export function CredentialSelectField({
   allowedCredentialIds,
   customConnectorPrefill,
   connectorLogo,
+  lastPickedKey,
   isNew,
   value,
   summary: summaryProp,
@@ -97,8 +103,43 @@ export function CredentialSelectField({
   const focusField = () => {
     if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
   };
+  const focusAfterInlineCreate = useRef(false);
   // Shown until the refetched list has it.
   const [created, setCreated] = useState<Credential | null>(null);
+  // The fitting providers can change while a create is pending, so a late create checks the latest fit.
+  const allowedIdsRef = useRef(allowedIds);
+  useEffect(() => {
+    allowedIdsRef.current = allowedIds;
+  }, [allowedIds]);
+  // A Destination type change unmounts the field; a create that ends after that must not bind.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // Only a choice for a new consumer is a preference for the next new one.
+  const rememberKey = isNew ? lastPickedKey : null;
+  // `current` is false for a create from a Sheet that is closed or no longer the open one.
+  const handleCreated = (
+    credential: Credential,
+    surface: CredentialCreateSurface,
+    current = true
+  ) => {
+    onCreated?.(credential, surface);
+    if (
+      !current ||
+      !mountedRef.current ||
+      !allowedIdsRef.current.includes(credential.definition.id)
+    )
+      return;
+    setCreated(credential);
+    if (rememberKey) rememberPicked(rememberKey, credential.id);
+    onChange(credential.id, 'created');
+    if (surface === 'inline') focusAfterInlineCreate.current = true;
+    else focusField();
+  };
 
   const fitting = credentials.filter(
     credential =>
@@ -122,8 +163,29 @@ export function CredentialSelectField({
   useEffect(() => {
     if (isLoading || isError || autoSelectDecidedRef.current) return;
     autoSelectDecidedRef.current = true;
-    if (isNew && !value && onlyFittingId) onChange(onlyFittingId, 'auto');
+    if (!isNew || value) return;
+    // The user's last pick wins while it still fits; otherwise the only fitting Credential.
+    const remembered = lastPickedKey ? readLastPicked(lastPickedKey) : null;
+    const pick = fitting.find(({ id }) => id === remembered)?.id ?? onlyFittingId;
+    if (pick) onChange(pick, 'auto');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fitting and the key are read once, on the first loaded list
   }, [isLoading, isError, isNew, value, onlyFittingId, onChange]);
+
+  // Only with nothing bound: a bound Credential, even a restricted or unlisted one, keeps the combobox.
+  const showInlineCreate =
+    !isLoading &&
+    !isError &&
+    allowedIds.length > 0 &&
+    items.length === 0 &&
+    !value &&
+    summary?.access !== 'restricted';
+
+  // The block and the combobox share the id; focus only after the combobox is committed.
+  useEffect(() => {
+    if (!focusAfterInlineCreate.current || showInlineCreate || !id) return;
+    focusAfterInlineCreate.current = false;
+    document.getElementById(id)?.focus();
+  }, [showInlineCreate, id]);
 
   const keepsBinding =
     summary !== null && (summary.access === 'visible' ? value === summary.id : !value);
@@ -149,55 +211,80 @@ export function CredentialSelectField({
 
   return (
     <>
-      <Combobox
-        id={id}
-        ariaInvalid={ariaInvalid}
-        ariaDescribedBy={ariaDescribedBy}
-        options={options}
-        value={value ?? ''}
-        onValueChange={next => {
-          if (next === CREATE_VALUE) {
-            openSeq.current += 1;
-            setCreating(openSeq.current);
-            return;
-          }
-          onChange(next, 'existing');
-        }}
-        ariaLabel='Credential'
-        placeholder={placeholder}
-        emptyMessage='No Credentials found'
-        disabled={isLoading || isError}
-        className='w-full'
-        renderLabel={(option, context) => {
-          const item = itemsById.get(option.value);
-          if (!item) return <span className='min-w-0 flex-1 truncate'>{option.label}</span>;
-          const details = [item.identity, item.providerName].filter(Boolean).join(' · ');
-          const icon = (
-            <ProviderIcon
-              icon={item.icon}
-              connector={item.connector}
-              category={item.category}
-              logo={connectorLogo}
-            />
-          );
-          return context === 'trigger' ? (
-            <span className='flex min-w-0 items-center gap-2'>
-              {icon}
-              <span className='truncate'>
-                {item.title} <span className='text-muted-foreground'>· {details}</span>
+      {showInlineCreate ? (
+        // Focusable and marked invalid, so the host form's Save can move focus to it.
+        <div
+          role='group'
+          aria-label='Credential'
+          id={id}
+          tabIndex={-1}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+        >
+          <CredentialInlineCreate
+            // The form reads the providers once, so other fitting providers start a new form.
+            key={allowedIds.join(',')}
+            definitions={definitions}
+            allowedDefinitionIds={allowedIds}
+            customConnectorPrefill={customConnectorPrefill}
+            providerLogo={connectorLogo}
+            onCreated={credential => {
+              handleCreated(credential, 'inline');
+            }}
+          />
+        </div>
+      ) : (
+        <Combobox
+          id={id}
+          ariaInvalid={ariaInvalid}
+          ariaDescribedBy={ariaDescribedBy}
+          options={options}
+          value={value ?? ''}
+          onValueChange={next => {
+            if (next === CREATE_VALUE) {
+              openSeq.current += 1;
+              setCreating(openSeq.current);
+              return;
+            }
+            if (rememberKey) rememberPicked(rememberKey, next);
+            onChange(next, 'existing');
+          }}
+          ariaLabel='Credential'
+          placeholder={placeholder}
+          emptyMessage='No Credentials found'
+          disabled={isLoading || isError}
+          className='w-full'
+          renderLabel={(option, context) => {
+            const item = itemsById.get(option.value);
+            if (!item) return <span className='min-w-0 flex-1 truncate'>{option.label}</span>;
+            const details = [item.identity, item.providerName].filter(Boolean).join(' · ');
+            const icon = (
+              <ProviderIcon
+                icon={item.icon}
+                connector={item.connector}
+                category={item.category}
+                logo={connectorLogo}
+              />
+            );
+            return context === 'trigger' ? (
+              <span className='flex min-w-0 items-center gap-2'>
+                {icon}
+                <span className='truncate'>
+                  {item.title} <span className='text-muted-foreground'>· {details}</span>
+                </span>
               </span>
-            </span>
-          ) : (
-            <span className='flex min-w-0 flex-1 items-center gap-2'>
-              {icon}
-              <span className='flex min-w-0 flex-col'>
-                <span className='truncate'>{item.title}</span>
-                <span className='text-muted-foreground truncate text-xs'>{details}</span>
+            ) : (
+              <span className='flex min-w-0 flex-1 items-center gap-2'>
+                {icon}
+                <span className='flex min-w-0 flex-col'>
+                  <span className='truncate'>{item.title}</span>
+                  <span className='text-muted-foreground truncate text-xs'>{details}</span>
+                </span>
               </span>
-            </span>
-          );
-        }}
-      />
+            );
+          }}
+        />
+      )}
       {keepsBinding && renderStateMark?.(summary)}
       {isError && (
         <div role='alert' className='flex items-center gap-3 text-sm'>
@@ -229,11 +316,7 @@ export function CredentialSelectField({
             defaultSharing='not-shared'
             customConnectorPrefill={customConnectorPrefill}
             onCreated={credential => {
-              onCreated?.(credential);
-              if (openSeq.current !== creating) return;
-              setCreated(credential);
-              onChange(credential.id, 'created');
-              focusField();
+              handleCreated(credential, 'sheet', openSeq.current === creating);
             }}
           />
         </div>

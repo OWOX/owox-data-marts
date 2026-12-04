@@ -634,6 +634,19 @@ describe('CredentialForm', () => {
       ],
     };
 
+    it('opens on the OAuth provider and lists it first in its group', async () => {
+      renderForm({ definitions: [googleDefinition, googleOAuthDefinition] });
+
+      const input = screen.getByRole('combobox', { name: 'Provider' });
+      expect(input).toHaveValue('BigQuery Google account');
+      fireEvent.mouseDown(input, { button: 0 });
+      const options = await within(document.body).findAllByRole('option');
+      expect(options.map(option => option.textContent)).toEqual([
+        'BigQuery Google account',
+        'BigQuery Service Account',
+      ]);
+    });
+
     it('lists only the allowed providers and presets the one that fits', async () => {
       renderForm({
         definitions: [openAiDefinition, githubDefinition, snowflakeDefinition],
@@ -981,8 +994,8 @@ describe('CredentialForm', () => {
         fireEvent.mouseDown(input, { button: 0 });
         const options = await within(document.body).findAllByRole('option');
         expect(options.map(option => option.textContent)).toEqual([
-          'BigQuery Service Account',
           'Sheets Google account',
+          'BigQuery Service Account',
         ]);
       } finally {
         mocks.byClient = null;
@@ -1723,5 +1736,193 @@ describe('CredentialForm', () => {
     expect(
       within(promo.previousElementSibling as HTMLElement).getByRole('button', { name: 'Cancel' })
     ).toBeInTheDocument();
+  });
+
+  describe('inline layout', () => {
+    const googleOAuthDefinition: CredentialDefinition = {
+      ...googleDefinition,
+      id: 'google-oauth',
+      displayName: 'Google OAuth',
+      category: 'google',
+      auth: { type: 'oauth', provider: 'google', client: 'storage' },
+    };
+    const fieldsDefinition: CredentialDefinition = {
+      ...googleDefinition,
+      id: 'test-fields',
+      displayName: 'Test Fields',
+      auth: {
+        type: 'fields',
+        fields: [
+          {
+            key: 'user',
+            label: 'User name',
+            input: 'text',
+            secret: false,
+            required: true,
+            identity: false,
+          },
+        ],
+      },
+    };
+
+    it('shows provider tabs with OAuth first and no Name, sections or Cancel', () => {
+      renderForm({ layout: 'inline', definitions: [googleDefinition, googleOAuthDefinition] });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Google OAuth',
+        'BigQuery Service Account',
+      ]);
+      expect(screen.getByRole('tab', { name: 'Google OAuth' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      expect(screen.queryByLabelText('Name')).toBeNull();
+      expect(screen.queryByText('Ownership')).toBeNull();
+      expect(screen.queryByText('Sharing')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(document.querySelector('form')).toBeNull();
+    });
+
+    it('puts the connector sign-in tab first, before the built-in service account', () => {
+      connectorOAuth.getSettings.mockResolvedValue({ isEnabled: false, vars: {} });
+      const sheetsSourceDefinition: CredentialDefinition = {
+        ...fieldsDefinition,
+        id: 'source:GoogleSheets:oauth2',
+        displayName: 'Sheets Source Google account',
+        connectors: ['GoogleSheets'],
+      };
+      renderForm({ layout: 'inline', definitions: [googleDefinition, sheetsSourceDefinition] });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Sheets Source Google account',
+        'BigQuery Service Account',
+      ]);
+      expect(screen.getByRole('tab', { name: 'Sheets Source Google account' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+    });
+
+    it('puts a connector OAuth2 tab before its service account tab', () => {
+      connectorOAuth.getSettings.mockResolvedValue({ isEnabled: false, vars: {} });
+      const variant = (name: string, displayName: string): CredentialDefinition => ({
+        ...fieldsDefinition,
+        id: `source:GoogleAds:${name}`,
+        displayName,
+        connectors: ['GoogleAds'],
+      });
+      renderForm({
+        layout: 'inline',
+        definitions: [
+          variant('service_account', 'Google Ads service account'),
+          variant('oauth2', 'Google Ads Google account'),
+        ],
+      });
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Google Ads Google account',
+        'Google Ads service account',
+      ]);
+    });
+
+    it('shows the Service Account fields without tabs when OAuth is not available', () => {
+      mocks.oauthAvailable = false;
+      try {
+        renderForm({ layout: 'inline', definitions: [googleDefinition, googleOAuthDefinition] });
+
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(
+          screen.getByRole('textbox', { name: 'Service account key (JSON)' })
+        ).toBeInTheDocument();
+      } finally {
+        mocks.oauthAvailable = true;
+      }
+    });
+
+    it('renders its fields without the card of a form item, as the host field is the card', () => {
+      renderForm({ layout: 'inline', definitions: [fieldsDefinition] });
+
+      expect(screen.getByLabelText('User name').closest('[data-slot="form-item"]')).not.toHaveClass(
+        'bg-white'
+      );
+    });
+
+    it('creates with the provider name as the title on Add Credential', async () => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      renderForm({ layout: 'inline', definitions: [googleDefinition], onSubmit });
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Service account key (JSON)' }), {
+        target: { value: '{"type":"service_account"}' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add Credential' }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'BigQuery Service Account',
+            definitionId: 'google-service-account',
+            secret: { value: '{"type":"service_account"}' },
+          })
+        );
+      });
+    });
+
+    it('runs its own create on Enter in a single-line input, not the host form', async () => {
+      const hostSubmit = vi.fn((event: React.SyntheticEvent) => {
+        event.preventDefault();
+      });
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(
+        <MemoryRouter>
+          <form onSubmit={hostSubmit}>
+            <CredentialForm
+              layout='inline'
+              credential={null}
+              definitions={[fieldsDefinition]}
+              isSaving={false}
+              onSubmit={onSubmit}
+            />
+            <button type='submit'>Host save</button>
+          </form>
+        </MemoryRouter>
+      );
+      const input = screen.getByLabelText('User name');
+      fireEvent.change(input, { target: { value: 'loader' } });
+
+      // happy-dom has no implicit submission, so the proof is the prevented default plus our own create.
+      expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ fields: { user: 'loader' } })
+        );
+      });
+      expect(hostSubmit).not.toHaveBeenCalled();
+    });
+
+    it('focuses its own missing field, not an invalid field of the host form', async () => {
+      const onSubmit = vi.fn();
+      render(
+        <MemoryRouter>
+          <form>
+            <input aria-label='Host title' aria-invalid='true' />
+            <CredentialForm
+              layout='inline'
+              credential={null}
+              definitions={[fieldsDefinition]}
+              isSaving={false}
+              onSubmit={onSubmit}
+            />
+          </form>
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add Credential' }));
+
+      expect(await screen.findByText('User name is required')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByLabelText('User name')).toHaveFocus();
+      });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
   });
 });

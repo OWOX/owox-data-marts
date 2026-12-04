@@ -1,22 +1,26 @@
+import { useContext } from 'react';
+import { AuthContext } from '../../idp/context/AuthContext.types';
+import { lastPickedKey } from '../last-picked-credential';
 import {
   trackCredentialCreated,
   type CredentialConsumer,
   type CredentialCreatedFrom,
 } from '../track-credential-created';
-import type { CredentialDefinition } from '../types';
+import type { Credential, CredentialDefinition } from '../types';
 import { useCredentialDefinitions } from '../useCredentials';
 import { CredentialSelectField, type CredentialSelectFieldProps } from './CredentialSelectField';
 import { CredentialStateMark } from './CredentialStateMark';
 
 export interface ConsumerCredentialFieldProps extends Omit<
   CredentialSelectFieldProps,
-  'allowedDefinitionIds' | 'renderStateMark'
+  'allowedDefinitionIds' | 'renderStateMark' | 'onCreated' | 'lastPickedKey'
 > {
   consumer: CredentialConsumer;
   /** Storage or Destination type, or connector name; picks the definitions the field offers. */
   consumerType: string;
   /** Where a Credential created here is reported from; storages and destinations leave it out. */
   createdFrom?: CredentialCreatedFrom;
+  onCreated?: (credential: Credential) => void;
 }
 
 function accepts(
@@ -44,6 +48,7 @@ export function ConsumerCredentialField({
   ...props
 }: ConsumerCredentialFieldProps) {
   const { definitions } = useCredentialDefinitions();
+  const user = useContext(AuthContext)?.user;
   const allowedDefinitionIds = definitions
     .filter(definition =>
       accepts(definition, consumer, consumerType, props.allowedCredentialIds !== undefined)
@@ -54,9 +59,10 @@ export function ConsumerCredentialField({
     <CredentialSelectField
       {...props}
       allowedDefinitionIds={allowedDefinitionIds}
+      lastPickedKey={user ? lastPickedKey(user.id, user.projectId, consumer, consumerType) : null}
       renderStateMark={summary => <CredentialStateMark summary={summary} />}
-      onCreated={credential => {
-        trackCredentialCreated(consumer, consumerType, credential, createdFrom);
+      onCreated={(credential, surface) => {
+        trackCredentialCreated(consumer, consumerType, credential, createdFrom, surface);
         onCreated?.(credential);
       }}
     />

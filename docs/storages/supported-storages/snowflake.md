@@ -30,7 +30,7 @@ In OWOX Data Marts, open **Storages** from the main navigation pane, and click *
 
 Before you can configure the storage, you must provide valid authentication details. Without proper authentication, the setup cannot proceed. In this section, we’ll guide you through gathering and entering the required credentials for Snowflake.
 
-> **Note:** The storage form has a **Credential** field. Select an existing Snowflake Credential or click **+ Create new Credential**, as described below.
+> **Note:** The storage form has a **Credential** field. Select an existing Snowflake Credential or click **+ Create new Credential**, as described below. If no Credential fits, the field shows the provider options in place, and **Add Credential** saves a key.
 
 Connection settings will be covered in the next steps.
 
@@ -89,7 +89,7 @@ The external IP address `34.38.103.182` is the **official and permanent address*
 Once the network policy is active:
 
 1. Return to the **OWOX Data Marts** interface and verify you are on the new storage configuration screen.
-2. In the **Credential** field, click **+ Create new Credential** and choose the **Snowflake password** provider, or select an existing Snowflake password Credential. Snowflake accepts the PAT in place of a password.
+2. In the **Credential** field, click **+ Create new Credential** and choose the **Snowflake password** provider, or select an existing Snowflake password Credential. With no Credential, the field shows the provider options in place. Click **Add Credential** to save a key. Snowflake accepts the PAT in place of a password.
 3. Enter the required values in the Credential form:
    - In the **Username** field, enter the Snowflake login name for your dedicated user (e.g., `OWOX_SERVICE_USER`).
    - In the **Password** field, paste the **PAT** you generated in Step 1.
@@ -159,7 +159,7 @@ This step enables key pair authentication for your user account.
 
 ##### Step 4. Configure Key Pair Authentication in OWOX Data Marts
 
-1. In the **Credential** field, click **+ Create new Credential** and choose the **Snowflake key pair** provider, or select an existing Snowflake key pair Credential.
+1. In the **Credential** field, click **+ Create new Credential** and choose the **Snowflake key pair** provider, or select an existing Snowflake key pair Credential. With no Credential, the field shows the provider options in place. Click **Add Credential** to save a key.
 
 2. Open the `rsa_key.p8` file in any text editor (for example, VS Code or Sublime Text).
 3. Copy the **entire contents**, including:

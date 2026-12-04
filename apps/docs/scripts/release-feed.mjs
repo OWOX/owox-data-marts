@@ -3,7 +3,10 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 /**
- * The release feed the web app reads to announce a new release in the product.
+ * The release feed that app versions 0.46 and earlier read to announce a new release in the
+ * product. Later versions read https://www.owox.com/product/changelog/releases.json, which
+ * owox.com publishes with its changelog page, so this feed stays only for the versions already
+ * released.
  *
  * For each recent release the feed carries its date, the titles of its changes and, once it is
  * in the changelog, its what's-new video: the video line sits right after
@@ -12,8 +15,9 @@ import path from 'node:path';
  * its video is out, and a release without one only some days after its date, so features that
  * reached production during the week are announced together with their release video.
  *
- * The web app parses this file in apps/web/src/features/whats-new/api/release-feed.ts and drops
- * any release that does not match its schema, so change both together.
+ * Those app versions drop any release that does not match the schema they shipped with, so keep
+ * the shape of this file as it is. The parser in
+ * apps/web/src/features/whats-new/api/release-feed.ts now follows the owox.com feed.
  */
 
 /**

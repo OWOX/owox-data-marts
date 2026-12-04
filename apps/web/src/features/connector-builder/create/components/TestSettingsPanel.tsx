@@ -171,7 +171,12 @@ export function TestSettingsPanel({
                 </div>
                 {useCredential && (
                   <div className='flex flex-col gap-1.5' data-testid='testCredential'>
-                    <span className='text-foreground text-sm font-medium'>Credential</span>
+                    <label
+                      htmlFor='testSettingsCredential'
+                      className='text-foreground text-sm font-medium'
+                    >
+                      Credential
+                    </label>
                     {credential.state.status === 'error' ? (
                       <CredentialsLoadError
                         reason={credential.state.reason}
@@ -179,6 +184,7 @@ export function TestSettingsPanel({
                       />
                     ) : ready ? (
                       <ConsumerCredentialField
+                        id='testSettingsCredential'
                         consumer='connector-config'
                         consumerType={credential.consumerType}
                         createdFrom='builder'

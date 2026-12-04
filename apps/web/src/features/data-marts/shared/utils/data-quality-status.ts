@@ -22,7 +22,7 @@ export type DataQualityStatusTone =
   | 'error'
   | 'notice';
 
-export type DataQualityStatusLabel =
+type DataQualityStatusLabel =
   | 'Never run'
   | 'All checks disabled'
   | 'No applicable checks'
@@ -60,7 +60,7 @@ export const DATA_QUALITY_STATUS_TEXT_CLASSES: Record<DataQualityStatusTone, str
   notice: 'text-notice',
 };
 
-function hasNoApplicableChecks(summary: DataQualityVisualSummary): boolean {
+export function hasNoApplicableChecks(summary: DataQualityVisualSummary): boolean {
   return (summary.totalChecks ?? 0) > 0 && summary.notApplicableChecks === summary.totalChecks;
 }
 

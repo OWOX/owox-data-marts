@@ -148,21 +148,22 @@ describe('AiAssistantHandoff', () => {
         .filter(([payload]) => payload.event === 'mcp_promo_clicked')
         .map(([payload]) => payload.value);
 
-    it('shows the Claude tab first with its link, the copy button, the full prompt and the guide', () => {
+    it('shows the full prompt, both chat links together, the copy button and the guide', () => {
       render(<AiAssistantHandoff {...props} />);
-      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Claude', 'ChatGPT']);
-      expect(screen.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('link', { name: 'Open in Claude' })).toHaveAttribute(
+      expect(screen.queryByRole('tablist')).toBeNull();
+      const promptElement = screen.getByText(prompt);
+      const claudeLink = screen.getByRole('link', { name: 'Open in Claude' });
+      expect(promptElement).not.toHaveClass('line-clamp-3');
+      expect(
+        promptElement.compareDocumentPosition(claudeLink) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(claudeLink).toHaveAttribute('href', claudeNewChatUrl(prompt));
+      expect(claudeLink).toHaveAttribute('target', '_blank');
+      expect(screen.getByRole('link', { name: 'Open in ChatGPT' })).toHaveAttribute(
         'href',
-        claudeNewChatUrl(prompt)
+        chatGptNewChatUrl(prompt)
       );
-      expect(screen.getByRole('link', { name: 'Open in Claude' })).toHaveAttribute(
-        'target',
-        '_blank'
-      );
-      expect(screen.queryByRole('link', { name: 'Open in ChatGPT' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Copy prompt' })).toBeInTheDocument();
-      expect(screen.getByText(prompt)).not.toHaveClass('line-clamp-3');
       expect(screen.getByRole('link', { name: 'MCP setup guide' })).toHaveAttribute(
         'href',
         setupGuideUrl('storage_sheet')
@@ -170,26 +171,19 @@ describe('AiAssistantHandoff', () => {
       expect(trackEvent).not.toHaveBeenCalled();
     });
 
-    it('shows the ChatGPT link on the ChatGPT tab', () => {
-      render(<AiAssistantHandoff {...props} />);
-      fireEvent.mouseDown(screen.getByRole('tab', { name: 'ChatGPT' }));
-      expect(screen.getByRole('link', { name: 'Open in ChatGPT' })).toHaveAttribute(
-        'href',
-        chatGptNewChatUrl(prompt)
-      );
-      expect(screen.queryByRole('link', { name: 'Open in Claude' })).toBeNull();
-    });
-
     it('tracks every action', async () => {
       render(<AiAssistantHandoff {...props} />);
       fireEvent.click(screen.getByRole('link', { name: 'Open in Claude' }));
-      fireEvent.click(screen.getByRole('link', { name: 'MCP setup guide' }));
-      fireEvent.mouseDown(screen.getByRole('tab', { name: 'ChatGPT' }));
       fireEvent.click(screen.getByRole('link', { name: 'Open in ChatGPT' }));
+      fireEvent.click(screen.getByRole('link', { name: 'MCP setup guide' }));
       fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
-      await waitFor(() => screen.getByText('Copied'));
-      expect(clicked()).toEqual(['claude', 'docs', 'chatgpt', 'copy']);
-      expect(screen.getByRole('status')).toHaveTextContent('Copied to clipboard');
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('Copied to clipboard');
+      });
+      expect(
+        screen.getByRole('button', { name: 'Copy prompt' }).querySelector('.lucide-check')
+      ).not.toBeNull();
+      expect(clicked()).toEqual(['claude', 'chatgpt', 'docs', 'copy']);
       expect(writeText).toHaveBeenCalledWith(prompt);
     });
 
@@ -201,7 +195,9 @@ describe('AiAssistantHandoff', () => {
       await waitFor(() => {
         expect(toastError).toHaveBeenCalledWith('Could not copy. Select the text and copy it.');
       });
-      expect(screen.queryByText('Copied')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Copy prompt' }).querySelector('.lucide-check')
+      ).toBeNull();
       expect(screen.getByRole('status')).toHaveTextContent(
         'Could not copy. Select the text and copy it.'
       );

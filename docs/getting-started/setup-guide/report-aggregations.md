@@ -25,6 +25,8 @@ An aggregated report follows a simple "group by all" rule:
 
 So selecting `date`, `source`, and `sessionId` with `COUNT_DISTINCT` on `sessionId` produces one row per `date` + `source` combination, with the distinct session count per group — the same result you'd write by hand as `SELECT date, source, COUNT(DISTINCT sessionId) ... GROUP BY date, source`.
 
+A metric that needs a formula rather than one function — a ratio such as CTR or ROAS — is defined once on the Data Mart as a calculated metric. See [Calculated Fields](./calculated-fields.md).
+
 ## Prerequisites
 
 - A Data Mart whose schema is actualized (field types are known).
@@ -202,7 +204,7 @@ The SQL OWOX builds for an aggregated report is fully transparent — preview it
 
 - A field is either a dimension or an aggregated metric within a single report — not both.
 - Aggregated and date-bucketed reports require an explicit column selection (the columns to group by and aggregate).
-- Conditional aggregation (`COUNT(DISTINCT … WHERE …)`) and pivoting values into columns are not supported — model these as pre-aggregated Data Marts instead.
+- Conditional aggregation (`COUNT(DISTINCT … WHERE …)`) is not available as a report aggregation — write it as a calculated metric instead, see [A rate over a condition](./calculated-fields.md#a-rate-over-a-condition). Pivoting values into columns is not supported — model it as a pre-aggregated Data Mart.
 - `Count Unique` (`COUNT_DISTINCT`) and `Combined` (`STRING_AGG`) are not available for complex column types (JSON, geography, array, struct, and similar) — those values are neither comparable nor reliably text-convertible across warehouses, so only `Count` and `Sample` apply.
 - A date bucket's time zone affects only the bucketing. Date **filters** on the same field are evaluated in the warehouse's session time zone, so rows near midnight can land on different sides of a bucket boundary than of a filter boundary. Keep this in mind when combining a non-session time-zone bucket with a date filter on the same field.
 - Percentiles (`P25`/`P50`/`P75`/`P95`) are **approximate** on BigQuery and Athena and **exact** (continuous-interpolated) on Redshift, Snowflake, Databricks, and DuckDB, so the same percentile can differ slightly between storages.
@@ -213,6 +215,7 @@ The SQL OWOX builds for an aggregated report is fully transparent — preview it
 
 ## Related Links
 
+- [Calculated Fields](./calculated-fields.md) — define calculated metrics and calculated dimensions as formulas in the output schema.
 - [Joinable Data Marts](./joinable-data-marts.md) — combine and aggregate fields from multiple Data Marts.
 - [Table-based Data Mart](./table-data-mart.md) — define the schema (and primary key) aggregation builds on.
 - [MCP Server](./mcp.md) — query Data Marts (including aggregated output) from AI tools.

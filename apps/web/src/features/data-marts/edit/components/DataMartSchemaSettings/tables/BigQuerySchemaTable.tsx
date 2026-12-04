@@ -30,6 +30,21 @@ import type { SchemaAiHelper } from '../types/ai-helper';
 import type { SchemaToolbar } from '../types/schema-toolbar';
 import type { SchemaField } from '../calculated/formula-reference-index';
 import { InheritedFieldMetadata } from '../components/InheritedFieldMetadata';
+import { DataQualityFieldMark } from '../../../../data-quality/components/DataQualityFieldMark';
+import { useDataQualityFieldMarks } from '../../../../data-quality/model/data-quality-field-marks';
+
+/** The field names from the top level down to the row at this index path, such as "1.0". */
+function fieldNamesAt(fields: readonly BigQuerySchemaField[], indexPath: string): string[] {
+  const names: string[] = [];
+  let siblings: readonly BigQuerySchemaField[] | undefined = fields;
+  for (const index of indexPath.split('.')) {
+    const field: BigQuerySchemaField | undefined = siblings?.[Number(index)];
+    if (!field) return [];
+    names.push(field.name);
+    siblings = field.fields;
+  }
+  return names;
+}
 
 /**
  * Props for the BigQuerySchemaTable component
@@ -183,6 +198,8 @@ export function BigQuerySchemaTable({
     [hasRecordFields, allExpanded, toggleAllRecords]
   );
 
+  const { failedChecksOf } = useDataQualityFieldMarks();
+
   // Custom name column cell with indentation and expand button
   const nameColumnCell = useCallback(
     ({
@@ -198,6 +215,7 @@ export function BigQuerySchemaTable({
       const path = field.path ?? '';
       const level = field.level ?? 0;
       const isExpanded = expandedRecords.has(path);
+      const failedChecks = failedChecksOf(fieldNamesAt(fields, path));
 
       return (
         <div className='flex items-center'>
@@ -230,6 +248,8 @@ export function BigQuerySchemaTable({
             }}
             placeholder={'Field name is required'}
             isBold={true}
+            // Only as wide as the name, so the mark stands right after it.
+            className={failedChecks.length > 0 ? 'w-auto min-w-0' : undefined}
             trailingContent={
               level === 0 && row.original.isHiddenForReporting ? (
                 <Tooltip>
@@ -241,10 +261,20 @@ export function BigQuerySchemaTable({
               ) : undefined
             }
           />
+          {/* Beside the editor, not inside it: the editor trigger is itself a button. */}
+          <DataQualityFieldMark checks={failedChecks} />
         </div>
       );
     },
-    [flattenedFields, expandedRecords, hasRecordFields, toggleRecordExpansion, updateField]
+    [
+      fields,
+      flattenedFields,
+      expandedRecords,
+      hasRecordFields,
+      toggleRecordExpansion,
+      updateField,
+      failedChecksOf,
+    ]
   );
 
   // Custom primary key column cell that only shows checkbox for top-level non-record fields

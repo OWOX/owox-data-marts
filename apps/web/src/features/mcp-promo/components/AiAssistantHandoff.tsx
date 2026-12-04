@@ -2,7 +2,7 @@ import { useState, type ReactNode, type RefObject } from 'react';
 import { GraduationCap, Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@owox/ui/components/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@owox/ui/components/tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
 import { cn } from '@owox/ui/lib/utils';
 import { useClipboard } from '../../../hooks/useClipboard';
 import { ChatGPTIcon, ClaudeIcon } from '../../../shared/icons';
@@ -17,7 +17,7 @@ type HandoffProps = {
   title?: string;
   subtitle?: string;
   /**
-   * `dialog`: tabs for Claude and ChatGPT and the full text. The dialog's opener sends shown.
+   * `dialog`: the full text with a copy button, then both open buttons and the guide. The dialog's opener sends shown.
    * `block`: the open buttons and a small copy button; the text shows only after a failed copy.
    */
   layout?: 'grid' | 'dialog' | 'block';
@@ -129,46 +129,46 @@ export function AiAssistantHandoff(props: HandoffProps) {
   }
 
   if (isDialog) {
-    const tab = (value: 'claude' | 'chatgpt', href: string, label: string) => (
-      <TabsContent value={value} className='flex min-w-0 flex-col gap-3'>
-        <div className='flex flex-wrap gap-2'>
-          <Button variant='outline' asChild>
-            {link(href, value, label)}
-          </Button>
-          <Button variant='outline' type='button' onClick={() => void copy()}>
-            {copyContent}
-          </Button>
-        </div>
-        <div className='bg-muted max-h-64 overflow-y-auto rounded-sm px-3 py-2'>
-          <p className='text-muted-foreground font-mono text-xs break-words'>{text}</p>
-        </div>
-      </TabsContent>
-    );
+    const copyLabel = isPrompt ? 'Copy prompt' : 'Copy MCP URL';
     return (
       <div className='flex min-w-0 flex-col gap-3'>
-        <Tabs defaultValue='claude' className='gap-3'>
-          <TabsList>
-            <TabsTrigger value='claude' className='px-3'>
-              <ClaudeIcon size={16} />
-              Claude
-            </TabsTrigger>
-            <TabsTrigger value='chatgpt' className='px-3'>
-              <ChatGPTIcon size={16} />
-              ChatGPT
-            </TabsTrigger>
-          </TabsList>
-          {tab('claude', claudeHref, claudeLabel)}
-          {tab('chatgpt', chatGptHref, chatGptLabel)}
-        </Tabs>
-        {link(
-          setupGuideUrl(placement),
-          'docs',
-          <>
-            <GraduationCap className='size-4' />
-            MCP setup guide
-          </>,
-          'text-muted-foreground hover:text-foreground flex w-fit items-center gap-1.5 text-xs font-medium transition-colors hover:underline'
-        )}
+        <div className='bg-muted relative max-h-64 overflow-y-auto rounded-sm py-2 pr-12 pl-3'>
+          <p className='text-muted-foreground font-mono text-xs break-words'>{text}</p>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant='ghost'
+                size='icon-sm'
+                type='button'
+                aria-label={copyLabel}
+                className='absolute top-1 right-1'
+                onClick={() => void copy()}
+              >
+                {copied ? <Check className='size-4' /> : <Copy className='size-4' />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{copyLabel}</TooltipContent>
+          </Tooltip>
+        </div>
+        <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+          <div className='flex flex-wrap gap-2'>
+            <Button variant='outline' asChild>
+              {link(claudeHref, 'claude', cellContent(<ClaudeIcon size={16} />, claudeLabel))}
+            </Button>
+            <Button variant='outline' asChild>
+              {link(chatGptHref, 'chatgpt', cellContent(<ChatGPTIcon size={16} />, chatGptLabel))}
+            </Button>
+          </div>
+          {link(
+            setupGuideUrl(placement),
+            'docs',
+            <>
+              <GraduationCap className='size-4' />
+              MCP setup guide
+            </>,
+            'text-muted-foreground hover:text-foreground flex w-fit items-center gap-1.5 text-xs font-medium transition-colors hover:underline'
+          )}
+        </div>
         {status}
       </div>
     );

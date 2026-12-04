@@ -1,28 +1,20 @@
 'use client';
 
 import * as React from 'react';
-import { cn } from '@owox/ui/lib/utils';
 import { Button } from '@owox/ui/components/button';
 import { Link } from 'react-router';
+
+interface ChildrenProps {
+  children: React.ReactNode;
+}
 
 /* --------------------------------------------------------------------------
  * Main wrapper: EmptyStateCard
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardProps extends React.HTMLAttributes<HTMLDivElement> {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function EmptyStateCard({ children, className = '', ...props }: EmptyStateCardProps) {
+export function EmptyStateCard({ children }: ChildrenProps) {
   return (
     <div className='dm-card'>
-      <div
-        className={cn(
-          '-m-4 flex flex-col items-start justify-between gap-12 overflow-hidden px-8 py-16 lg:flex-row-reverse lg:px-16 lg:py-24 2xl:items-center',
-          className
-        )}
-        {...props}
-      >
+      <div className='-m-4 flex flex-col gap-8 overflow-hidden p-8 lg:grid lg:grid-cols-[minmax(0,1fr)_min(20rem,40%)]'>
         {children}
       </div>
     </div>
@@ -32,81 +24,37 @@ export function EmptyStateCard({ children, className = '', ...props }: EmptyStat
 /* --------------------------------------------------------------------------
  * Header: EmptyStateCardHeader
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
-  children: React.ReactNode;
-}
-
-export function EmptyStateCardHeader({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardHeaderProps) {
-  return (
-    <div className={cn('pb-2', className)} {...props}>
-      {children}
-    </div>
-  );
+export function EmptyStateCardHeader({ children }: ChildrenProps) {
+  return <div className='relative lg:col-span-2'>{children}</div>;
 }
 
 /* --------------------------------------------------------------------------
  * Card title: EmptyStateCardTitle
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
-  children: React.ReactNode;
-}
-
-export function EmptyStateCardTitle({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardTitleProps) {
-  return (
-    <h2 className={cn('mb-6 text-4xl font-semibold xl:text-5xl', className)} {...props}>
-      {children}
-    </h2>
-  );
+export function EmptyStateCardTitle({ children }: ChildrenProps) {
+  return <h2 className='mb-2 text-3xl font-semibold'>{children}</h2>;
 }
 
 /* --------------------------------------------------------------------------
  * Card Sub title: EmptyStateCardSubTitle
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardSubTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
-  children: React.ReactNode;
-}
-
-export function EmptyStateCardSubTitle({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardSubTitleProps) {
-  return (
-    <p className={cn('text-muted-foreground text-lg', className)} {...props}>
-      {children}
-    </p>
-  );
+export function EmptyStateCardSubTitle({ children }: ChildrenProps) {
+  return <p className='text-muted-foreground text-base'>{children}</p>;
 }
 
 /* --------------------------------------------------------------------------
  * Illustration: EmptyStateCardIllustration
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardIllustrationProps extends React.HTMLAttributes<HTMLDivElement> {
-  children: React.ReactNode;
-  rings?: number;
-}
-
-export function EmptyStateCardIllustration({
-  children,
-  rings = 7,
-  className = '',
-  ...props
-}: EmptyStateCardIllustrationProps) {
+export function EmptyStateCardIllustration({ children }: ChildrenProps) {
+  // First in the DOM, so a narrow screen shows it on top. From lg it goes to the right column.
+  // The rings reach over the content. They take no clicks. The content is `relative` to stay on top.
   return (
     <div
-      className={cn('relative flex w-full justify-center lg:w-[30%] 2xl:w-[35%]', className)}
-      {...props}
+      aria-hidden
+      className='pointer-events-none relative flex items-center justify-center lg:col-start-2 lg:row-start-2'
     >
       <div className='absolute inset-0 flex items-center justify-center'>
-        {Array.from({ length: rings }, (_, i) => {
+        {Array.from({ length: 7 }, (_, i) => {
           const size = `${(16 * (i + 1) + 24).toString()}vmin`;
           return (
             <div
@@ -127,9 +75,7 @@ export function EmptyStateCardIllustration({
 
       <div className='animate-glow-burst' />
 
-      <div className='animate-icon-entrance' aria-label='Illustration'>
-        {children}
-      </div>
+      <div className='animate-icon-entrance'>{children}</div>
     </div>
   );
 }
@@ -137,47 +83,16 @@ export function EmptyStateCardIllustration({
 /* --------------------------------------------------------------------------
  * Content wrapper: EmptyStateCardContent
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardContentProps extends React.HTMLAttributes<HTMLDivElement> {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function EmptyStateCardContent({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardContentProps) {
-  return (
-    <div className={cn('w-full space-y-8 lg:w-[70%] 2xl:w-[65%]', className)} {...props}>
-      {children}
-    </div>
-  );
+export function EmptyStateCardContent({ children }: ChildrenProps) {
+  return <div className='space-y-6'>{children}</div>;
 }
 
 /* --------------------------------------------------------------------------
  * Section wrapper: EmptyStateCardSection
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardSectionProps extends React.HTMLAttributes<HTMLElement> {
-  separator?: boolean;
-  children: React.ReactNode;
-}
-
-export function EmptyStateCardSection({
-  separator = true,
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardSectionProps) {
+export function EmptyStateCardSection({ children }: ChildrenProps) {
   return (
-    <section
-      className={cn(
-        'relative pb-10',
-        separator &&
-          'after:from-border after:absolute after:bottom-0 after:left-0 after:h-px after:w-full after:bg-gradient-to-r after:to-transparent',
-        className
-      )}
-      {...props}
-    >
+    <section className='after:from-border relative pb-6 after:absolute after:bottom-0 after:left-0 after:h-px after:w-full after:bg-gradient-to-r after:to-transparent'>
       {children}
     </section>
   );
@@ -186,54 +101,25 @@ export function EmptyStateCardSection({
 /* --------------------------------------------------------------------------
  * Section title: EmptyStateCardSectionTitle
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardSectionTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
-  children: React.ReactNode;
-}
-
-export function EmptyStateCardSectionTitle({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardSectionTitleProps) {
-  return (
-    <h3 className={cn('mb-4 text-xl font-medium', className)} {...props}>
-      {children}
-    </h3>
-  );
+export function EmptyStateCardSectionTitle({ children }: ChildrenProps) {
+  return <h3 className='mb-3 text-lg font-medium'>{children}</h3>;
 }
 
 /* --------------------------------------------------------------------------
  * Section content wrapper: EmptyStateCardSectionContent
  * -------------------------------------------------------------------------- */
-interface EmptyStateCardSectionContentProps extends React.HTMLAttributes<HTMLDivElement> {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function EmptyStateCardSectionContent({
-  children,
-  className = '',
-  ...props
-}: EmptyStateCardSectionContentProps) {
-  return (
-    <div className={cn('flex flex-wrap items-center gap-4', className)} {...props}>
-      {children}
-    </div>
-  );
+export function EmptyStateCardSectionContent({ children }: ChildrenProps) {
+  return <div className='relative flex flex-wrap items-center gap-2'>{children}</div>;
 }
 
 /* --------------------------------------------------------------------------
  * Action button: EmptyStateCardActionButton
  * -------------------------------------------------------------------------- */
-type EmptyStateCardActionButtonVariant = 'outline' | 'ghost';
-
 interface EmptyStateCardActionButtonProps {
-  href?: string;
+  href: string;
   icon?: React.ReactNode;
   title: React.ReactNode;
-  variant?: EmptyStateCardActionButtonVariant;
-  size?: 'sm' | 'lg';
-  className?: string;
+  variant: 'outline' | 'ghost';
   target?: string;
 }
 
@@ -241,40 +127,23 @@ export function EmptyStateCardActionButton({
   href,
   icon,
   title,
-  variant = 'outline',
-  size,
-  className = '',
+  variant,
   target,
-  ...props
 }: EmptyStateCardActionButtonProps) {
-  const defaultSize = variant === 'outline' ? 'lg' : 'sm';
-
-  const content = (
-    <span className={cn('flex items-center gap-2')}>
-      {icon}
-      {title}
-    </span>
-  );
-
-  if (href) {
-    return (
-      <Button
-        asChild
-        variant={variant}
-        size={size ?? defaultSize}
-        className={cn(variant === 'ghost' ? 'text-muted-foreground' : '', className)}
-        {...props}
-      >
-        <Link to={href} target={target}>
-          {content}
-        </Link>
-      </Button>
-    );
-  }
-
+  const isGhost = variant === 'ghost';
   return (
-    <Button variant={variant} size={size ?? defaultSize} className={className} {...props}>
-      {content}
+    <Button
+      asChild
+      variant={variant}
+      size={isGhost ? 'sm' : 'default'}
+      className={isGhost ? 'text-muted-foreground' : undefined}
+    >
+      <Link to={href} target={target}>
+        <span className='flex items-center gap-2'>
+          {icon}
+          {title}
+        </span>
+      </Link>
     </Button>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { extractApiError } from '../../../../../app/api';
 import { trackEvent } from '../../../../../utils/data-layer';
 import { dataMartService } from '../../../shared/services/data-mart.service';
@@ -49,14 +49,27 @@ export function useDataMartPreview(dataMartId: string): DataMartPreviewState {
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
+  // The Data Setup tab stays mounted when navigating between Data Marts. One Data Mart's rows,
+  // filters or error must not show for another.
+  const [stateDataMartId, setStateDataMartId] = useState(dataMartId);
+  if (stateDataMartId !== dataMartId) {
+    setStateDataMartId(dataMartId);
+    setResult(null);
+    setAppliedRequest(null);
+    setIsLoading(false);
+    setError(null);
+  }
+
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
     setIsLoading(false);
   }, []);
 
-  // Leaving the page must not leave a warehouse query running for nobody.
-  useEffect(() => cancel, [cancel]);
+  // Leaving the page or the Data Mart must not leave a warehouse query running for nobody. A layout
+  // effect aborts in the same commit as the reset above; a passive cleanup can run a task later,
+  // and the previous Data Mart's response could still land in between.
+  useLayoutEffect(() => cancel, [cancel, dataMartId]);
 
   const run = useCallback(
     async (request: PreviewRequest) => {
