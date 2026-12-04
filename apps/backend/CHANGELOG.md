@@ -1,5 +1,13 @@
 # @owox/backend
 
+## 0.47.0
+
+### Patch Changes 0.47.0
+
+- @owox/internal-helpers@0.47.0
+- @owox/idp-protocol@0.47.0
+- @owox/connectors@0.47.0
+
 ## 0.46.0
 
 ### Patch Changes 0.46.0
