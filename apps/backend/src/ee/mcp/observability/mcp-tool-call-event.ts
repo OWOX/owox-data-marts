@@ -64,6 +64,7 @@ const MAX_META_KEYS = 64;
 
 // Configuration can carry arbitrary provider fields, including rejected secret input.
 const PRIVATE_CONFIGURATION_TOOLS = new Set([
+  'render_dashboard',
   'get_data_mart_setup',
   'update_data_mart_definition',
   'update_data_mart_schema',

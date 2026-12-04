@@ -391,10 +391,12 @@ describe('McpSdkServerFactory', () => {
       'create_report',
       'set_up_data_mart',
       'check_data_mart_runs',
+      'build_dashboard',
     ]);
     expect(mockRegisterResource.mock.calls.map(([, uri]) => uri)).toEqual([
       ...MCP_GUIDE_TOPICS.map(topic => `owox://guides/${topic}`),
       'owox://docs/mcp',
+      'ui://owox/dashboard-v1.html',
     ]);
 
     const [, config, getPrompt] = mockRegisterPrompt.mock.calls[1];
@@ -424,12 +426,17 @@ describe('McpSdkServerFactory', () => {
   });
 
   it.each([
-    ['a read-only token', ['admin'], ['mcp:read'], ['explore_data', 'check_data_mart_runs']],
+    [
+      'a read-only token',
+      ['admin'],
+      ['mcp:read'],
+      ['explore_data', 'check_data_mart_runs', 'build_dashboard'],
+    ],
     [
       'a viewer',
       ['viewer'],
       ['mcp:read', 'mcp:write'],
-      ['explore_data', 'create_report', 'check_data_mart_runs'],
+      ['explore_data', 'create_report', 'check_data_mart_runs', 'build_dashboard'],
     ],
   ] as const)('lists only the prompts that %s can do', async (_who, roles, scopes, names) => {
     const McpSdkServerFactory = await loadFactory();
@@ -444,7 +451,7 @@ describe('McpSdkServerFactory', () => {
     expect(mockRegisterPrompt.mock.calls.map(([name]) => name)).toEqual(names);
   });
 
-  it('gives ChatGPT no prompts or resources, because it has no menu for them', async () => {
+  it('gives ChatGPT the dashboard UI resource and keeps menu-only guides and prompts hidden', async () => {
     const McpSdkServerFactory = await loadFactory();
     const factory = new McpSdkServerFactory(
       new McpConfigService({ get: jest.fn() } as never),
@@ -455,6 +462,8 @@ describe('McpSdkServerFactory', () => {
     factory.create({ ...context, integration: 'chatgpt' });
 
     expect(mockRegisterPrompt).not.toHaveBeenCalled();
-    expect(mockRegisterResource).not.toHaveBeenCalled();
+    expect(mockRegisterResource.mock.calls.map(([, uri]) => uri)).toEqual([
+      'ui://owox/dashboard-v1.html',
+    ]);
   });
 });

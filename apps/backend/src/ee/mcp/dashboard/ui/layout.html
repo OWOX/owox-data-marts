@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="__SCRIPT_POLICY__style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src __CONNECT_SRC__; img-src __IMG_SRC__; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>OWOX dashboard</title>
+  </head>
+  <body>
+    <p role="status" id="boot">Waiting for a dashboard definition…</p>
+    <template id="layout">
+      <div class="page" id="page">
+        <header class="top">
+          <div class="brand">
+            <p class="mono-label" id="kicker"></p>
+            <div class="brand__row">
+              <img class="brand__logo" id="logo" alt="" hidden />
+              <h1 id="title"></h1>
+            </div>
+          </div>
+          <div class="controls__row">
+            <span class="select-control">
+              <select class="select" id="period" aria-label="Period"></select>
+            </span>
+            <span class="select-control">
+              <select class="select" id="compare" aria-label="Compare with" hidden>
+                <option value="previous">vs the period before</option>
+                <option value="last_year">vs the same period last year</option>
+              </select>
+            </span>
+            <button class="btn" id="refresh" type="button" data-refreshing="Refreshing…" disabled>
+              Refresh data
+            </button>
+          </div>
+          <p class="mono progress" id="progress" hidden></p>
+          <p class="mono asof" id="asof">Connecting to OWOX…</p>
+          <p class="mono asof" id="brand-status" role="status" hidden></p>
+        </header>
+        <p class="state" id="page-state" hidden></p>
+        <div class="summary" id="summary" hidden></div>
+        <nav class="tabs" id="tabs" role="tablist" hidden></nav>
+        <main id="pages"></main>
+        <details class="block about" id="about">
+          <summary><span class="mono-label">About these numbers</span></summary>
+          <div class="block__body" id="about-body"></div>
+        </details>
+        <details class="block log" id="log" hidden>
+          <summary>Queries in this view</summary>
+          <ol id="query-log"></ol>
+        </details>
+      </div>
+    </template>
+    <div id="surface"></div>
+  </body>
+</html>

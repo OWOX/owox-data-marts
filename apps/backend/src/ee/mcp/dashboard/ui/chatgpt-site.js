@@ -1,0 +1,53 @@
+/* global AbortSignal, document, fetch, window, dashboardUi */
+function chatGptSite() {
+  return {
+    unavailableMessage: dashboardUi.unavailableMessage,
+    getHostCapabilities: () => ({ serverTools: /^https?:$/.test(window.location.protocol) }),
+    async callServerTool({ arguments: args }, { signal, timeout }) {
+      const response = await fetch('/api/dashboard/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(args),
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+      });
+      const outcome = await response.json().catch(() => null);
+      if (response.ok && outcome?.status === 'success' && outcome.result) return outcome.result;
+      const responseType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+      if (
+        !outcome?.status &&
+        (response.status === 404 ||
+          response.status === 405 ||
+          (response.ok && responseType === 'text/html'))
+      ) {
+        throw Error(
+          'This Site did not serve the dashboard query at /api/dashboard/query. Open the signed-in Site. If this continues, ask the assistant to update this Site with dashboard-worker.mjs.'
+        );
+      }
+      const message =
+        typeof outcome?.message === 'string' ? outcome.message.slice(0, 240) : undefined;
+      if (!dashboardUi.isAccessError(response)) {
+        if (outcome?.status === 'tool_error' && outcome.result)
+          return { ...outcome.result, isError: true };
+        throw Error(
+          message || 'OWOX did not confirm this request. Check the Run history before you retry.'
+        );
+      }
+      const error = dashboardUi.connectionError(message || dashboardUi.unavailableMessage);
+      if (
+        response.status === 401 &&
+        outcome?.status === 'reauthentication_required' &&
+        typeof outcome.chatGPTSignInPath === 'string' &&
+        outcome.chatGPTSignInPath.startsWith('/signin-with-chatgpt?')
+      ) {
+        error.signInPath = outcome.chatGPTSignInPath;
+      }
+      throw error;
+    },
+  };
+}
+
+const { config } = JSON.parse(document.getElementById('dashboard-definition').textContent);
+dashboardUi.showDashboard(config, chatGptSite());
