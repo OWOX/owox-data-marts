@@ -159,6 +159,7 @@ vi.mock('../../../features/idp', () => ({
   useAuth: () => ({ user: { id: 'u1', fullName: 'A Member' } }),
 }));
 
+import { formatDateShort } from '../../../utils/date-formatters';
 import PluginDetailsPage from './PluginDetailsPage';
 import { versionHint } from './versionHint';
 
@@ -380,6 +381,53 @@ describe('PluginDetailsPage', () => {
     });
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Check and Update');
+  });
+
+  it('shows the age of the current version and its local release time on focus', async () => {
+    // Only Date is faked so the Radix tooltip timers keep running.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T12:00:00.000Z'));
+    try {
+      plugin = entry({ currentReleasedAt: '2026-11-25T13:07:00.000Z' });
+      renderPage();
+
+      const badge = screen.getByText('v1.0.0 · 8 days ago');
+      const trigger = badge.closest<HTMLElement>('[tabindex="0"]');
+      expect(trigger).not.toBeNull();
+      act(() => {
+        trigger?.focus();
+      });
+
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        `Released ${formatDateShort('2026-11-25T13:07:00.000Z')}`
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['is absent', undefined],
+    ['is null', null],
+    ['is unparsable', 'nope'],
+  ])('shows only the version when the release date %s', (_label, currentReleasedAt) => {
+    plugin = entry(currentReleasedAt === undefined ? {} : { currentReleasedAt });
+    renderPage();
+
+    expect(screen.getByText('v1.0.0')).toBeTruthy();
+    expect(screen.getByText('v1.0.0').closest('[tabindex="0"]')).toBeNull();
+  });
+
+  it('shows no age without an eligible release', () => {
+    plugin = entry({
+      currentSemver: null,
+      currentVersionId: null,
+      currentReleasedAt: '2026-11-25T13:07:00.000Z',
+    });
+    renderPage();
+
+    expect(screen.getByText('No eligible release')).toBeTruthy();
+    expect(screen.queryByText(/ ago$/)).toBeNull();
   });
 
   it('moves Credential configuration from the header to a Credentials tab', () => {
