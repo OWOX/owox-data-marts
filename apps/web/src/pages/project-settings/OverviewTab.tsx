@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
 import { LoadingSpinner } from '@owox/ui/components/common/loading-spinner';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import {
   CollapsibleCard,
   CollapsibleCardContent,
@@ -53,6 +54,7 @@ import {
 } from '../../features/project-settings/management/project-status';
 import { getCloudProjectApiOrigin } from '../../features/project-settings/management/project-management.service';
 import { StatusLabel, StatusTypeEnum } from '../../shared/components/StatusLabel';
+import { appHelpLinks } from '../../shared/constants/app-help-links';
 
 interface Stats {
   dataMarts: number | null;
@@ -291,7 +293,16 @@ export function OverviewTab() {
             />
           </div>
         </CollapsibleCardContent>
-        <CollapsibleCardFooter></CollapsibleCardFooter>
+        <CollapsibleCardFooter
+          left={
+            <ExternalAnchor
+              href={appHelpLinks.projectSettings}
+              className='max-w-full text-sm [&>span]:whitespace-normal'
+            >
+              Learn more about project settings
+            </ExternalAnchor>
+          }
+        />
       </CollapsibleCard>
 
       <CollapsibleCard collapsible name='project-at-a-glance'>
@@ -398,14 +409,12 @@ export function OverviewTab() {
                 For a single-project setup, use the published OWOX MCP server in Claude, Codex,
                 ChatGPT, and similar tools. For multi-project workflows, use this project-specific
                 URL as a custom MCP server. See the{' '}
-                <a
+                <ExternalAnchor
                   href='https://docs.owox.com/docs/getting-started/setup-guide/mcp/'
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary hover:underline'
+                  variant='inline'
                 >
                   MCP setup guide
-                </a>
+                </ExternalAnchor>
                 .
               </p>
               <div className='flex items-center gap-2'>
