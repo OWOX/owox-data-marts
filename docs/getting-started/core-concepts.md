@@ -69,9 +69,9 @@ You can change the Input Source of a Data Mart after it is set up. A table can b
 
 The Data Mart keeps its relationships, its reports with their columns, and the aliases and descriptions of its fields. A published Data Mart stays published.
 
-The Output Schema is refreshed right after the change. A field that the new source does not have is marked as disconnected, and a field whose type changed is flagged. Check the reports and relationships built on those fields.
+The Output Schema is refreshed right after the change. A field that the new source does not have is marked as disconnected, and a field whose type changed is flagged. Check the reports and relationships built on those fields, and refresh the Output Schema of the Data Marts that reference this one.
 
-The new source is checked before the change is saved. A table that cannot be reached or a query that does not run is refused, and the Data Mart keeps its working source.
+The new source is checked before the change is saved. A table that cannot be reached or a query that does not run is refused, and the Data Mart keeps its working source. On a DuckDB Storage only the format of the name is checked, so make sure the new source works before you save.
 
 What to know:
 

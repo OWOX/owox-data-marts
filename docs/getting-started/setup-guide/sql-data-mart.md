@@ -4,6 +4,8 @@ Use this option when you want to define a Data Mart based on a SQL query written
 
 Note: You need a data storage available for the data mart setup. Here is [how to add a data storage](../../storages/manage-storages.md)
 
+To switch an existing Data Mart to this type, see [Change the Input Source](../core-concepts.md#change-the-input-source).
+
 ## Step 1: Create a New Data Mart
 
 - Click **+ New Data Mart**
