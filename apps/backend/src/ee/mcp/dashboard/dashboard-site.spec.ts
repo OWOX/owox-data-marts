@@ -75,14 +75,15 @@ const post = (input: unknown, requestHeaders: HeadersInit = headers) =>
     headers: requestHeaders,
     body: JSON.stringify(input),
   });
-function dated(id: string, from: string, to: string) {
+function dated(id: string, from: string, until: string) {
   const q = config.queries[id];
   return {
     ...q.input,
     data_mart_id: q.data_mart_id,
     filters: [
       ...(q.input.filters ?? []),
-      { field: q.date_field, operator: 'between', value: { from, to } },
+      { field: q.date_field, operator: 'gte', value: from },
+      { field: q.date_field, operator: 'lt', value: until },
     ],
   };
 }
@@ -174,14 +175,14 @@ describe('exported ChatGPT Sites Worker', () => {
   });
 
   it.each([
-    ['ytd', '2024-01-01', '2024-08-31', '2023-01-01'],
-    ['mtd', '2024-02-01', '2024-02-29', '2024-01-01'],
-    ['last_week', '2024-03-04', '2024-03-10', '2024-03-03'],
-    ['last_quarter', '2024-04-01', '2024-06-30', '2024-05-01'],
-    ['last_month', '2024-02-01', '2024-02-29', '2024-02-02'],
-    ['last_year', '2024-01-01', '2024-12-31', '2023-01-01'],
-    ['last_28_days', '2024-02-15', '2024-03-13', '2024-02-03'],
-    ['last_365_days', '2023-03-02', '2024-02-29', '2023-02-03'],
+    ['ytd', '2024-01-01', '2024-09-01', '2023-01-01'],
+    ['mtd', '2024-02-01', '2024-03-01', '2024-01-01'],
+    ['last_week', '2024-03-04', '2024-03-11', '2024-03-03'],
+    ['last_quarter', '2024-04-01', '2024-07-01', '2024-05-01'],
+    ['last_month', '2024-02-01', '2024-03-01', '2024-02-02'],
+    ['last_year', '2024-01-01', '2025-01-01', '2023-01-01'],
+    ['last_28_days', '2024-02-15', '2024-03-14', '2024-02-03'],
+    ['last_365_days', '2023-03-02', '2024-03-01', '2023-02-03'],
   ] as const)(
     'limits a %s window to its configured calendar period',
     async (period, from, to, invalid) => {
@@ -197,12 +198,12 @@ describe('exported ChatGPT Sites Worker', () => {
 
   it('forwards only the authored query and the date clauses its periods can produce', async () => {
     const allowed = [
-      dated('daily', '2024-01-01', '2024-12-31'),
-      dated('monthly', '2022-01-01', '2024-08-15'),
-      dated('weekly', '2024-02-24', '2024-03-01'),
+      dated('daily', '2024-01-01', '2025-01-01'),
+      dated('monthly', '2022-01-01', '2024-08-16'),
+      dated('weekly', '2024-02-24', '2024-03-02'),
       // Last year's equivalent of 2024-02-24 through 2024-03-01 spans just six days.
-      dated('weekly', '2023-02-24', '2023-03-01'),
-      dated('snapshot', '2024-01-11', '2024-01-11'),
+      dated('weekly', '2023-02-24', '2023-03-02'),
+      dated('snapshot', '2024-01-11', '2024-01-12'),
     ];
     for (const input of allowed) {
       const account = viewer(project, success(0));
@@ -214,6 +215,7 @@ describe('exported ChatGPT Sites Worker', () => {
         input
       );
     }
+    const weekly = dated('weekly', '2024-01-01', '2024-01-08');
     const blocked = [
       { ...args, data_mart_id: 'other' },
       { ...args, fields: ['cost'] },
@@ -224,9 +226,11 @@ describe('exported ChatGPT Sites Worker', () => {
       { ...args, sort: [] },
       { ...args, filters: [{ field: 'country', operator: 'eq', value: 'GB' }] },
       { ...args, data_mart_id: 'weekly' },
+      { ...weekly, filters: weekly.filters.slice(-2) },
       {
-        ...dated('weekly', '2024-01-01', '2024-01-07'),
+        ...weekly,
         filters: [
+          ...query.input.filters,
           {
             field: 'fixture_weekly_order_date',
             operator: 'between',
@@ -237,8 +241,9 @@ describe('exported ChatGPT Sites Worker', () => {
       dated('weekly', '2024-01-01', '2024-01-28'),
       dated('weekly', '2024-02-30', '2024-03-07'),
       dated('weekly', '2099-01-01', '2099-01-07'),
-      dated('snapshot', '2024-01-11', '2024-01-12'),
-      dated('daily', '2023-01-01', '2024-01-01'),
+      dated('snapshot', '2024-01-11', '2024-01-13'),
+      dated('snapshot', '2024-01-11', '2024-01-11'),
+      dated('daily', '2023-01-01', '2024-01-02'),
       dated('monthly', '2020-01-01', '2024-11-12'),
     ];
     const account = viewer(project);

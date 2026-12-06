@@ -48,7 +48,7 @@ export function getDashboardTemplate(target: Target): string {
   const logo =
     'data:image/svg+xml;base64,' + Buffer.from(read('owox-app-icon.svg')).toString('base64');
   const dashboard = [
-    `const { dashboardPeriods, scorecardStatus, compareBreakdown, stringifySortedJson, seriesDateUnit, monthlySeriesError, colorToken, colorValue, fontFamily, isGoogleFontStylesheet } = (${dashboardRules.toString()})();`,
+    `const { dateFilters, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown, stringifySortedJson, seriesDateUnit, monthlySeriesError, colorToken, colorValue, fontFamily, isGoogleFontStylesheet } = (${dashboardRules.toString()})();`,
     `const numericFieldTypes = new Set(${JSON.stringify([...NUMERIC_TYPE_SET])});`,
     `const dashboardUi = {}; const owoxLogo = ${JSON.stringify(logo)};`,
     ...['query-result.js', 'theme.js', 'dashboard.js', 'view.js', entry].map(read),

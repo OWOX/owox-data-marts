@@ -1,5 +1,5 @@
 import type { DashboardPage } from './dashboard-resource';
-import { dashboardPeriods } from './dashboard-rules';
+import { dashboardPeriods, dateFilters } from './dashboard-rules';
 
 export function buildDashboardSiteWorker([head, definition, body]: DashboardPage): string {
   return [
@@ -16,10 +16,11 @@ const {config, connector: connectorId} = JSON.parse(definition);
 const projectId = config.project.id;
 const queries = Object.values(config.queries);
 const periods = (${dashboardPeriods.toString()})(config.periods);
+const dateFilters = ${dateFilters.toString()};
 const utf8 = new TextEncoder();
-// Allow space for the renderer’s extra date filter and JSON formatting.
+// The two bounds repeat the configured date field in the request.
 const maxInputBytes = 1024 + Math.max(...queries.map(({label, ...query}) =>
-  utf8.encode(JSON.stringify(query)).byteLength
+  utf8.encode(JSON.stringify([query, query.date_field])).byteLength
 ));
 const privateHeaders = {
   'Cache-Control': 'private, no-store',
@@ -86,16 +87,16 @@ function periodStart(period, end) {
   }
 }
 
-function allowsDates(q, from, to) {
+function allowsDates(q, from, until) {
   const start = parseDay(from);
-  const end = parseDay(to);
+  const end = parseDay(until) - day;
   const today = Math.floor(Date.now() / day) * day;
   if (!(start <= end && end < today)) return false;
   if (q.scope === 'range') {
     const daily = q.input.date_buckets.some(bucket => bucket.unit === 'DAY');
     return (
       from.endsWith('-01-01') &&
-      Number(to.slice(0, 4)) - Number(from.slice(0, 4)) === (daily ? 0 : 2)
+      new Date(end).getUTCFullYear() - new Date(start).getUTCFullYear() === (daily ? 0 : 2)
     );
   }
   if (q.scope !== 'window' || (q.as_of && start !== end)) return false;
@@ -121,16 +122,10 @@ function approvedQuery(input) {
     const args = { ...q.input, data_mart_id: q.data_mart_id };
     if (q.scope && q.scope !== 'static') {
       if (!Array.isArray(input.filters)) continue;
-      const range = input.filters.at(-1)?.value;
-      if (!allowsDates(q, range?.from, range?.to)) continue;
-      args.filters = [
-        ...(q.input.filters ?? []),
-        {
-          field: q.date_field,
-          operator: 'between',
-          value: { from: range.from, to: range.to },
-        },
-      ];
+      const from = input.filters.at(-2)?.value;
+      const until = input.filters.at(-1)?.value;
+      if (!allowsDates(q, from, until)) continue;
+      args.filters = [...(q.input.filters ?? []), ...dateFilters(q.date_field, from, until)];
     }
     if (sameJson(input, args)) return structuredClone(args);
   }

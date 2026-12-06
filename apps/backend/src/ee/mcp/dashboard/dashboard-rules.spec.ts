@@ -20,6 +20,81 @@ runInNewContext(readFileSync(join(__dirname, 'ui/query-result.js'), 'utf8'), {
 });
 
 describe('dashboard values', () => {
+  it('resumes all queued reads when a viewer leaves a tab and returns during the same batch', async () => {
+    const drain = runInNewContext(
+      readFileSync(join(__dirname, 'ui/dashboard.js'), 'utf8') + '\nreadDashboardCalls',
+      { dashboardUi: {} }
+    ) as (
+      calls: Map<number, number>,
+      active: () => boolean,
+      read: (key: number) => Promise<void>
+    ) => Promise<void>;
+    let active = true;
+    const keys = Array.from({ length: 10 }, (_, i) => i);
+    const inFlight: (() => void)[] = [];
+    const read = jest.fn(async (key: number) => {
+      if (key < 4) await new Promise<void>(resolve => inFlight.push(resolve));
+    });
+    const batch = drain(new Map(keys.map(key => [key, key])), () => active, read);
+    expect(inFlight).toHaveLength(4);
+    active = false;
+    for (const finish of inFlight.slice(0, 3)) finish();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    active = true;
+    inFlight[3]();
+    await batch;
+    expect(read.mock.calls.map(([key]) => key)).toEqual(keys);
+  });
+
+  it('releases a pending host call on timeout or dashboard teardown', async () => {
+    jest.useFakeTimers();
+    try {
+      type Options = { signal: AbortSignal; timeout: number };
+      const callWithDeadline = runInNewContext(
+        readFileSync(join(__dirname, 'ui/dashboard.js'), 'utf8') + '\nwithDashboardDeadline',
+        { dashboardUi: {}, AbortController, setTimeout, clearTimeout }
+      ) as (signal: AbortSignal, call: (options: Options) => Promise<void>) => Promise<void>;
+      const viewer = new AbortController();
+      const hangingCall = jest.fn((_options: Options) => new Promise<void>(() => {}));
+      const timeout = expect(callWithDeadline(viewer.signal, hangingCall)).rejects.toThrow(
+        /timed out/i
+      );
+      const [request] = hangingCall.mock.calls[0];
+      await jest.advanceTimersByTimeAsync(request.timeout);
+      await timeout;
+      expect(request.signal.aborted).toBe(true);
+      const closed = expect(callWithDeadline(viewer.signal, hangingCall)).rejects.toThrow('Closed');
+      viewer.abort(new Error('Closed'));
+      await closed;
+      expect(hangingCall).toHaveBeenCalledTimes(2);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('distinguishes an expired cumulative plan, a measured zero, and a snapshot carried forward', () => {
+    const { closingPlanValue } = dashboardRules();
+    const dates = ['2026-01-01', '2026-01-31'] as const;
+    const previous = { day: '2025-12-31', num: 20 };
+    expect(closingPlanValue([previous], ...dates, true)).toBeNull();
+    expect(closingPlanValue([{ day: '2026-01-20', num: 20 }, previous], ...dates, true)).toBe(0);
+    expect(closingPlanValue([previous, { day: '2026-01-31', num: 35 }], ...dates, true)).toBe(15);
+    expect(closingPlanValue([{ day: '2026-01-01', num: 12 }], ...dates, true)).toBe(12);
+    expect(closingPlanValue([previous], ...dates, false)).toBe(20);
+  });
+
+  it('validates default fonts in a browser without the static URL.parse method', () => {
+    class BrowserURL extends URL {}
+    Object.defineProperty(BrowserURL, 'parse', { value: undefined });
+    const { isGoogleFontStylesheet } = runInNewContext(`(${dashboardRules.toString()})()`, {
+      URL: BrowserURL,
+    }) as ReturnType<typeof dashboardRules>;
+    expect(isGoogleFontStylesheet('https://fonts.googleapis.com/css2?family=Roboto')).toBe(true);
+    expect(isGoogleFontStylesheet('not a URL')).toBe(false);
+    expect(isGoogleFontStylesheet('https://other.example/css2?family=Roboto')).toBe(false);
+  });
+
   const breakdown = { dimension: 'channel', value: 'value' };
   const current = {
     rows: [

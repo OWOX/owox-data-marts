@@ -116,10 +116,41 @@ describe('render_dashboard brand assets', () => {
     });
     expect((await tool.handler({ config, part: 1 }, context)).isError).toBe(true);
     const oversizedPart = await tool.handler(
-      { config, export_to: 'chatgpt_site', connector: 'dev', part: 100_000 },
+      {
+        config,
+        ...brandedPreviewSchema.pick({ dashboard_id: true }).parse(preview.structuredContent),
+        export_to: 'chatgpt_site',
+        connector: 'dev',
+        part: 100_000,
+      },
       context
     );
     expect(oversizedPart.isError).toBe(true);
+  });
+
+  it('requires the export fingerprint and frozen assets for each part', async () => {
+    const original = {
+      ...config,
+      theme: { logo: { src: 'https://brand.example/logo.svg', alt: 'Shop' } },
+    };
+    const request = { config: original, export_to: 'claude_artifact' as const, connector: 'dev' };
+    fetchAsset.mockResolvedValueOnce(new Response(logo));
+    const file = await tool.handler(request, context);
+    const frozen = brandedPreviewSchema.parse(file.structuredContent);
+    const { sha256 } = z.object({ sha256: z.string() }).parse(file.structuredContent);
+    expect(
+      (await tool.handler({ ...request, config: frozen.config, part: 1 }, context)).isError
+    ).toBe(true);
+    expect(
+      (await tool.handler({ ...request, dashboard_id: frozen.dashboard_id, part: 1 }, context))
+        .isError
+    ).toBe(true);
+    const piece = await tool.handler({ ...request, ...frozen, part: 1 }, context);
+    expect(piece.structuredContent).toMatchObject({
+      part: 1,
+      sha256,
+    });
+    expect(fetchAsset).toHaveBeenCalledTimes(1);
   });
 
   it('directs a missing Site connector to eligibility lookup and a Site Worker retry', async () => {

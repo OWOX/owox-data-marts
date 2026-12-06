@@ -1,9 +1,9 @@
-/* global AbortSignal, document, fetch, window, dashboardUi */
+/* global document, fetch, window, dashboardUi */
 function chatGptSite() {
   return {
     unavailableMessage: dashboardUi.unavailableMessage,
     getHostCapabilities: () => ({ serverTools: /^https?:$/.test(window.location.protocol) }),
-    async callServerTool({ arguments: args }, { signal, timeout }) {
+    async callServerTool({ arguments: args }, { signal }) {
       const response = await fetch('/api/dashboard/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -11,7 +11,7 @@ function chatGptSite() {
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+        signal,
       });
       const outcome = await response.json().catch(() => null);
       if (response.ok && outcome?.status === 'success' && outcome.result) return outcome.result;

@@ -78,7 +78,9 @@ function claudeArtifact(connector, project) {
           'The dashboard viewer did not load its connector API. Open the published dashboard. If the error persists, ask the assistant for a new export.'
         );
       try {
-        mcp = await window.claude.use('mcp');
+        const bridge = await window.claude.use('mcp');
+        if (signal.aborted) return;
+        mcp = bridge;
       } catch (error) {
         throw bridgeError(error);
       }

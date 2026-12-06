@@ -106,7 +106,7 @@ function validatePlan(metric: Metric, readQuery: QueryReference, location: strin
   );
   readQuery(
     plan.query,
-    ['static', 'range'],
+    ['static'],
     [plan.date, ...(plan.value ? [plan.value] : []), ...terms],
     location
   );
@@ -227,10 +227,16 @@ function validateComponents(config: DashboardConfig, readQuery: QueryReference) 
             source?.type === 'breakdown',
             `${location}: "${ref}" must identify a breakdown.`
           );
-          requireValue(
-            block.type !== 'waterfall' || !source.ratio,
-            `${location}: a waterfall needs an additive breakdown.`
-          );
+          if (block.type !== 'table') {
+            const kind = source.metric && config.metrics[source.metric]?.kind;
+            requireValue(
+              config.queries[source.query]?.scope === 'window' &&
+                !source.ratio &&
+                kind !== 'ratio' &&
+                kind !== 'snapshot',
+              `${location}: ${block.type} needs an additive breakdown with a window query.`
+            );
+          }
         }
         if (block.type === 'drivers') {
           for (const key of Object.keys(block.playbook ?? {})) {

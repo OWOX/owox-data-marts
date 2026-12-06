@@ -28,6 +28,13 @@ export function dashboardRules() {
     if (buckets?.length === 1) return buckets[0].unit;
   }
 
+  function dateFilters(field: string, from: string, until: string) {
+    return [
+      { field, operator: 'gte', value: from },
+      { field, operator: 'lt', value: until },
+    ];
+  }
+
   function monthlySeriesError(
     queries: DashboardConfig['queries'],
     metric: DashboardConfig['metrics'][string]
@@ -62,6 +69,24 @@ export function dashboardRules() {
     if (up ? fact >= ref : fact <= ref) return 'ok';
     if (ref > 0) return (up ? fact / ref : ref / fact) >= 0.8 ? 'warn' : 'bad';
     return Math.abs(fact - ref) <= Math.abs(ref) * 0.2 ? 'warn' : 'bad';
+  }
+
+  function closingPlanValue(
+    rows: { day: string; num: number }[],
+    from: string,
+    to: string,
+    cumulative: boolean
+  ) {
+    let opening: (typeof rows)[number] | undefined;
+    let closing: (typeof rows)[number] | undefined;
+    for (const row of rows) {
+      if (row.day > to) continue;
+      if (!closing || row.day > closing.day) closing = row;
+      if (row.day < from && (!opening || row.day > opening.day)) opening = row;
+    }
+    if (!closing) return null;
+    if (!cumulative) return closing.num;
+    return closing.day >= from ? closing.num - (opening?.num ?? 0) : null;
   }
 
   function compareBreakdown(
@@ -140,9 +165,13 @@ export function dashboardRules() {
   const googleFontFilesOrigin = 'https://fonts.gstatic.com';
 
   function isGoogleFontStylesheet(value: string): boolean {
-    const url = URL.parse(value);
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
     return (
-      !!url &&
       url.origin === googleFontsOrigin &&
       !url.username &&
       !url.password &&
@@ -153,8 +182,10 @@ export function dashboardRules() {
     );
   }
   return {
+    dateFilters,
     dashboardPeriods,
     scorecardStatus,
+    closingPlanValue,
     compareBreakdown,
     stringifySortedJson,
     seriesDateUnit,
@@ -169,6 +200,7 @@ export function dashboardRules() {
 }
 
 export const {
+  dateFilters,
   dashboardPeriods,
   stringifySortedJson,
   seriesDateUnit,

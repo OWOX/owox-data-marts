@@ -49,13 +49,14 @@ const dated = {
       },
     },
     period: { ...query, scope: 'window', date_field: 'created_at' },
+    plan: { data_mart_id: 'targets', input: { fields: ['day', 'count'] } },
   },
   metrics: {
     tickets: {
       ...metric,
       window: { query: 'period', value },
       series: { query: 'daily', date: 'day', value: 'count' },
-      plan: { query: 'daily', date: 'day', value: 'count', grain: 'day', cumulative: true },
+      plan: { query: 'plan', date: 'day', value: 'count', grain: 'day', cumulative: true },
     },
   },
 } satisfies DashboardConfig;
@@ -510,7 +511,18 @@ describe('dashboard v1', () => {
     ['a table without a breakdown', withComponent({ type: 'table', from: 'other' })],
     [
       'a driver playbook without its breakdown',
-      withComponent({ type: 'drivers', from: ['by-queue'], playbook: { other: {} } }),
+      {
+        ...dated,
+        pages: [
+          {
+            title: 'Changes',
+            components: [
+              { ...breakdown, query: 'period' },
+              { type: 'drivers', from: ['by-queue'], playbook: { other: {} } },
+            ],
+          },
+        ],
+      },
     ],
   ])('rejects %s', (_name, invalid) => {
     expect(() => validate(invalid)).toThrow();
@@ -524,6 +536,9 @@ describe('dashboard v1', () => {
     });
     expect(() => validate(withMetric({ kind: 'snapshot' }))).toThrow(/as_of/);
     expect(() => validate(withMetric({ kind: 'ratio' }))).toThrow(/numerator/);
+    expect(() => validate(withMetric({ plan: { ...tickets.plan, query: 'daily' } }))).toThrow(
+      /static/
+    );
     expect(() => validate(withMetric({ plan: { ...tickets.plan, grain: 'month' } }))).toThrow(
       /daily/
     );
@@ -533,9 +548,32 @@ describe('dashboard v1', () => {
     expect(() =>
       validate(
         withMetric({
-          plan: { query: 'daily', date: 'day', numerator: ['count'], denominator: ['-absent'] },
+          plan: { query: 'plan', date: 'day', numerator: ['count'], denominator: ['-absent'] },
         })
       )
     ).toThrow(/projection/);
+  });
+
+  it.each(['drivers', 'waterfall'])('requires comparable additive groups for %s', type => {
+    const consumer = { type, from: type === 'drivers' ? [breakdown.id] : breakdown.id };
+    const build = (query: string, ratio = false, snapshot = false) => ({
+      ...dated,
+      queries: {
+        ...dated.queries,
+        period: { ...dated.queries.period, as_of: snapshot },
+      },
+      metrics: {
+        tickets: {
+          ...dated.metrics.tickets,
+          kind: snapshot ? 'snapshot' : 'additive',
+          plan: undefined,
+        },
+      },
+      pages: [{ title: 'Changes', components: [{ ...breakdown, query, ratio }, consumer] }],
+    });
+    expect(() => validate(build('period'))).not.toThrow();
+    expect(() => validate(build('queues'))).toThrow(/window/);
+    expect(() => validate(build('period', true))).toThrow(/additive/);
+    expect(() => validate(build('period', false, true))).toThrow(/additive/);
   });
 });

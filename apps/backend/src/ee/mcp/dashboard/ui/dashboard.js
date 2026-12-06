@@ -1,4 +1,4 @@
-/* global AbortController, AbortSignal, CSS, document, window */
+/* global AbortController, CSS, clearTimeout, document, setTimeout, window */
 /*! Adapted from the OWOX dashboard v1 renderer.
  * MIT License
  *
@@ -22,7 +22,41 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-/* global dashboardUi, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, compareBreakdown */
+/* global dashboardUi, dateFilters, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown */
+
+async function withDashboardDeadline(signal, call) {
+  signal.throwIfAborted();
+  const timeout = 240000;
+  const request = new AbortController();
+  const abort = () => request.abort(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => {
+    request.abort(Error('The OWOX request timed out. Check the Run history before you retry.'));
+  }, timeout);
+  try {
+    // A host can ignore cancellation and leave its promise pending.
+    const cancelled = new Promise((_, reject) => {
+      request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+    });
+    return await Promise.race([cancelled, call({ signal: request.signal, timeout })]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+async function readDashboardCalls(calls, active, read) {
+  const pending = calls.entries();
+  async function readNext() {
+    while (active()) {
+      const next = pending.next();
+      if (next.done) return;
+      const [key, call] = next.value;
+      await read(key, call);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, calls.size) }, readNext));
+}
 
 dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   const SERVER = CFG.connector || 'OWOX';
@@ -380,7 +414,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       ...input,
       filters: [
         ...(input.filters ?? []),
-        { field, operator: 'between', value: { from: asOf ? w[1] : w[0], to: w[1] } },
+        ...dateFilters(field, asOf ? w[1] : w[0], D.add(w[1], 1)),
       ],
     };
   }
@@ -585,9 +619,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     item.append(exact);
     log.append(item);
     try {
-      const result = await app.callServerTool(
-        { name: TOOL, arguments: call.input },
-        { timeout: 240000, signal }
+      const result = await withDashboardDeadline(signal, options =>
+        app.callServerTool({ name: TOOL, arguments: call.input }, options)
       );
       if (signal.aborted) return;
       const table = dashboardUi.extractTable(
@@ -616,7 +649,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     if (!cost.n || (!refresh && !cost.missing)) return;
     const page = activePage;
     const batch = new AbortController();
-    const signal = AbortSignal.any([session.signal, batch.signal]);
+    const signal = batch.signal;
+    const closeBatch = () => batch.abort(session.signal.reason);
+    session.signal.addEventListener('abort', closeBatch, { once: true });
     busy = true;
     if (refresh) refreshButton.textContent = refreshButton.dataset.refreshing;
     problem = undefined;
@@ -643,7 +678,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     }
     syncView();
     try {
-      if (app.beforeLoad) await app.beforeLoad(signal);
+      if (app.beforeLoad)
+        await withDashboardDeadline(signal, options => app.beforeLoad(options.signal));
       if (signal.aborted || page !== activePage) return;
       let anchorKey;
       if (CFG.anchor && !anchor) {
@@ -661,11 +697,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       }
       if (page !== activePage) return;
       const calls = distinct(plannedCalls());
-      const pending = calls.entries();
-      async function readNext() {
-        for (const [key, call] of pending) {
-          if (signal.aborted || problem || page !== activePage) return;
-          if (key === anchorKey || (!reload && cache.get(key)?.table)) continue;
+      await readDashboardCalls(
+        calls,
+        () => !signal.aborted && !problem && page === activePage,
+        async (key, call) => {
+          if (key === anchorKey || (!reload && cache.get(key)?.table)) return;
           if (reload) cache.delete(key);
           try {
             await readCall(call, signal);
@@ -674,11 +710,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
             fail(error);
           }
         }
-      }
-      await Promise.all(Array.from({ length: Math.min(4, calls.size) }, readNext));
+      );
     } catch (error) {
       fail(error);
     } finally {
+      session.signal.removeEventListener('abort', closeBatch);
       if (!session.signal.aborted) {
         busy = false;
         refreshButton.textContent = refreshLabel;
@@ -824,27 +860,14 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     });
     return by;
   }
-  // The plan as it stands on a day: the latest plan row on or before it.
-  function planAt(rows, d) {
-    let best = null;
-    rows.forEach(r => {
-      if (r.day <= d && (!best || r.day > best.day)) best = r;
-    });
-    return best ? best.num : null;
-  }
   // A period's plan: daily plans summed over its days; monthly plans pro-rated by the days inside the period.
   // A snapshot's plan is the planned level on the period's last day. A cumulative plan (a running total)
   // is its value on the last day less its value the day before the period starts.
   function planFor(m, w) {
     const rows = planRows(m);
     if (!rows || !rows.length) return null;
-    if (isSnap(m)) return planAt(rows, w[1]);
-    if (m.plan.cumulative) {
-      const end = planAt(rows, w[1]);
-      if (!isNum(end)) return null;
-      const start = planAt(rows, D.add(w[0], -1));
-      return end - (isNum(start) ? start : 0);
-    }
+    if (isSnap(m) || m.plan.cumulative)
+      return closingPlanValue(rows, w[0], w[1], Boolean(m.plan.cumulative));
     let num = 0,
       den = 0,
       n = 0;
@@ -1101,6 +1124,15 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const f = v / p;
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
   }
+  function barDomain(values) {
+    const min = Math.min(0, ...values);
+    const max = Math.max(0, ...values);
+    return [min < 0 ? -niceMax(-min) : 0, max > 0 || min === 0 ? niceMax(max) : 0];
+  }
+
+  function lastMonthIsPartial(keys) {
+    return keys.at(-1) === D.monthKey(anchor) && !D.add(anchor, 1).endsWith('-01');
+  }
   function tooltip(host) {
     const tip = el('div', 'tip');
     tip.hidden = true;
@@ -1142,14 +1174,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       y = v => H - 2 - ((v - lo) / (hi - lo || 1)) * (H - 4);
     // The colour says where the line itself is heading: the last three full months against the three before,
     // green when that is the good direction for the metric, red when not, grey when it moved under 1%.
-    const lastFull =
-      anchor === D.ymd(D.year(anchor), D.month(anchor), 31)
-        ? D.monthKey(anchor)
-        : keys[keys.length - 2];
-    const fullVals = keys
-      .filter(k => k <= lastFull)
-      .map(k => by[k])
-      .filter(isNum);
+    const fullKeys = lastMonthIsPartial(keys) ? keys.length - 1 : keys.length;
+    const fullVals = vals.slice(0, fullKeys);
     const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
     let color = 'var(--text-muted)';
     if (fullVals.length >= 6) {
@@ -1180,7 +1206,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
           'vector-effect': 'non-scaling-stroke',
         })
       );
-    const fullKeys = keys.length - (D.monthKey(anchor) === lastFull ? 0 : 1);
     svg.append(
       svgEl('path', {
         d: vals
@@ -1234,19 +1259,17 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     let pace = null;
     if (cumulative) {
       const cum = arr => {
-        let a = 0,
-          seen = false;
+        let total = 0;
         return arr.map(v => {
-          if (v == null) return seen ? null : null;
-          seen = true;
-          a += v;
-          return a;
+          if (v == null) return null;
+          total += v;
+          return total;
         });
       };
       fact = cum(fact);
       prior = cum(prior);
-      plan = plan.some(isNum) ? cum(plan.map(v => v || 0)) : plan;
-      if (!plan.some(isNum) && target) pace = months.map((k, i) => (target * (i + 1)) / 12);
+      plan = cum(plan);
+      if (!plan.some(isNum) && isNum(target)) pace = months.map((k, i) => (target * (i + 1)) / 12);
     }
     // Month forecast for the running month (bars) or the full-year path (cumulative).
     const mtdDays = D.diff(curKey + '-01', anchor) + 1,
@@ -1255,6 +1278,19 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const monthFc =
       !ratio && isNum(by[curKey]) && mtdDays < dimCur ? (by[curKey] / mtdDays) * dimCur : null;
     const fy = cumulative ? forecastYear(m) : null;
+    const legend = el('div', 'legend');
+    const add = (cls, label) => {
+      const entry = el('span');
+      entry.append(el('i', cls), document.createTextNode(label));
+      legend.append(entry);
+    };
+    add(ratio || cumulative ? 'line' : '', `${y} fact`);
+    add('prior', `${y - 1}`);
+    if (plan.some(isNum)) add('plan', 'Plan');
+    if (pace) add('plan', 'Pace to target');
+    if (ratio && isNum(ev?.target)) add('plan', 'Target');
+    if (!cumulative && isNum(monthFc)) add('fc', 'Month forecast');
+    host.append(legend);
     const all = [
       ...fact,
       ...prior,
@@ -1459,7 +1495,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     let lo = Math.min(...span),
       hi = Math.max(...span);
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.15;
-    lo = Math.max(0, lo - pad);
+    lo = lo < 0 ? lo - pad : Math.max(0, lo - pad);
     hi = hi + pad;
     const H = 230,
       L = 56,
@@ -1517,7 +1553,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
           'stroke-dasharray': '6 4',
         })
       );
-    const curPartial = anchor !== D.ymd(D.year(anchor), D.month(anchor), 31);
+    const curPartial = lastMonthIsPartial(keys);
     const full = curPartial ? keys.length - 1 : keys.length;
     svg.append(
       svgEl('path', {
@@ -1580,6 +1616,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
 
   // ---------- breakdowns ----------
   const isStatic = qid => ((QUERIES[qid] || {}).scope || 'static') === 'static';
+  const breakdownLabel = c => c.title || METRICS[c.metric]?.label || c.value;
   const bdKeys = c => (isStatic(c.query) ? [c.query] : [`${c.query}@cur`, `${c.query}@cmp`]);
   function breakdownData(c) {
     const q = c.query,
@@ -1627,14 +1664,13 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       R = Math.min(120, Math.floor(W * 0.32)),
       T = 4,
       H = T + rows.length * rowH + 4;
-    const max = niceMax(
-      Math.max(...rows.map(r => Math.max(r.cur, r.cmp || 0, isNum(r.target) ? r.target : 0)), 0)
-    );
-    const x = v => L + (Math.max(0, v) / max) * (W - L - R);
+    const [min, max] = barDomain(rows.flatMap(r => [r.cur, r.cmp, r.target]).filter(isNum));
+    const x = v => L + ((v - min) / (max - min)) * (W - L - R);
+    const zero = x(0);
     const svg = svgEl('svg', {
       viewBox: `0 0 ${W} ${H}`,
       role: 'img',
-      'aria-label': `${c.title} by ${c.dimension_label || c.dimension}`,
+      'aria-label': `${breakdownLabel(c)} by ${c.dimension_label || c.dimension}`,
     });
     rows.forEach((r, i) => {
       const yy = T + i * rowH;
@@ -1646,9 +1682,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       if (isNum(r.cmp))
         svg.append(
           svgEl('rect', {
-            x: L,
+            x: Math.min(zero, x(r.cmp)),
             y: yy + 5,
-            width: Math.max(1, x(r.cmp) - L),
+            width: Math.max(1, Math.abs(x(r.cmp) - zero)),
             height: 7,
             fill: 'var(--prior)',
           })
@@ -1656,9 +1692,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       if (isNum(r.cur))
         svg.append(
           svgEl('rect', {
-            x: L,
+            x: Math.min(zero, x(r.cur)),
             y: yy + 13,
-            width: Math.max(1, x(r.cur) - L),
+            width: Math.max(1, Math.abs(x(r.cur) - zero)),
             height: 11,
             fill: 'var(--metric)',
           })
@@ -1760,7 +1796,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       run += b.v;
       return { ...b, y0, y1: run };
     });
-    const yMax = niceMax(Math.max(...segs.map(s => Math.max(s.y0, s.y1))) * 1.05);
+    const [yMin, yMax] = barDomain(segs.flatMap(s => [s.y0 * 1.05, s.y1 * 1.05]));
     const W = Math.max(width, 66 + segs.length * 86),
       H = 260,
       L = 56,
@@ -1768,16 +1804,16 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       T = 12,
       B = 40,
       band = (W - L - R) / segs.length;
-    const yv = v => T + (1 - v / yMax) * (H - T - B);
+    const yv = v => T + ((yMax - v) / (yMax - yMin)) * (H - T - B);
     const up = (m.direction || 'up') !== 'down';
     const svg = svgEl('svg', {
       viewBox: `0 0 ${W} ${H}`,
       role: 'img',
-      'aria-label': `${c.title}: from ${fmt(data.totCmp, m.format)} to ${fmt(data.totCur, m.format)}`,
+      'aria-label': `${c.title || breakdownLabel(src)}: from ${fmt(data.totCmp, m.format)} to ${fmt(data.totCur, m.format)}`,
     });
     svg.style.minWidth = W + 'px';
     for (let i = 0; i <= 4; i++) {
-      const v = (yMax * i) / 4;
+      const v = yMin + ((yMax - yMin) * i) / 4;
       svg.append(
         svgEl('line', { x1: L, x2: W - R, y1: yv(v), y2: yv(v), stroke: 'var(--border-quiet)' })
       );
@@ -1852,7 +1888,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const pctFmt = v => nf({ maximumFractionDigits: 0 }).format(Math.abs(v) * 100) + '%';
     list.forEach((d, i) => {
       const id = `${c.code || 'TOP'}-${i + 1}`;
-      const m = METRICS[d.b.metric] || { format: d.b.format, label: d.b.title };
+      const m = METRICS[d.b.metric] || { format: d.b.format, label: breakdownLabel(d.b) };
       const up = (m.direction || 'up') !== 'down';
       const good = d.delta > 0 === up;
       const verb = d.delta > 0 ? 'rose' : 'fell';
@@ -2304,24 +2340,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     if (c.type === 'notes') return null;
     if (c.type === 'data') return dataBlock(c);
     const m = METRICS[c.metric] || (COMPONENTS[c.from] && METRICS[COMPONENTS[c.from].metric]);
-    const { art, body } = block(c, c.title || (m && m.label) || '', { help: m ? [m.about] : null });
+    const source =
+      c.type === 'breakdown' ? c : ['waterfall', 'table'].includes(c.type) && COMPONENTS[c.from];
+    const title = c.title || (source && breakdownLabel(source)) || m?.label || '';
+    const { art, body } = block(c, title, { help: m ? [m.about] : null });
     const host = el('div', 'chart');
-    if (c.type === 'plan_vs_fact') {
-      const lg = el('div', 'legend');
-      const add = (cls, t) => {
-        const s = el('span');
-        s.append(el('i', cls), document.createTextNode(t));
-        lg.append(s);
-      };
-      const ratio = flat(m);
-      const cum = c.mode === 'cumulative' && !ratio;
-      add(ratio || cum ? 'line' : '', `${anchor ? D.year(anchor) : 'This year'} fact`);
-      add('prior', `${anchor ? D.year(anchor) - 1 : 'Last year'}`);
-      if (m.plan) add('plan', 'Plan');
-      else if (m.target) add('plan', ratio ? 'Target' : 'Pace to target');
-      if (!ratio && !cum) add('fc', 'Month forecast');
-      body.append(lg);
-    }
     if (Object.hasOwn(chartTypes, c.type)) {
       plots.set(host, { draw: chartTypes[c.type], component: c });
       chartObserver.observe(host);

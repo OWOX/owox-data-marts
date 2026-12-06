@@ -1,3 +1,4 @@
+import { castError } from '@owox/internal-helpers';
 import { z } from 'zod';
 import { dashboardThemeSchema } from './dashboard-theme.schema';
 import {
@@ -97,7 +98,7 @@ const filter = makeMcpFilterSchema()
       ctx.addIssue({
         code: 'custom',
         path: ['value'],
-        message: error instanceof Error ? error.message : 'Invalid filter value.',
+        message: castError(error).message,
       });
     }
   });

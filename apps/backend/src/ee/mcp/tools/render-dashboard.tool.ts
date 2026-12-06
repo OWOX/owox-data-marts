@@ -31,13 +31,13 @@ const renderInput = z.strictObject({
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional()
-    .describe('To save a previous preview, copy its fingerprint here.'),
+    .describe('Supply the fingerprint to save a previous preview or read a file part.'),
   part: z
     .number()
     .int()
     .positive()
     .optional()
-    .describe('If the client truncates the file, request a part from 1 through part_count.'),
+    .describe('To read a file part, use the returned dashboard_id and config. Start at 1.'),
 });
 type RenderInput = Omit<z.infer<typeof renderInput>, 'config'> & { config: unknown };
 
@@ -76,11 +76,13 @@ export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
         );
       if (!export_to && (connector !== undefined || part !== undefined))
         throw new Error('Select export_to to request a file or a part.');
+      if (part !== undefined && !dashboard_id)
+        throw new Error('For a file part, supply the dashboard_id from the first export.');
       const {
         config: dashboard,
         id,
         embeddedBrandFiles,
-      } = await prepareDashboard(config, context.projectId, signal);
+      } = await prepareDashboard(config, context.projectId, part !== undefined, signal);
       if (dashboard_id && dashboard_id !== id) {
         throw new Error(
           'The definition or brand assets changed since the preview. Use the original config and dashboard_id, or open a new preview.'

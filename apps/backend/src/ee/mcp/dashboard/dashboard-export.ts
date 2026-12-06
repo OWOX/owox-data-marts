@@ -13,12 +13,19 @@ function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-export async function prepareDashboard(input: unknown, projectId: string, signal?: AbortSignal) {
+export async function prepareDashboard(
+  input: unknown,
+  projectId: string,
+  requireEmbeddedAssets: boolean,
+  signal?: AbortSignal
+) {
   const config = validateDashboard(input, projectId);
   const theme = config.theme;
   const embeddedBrandFiles = [theme?.logo, theme?.font_body, theme?.font_mono].some(
     asset => asset && typeof asset === 'object' && asset.src.startsWith('https://')
   );
+  if (requireEmbeddedAssets && embeddedBrandFiles)
+    throw new Error('For a file part, use the config with embedded assets from the first export.');
   if (theme) config.theme = await embedDashboardTheme(theme, signal);
   const canonical = stringifySortedJson(config);
   return {
@@ -78,7 +85,7 @@ export function dashboardExportResult(
     content: [
       {
         type: 'text',
-        text: `Save the embedded file as ${filename}. Verify its SHA-256 digest. ${instruction} If the client truncates the file, call render_dashboard with the same arguments and part 1 through ${receipt.part_count}. Join the data strings in order. Decode base64 once and decompress gzip once.\n${JSON.stringify(receipt)}`,
+        text: `Save the embedded file as ${filename}. Verify its SHA-256 digest. ${instruction} If the client truncates the file, use dashboard_id ${id} and the returned config when present. Keep export_to and connector unchanged. Request parts 1 through ${receipt.part_count}. Join the data strings in order. Decode base64 once and decompress gzip once.\n${JSON.stringify(receipt)}`,
       },
       {
         type: 'resource',
