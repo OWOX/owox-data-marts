@@ -5,6 +5,8 @@ A pattern-based Data Mart lets you query all of these tables as a unified datase
 
 Note: You need a data storage available for the data mart setup. Here is [how to add a data storage](../../storages/manage-storages.md)
 
+To switch an existing Data Mart to this type, see [Change the Input Source](../core-concepts.md#change-the-input-source).
+
 ## Patterns Examples
 
 This is commonly used with:
