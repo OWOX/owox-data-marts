@@ -6,6 +6,7 @@ import { GracefulShutdownService } from '../../common/scheduler/services/gracefu
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
 import { SCHEDULER_FACADE, SchedulerFacade } from '../../common/scheduler/shared/scheduler.facade';
 import { TriggerHandler } from '../../common/scheduler/shared/trigger-handler.interface';
+import { isLockConflict } from '../../common/typeorm/query-error.utils';
 import type { ProjectMemberDto } from '../../idp/dto/domain/project-member.dto';
 import { PluginHostConfigService } from '../config/plugin-host.config';
 import { PluginActionSchedule } from '../entities/plugin-action-schedule.entity';
@@ -40,23 +41,6 @@ function withoutQuery(error: unknown): unknown {
     undefined,
     Object.assign(new Error(error.message), { code, errno })
   );
-}
-
-const LOCK_CONFLICTS = new Set<unknown>([
-  'ER_LOCK_DEADLOCK',
-  1213,
-  'ER_LOCK_WAIT_TIMEOUT',
-  1205,
-  'SQLITE_BUSY',
-]);
-
-// Another transaction's lock, not a verdict: the runner would skip the slot, or on a deadlock leave the row PROCESSING.
-function isLockConflict(error: unknown): boolean {
-  if (!(error instanceof QueryFailedError)) {
-    return false;
-  }
-  const { code, errno } = error.driverError as { code?: unknown; errno?: unknown };
-  return LOCK_CONFLICTS.has(code) || LOCK_CONFLICTS.has(errno);
 }
 
 /** Runs a due schedule as its installation owner; the runner saves what this decides on the trigger. */
@@ -132,6 +116,7 @@ export class PluginActionScheduleHandlerService
       if (error instanceof InstallationInactiveError) {
         return this.park(schedule);
       }
+      // Another transaction's lock, not a verdict: the runner would skip the slot, or on a deadlock leave the row PROCESSING.
       if (isLockConflict(error)) {
         return this.retry(schedule, 'DB_CONFLICT');
       }

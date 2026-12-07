@@ -46,3 +46,26 @@ export function isUniqueConstraintViolation(error: unknown): boolean {
     rawMessage.includes('violates unique')
   );
 }
+
+const LOCK_CONFLICT_CODES = new Set<unknown>([
+  'ER_LOCK_DEADLOCK',
+  1213,
+  'ER_LOCK_WAIT_TIMEOUT',
+  1205,
+]);
+
+/**
+ * Another transaction holds the lock: a MySQL deadlock or lock wait timeout, or a busy SQLite
+ * database (SQLITE_BUSY and its extended codes). A later try can succeed.
+ */
+export function isLockConflict(error: unknown): boolean {
+  if (!(error instanceof QueryFailedError)) {
+    return false;
+  }
+  const { code, errno } = (error.driverError ?? {}) as { code?: unknown; errno?: unknown };
+  return (
+    LOCK_CONFLICT_CODES.has(code) ||
+    LOCK_CONFLICT_CODES.has(errno) ||
+    (typeof code === 'string' && code.startsWith('SQLITE_BUSY'))
+  );
+}

@@ -2,10 +2,13 @@ import { Trigger } from '../../shared/entities/trigger.entity';
 import { TriggerStatus } from '../../shared/entities/trigger-status';
 import { TriggerHandler } from '../../shared/trigger-handler.interface';
 import { Logger } from '@nestjs/common';
-import { QueryFailedError, Repository } from 'typeorm';
+import { castError } from '@owox/internal-helpers';
+import { FindOptionsWhere, QueryFailedError, Repository } from 'typeorm';
+import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { SystemTimeService } from '../system-time.service';
 import { TriggerRunnerService } from './trigger-runner.interface';
 import { GracefulShutdownService } from '../graceful-shutdown.service';
+import { isLockConflict } from '../../../typeorm/query-error.utils';
 
 /**
  * Abstract base class for trigger runner services.
@@ -97,12 +100,14 @@ export abstract class AbstractTriggerRunnerService<
   protected async processTriggerSafely(trigger: T): Promise<void> {
     const repository = this.handler.getTriggerRepository();
     let processId: string | null = null;
+    let handlerStarted = false;
 
     // Check if the application is shutting down
     if (this.shutdownService.isInShutdownMode()) {
       this.logger.warn(
         `[${this.handlerName}] Cannot process trigger ${trigger.id}: Application is shutting down.`
       );
+      await this.releaseClaim(trigger, repository);
       return;
     }
 
@@ -113,11 +118,12 @@ export abstract class AbstractTriggerRunnerService<
       );
 
       await this.updateTriggerStatus(trigger, TriggerStatus.PROCESSING, repository);
+      handlerStarted = true;
       await this.executeTrigger(trigger, repository);
 
       this.logger.debug(`[${this.handlerName}] Successfully processed trigger: ${trigger.id}`);
     } catch (error) {
-      await this.handleTriggerError(error, trigger, repository);
+      await this.handleTriggerError(error, trigger, repository, handlerStarted);
     } finally {
       // Always unregister the process, even if an error occurred
       if (processId) {
@@ -154,17 +160,22 @@ export abstract class AbstractTriggerRunnerService<
    * @param error The error that occurred
    * @param trigger The trigger that was being processed
    * @param repository The repository for the trigger entity
+   * @param handlerStarted Whether the trigger reached PROCESSING before the error
    * @returns A promise that resolves when the error has been handled
    */
   private async handleTriggerError(
     error: unknown,
     trigger: T,
-    repository: Repository<T>
+    repository: Repository<T>,
+    handlerStarted: boolean
   ): Promise<void> {
-    if (this.isTransientConcurrencyError(error)) {
+    if (this.isTransientConcurrencyError(error, handlerStarted)) {
       this.logger.warn(
         `[${this.handlerName}] Transient concurrency error for trigger ${trigger.id} (${error instanceof Error ? error.message : 'unknown'}). Skipping — will be retried.`
       );
+      if (!handlerStarted) {
+        await this.releaseClaim(trigger, repository);
+      }
       return;
     }
 
@@ -198,6 +209,39 @@ export abstract class AbstractTriggerRunnerService<
   }
 
   /**
+   * Returns a claimed trigger to IDLE when its handler did not start.
+   *
+   * Without this, the trigger stays READY, which no fetcher claims, until the stuck-trigger
+   * timeout. The update changes only the row of this claim (still READY, same version), so it
+   * does not release a claim that another instance made later. If it fails, the stuck-trigger
+   * recovery still applies.
+   *
+   * @param trigger The claimed trigger
+   * @param repository The repository for the trigger entity
+   */
+  private async releaseClaim(trigger: T, repository: Repository<T>): Promise<void> {
+    try {
+      const { affected } = await repository.update(
+        {
+          id: trigger.id,
+          version: trigger.version,
+          status: TriggerStatus.READY,
+        } as FindOptionsWhere<T>,
+        { status: TriggerStatus.IDLE, version: () => 'version + 1' } as QueryDeepPartialEntity<T>
+      );
+      if (affected === 0) {
+        this.logger.warn(
+          `[${this.handlerName}] Trigger ${trigger.id} was not returned to IDLE: its status or version changed.`
+        );
+      }
+    } catch (releaseError) {
+      this.logger.warn(
+        `[${this.handlerName}] Failed to return trigger ${trigger.id} to IDLE: ${castError(releaseError).message}`
+      );
+    }
+  }
+
+  /**
    * Marks a trigger as having an error.
    *
    * @param trigger The trigger to mark
@@ -214,36 +258,29 @@ export abstract class AbstractTriggerRunnerService<
    * rather than marking the trigger as failed.
    *
    * This includes:
-   * - Optimistic lock version conflicts (another instance processed the trigger)
-   * - MySQL deadlocks (concurrent transactions competing for locks)
+   * - Optimistic lock conflicts (another instance processed the trigger)
+   * - A MySQL deadlock
+   * - Before the handler starts only: any lock conflict. The claim is then released, so the
+   *   retry is immediate. After the start nothing releases the trigger, so other lock
+   *   conflicts mark it as failed.
    *
    * @param error The error to check
+   * @param handlerStarted Whether the trigger reached PROCESSING before the error
    * @returns True if the error is a transient concurrency error, false otherwise
    */
-  private isTransientConcurrencyError(error: unknown): boolean {
+  private isTransientConcurrencyError(error: unknown, handlerStarted: boolean): boolean {
     if (!(error instanceof QueryFailedError)) {
       return false;
     }
 
-    // TypeORM optimistic lock version mismatch
-    if (error.message.includes('version') || error.message.includes('optimistic lock')) {
+    if (error.message.includes('optimistic lock')) {
       return true;
     }
 
-    // MySQL deadlock (errno 1213, code ER_LOCK_DEADLOCK)
-    const driverError = (
-      error as QueryFailedError & {
-        driverError?: { code?: string | number; errno?: string | number };
-      }
-    ).driverError;
-    if (driverError?.code === 'ER_LOCK_DEADLOCK' || driverError?.errno === 1213) {
+    if (!handlerStarted && isLockConflict(error)) {
       return true;
     }
 
-    if (error.message.includes('Deadlock found')) {
-      return true;
-    }
-
-    return false;
+    return error.message.includes('Deadlock found');
   }
 }
