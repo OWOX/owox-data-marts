@@ -24,7 +24,7 @@ function checkKeys(input) {
   }
 }
 
-function showDashboard(config, app) {
+function showDashboard(config, app, publicOrigin) {
   clearDashboard();
   try {
     checkKeys(config);
@@ -53,7 +53,13 @@ function showDashboard(config, app) {
       app,
       session.signal
     );
-    dashboardUi.mountDashboard(surface.firstElementChild, structuredClone(config), app, session);
+    dashboardUi.mountDashboard(
+      surface.firstElementChild,
+      structuredClone(config),
+      app,
+      session,
+      publicOrigin
+    );
     document.title = config.title;
     boot.hidden = true;
   } catch {

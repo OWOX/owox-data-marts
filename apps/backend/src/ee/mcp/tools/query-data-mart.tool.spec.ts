@@ -1059,7 +1059,10 @@ describe('QueryDataMartTool', () => {
       const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
 
       expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ error_code: 'permission_denied' });
+      expect(result.structuredContent).toMatchObject({
+        error_code: 'permission_denied',
+        error_scope: 'data_mart',
+      });
       expect(result.content?.[0]).toMatchObject({
         type: 'text',
         text: expect.stringContaining('permission_denied'),
@@ -1840,6 +1843,7 @@ describe('QueryDataMartTool', () => {
 
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({ error_code: 'permission_denied' });
+      expect(result.structuredContent).not.toHaveProperty('error_scope');
       const text = (result.content?.[0] as { text: string }).text;
       expect(text).not.toContain('Restricted Revenue');
       expect(text).not.toContain('jane@corp.com');

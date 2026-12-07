@@ -20,6 +20,18 @@ runInNewContext(readFileSync(join(__dirname, 'ui/query-result.js'), 'utf8'), {
 });
 
 describe('dashboard values', () => {
+  it('links to the Data Mart and field on the deployment that exported the dashboard', () => {
+    const url = runInNewContext(
+      readFileSync(join(__dirname, 'ui/dashboard.js'), 'utf8') + '\ndashboardSourceUrl',
+      { dashboardUi: {} }
+    );
+    const base = 'https://owox.example/ui/retail/data-marts/orders/data-setup';
+    expect(url('https://owox.example', 'retail', 'orders')).toBe(base);
+    expect(url('https://owox.example', 'retail', 'orders', 'Revenue / EUR')).toBe(
+      base + '?field=Revenue%20%2F%20EUR'
+    );
+  });
+
   it('resumes all queued reads when a viewer leaves a tab and returns during the same batch', async () => {
     const drain = runInNewContext(
       readFileSync(join(__dirname, 'ui/dashboard.js'), 'utf8') + '\nreadDashboardCalls',

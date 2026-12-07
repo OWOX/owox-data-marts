@@ -23,7 +23,7 @@ import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics'
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { MCP_DEFAULT_SCHEDULE, MCP_SAVED_QUERY_RULE } from '../instructions/mcp-guides';
 import { DataMartDefinitionType } from '../../../data-marts/enums/data-mart-definition-type.enum';
-import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
+import { jsonToolResult, type McpToolDefinition, type McpToolResult } from './mcp-tool.definition';
 import {
   queryDataMartInputSchema,
   type QueryDataMartInput,
@@ -475,7 +475,14 @@ Slices or filters (both apply BEFORE the aggregations you request):
 
     if (err instanceof NotFoundException) {
       // Static string — a deeper resolver's NotFoundException could embed an id/title we must not leak.
-      return toStructuredToolError('permission_denied', 'Data mart not found or not accessible.');
+      return {
+        isError: true,
+        ...jsonToolResult({
+          error_code: 'permission_denied',
+          error_scope: 'data_mart',
+          message: 'Data mart not found or not accessible.',
+        }),
+      };
     }
 
     if (err instanceof ProjectOperationBlockedException) {

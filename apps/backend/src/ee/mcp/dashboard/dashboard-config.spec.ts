@@ -49,7 +49,7 @@ const dated = {
       },
     },
     period: { ...query, scope: 'window', date_field: 'created_at' },
-    plan: { data_mart_id: 'targets', input: { fields: ['day', 'count'] } },
+    plan: { data_mart_id: 'targets', input: { fields: ['day', 'count'], limit: 1000 } },
   },
   metrics: {
     tickets: {
@@ -171,6 +171,59 @@ describe('dashboard v1', () => {
     expect(() => validateDashboard(config, '')).toThrow(/project/i);
   });
 
+  it('covers all 36 possible monthly buckets in a single range query', () => {
+    const daily = dated.queries.daily;
+    const dashboard = (rows: { limit?: number } = {}) => ({
+      ...dated,
+      queries: {
+        ...dated.queries,
+        daily: {
+          ...daily,
+          input: {
+            fields: daily.input.fields,
+            date_buckets: [{ field: 'day', unit: 'MONTH' }],
+            ...rows,
+          },
+        },
+      },
+    });
+    expect(validate(dashboard()).queries.daily.input.limit).toBe(36);
+    expect(() => validate(dashboard({ limit: 35 }))).toThrow(/36/);
+    expect(validate(dashboard({ limit: 48 })).queries.daily.input.limit).toBe(48);
+  });
+
+  it.each([undefined, 365])(
+    'requires a full calendar year for a daily range with limit %s',
+    limit => {
+      const daily = dated.queries.daily;
+      const dashboard = {
+        ...dated,
+        queries: { ...dated.queries, daily: { ...daily, input: { ...daily.input, limit } } },
+      };
+      expect(() => validate(dashboard)).toThrow(/366/);
+    }
+  );
+
+  it('requests the full plan by default and preserves a limit for a known short plan', () => {
+    const plan = dated.queries.plan;
+    const dashboard = (rows: { limit?: number } = {}) => ({
+      ...dated,
+      queries: {
+        ...dated.queries,
+        plan: { ...plan, input: { fields: plan.input.fields, ...rows } },
+      },
+    });
+    expect(validate(dashboard()).queries.plan.input.limit).toBe(1000);
+    expect(validate(dashboard({ limit: 12 })).queries.plan.input.limit).toBe(12);
+  });
+
+  it('requires an anchor only when the dashboard requests a live summary', () => {
+    expect(() => validate({ ...config, summary_metrics: ['tickets'] })).toThrow(
+      /summary_metrics.*anchor/
+    );
+    expect(validate({ ...config, summary_metrics: [] }).summary_metrics).toEqual([]);
+  });
+
   it('requires an exact period source for a monthly KPI even when another field uses DAY', () => {
     const series = dated.metrics.tickets.series;
     const chart = {
@@ -247,6 +300,40 @@ describe('dashboard v1', () => {
     const page = { ...config.pages[0], id: 'Звіт 東京 2' };
     const theme = { font_body: 'Київ Sans', font_mono: '東京 Mono' };
     expect(validate({ ...config, pages: [page], theme })).toMatchObject({ pages: [page], theme });
+  });
+
+  it.each([
+    'Plan file: FY26 budget',
+    'Contact mailto: billing team',
+    'Data:Orders',
+    'Data:Orders, returns',
+  ])('accepts the plain label %s', title => {
+    expect(validate({ ...config, title }).title).toBe(title);
+  });
+
+  it('preserves exact field names in queries, output references and source links', () => {
+    const dimension = 'file:source';
+    const amount = 'Revenue <USD>';
+    const value = 'Revenue <USD> | SUM';
+    const sources = [{ data_mart_id: 'tickets', fields: [{ name: amount }] }];
+    const dashboard = {
+      ...config,
+      queries: {
+        queues: {
+          ...query,
+          input: {
+            fields: [dimension, amount],
+            filters: [{ field: dimension, operator: 'eq', value: 'orders' }],
+            aggregations: [{ field: amount, function: 'SUM' }],
+            sort: [{ field: amount, direction: 'desc' }],
+          },
+        },
+      },
+      metrics: { tickets: { ...metric, static: { query: 'queues', value }, sources } },
+      pages: [{ title: 'Overview', components: [{ ...breakdown, dimension, value, sources }] }],
+      improvements: [{ text: 'Document the currency', data_mart_id: 'tickets', field: amount }],
+    };
+    expect(validate(dashboard)).toEqual(dashboard);
   });
 
   it('uses a monthly additive series for a KPI restricted to whole calendar periods', () => {
@@ -327,6 +414,9 @@ describe('dashboard v1', () => {
     ['credentials', { ...config, credentials: { token: 'fixture' } }],
     ['a remote URL', { ...config, app_url: 'https://example.invalid' }],
     ['a network URL in plain text', { ...config, title: 'Open https://example.invalid' }],
+    ['a mailto URL in plain text', { ...config, title: 'Contact mailto:billing@example.invalid' }],
+    ['a file URL in plain text', { ...config, title: 'Plan file:/reports/budget.csv' }],
+    ['a data URL in plain text', { ...config, title: 'Plan data:text/plain,FY26' }],
     ['markup', { ...config, title: '<b>Tickets</b>' }],
     ['executable content', { ...config, lede: 'javascript:alert(1)' }],
     ['custom CSS', { ...config, theme: { css: 'body {}' } }],
@@ -468,20 +558,10 @@ describe('dashboard v1', () => {
       },
     ],
     ['a wrong anchor scope', { ...dated, anchor: { query: 'period', value } }],
-    [
-      'a short daily range',
-      {
-        ...dated,
-        queries: {
-          ...dated.queries,
-          daily: { ...dated.queries.daily, input: { ...dated.queries.daily.input, limit: 365 } },
-        },
-      },
-    ],
     ['a static as_of', { ...config, queries: { queues: { ...query, as_of: true } } }],
     ['an unavailable period', { ...dated, periods: { default: 'ytd', options: ['last_week'] } }],
     ['a missing primary metric', { ...config, primary_metric: 'other' }],
-    ['a missing summary metric', { ...config, summary_metrics: ['other'] }],
+    ['a missing summary metric', { ...dated, summary_metrics: ['other'] }],
     [
       'a missing multiplier',
       { ...config, metrics: { tickets: { ...metric, to_primary: { multiply: ['missing'] } } } },

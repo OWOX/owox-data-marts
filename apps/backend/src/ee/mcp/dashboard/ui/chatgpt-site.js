@@ -28,6 +28,13 @@ function chatGptSite() {
       }
       const message =
         typeof outcome?.message === 'string' ? outcome.message.slice(0, 240) : undefined;
+      if (
+        response.status === 403 &&
+        outcome?.status === 'tool_error' &&
+        outcome.data_mart_id === args.data_mart_id &&
+        outcome.result
+      )
+        return { ...outcome.result, isError: true };
       if (!dashboardUi.isAccessError(response)) {
         if (outcome?.status === 'tool_error' && outcome.result)
           return { ...outcome.result, isError: true };
@@ -49,5 +56,7 @@ function chatGptSite() {
   };
 }
 
-const { config } = JSON.parse(document.getElementById('dashboard-definition').textContent);
-dashboardUi.showDashboard(config, chatGptSite());
+const { config, public_origin } = JSON.parse(
+  document.getElementById('dashboard-definition').textContent
+);
+dashboardUi.showDashboard(config, chatGptSite(), public_origin);

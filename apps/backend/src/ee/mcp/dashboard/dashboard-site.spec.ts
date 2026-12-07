@@ -3,11 +3,17 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DashboardConfig } from './dashboard-config';
+import {
+  dashboardTestDate,
+  dashboardTestTable,
+  createTestDashboard,
+} from '../../../../test/utils/dashboard-reader';
+import { validateDashboard, type DashboardConfig } from './dashboard-config';
 import { getExportDashboardPage } from './dashboard-resource';
 import { buildDashboardSiteWorker } from './dashboard-site';
 
 const origin = 'https://dashboard.example';
+const publicOrigin = 'https://owox.example';
 const identity = { 'oai-authenticated-user-id': 'alice', 'oai-authenticated-user-email': 'a@site' };
 const headers = { ...identity, Origin: origin, 'Content-Type': 'application/json' };
 const connector = 'owox-connection';
@@ -88,14 +94,75 @@ function dated(id: string, from: string, until: string) {
   };
 }
 
+type Periods = NonNullable<DashboardConfig['periods']>;
+type QueryInput = DashboardConfig['queries'][string]['input'] & { data_mart_id: string };
+
+function calendarConfig(periods: Periods, timeZone?: string): DashboardConfig {
+  return validateDashboard(
+    {
+      ...config,
+      title: 'Sales calendar',
+      periods,
+      time_zone: timeZone,
+      anchor: { query: 'latest', value: 'day | MAX' },
+      queries: {
+        latest: {
+          data_mart_id: 'dates',
+          input: { fields: ['day'], aggregations: [{ field: 'day', function: 'MAX' }] },
+        },
+        weekly: config.queries.weekly,
+        snapshot: config.queries.snapshot,
+      },
+      metrics: {
+        revenue: {
+          label: 'Revenue',
+          window: { query: 'weekly', value: 'revenue' },
+          sources: [{ data_mart_id: 'weekly', fields: [{ name: 'revenue' }] }],
+        },
+        balance: {
+          label: 'Balance',
+          kind: 'snapshot',
+          window: { query: 'snapshot', value: 'revenue' },
+          sources: [{ data_mart_id: 'snapshot', fields: [{ name: 'revenue' }] }],
+        },
+      },
+      pages: [
+        { title: 'Sales', components: [{ type: 'scorecards', metrics: ['revenue', 'balance'] }] },
+      ],
+    },
+    config.project.id
+  );
+}
+
+async function viewerWindows(definition: DashboardConfig, anchor: string, now: string) {
+  const inputs: QueryInput[] = [];
+  const { reader } = createTestDashboard(
+    definition,
+    input => {
+      if (input.data_mart_id === 'dates')
+        return dashboardTestTable('dates', 'day | MAX', anchor, 'DATE');
+      inputs.push(input);
+      return dashboardTestTable(input.data_mart_id, 'revenue', '10');
+    },
+    { now }
+  );
+  await reader.select();
+  return inputs;
+}
+
+function addDays(isoDay: string, days: number) {
+  return new Date(Date.parse(isoDay) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 describe('exported ChatGPT Sites Worker', () => {
   let directory: string;
   let worker: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
 
-  function loadWorker(filename: string, definition: DashboardConfig) {
+  function loadWorker(filename: string, definition: DashboardConfig, now?: string) {
     const entry = join(directory, 'dist/server', filename);
-    const page = getExportDashboardPage(definition, 'chatgpt_site', connector);
-    writeFileSync(entry, buildDashboardSiteWorker(page));
+    const page = getExportDashboardPage(definition, 'chatgpt_site', connector, publicOrigin);
+    const clock = now ? 'const Date = ' + dashboardTestDate(now) + ';\n' : '';
+    writeFileSync(entry, clock + buildDashboardSiteWorker(page));
     return createRequire(__filename)(entry).default as typeof worker;
   }
 
@@ -114,7 +181,7 @@ describe('exported ChatGPT Sites Worker', () => {
     expect(result.headers.get('Content-Type')).toContain('text/html');
     expect(result.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await result.text()).toBe(
-      getExportDashboardPage(config, 'chatgpt_site', connector).join('')
+      getExportDashboardPage(config, 'chatgpt_site', connector, publicOrigin).join('')
     );
     const source = readFileSync(join(directory, 'dist/server/index.js'), 'utf8');
     expect(source.match(/fixture_weekly_order_date/g)).toHaveLength(1);
@@ -175,24 +242,129 @@ describe('exported ChatGPT Sites Worker', () => {
   });
 
   it.each([
-    ['ytd', '2024-01-01', '2024-09-01', '2023-01-01'],
-    ['mtd', '2024-02-01', '2024-03-01', '2024-01-01'],
-    ['last_week', '2024-03-04', '2024-03-11', '2024-03-03'],
-    ['last_quarter', '2024-04-01', '2024-07-01', '2024-05-01'],
-    ['last_month', '2024-02-01', '2024-03-01', '2024-02-02'],
-    ['last_year', '2024-01-01', '2025-01-01', '2023-01-01'],
-    ['last_28_days', '2024-02-15', '2024-03-14', '2024-02-03'],
-    ['last_365_days', '2023-03-02', '2024-03-01', '2023-02-03'],
+    ['America/Los_Angeles', '2024-03-10T07:30:00Z', '2024-03-09', '2024-03-10'],
+    ['America/Los_Angeles', '2024-03-11T07:30:00Z', '2024-03-11', '2024-03-12'],
+    ['Asia/Tokyo', '2024-02-29T15:30:00Z', '2024-03-01', '2024-03-02'],
+    [undefined, '2024-02-29T15:30:00Z', '2024-02-29', '2024-03-01'],
+  ] as const)('excludes the unfinished day in %s at %s', async (zone, now, today, tomorrow) => {
+    const definition = calendarConfig({ options: ['ytd'] }, zone);
+    const filename = (zone?.replaceAll('/', '-') ?? 'UTC') + '-' + Date.parse(now) + '.js';
+    const instance = loadWorker(filename, definition, now);
+    const [current] = await viewerWindows(definition, '2024-12-31', now);
+    const account = viewer(project, success(0), success(0));
+    expect(current).toEqual(dated('weekly', '2024-01-01', today));
+    expect((await instance.fetch(post(current), {}, account)).status).toBe(200);
+    expect(
+      (await instance.fetch(post(dated('weekly', '2024-01-01', tomorrow)), {}, account)).status
+    ).toBe(400);
+    expect(account.props.CONNECTORS.invoke).toHaveBeenCalledTimes(2);
+  });
+
+  // Each pair contains the inclusive start and exclusive end sent to query_data_mart.
+  it.each([
+    [
+      'ytd',
+      '2024-02-29',
+      'last_year',
+      ['2024-01-01', '2024-03-01'],
+      ['2023-01-01', '2023-03-01'],
+      ['2023-01-01', '2023-03-01'],
+    ],
+    [
+      'mtd',
+      '2024-03-31',
+      'last_year',
+      ['2024-03-01', '2024-04-01'],
+      ['2024-02-01', '2024-03-01'],
+      ['2023-03-01', '2023-04-01'],
+    ],
+    [
+      'last_7_days',
+      '2024-03-03',
+      'previous',
+      ['2024-02-26', '2024-03-04'],
+      ['2024-02-19', '2024-02-26'],
+      ['2023-02-26', '2023-03-04'],
+    ],
+    [
+      'last_28_days',
+      '2025-03-02',
+      'previous',
+      ['2025-02-03', '2025-03-03'],
+      ['2025-01-06', '2025-02-03'],
+      ['2024-02-03', '2024-03-03'],
+    ],
+    [
+      'last_365_days',
+      '2024-03-03',
+      'previous',
+      ['2023-03-05', '2024-03-04'],
+      ['2022-03-05', '2023-03-05'],
+      ['2022-03-05', '2023-03-04'],
+    ],
+    // Sunday, February 29 maps to Friday, February 28 in the prior year.
+    [
+      'last_week',
+      '2004-02-29',
+      'previous',
+      ['2004-02-23', '2004-03-01'],
+      ['2004-02-16', '2004-02-23'],
+      ['2003-02-23', '2003-03-01'],
+    ],
+    [
+      'last_month',
+      '2024-02-29',
+      'last_year',
+      ['2024-02-01', '2024-03-01'],
+      ['2024-01-01', '2024-02-01'],
+      ['2023-02-01', '2023-03-01'],
+    ],
+    [
+      'last_quarter',
+      '2024-03-31',
+      'last_year',
+      ['2024-01-01', '2024-04-01'],
+      ['2023-10-01', '2024-01-01'],
+      ['2023-01-01', '2023-04-01'],
+    ],
+    [
+      'last_year',
+      '2024-12-31',
+      'previous',
+      ['2024-01-01', '2025-01-01'],
+      ['2023-01-01', '2024-01-01'],
+      ['2023-01-01', '2024-01-01'],
+    ],
   ] as const)(
-    'limits a %s window to its configured calendar period',
-    async (period, from, to, invalid) => {
-      const instance = loadWorker(period + '.js', { ...config, periods: { options: [period] } });
-      const account = viewer(project, success(0));
-      expect((await instance.fetch(post(dated('weekly', from, to)), {}, account)).status).toBe(200);
-      expect((await instance.fetch(post(dated('weekly', invalid, to)), {}, account)).status).toBe(
-        400
-      );
-      expect(account.props.CONNECTORS.invoke).toHaveBeenCalledTimes(2);
+    'allows the viewer’s %s windows for each comparison',
+    async (period, anchor, defaultCompare, current, previous, lastYear) => {
+      const definition = calendarConfig({ options: [period] });
+      const now = '2025-03-03T12:00:00Z';
+      const instance = loadWorker(period + '.js', definition, now);
+      for (const compare of [undefined, 'previous', 'last_year'] as const) {
+        const comparison = (compare ?? defaultCompare) === 'previous' ? previous : lastYear;
+        const inputs = await viewerWindows(
+          { ...definition, periods: { options: [period], compare } },
+          anchor,
+          now
+        );
+        const windows = [current, comparison];
+        const expected = windows.flatMap(([from, until]) => [
+          dated('weekly', from, until),
+          dated('snapshot', addDays(until, -1), until),
+        ]);
+        expect(inputs).toHaveLength(expected.length);
+        expect(inputs).toEqual(expect.arrayContaining(expected));
+        const account = viewer(project, ...inputs.map(() => success(0)));
+        for (const input of inputs) {
+          expect((await instance.fetch(post(input), {}, account)).status).toBe(200);
+        }
+        for (const [from, until] of windows) {
+          const shortened = dated('weekly', addDays(from, 2), until);
+          expect((await instance.fetch(post(shortened), {}, account)).status).toBe(400);
+        }
+        expect(account.props.CONNECTORS.invoke).toHaveBeenCalledTimes(inputs.length * 2);
+      }
     }
   );
 
@@ -251,6 +423,26 @@ describe('exported ChatGPT Sites Worker', () => {
       expect((await worker.fetch(post(input), {}, account)).status).toBe(400);
     }
     expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+  });
+
+  it('scopes only a query tool denial to the requested Data Mart', async () => {
+    const denied = {
+      status: 'tool_error',
+      message: 'Access denied',
+      result: {
+        ...payload({ error_code: 'permission_denied', error_scope: 'data_mart' }),
+        isError: true,
+      },
+    };
+    const queryFailure = await worker.fetch(post(args), {}, viewer(project, denied));
+    expect(queryFailure.status).toBe(403);
+    expect(await queryFailure.json()).toMatchObject({
+      status: 'tool_error',
+      data_mart_id: 'sales',
+    });
+    const connectionFailure = await worker.fetch(post(args), {}, viewer(denied));
+    expect(connectionFailure.status).toBe(403);
+    expect(await connectionFailure.json()).not.toHaveProperty('data_mart_id');
   });
 
   it('rejects unauthenticated, cross-origin, oversized and unsupported requests before any call', async () => {

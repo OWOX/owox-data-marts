@@ -8,31 +8,48 @@ import { getExportDashboardPage, type DashboardExportTarget } from './dashboard-
 import { jsonToolResult, type McpToolResult } from '../tools/mcp-tool.definition';
 
 const PART_CHARACTERS = 8192;
+const MAX_BRAND_SNAPSHOTS = 8;
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+function brandFiles({ theme }: DashboardConfig) {
+  return [theme?.logo, theme?.font_body, theme?.font_mono].filter(file => typeof file === 'object');
+}
+
 export async function prepareDashboard(
   input: unknown,
   projectId: string,
-  requireEmbeddedAssets: boolean,
+  snapshots: Map<string, string[]>,
+  dashboardId?: string,
   signal?: AbortSignal
 ) {
   const config = validateDashboard(input, projectId);
-  const theme = config.theme;
-  const embeddedBrandFiles = [theme?.logo, theme?.font_body, theme?.font_mono].some(
-    asset => asset && typeof asset === 'object' && asset.src.startsWith('https://')
-  );
-  if (requireEmbeddedAssets && embeddedBrandFiles)
-    throw new Error('For a file part, use the config with embedded assets from the first export.');
-  if (theme) config.theme = await embedDashboardTheme(theme, signal);
+  const files = brandFiles(config);
+  const sourceId = files.some(file => file.src.startsWith('https://'))
+    ? sha256(stringifySortedJson(config))
+    : undefined;
+  const cached = sourceId && dashboardId ? snapshots.get(`${sourceId}:${dashboardId}`) : undefined;
+  if (cached) {
+    for (const [index, file] of files.entries()) file.src = cached[index];
+  } else if (config.theme) {
+    config.theme = await embedDashboardTheme(config.theme, signal);
+  }
   const canonical = stringifySortedJson(config);
-  return {
-    config: JSON.parse(canonical) as DashboardConfig,
-    id: sha256(canonical),
-    embeddedBrandFiles,
-  };
+  const id = sha256(canonical);
+  if (dashboardId && dashboardId !== id)
+    throw new Error(
+      'The definition or brand assets changed since the preview. Use the original config and dashboard_id, or open a new preview.'
+    );
+  if (sourceId) {
+    // Keep only validated image/font bytes. The source digest binds them to the submitted project and config.
+    const key = `${sourceId}:${id}`;
+    snapshots.delete(key);
+    snapshots.set(key, cached ?? brandFiles(config).map(file => file.src));
+    if (snapshots.size > MAX_BRAND_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value!);
+  }
+  return { config: JSON.parse(canonical) as DashboardConfig, id };
 }
 
 export function dashboardExportResult(
@@ -40,9 +57,10 @@ export function dashboardExportResult(
   id: string,
   target: DashboardExportTarget,
   connector: string,
+  publicOrigin: string,
   part?: number
 ): McpToolResult {
-  const page = getExportDashboardPage(dashboard, target, connector);
+  const page = getExportDashboardPage(dashboard, target, connector, publicOrigin);
   const claude = target === 'claude_artifact';
   const text = claude ? page.join('') : buildDashboardSiteWorker(page);
   const filename = claude ? 'dashboard.html' : 'dashboard-worker.mjs';
@@ -85,7 +103,7 @@ export function dashboardExportResult(
     content: [
       {
         type: 'text',
-        text: `Save the embedded file as ${filename}. Verify its SHA-256 digest. ${instruction} If the client truncates the file, use dashboard_id ${id} and the returned config when present. Keep export_to and connector unchanged. Request parts 1 through ${receipt.part_count}. Join the data strings in order. Decode base64 once and decompress gzip once.\n${JSON.stringify(receipt)}`,
+        text: `Save the embedded file as ${filename}. Verify its SHA-256 digest. ${instruction} If the client truncates the file, reuse the submitted config, dashboard_id ${id}, export_to and connector. Request parts 1 through ${receipt.part_count}. Check that each part reports the original sha256. Join the data strings in order. Decode base64 once and decompress gzip once.\n${JSON.stringify(receipt)}`,
       },
       {
         type: 'resource',

@@ -22,7 +22,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-/* global dashboardUi, dateFilters, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown */
+/* global dashboardUi, dateFilters, makeDashboardToday, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown */
 
 async function withDashboardDeadline(signal, call) {
   signal.throwIfAborted();
@@ -58,18 +58,17 @@ async function readDashboardCalls(calls, active, read) {
   await Promise.all(Array.from({ length: Math.min(4, calls.size) }, readNext));
 }
 
-dashboardUi.mountDashboard = function (mount, CFG, app, session) {
-  const SERVER = CFG.connector || 'OWOX';
-  const TOOL = 'query_data_mart';
+const isSnap = m => m.kind === 'snapshot';
+const flat = m => m.kind === 'ratio' || isSnap(m);
 
-  const APP = 'https://app.owox.com';
-  const PROJECT = CFG.project || {};
+function createDashboardReader(CFG, app, session, onChange, log) {
+  const TOOL = 'query_data_mart';
   const TZ = CFG.time_zone || 'UTC';
-  const LOCALE = CFG.locale || 'en-US';
-  const CURRENCY = CFG.currency || 'USD';
   const QUERIES = CFG.queries || {};
   const METRICS = CFG.metrics || {};
   const PAGES = CFG.pages || [];
+  let activePage = 0;
+  const isStatic = qid => ((QUERIES[qid] || {}).scope || 'static') === 'static';
   const COMPONENTS = Object.create(null);
   PAGES.forEach(p =>
     (p.components || []).forEach((c, i) => {
@@ -77,24 +76,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       COMPONENTS[c.id] = c;
     })
   );
-
-  // ---------- small helpers ----------
-  const $ = id => mount.querySelector('#' + CSS.escape(id));
-  const refreshButton = $('refresh');
-  const refreshLabel = refreshButton.textContent;
-  const el = (tag, cls, text) => {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  };
-  const NS = 'http://www.w3.org/2000/svg';
-  const svgEl = (tag, attrs) => {
-    const n = document.createElementNS(NS, tag);
-    for (const k in attrs) n.setAttribute(k, attrs[k]);
-    return n;
-  };
-  const isNum = v => typeof v === 'number' && isFinite(v);
 
   // ---------- dates (ISO day strings, UTC math) ----------
   const D = {
@@ -130,37 +111,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     diff(a, b) {
       return Math.round((D.parse(b) - D.parse(a)) / 864e5);
     },
-    today() {
-      return new Date().toISOString().slice(0, 10);
-    },
+    today: makeDashboardToday(TZ),
   };
   const { toDay } = dashboardUi;
-  const fmtDay = (s, opts) =>
-    s
-      ? D.parse(s).toLocaleDateString(
-          LOCALE,
-          Object.assign(
-            { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' },
-            opts || {}
-          )
-        )
-      : '—';
-  const fmtMonth = s => D.parse(s).toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' });
-  const fmtStamp = iso => {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d)) return '—';
-    return d.toLocaleString(LOCALE, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: TZ,
-      timeZoneName: 'short',
-    });
-  };
-
   // ---------- periods ----------
   const PERIODS = {
     ytd: {
@@ -337,54 +290,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     }
     return w; // year to date has no "period before" of the same kind: it stays on last year
   }
-  const hasBoth = key => key !== 'ytd';
-  const winLabel = w =>
-    w[0] === w[1]
-      ? fmtDay(w[0])
-      : `${fmtDay(w[0], { year: D.year(w[0]) === D.year(w[1]) ? undefined : 'numeric' })} – ${fmtDay(w[1])}`;
-
-  // ---------- formatting ----------
-  const nf = o => new Intl.NumberFormat(LOCALE, o);
-  function fmt(v, format, compact) {
-    if (!isNum(v)) return '—';
-    const c = compact && Math.abs(v) >= 10000;
-    switch (format) {
-      case 'currency': {
-        const cents = !c && v !== 0 && Math.abs(v) < 100 && !Number.isInteger(v);
-        return nf({
-          style: 'currency',
-          currency: CURRENCY,
-          minimumFractionDigits: cents ? 2 : 0,
-          maximumFractionDigits: c ? 1 : cents ? 2 : 0,
-          notation: c ? 'compact' : 'standard',
-        }).format(v);
-      }
-      case 'percent':
-        return nf({ style: 'percent', maximumFractionDigits: Math.abs(v) < 0.1 ? 2 : 1 }).format(v);
-      case 'ratio':
-        return nf({ maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
-      case 'decimal':
-        return nf({ maximumFractionDigits: 2 }).format(v);
-      default:
-        return nf({
-          maximumFractionDigits: c ? 1 : 0,
-          notation: c ? 'compact' : 'standard',
-        }).format(v);
-    }
-  }
-  function fmtDelta(v, format) {
-    if (!isNum(v)) return '—';
-    const sign = v > 0 ? '+' : v < 0 ? '−' : '±';
-    if (format === 'percent')
-      return `${sign}${nf({ maximumFractionDigits: 2 }).format(Math.abs(v) * 100)} pp`;
-    return sign + fmt(Math.abs(v), format, true);
-  }
-  const fmtPct = v =>
-    !isNum(v)
-      ? '—'
-      : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${nf({ maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 }).format(Math.abs(v) * 100)}%`;
-  const arrow = v => (!isNum(v) || v === 0 ? '' : v > 0 ? '↑ ' : '↓ ');
-
   let anchor = null;
   const store = Object.create(null);
   // The loaded range covers every period and its comparison: from Jan 1 two years before the anchor's year.
@@ -512,9 +417,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   }
 
   const cache = new Map();
-  let busy = false,
-    problem,
-    completed = 0;
+  const deniedMarts = new Map();
+  const cachedRead = (key, call) => deniedMarts.get(call.input.data_mart_id) || cache.get(key);
+  const activity = { busy: false, refreshing: false, completed: 0 };
+  let pauseReason, problem;
   const distinct = calls => new Map(calls.map(call => [stringifySortedJson(call.input), call]));
   function expectedFields(qid) {
     const expected = new Set();
@@ -540,10 +446,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   function syncView() {
     for (const key of Object.keys(store)) delete store[key];
     for (const call of plannedCalls()) {
-      const response = cache.get(stringifySortedJson(call.input));
+      const response = cachedRead(stringifySortedJson(call.input), call);
       if (response) store[call.key] = response;
     }
-    renderAll();
+    onChange();
   }
 
   // With an unknown anchor, the upper bound counts every planned key before deduplication.
@@ -557,69 +463,37 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       if (unset) anchor = null;
     }
     const calls = distinct(raw);
-    const missing = [...calls.keys()].filter(key => !cache.has(key) || cache.get(key).error);
+    const missing = [...calls].filter(([key, call]) => !cachedRead(key, call)?.table);
+    const untried = missing.some(
+      ([key, call]) =>
+        !cachedRead(key, call) && (!unset || (QUERIES[call.qid].scope ?? 'static') === 'static')
+    );
     return {
       n: unset ? raw.length : missing.length || calls.size,
-      missing: unset || missing.length > 0,
+      missing: missing.length > 0,
+      untried,
       unset,
     };
   }
 
-  function renderControls() {
-    const cost = budget();
-    refreshButton.disabled = busy || !cost.n || !app.getHostCapabilities()?.serverTools;
-    const progress = $('progress');
-    progress.hidden = false;
-    progress.setAttribute('role', 'status');
-    progress.textContent = busy
-      ? completed + ' queries completed in this load.'
-      : !app.getHostCapabilities()?.serverTools
-        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
-        : cost.n
-          ? 'Next ' +
-            (cost.missing && problem ? 'retry' : 'refresh') +
-            ': ' +
-            (cost.unset ? 'up to ' : '') +
-            cost.n +
-            ' MCP Query Run' +
-            (cost.n === 1 ? '' : 's') +
-            ' if successful.'
-          : 'This page has no data queries.';
-    const parts = ['OWOX project · ' + (PROJECT.title || PROJECT.id)];
-    if (anchor) {
-      const w = winOf(period, anchor);
-      parts.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
+  async function callHost(signal, call) {
+    try {
+      return await withDashboardDeadline(signal, call);
+    } catch (error) {
+      if (!signal.aborted)
+        pauseReason ??= error?.message ? error : Error('The host did not confirm the request.');
+      throw error;
     }
-    $('asof').textContent = parts.join(' · ');
-    const state = $('page-state');
-    state.hidden = !problem;
-    state.textContent = problem?.message ?? '';
-    state.setAttribute('role', 'alert');
-    if (typeof problem?.signInPath === 'string' && /^\/[a-z][a-z-]*\?/.test(problem.signInPath)) {
-      const link = el('a', null, 'Connect OWOX');
-      link.href = problem.signInPath;
-      link.target = '_top';
-      state.append(' ', link);
-    }
-    $('period').disabled = busy;
-    $('compare').disabled = busy || !hasBoth(period);
   }
 
   async function readCall(call, signal) {
+    const martId = call.input.data_mart_id;
     const key = stringifySortedJson(call.input);
     if (cache.get(key)?.table) return cache.get(key);
-    const log = $('query-log');
-    $('log').hidden = false;
-    const item = el('li', null, (QUERIES[call.qid].label || call.qid) + ' · reading');
-    const exact = el('details');
-    exact.append(
-      el('summary', null, 'query_data_mart arguments'),
-      el('pre', 'cfg', JSON.stringify(call.input, null, 2))
-    );
-    item.append(exact);
-    log.append(item);
+    const label = QUERIES[call.qid].label || call.qid;
+    const item = log.start(label, call.input);
     try {
-      const result = await withDashboardDeadline(signal, options =>
+      const result = await callHost(signal, options =>
         app.callServerTool({ name: TOOL, arguments: call.input }, options)
       );
       if (signal.aborted) return;
@@ -628,35 +502,46 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
         call.input.data_mart_id,
         expectedFields(call.qid)
       );
+      if (deniedMarts.has(martId)) return deniedMarts.get(martId);
       const record = { table, error: null };
       cache.set(key, record);
-      item.firstChild.textContent =
-        (QUERIES[call.qid].label || call.qid) + ' · ' + table.rows.length + ' rows';
-      completed++;
+      log.update(item, label + ' · ' + table.rows.length + ' rows');
+      activity.completed++;
       return record;
     } catch (error) {
       if (signal.aborted) return;
-      const message = String(error.message || 'The host declined the request.').slice(0, 240);
-      cache.set(key, { table: null, error: { message } });
-      item.firstChild.textContent = (QUERIES[call.qid].label || call.qid) + ' · ' + message;
+      const message = String(error?.message || 'The host declined the request.').slice(0, 240);
+      const failed = { table: null, error: { message } };
+      if (error?.deniedDataMart === martId) {
+        deniedMarts.set(martId, failed);
+        for (const [readKey, record] of cache)
+          if (record.table?.mart.id === martId) cache.delete(readKey);
+        log.clear(martId, item);
+        if (CFG.anchor && QUERIES[CFG.anchor.query].data_mart_id === martId) anchor = null;
+      }
+      cache.set(key, failed);
+      log.update(item, label + ' · ' + message);
       throw error;
     }
   }
 
   async function loadPage(refresh = false) {
-    if (busy || session.signal.aborted || !app.getHostCapabilities()?.serverTools) return;
+    if (activity.busy || session.signal.aborted || !app.getHostCapabilities()?.serverTools) return;
     const cost = budget();
-    if (!cost.n || (!refresh && !cost.missing)) return;
+    if (!cost.n || (!refresh && (!cost.untried || pauseReason))) return;
     const page = activePage;
     const batch = new AbortController();
     const signal = batch.signal;
     const closeBatch = () => batch.abort(session.signal.reason);
     session.signal.addEventListener('abort', closeBatch, { once: true });
-    busy = true;
-    if (refresh) refreshButton.textContent = refreshButton.dataset.refreshing;
+    activity.busy = true;
+    activity.refreshing = refresh;
+    pauseReason = undefined;
     problem = undefined;
-    completed = 0;
-    const reload = !cost.missing;
+    activity.completed = 0;
+    const reload = refresh && !cost.missing;
+    if (refresh)
+      for (const qid of neededQueries().keys()) deniedMarts.delete(QUERIES[qid].data_mart_id);
     if (reload) {
       for (const key of distinct(plannedCalls()).keys()) cache.delete(key);
       anchor = null;
@@ -667,10 +552,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
         // Ignore late successes from this batch after the viewer loses access.
         batch.abort();
         cache.clear();
+        deniedMarts.clear();
         anchor = null;
-        $('query-log').replaceChildren();
-        $('log').hidden = true;
-        problem = error;
+        log.clear();
+        pauseReason = error;
       } else if (page === activePage) {
         problem ??= error;
       }
@@ -678,30 +563,41 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     }
     syncView();
     try {
-      if (app.beforeLoad)
-        await withDashboardDeadline(signal, options => app.beforeLoad(options.signal));
+      if (app.beforeLoad) await callHost(signal, options => app.beforeLoad(options.signal));
       if (signal.aborted || page !== activePage) return;
       let anchorKey;
       if (CFG.anchor && !anchor) {
         const call = plannedCalls().find(call => call.qid === CFG.anchor.query);
         if (!call) throw Error('The dashboard date anchor needs a static query.');
         anchorKey = stringifySortedJson(call.input);
-        const response = await readCall(call, signal);
-        if (signal.aborted) return;
-        store[call.key] = response;
-        computeAnchor();
-        if (!anchor) {
-          cache.delete(stringifySortedJson(call.input));
-          throw Error('The date anchor returned no usable date. Period queries were skipped.');
+        if (refresh || !cachedRead(anchorKey, call)?.error) {
+          try {
+            const response = await readCall(call, signal);
+            if (signal.aborted) return;
+            store[call.key] = response;
+            computeAnchor();
+            if (!anchor) {
+              const error = Error(
+                'The date anchor returned no usable date. Period queries were skipped.'
+              );
+              cache.set(anchorKey, { table: null, error });
+              throw error;
+            }
+          } catch (error) {
+            fail(error);
+          }
         }
       }
-      if (page !== activePage) return;
+      if (signal.aborted || page !== activePage) return;
       const calls = distinct(plannedCalls());
       await readDashboardCalls(
         calls,
-        () => !signal.aborted && !problem && page === activePage,
+        () => !pauseReason && !signal.aborted && page === activePage,
         async (key, call) => {
-          if (key === anchorKey || (!reload && cache.get(key)?.table)) return;
+          if (key === anchorKey || deniedMarts.has(call.input.data_mart_id)) return;
+          if (!anchor && !isStatic(call.qid)) return;
+          const record = cache.get(key);
+          if (!reload && record && (!refresh || record.table)) return;
           if (reload) cache.delete(key);
           try {
             await readCall(call, signal);
@@ -716,20 +612,26 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     } finally {
       session.signal.removeEventListener('abort', closeBatch);
       if (!session.signal.aborted) {
-        busy = false;
-        refreshButton.textContent = refreshLabel;
-        if (!signal.aborted && page !== activePage) changeSelection();
+        activity.busy = false;
+        activity.refreshing = false;
+        if (!signal.aborted && page !== activePage) await select();
         else syncView();
       }
     }
   }
 
-  function changeSelection() {
-    if (!busy) problem = undefined;
+  function select({
+    page = activePage,
+    period: nextPeriod = period,
+    compare: nextCompare = compare,
+  } = {}) {
+    activePage = page;
+    period = nextPeriod;
+    compare = nextCompare;
+    if (!activity.busy) problem = undefined;
     syncView();
-    void loadPage();
+    return loadPage();
   }
-  $('title').textContent = CFG.title;
 
   function computeAnchor() {
     if (!CFG.anchor) return;
@@ -746,6 +648,241 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const today = D.today();
     anchor = max >= today ? D.add(today, -1) : max;
   }
+
+  return {
+    D,
+    PERIODS,
+    periodKeys,
+    COMPONENTS,
+    store,
+    activity,
+    isStatic,
+    rangeOf,
+    chunkKeys,
+    winOf,
+    budget,
+    select,
+    loadPage,
+    get anchor() {
+      return anchor;
+    },
+    get period() {
+      return period;
+    },
+    get activePage() {
+      return activePage;
+    },
+    get cachedReads() {
+      return cache.values();
+    },
+    get error() {
+      return (
+        pauseReason ||
+        problem ||
+        (!anchor && CFG.anchor ? store[CFG.anchor.query]?.error : undefined)
+      );
+    },
+  };
+}
+
+function dashboardSourceUrl(origin, projectId, martId, field) {
+  const base = `${origin}/ui/${encodeURIComponent(projectId)}/data-marts/${encodeURIComponent(martId)}/data-setup`;
+  return field ? `${base}?field=${encodeURIComponent(field)}` : base;
+}
+
+dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
+  const SERVER = CFG.connector || 'OWOX';
+
+  const PROJECT = CFG.project || {};
+  const TZ = CFG.time_zone || 'UTC';
+  const LOCALE = CFG.locale || 'en-US';
+  const CURRENCY = CFG.currency || 'USD';
+  const QUERIES = CFG.queries || {};
+  const METRICS = CFG.metrics || {};
+  const PAGES = CFG.pages || [];
+  // ---------- small helpers ----------
+  const $ = id => mount.querySelector('#' + CSS.escape(id));
+  const refreshButton = $('refresh');
+  const refreshLabel = refreshButton.textContent;
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  };
+  const isNum = v => typeof v === 'number' && isFinite(v);
+
+  const log = {
+    start(label, input) {
+      const list = $('query-log');
+      $('log').hidden = false;
+      const item = el('li', null, label + ' · reading');
+      item.dataset.mart = input.data_mart_id;
+      const exact = el('details');
+      exact.append(
+        el('summary', null, 'query_data_mart arguments'),
+        el('pre', 'cfg', JSON.stringify(input, null, 2))
+      );
+      item.append(exact);
+      list.append(item);
+      return item;
+    },
+    update(item, text) {
+      item.firstChild.textContent = text;
+    },
+    clear(martId, keep) {
+      const list = $('query-log');
+      if (martId === undefined) {
+        list.replaceChildren();
+        $('log').hidden = true;
+      } else {
+        for (const entry of [...list.children])
+          if (entry !== keep && entry.dataset.mart === martId) entry.remove();
+      }
+    },
+  };
+  const reader = createDashboardReader(CFG, app, session, renderAll, log);
+  const {
+    D,
+    PERIODS,
+    periodKeys,
+    COMPONENTS,
+    store,
+    activity,
+    isStatic,
+    rangeOf,
+    chunkKeys,
+    winOf,
+  } = reader;
+  const { toDay } = dashboardUi;
+  $('title').textContent = CFG.title;
+  const fmtDay = (s, opts) =>
+    s
+      ? D.parse(s).toLocaleDateString(
+          LOCALE,
+          Object.assign(
+            { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' },
+            opts || {}
+          )
+        )
+      : '—';
+  const fmtMonth = s => D.parse(s).toLocaleDateString(LOCALE, { month: 'short', timeZone: 'UTC' });
+  const fmtStamp = iso => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d)) return '—';
+    return d.toLocaleString(LOCALE, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: TZ,
+      timeZoneName: 'short',
+    });
+  };
+
+  const hasBoth = key => key !== 'ytd';
+  const winLabel = w =>
+    w[0] === w[1]
+      ? fmtDay(w[0])
+      : `${fmtDay(w[0], { year: D.year(w[0]) === D.year(w[1]) ? undefined : 'numeric' })} – ${fmtDay(w[1])}`;
+
+  // ---------- formatting ----------
+  const nf = o => new Intl.NumberFormat(LOCALE, o);
+  function fmt(v, format, compact) {
+    if (!isNum(v)) return '—';
+    const c = compact && Math.abs(v) >= 10000;
+    switch (format) {
+      case 'currency': {
+        const cents = !c && v !== 0 && Math.abs(v) < 100 && !Number.isInteger(v);
+        return nf({
+          style: 'currency',
+          currency: CURRENCY,
+          minimumFractionDigits: cents ? 2 : 0,
+          maximumFractionDigits: c ? 1 : cents ? 2 : 0,
+          notation: c ? 'compact' : 'standard',
+        }).format(v);
+      }
+      case 'percent':
+        return nf({ style: 'percent', maximumFractionDigits: Math.abs(v) < 0.1 ? 2 : 1 }).format(v);
+      case 'ratio':
+        return nf({ maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
+      case 'decimal':
+        return nf({ maximumFractionDigits: 2 }).format(v);
+      default:
+        return nf({
+          maximumFractionDigits: c ? 1 : 0,
+          notation: c ? 'compact' : 'standard',
+        }).format(v);
+    }
+  }
+  function fmtDelta(v, format) {
+    if (!isNum(v)) return '—';
+    const sign = v > 0 ? '+' : v < 0 ? '−' : '±';
+    if (format === 'percent')
+      return `${sign}${nf({ maximumFractionDigits: 2 }).format(Math.abs(v) * 100)} pp`;
+    return sign + fmt(Math.abs(v), format, true);
+  }
+  const fmtPct = v =>
+    !isNum(v)
+      ? '—'
+      : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${nf({ maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 }).format(Math.abs(v) * 100)}%`;
+  const arrow = v => (!isNum(v) || v === 0 ? '' : v > 0 ? '↑ ' : '↓ ');
+
+  function renderControls() {
+    const cost = reader.budget();
+    refreshButton.textContent = activity.refreshing
+      ? refreshButton.dataset.refreshing
+      : refreshLabel;
+    refreshButton.disabled = activity.busy || !cost.n || !app.getHostCapabilities()?.serverTools;
+    const progress = $('progress');
+    progress.hidden = false;
+    progress.setAttribute('role', 'status');
+    progress.textContent = activity.busy
+      ? activity.completed + ' queries completed in this load.'
+      : !app.getHostCapabilities()?.serverTools
+        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
+        : cost.n
+          ? 'Next ' +
+            (cost.missing && !cost.untried ? 'retry' : 'refresh') +
+            ': ' +
+            (cost.unset ? 'up to ' : '') +
+            cost.n +
+            ' MCP Query Run' +
+            (cost.n === 1 ? '' : 's') +
+            ' if successful.'
+          : 'This page has no data queries.';
+    const parts = ['OWOX project · ' + (PROJECT.title || PROJECT.id)];
+    if (reader.anchor) {
+      const w = winOf(reader.period, reader.anchor);
+      parts.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
+    }
+    $('asof').textContent = parts.join(' · ');
+    const state = $('page-state');
+    const activeProblem = reader.error;
+    state.hidden = !activeProblem;
+    state.textContent = activeProblem?.message ?? '';
+    state.setAttribute('role', 'alert');
+    if (
+      typeof activeProblem?.signInPath === 'string' &&
+      /^\/[a-z][a-z-]*\?/.test(activeProblem.signInPath)
+    ) {
+      const link = el('a', null, 'Connect OWOX');
+      link.href = activeProblem.signInPath;
+      link.target = '_top';
+      state.append(' ', link);
+    }
+    $('period').disabled = activity.busy;
+    $('compare').disabled = activity.busy || !hasBoth(reader.period);
+  }
+
   const tableOf = key => store[key] && store[key].table;
   const errorOf = keys => keys.map(k => store[k] && store[k].error).find(Boolean) || null;
   const loadingOf = keys => keys.some(k => !store[k]);
@@ -754,8 +891,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   // Three kinds of metric. additive: adds up over days (revenue, orders). ratio: OWOX computes it over the
   // whole period (conversion). snapshot: a level at a date (ARR, customers): never added up over days; a
   // period shows the value on its last day, a month the value on its last loaded day.
-  const isSnap = m => m.kind === 'snapshot';
-  const flat = m => m.kind === 'ratio' || isSnap(m);
   function queryRows(id) {
     const tables = chunkKeys(id).map(tableOf);
     return tables.every(Boolean) ? tables.flatMap(table => table.rows) : null;
@@ -775,7 +910,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const wholeMonths =
       unit === 'MONTH' &&
       w[0].endsWith('-01') &&
-      (w[1] === anchor || D.add(w[1], 1).endsWith('-01'));
+      (w[1] === reader.anchor || D.add(w[1], 1).endsWith('-01'));
     if (unit !== 'DAY' && !wholeMonths) return null;
     let total = null;
     for (const { day, v } of rows) {
@@ -792,7 +927,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       );
     const by = {};
     // The first loaded month of a daily range is usually partial: leave it out of monthly views.
-    const from = anchor && !flat(m) ? rangeOf(anchor)[0] : null;
+    const from = reader.anchor && !flat(m) ? rangeOf(reader.anchor)[0] : null;
     const skip = from && from.slice(8) !== '01' ? D.monthKey(from) : null;
     const last = {};
     rows.forEach(r => {
@@ -917,8 +1052,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     }
     if (m.kind === 'ratio') return null;
     const rows = seriesRows(m);
-    if (!rows || !anchor) return null;
-    const w = winOf(period, anchor)[which];
+    if (!rows || !reader.anchor) return null;
+    const w = winOf(reader.period, reader.anchor)[which];
     if (isSnap(m)) {
       if (seriesDateUnit(QUERIES, m.series) !== 'DAY') return null;
       let best = null;
@@ -938,26 +1073,26 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     return keys;
   }
   function forecast(m) {
-    if (period === 'ytd') {
+    if (reader.period === 'ytd') {
       const value = forecastYear(m);
-      return isNum(value) ? { value, label: `Full-year forecast ${D.year(anchor)}` } : null;
+      return isNum(value) ? { value, label: `Full-year forecast ${D.year(reader.anchor)}` } : null;
     }
-    if (period !== 'mtd' || flat(m) || !anchor) return null;
+    if (reader.period !== 'mtd' || flat(m) || !reader.anchor) return null;
     const rows = seriesRows(m);
     if (!rows) return null;
-    const start = anchor.slice(0, 8) + '01';
-    const actual = sumIn(m, rows, [start, anchor]);
+    const start = reader.anchor.slice(0, 8) + '01';
+    const actual = sumIn(m, rows, [start, reader.anchor]);
     if (!isNum(actual)) return null;
-    const days = D.diff(start, anchor) + 1;
+    const days = D.diff(start, reader.anchor) + 1;
     return {
-      value: (actual / days) * D.dim(D.year(anchor), D.month(anchor)),
-      label: `${fmtMonth(anchor)} forecast`,
+      value: (actual / days) * D.dim(D.year(reader.anchor), D.month(reader.anchor)),
+      label: `${fmtMonth(reader.anchor)} forecast`,
     };
   }
   function evaluate(id) {
     const m = METRICS[id];
     if (!m) return null;
-    const w = anchor ? winOf(period, anchor) : null;
+    const w = reader.anchor ? winOf(reader.period, reader.anchor) : null;
     const fact = windowValue(m, 'cur'),
       cmp = windowValue(m, 'cmp');
     const plan = w ? planFor(m, w.cur) : null;
@@ -980,7 +1115,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const changePct = isNum(change) && cmp ? change / Math.abs(cmp) : null;
     const good = isNum(change) ? (change === 0 ? null : change > 0 === up) : null;
     let targetBasis = fact;
-    if (m.target?.horizon === 'year') targetBasis = period === 'ytd' ? fc?.value : forecastYear(m);
+    if (m.target?.horizon === 'year')
+      targetBasis = reader.period === 'ytd' ? fc?.value : forecastYear(m);
     const gap = isNum(target) && isNum(targetBasis) ? target - targetBasis : null;
     return {
       m,
@@ -1015,9 +1151,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     return h;
   }
   function martLink(id, label, field) {
-    const base = `${APP}/ui/${encodeURIComponent(PROJECT.id)}/data-marts/${encodeURIComponent(id)}/data-setup`;
+    if (!publicOrigin) return el('span', null, label);
     const link = el('a', null, label);
-    link.href = field ? `${base}?field=${encodeURIComponent(field)}` : base;
+    link.href = dashboardSourceUrl(publicOrigin, PROJECT.id, id, field);
     link.target = '_blank';
     link.rel = 'noopener';
     return link;
@@ -1083,7 +1219,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     return el(
       'p',
       'loading',
-      emptyText || (busy ? 'Reading from OWOX…' : 'Refresh this page to see its values.')
+      emptyText || (activity.busy ? 'Reading from OWOX…' : 'Refresh this page to see its values.')
     );
   }
   function block(c, titleText, opts) {
@@ -1131,7 +1267,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   }
 
   function lastMonthIsPartial(keys) {
-    return keys.at(-1) === D.monthKey(anchor) && !D.add(anchor, 1).endsWith('-01');
+    return keys.at(-1) === D.monthKey(reader.anchor) && !D.add(reader.anchor, 1).endsWith('-01');
   }
   function tooltip(host) {
     const tip = el('div', 'tip');
@@ -1158,10 +1294,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const box = el('div', 'spark');
     const by = monthly(m);
     if (by instanceof Error) return failNote(by);
-    if (!by || !anchor) return box;
+    if (!by || !reader.anchor) return box;
     const keys = Object.keys(by)
       .sort()
-      .filter(k => k <= D.monthKey(anchor));
+      .filter(k => k <= D.monthKey(reader.anchor));
     if (keys.length < 2) return box;
     const pm = planMonths(m) || {};
     const vals = keys.map(k => by[k]);
@@ -1242,14 +1378,14 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const by = monthly(m),
       pm = planMonths(m) || {};
     if (by instanceof Error) return host.append(failNote(by));
-    if (!by || !anchor) {
+    if (!by || !reader.anchor) {
       host.append(stateBox(metricKeys(m)));
       return;
     }
-    const y = D.year(anchor),
+    const y = D.year(reader.anchor),
       months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
     const ly = k => `${y - 1}${k.slice(4)}`;
-    const curKey = D.monthKey(anchor);
+    const curKey = D.monthKey(reader.anchor);
     const ratio = flat(m);
     const cumulative = c.mode === 'cumulative' && !ratio;
     let fact = months.map(k => (k <= curKey && isNum(by[k]) ? by[k] : null));
@@ -1272,9 +1408,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       if (!plan.some(isNum) && isNum(target)) pace = months.map((k, i) => (target * (i + 1)) / 12);
     }
     // Month forecast for the running month (bars) or the full-year path (cumulative).
-    const mtdDays = D.diff(curKey + '-01', anchor) + 1,
-      dimCur = D.dim(y, D.month(anchor));
-    const curIdx = D.month(anchor) - 1;
+    const mtdDays = D.diff(curKey + '-01', reader.anchor) + 1,
+      dimCur = D.dim(y, D.month(reader.anchor));
+    const curIdx = D.month(reader.anchor) - 1;
     const monthFc =
       !ratio && isNum(by[curKey]) && mtdDays < dimCur ? (by[curKey] / mtdDays) * dimCur : null;
     const fy = cumulative ? forecastYear(m) : null;
@@ -1446,7 +1582,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       const i = Math.max(0, Math.min(11, Math.floor((px - L) / band)));
       const lines = [
         fmtMonth(months[i] + '-01') + ' ' + y,
-        `Fact ${fmt(fact[i], m.format)}${i === curIdx && D.diff(curKey + '-01', anchor) + 1 < dimCur ? ' (to ' + fmtDay(anchor, { year: undefined }) + ')' : ''}`,
+        `Fact ${fmt(fact[i], m.format)}${i === curIdx && D.diff(curKey + '-01', reader.anchor) + 1 < dimCur ? ' (to ' + fmtDay(reader.anchor, { year: undefined }) + ')' : ''}`,
       ];
       if (plan.some(isNum)) lines.push(`Plan ${fmt(plan[i], m.format)}`);
       if (pace) lines.push(`Pace to target ${fmt(pace[i], m.format)}`);
@@ -1457,14 +1593,14 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     hit.addEventListener('pointerleave', () => tip.hide());
   }
   function forecastYear(m) {
-    if (flat(m) || !anchor) return null;
+    if (flat(m) || !reader.anchor) return null;
     const rows = seriesRows(m);
     if (!rows) return null;
-    const w = PERIODS.ytd.win(anchor);
+    const w = PERIODS.ytd.win(reader.anchor);
     const ytd = sumIn(m, rows, w.cur),
       ytdLy = sumIn(m, rows, w.cmp);
     if (!isNum(ytd) || !ytdLy) return null;
-    const lastYearEnd = `${D.year(anchor) - 1}-12-31`;
+    const lastYearEnd = `${D.year(reader.anchor) - 1}-12-31`;
     if (w.cmp[1] === lastYearEnd) return ytd;
     const rest = sumIn(m, rows, [D.add(w.cmp[1], 1), lastYearEnd]);
     return isNum(rest) ? ytd + rest * (ytd / ytdLy) : null;
@@ -1475,13 +1611,13 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     const m = METRICS[c.metric];
     const by = monthly(m);
     if (by instanceof Error) return host.append(failNote(by));
-    if (!by || !anchor) {
+    if (!by || !reader.anchor) {
       host.append(stateBox(metricKeys(m)));
       return;
     }
     const keys = Object.keys(by)
       .sort()
-      .filter(k => k <= D.monthKey(anchor));
+      .filter(k => k <= D.monthKey(reader.anchor));
     if (!keys.length) {
       host.append(el('p', 'empty', 'No rows for this range.'));
       return;
@@ -1615,7 +1751,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   }
 
   // ---------- breakdowns ----------
-  const isStatic = qid => ((QUERIES[qid] || {}).scope || 'static') === 'static';
   const breakdownLabel = c => c.title || METRICS[c.metric]?.label || c.value;
   const bdKeys = c => (isStatic(c.query) ? [c.query] : [`${c.query}@cur`, `${c.query}@cmp`]);
   function breakdownData(c) {
@@ -1626,7 +1761,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     if (!cur || (!snap && !cmp)) return null;
     return {
       ...compareBreakdown(c, cur, cmp, !c.ratio && !flat(METRICS[c.metric] || {})),
-      truncated: cur.truncated || cmp?.truncated,
       snap,
     };
   }
@@ -1744,14 +1878,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       );
     });
     svg.addEventListener('pointerleave', () => tip.hide());
-    if (data.truncated)
-      host.append(
-        el(
-          'p',
-          'state state--warn',
-          'OWOX returned only part of the rows: raise the query limit or narrow it.'
-        )
-      );
   }
   function waterfallChart(host, c, width) {
     const src = COMPONENTS[c.from];
@@ -1875,7 +2001,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       );
       return;
     }
-    const w = winOf(period, anchor);
+    const w = winOf(reader.period, reader.anchor);
 
     const bar = el('div', 'drivers__bar');
     const openAll = el('button', 'linkbtn', 'Expand all');
@@ -1959,8 +2085,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
         why.push(
           `${m.label} is ${fmtPct(ev.variance / Math.abs(ev.plan))} vs plan for the period (${fmtDelta(ev.variance, m.format)}).`
         );
-      if (ev && m.plan && !flat(m) && anchor) {
-        const y = D.year(anchor),
+      if (ev && m.plan && !flat(m) && reader.anchor) {
+        const y = D.year(reader.anchor),
           yearPlan = planFor(m, [`${y}-01-01`, `${y}-12-31`]),
           fy = forecastYear(m);
         if (isNum(yearPlan) && isNum(fy))
@@ -2108,7 +2234,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
         isNum(ev.fact)
           ? statusText
           : loadingOf(metricKeys(m))
-            ? busy
+            ? activity.busy
               ? 'Loading'
               : 'Awaiting data'
             : statusText
@@ -2140,7 +2266,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     ch.textContent = isNum(ev.change)
       ? `${arrow(ev.change)}${fmtPct(ev.changePct)} · ${fmtDelta(ev.change, m.format)}`
       : '—';
-    if (isNum(ev.change)) ch.title = `vs ${winOf(period, anchor).cmpLabel}`;
+    if (isNum(ev.change)) ch.title = `vs ${winOf(reader.period, reader.anchor).cmpLabel}`;
     card.append(ch);
     const lines = el('ul', 'card__lines');
     const li = (k, v) => {
@@ -2172,7 +2298,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   function renderSummary() {
     const box = $('summary');
     const ids = CFG.summary_metrics || [];
-    if (!ids.length || !anchor) {
+    box.replaceChildren();
+    if (!ids.length || !reader.anchor) {
       box.hidden = true;
       return;
     }
@@ -2206,7 +2333,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       box.hidden = true;
       return;
     }
-    box.replaceChildren(p);
+    box.append(p);
     box.hidden = false;
   }
 
@@ -2253,14 +2380,13 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     body.append(w1);
     // Freshness of the Data Marts loaded in this view.
     const fresh = new Map();
-    cache.forEach(st => {
-      const t = st.table;
+    for (const { table: t } of reader.cachedReads) {
       if (t && t.mart && t.mart.title) {
         const prev = fresh.get(t.mart.title);
         if (!prev || (t.updated || '') > (prev.updated || ''))
           fresh.set(t.mart.title, { updated: t.updated, coverage: t.coverage, id: t.mart.id });
       }
-    });
+    }
     if (fresh.size) {
       body.append(h('Freshness: when the source tables were last written'));
       const t2 = el('table');
@@ -2314,7 +2440,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       const ul = el('ul', 'notes');
       more.forEach(x => {
         const li = el('li', null, x.text || String(x));
-        if (x.data_mart_id) li.append(martLink(x.data_mart_id, ' Open in OWOX ↗', x.field));
+        if (publicOrigin && x.data_mart_id)
+          li.append(martLink(x.data_mart_id, ' Open in OWOX ↗', x.field));
         ul.append(li);
       });
       body.append(ul);
@@ -2322,7 +2449,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
   }
 
   // ---------- page rendering ----------
-  let activePage = 0;
   const chartTypes = {
     plan_vs_fact: planVsFactChart,
     trend: trendChart,
@@ -2375,7 +2501,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     );
     const scroll = window.scrollY;
     holder.replaceChildren();
-    const p = PAGES[activePage];
+    const p = PAGES[reader.activePage];
     if (!p) return;
     const grid = el('div', 'grid');
     (p.components || []).forEach(c => {
@@ -2422,27 +2548,25 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
     o.value = k;
     sel.append(o);
   });
-  sel.value = period;
+  sel.value = reader.period;
   const cmpSel = $('compare');
   const showCompare = () => {
-    const w = winOf(period, anchor || D.today());
+    const w = winOf(reader.period, reader.anchor || D.today());
     // Always visible next to the period, so viewers find it; year to date only compares with last year.
     cmpSel.hidden = !CFG.anchor;
-    cmpSel.disabled = !hasBoth(period);
-    cmpSel.title = hasBoth(period)
+    cmpSel.disabled = !hasBoth(reader.period);
+    cmpSel.title = hasBoth(reader.period)
       ? ''
       : 'Year to date always compares with the same dates last year';
     cmpSel.value = w.cmpShort === 'last year' ? 'last_year' : 'previous';
   };
   showCompare();
   sel.addEventListener('change', () => {
-    period = sel.value;
+    void reader.select({ period: sel.value });
     showCompare();
-    changeSelection();
   });
   cmpSel.addEventListener('change', () => {
-    compare = cmpSel.value;
-    changeSelection();
+    void reader.select({ compare: cmpSel.value });
   });
   if (PAGES.length > 1) {
     const tabs = $('tabs');
@@ -2451,19 +2575,18 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session) {
       const b = el('button', 'tab', p.title);
       b.type = 'button';
       b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', i === activePage ? 'true' : 'false');
+      b.setAttribute('aria-selected', i === reader.activePage ? 'true' : 'false');
       b.addEventListener('click', () => {
-        if (i === activePage) return;
-        activePage = i;
+        if (i === reader.activePage) return;
         tabs
           .querySelectorAll('.tab')
           .forEach((t, j) => t.setAttribute('aria-selected', j === i ? 'true' : 'false'));
-        changeSelection();
+        void reader.select({ page: i });
       });
       tabs.append(b);
     });
   }
 
-  refreshButton.addEventListener('click', () => void loadPage(true));
-  changeSelection();
+  refreshButton.addEventListener('click', () => void reader.loadPage(true));
+  void reader.select();
 };

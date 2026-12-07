@@ -35,6 +35,21 @@ export function dashboardRules() {
     ];
   }
 
+  function makeDashboardToday(timeZone = 'UTC') {
+    const formatter = new Intl.DateTimeFormat('en', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    return () => {
+      const { year, month, day } = Object.fromEntries(
+        formatter.formatToParts(Date.now()).map(({ type, value }) => [type, value])
+      );
+      return `${year}-${month}-${day}`;
+    };
+  }
+
   function monthlySeriesError(
     queries: DashboardConfig['queries'],
     metric: DashboardConfig['metrics'][string]
@@ -183,6 +198,7 @@ export function dashboardRules() {
   }
   return {
     dateFilters,
+    makeDashboardToday,
     dashboardPeriods,
     scorecardStatus,
     closingPlanValue,
@@ -201,6 +217,7 @@ export function dashboardRules() {
 
 export const {
   dateFilters,
+  makeDashboardToday,
   dashboardPeriods,
   stringifySortedJson,
   seriesDateUnit,

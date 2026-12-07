@@ -1,7 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { aggregatedColumnLabel } from '../../../data-marts/dto/schemas/aggregation-labels';
-import { DEFAULT_LIMIT } from '../tools/query-data-mart.input';
-import { dashboardConfigSchema, type DashboardConfig } from './dashboard-config.schema';
+import { MAX_LIMIT } from '../tools/query-data-mart.input';
+import {
+  dashboardConfigSchema,
+  MAX_RANGE_MONTHS,
+  type DashboardConfig,
+} from './dashboard-config.schema';
 import { monthlySeriesError, seriesDateUnit } from './dashboard-rules';
 
 export { dashboardConfigSchema, type DashboardConfig };
@@ -51,8 +55,14 @@ function queryColumns(id: string, query: Query): Set<string> {
     requireValue(date_buckets.length, `${location}: a range query needs a date bucket.`);
     if (date_buckets.some(rule => rule.unit === 'DAY')) {
       requireValue(
-        (limit ?? DEFAULT_LIMIT) >= 366,
+        limit !== undefined && limit >= 366,
         `${location}: a daily range needs a limit of at least 366.`
+      );
+    } else if (date_buckets.some(rule => rule.unit === 'MONTH')) {
+      query.input.limit ??= MAX_RANGE_MONTHS;
+      requireValue(
+        query.input.limit >= MAX_RANGE_MONTHS,
+        `${location}: a monthly range needs a limit of at least ${MAX_RANGE_MONTHS}.`
       );
     }
   }
@@ -104,12 +114,13 @@ function validatePlan(metric: Metric, readQuery: QueryReference, location: strin
   const terms = [...(plan.numerator ?? []), ...(plan.denominator ?? [])].map(term =>
     term.replace(/^-/, '')
   );
-  readQuery(
+  const query = readQuery(
     plan.query,
     ['static'],
     [plan.date, ...(plan.value ? [plan.value] : []), ...terms],
     location
   );
+  query.input.limit ??= MAX_LIMIT;
 }
 
 function validateMetrics(config: DashboardConfig, readQuery: QueryReference) {
@@ -280,6 +291,10 @@ export function validateDashboard(input: unknown, projectId: string): DashboardC
   if (config.anchor) {
     readQuery(config.anchor.query, ['static'], [config.anchor.value], 'anchor');
   } else {
+    requireValue(
+      !config.summary_metrics?.length,
+      'summary_metrics needs an anchor. Use a scorecards component for undated metrics.'
+    );
     requireValue(
       Object.values(config.queries).every(q => (q.scope ?? 'static') === 'static'),
       'Dated queries need an anchor.'

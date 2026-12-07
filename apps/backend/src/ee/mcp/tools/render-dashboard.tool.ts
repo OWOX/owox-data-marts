@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { McpScope } from '@owox/idp-protocol';
 import { z } from 'zod';
+import { PublicOriginService } from '../../../common/config/public-origin.service';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { dashboardConfigSchema } from '../dashboard/dashboard-config';
 import { DASHBOARD_RESOURCE_URI } from '../dashboard/dashboard-resource';
@@ -37,7 +38,9 @@ const renderInput = z.strictObject({
     .int()
     .positive()
     .optional()
-    .describe('To read a file part, use the returned dashboard_id and config. Start at 1.'),
+    .describe(
+      'To read a file part, use the returned dashboard_id and the config you submitted. Start at 1.'
+    ),
 });
 type RenderInput = Omit<z.infer<typeof renderInput>, 'config'> & { config: unknown };
 
@@ -48,7 +51,7 @@ export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
     'Open or update an OWOX dashboard, KPI scorecard or business review that the viewer can refresh. For a new dashboard, use get_owox_guide({topic: "dashboards"}). ' +
     'Ask the decision question alone. Wait for the user to finish setup before calling this tool. Identify untested queries when you deliver a draft. ' +
     'To save a file for Claude Artifacts or ChatGPT Sites, set export_to and connector. ' +
-    'To save a previous preview, copy its config and dashboard_id. A live preview loads the visible page automatically. Each successful query costs one MCP Query Run.';
+    'To save a previous preview, reuse the submitted config and the returned dashboard_id. A live preview loads the visible page automatically. Each successful query costs one MCP Query Run.';
   readonly zodSchema = renderInput;
   readonly requiredScopes: McpScope[] = ['mcp:read'];
   readonly annotations = {
@@ -59,6 +62,9 @@ export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
     openWorldHint: true,
   };
   readonly _meta = { ui: { resourceUri: DASHBOARD_RESOURCE_URI, visibility: ['model'] } };
+  private readonly brandSnapshots = new Map<string, string[]>();
+
+  constructor(private readonly publicOriginService: PublicOriginService) {}
 
   async handler(
     { config, export_to, connector, dashboard_id, part }: RenderInput,
@@ -78,36 +84,29 @@ export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
         throw new Error('Select export_to to request a file or a part.');
       if (part !== undefined && !dashboard_id)
         throw new Error('For a file part, supply the dashboard_id from the first export.');
-      const {
-        config: dashboard,
-        id,
-        embeddedBrandFiles,
-      } = await prepareDashboard(config, context.projectId, part !== undefined, signal);
-      if (dashboard_id && dashboard_id !== id) {
-        throw new Error(
-          'The definition or brand assets changed since the preview. Use the original config and dashboard_id, or open a new preview.'
-        );
-      }
+      const { config: dashboard, id } = await prepareDashboard(
+        config,
+        context.projectId,
+        this.brandSnapshots,
+        dashboard_id,
+        signal
+      );
+      const publicOrigin = new URL(this.publicOriginService.getPublicOrigin()).origin;
       const result: McpToolResult =
         export_to && connector
-          ? dashboardExportResult(dashboard, id, export_to, connector, part)
+          ? dashboardExportResult(dashboard, id, export_to, connector, publicOrigin, part)
           : {
               content: [
                 {
                   type: 'text',
-                  text: `Opened “${dashboard.title}” for ${dashboard.project.title}. The dashboard loads data when you open it. Select Refresh data to update the page. To save this preview, call render_dashboard with its config, dashboard_id ${id}, export_to and connector. Use the returned config when present.`,
+                  text: `Opened “${dashboard.title}” for ${dashboard.project.title}. The dashboard loads data when you open it. Select Refresh data to update the page. To save this preview, call render_dashboard with the submitted config, dashboard_id ${id}, export_to and connector.`,
                 },
               ],
               structuredContent: { dashboard_id: id },
             };
-      if (part !== undefined) return result;
-      if (embeddedBrandFiles)
-        result.structuredContent = Object.assign({}, result.structuredContent, {
-          config: dashboard,
-        });
       return export_to && dashboard_id
         ? result
-        : { ...result, _meta: { dashboard_config: dashboard } };
+        : { ...result, _meta: { dashboard_config: dashboard, public_origin: publicOrigin } };
     } catch (error) {
       return toToolError(error);
     }

@@ -1,5 +1,5 @@
 import type { DashboardPage } from './dashboard-resource';
-import { dashboardPeriods, dateFilters } from './dashboard-rules';
+import { dashboardPeriods, dateFilters, makeDashboardToday } from './dashboard-rules';
 
 export function buildDashboardSiteWorker([head, definition, body]: DashboardPage): string {
   return [
@@ -16,6 +16,7 @@ const {config, connector: connectorId} = JSON.parse(definition);
 const projectId = config.project.id;
 const queries = Object.values(config.queries);
 const periods = (${dashboardPeriods.toString()})(config.periods);
+const dashboardToday = (${makeDashboardToday.toString()})(config.time_zone);
 const dateFilters = ${dateFilters.toString()};
 const utf8 = new TextEncoder();
 // The two bounds repeat the configured date field in the request.
@@ -90,7 +91,7 @@ function periodStart(period, end) {
 function allowsDates(q, from, until) {
   const start = parseDay(from);
   const end = parseDay(until) - day;
-  const today = Math.floor(Date.now() / day) * day;
+  const today = parseDay(dashboardToday());
   if (!(start <= end && end < today)) return false;
   if (q.scope === 'range') {
     const daily = q.input.date_buckets.some(bucket => bucket.unit === 'DAY');
@@ -188,7 +189,7 @@ async function invoke(binding, action, args) {
       if (
         !result ||
         'error' in result ||
-        'isError' in result ||
+        ('isError' in result && !(raw.status === 'tool_error' && result.isError === true)) ||
         !Array.isArray(result.content) ||
         result.content.some(item => !item || typeof item.type !== 'string')
       )
@@ -221,7 +222,7 @@ function reject(code, message, status = 'invalid_request') {
   return json({ status, message }, code);
 }
 
-function connectorResponse(outcome, url, request) {
+function connectorResponse(outcome, url, request, dataMartId) {
   const statusCodes = {
     success: 200,
     invalid_request: 400,
@@ -236,18 +237,15 @@ function connectorResponse(outcome, url, request) {
   let code = Object.hasOwn(statusCodes, outcome.status) ? statusCodes[outcome.status] : 502;
   if (outcome.status === 'reauthentication_required') {
     outcome = { ...outcome, chatGPTSignInPath: signInPath(url, request.headers.get('Referer')) };
-  } else if (
-    outcome.status === 'tool_error' &&
-    [
-      'permission_denied',
-      'invalid_token',
-      'missing_scope',
-      'insufficient_scope',
-      'access_denied',
-      'project_inactive',
-    ].includes(structured(outcome.result)?.error_code)
-  )
-    code = 403;
+  } else if (outcome.status === 'tool_error') {
+    const error = structured(outcome.result);
+    if (
+      ['permission_denied', 'invalid_token', 'missing_scope', 'insufficient_scope',
+        'access_denied', 'project_inactive'].includes(error?.error_code)
+    ) code = 403;
+    if (dataMartId && error?.error_code === 'permission_denied' && error.error_scope === 'data_mart')
+      outcome = { ...outcome, data_mart_id: dataMartId };
+  }
   try {
     return json(outcome, code);
   } catch {
@@ -309,7 +307,8 @@ export default {
         'tool_not_allowed'
       );
     }
-    return connectorResponse(await invoke(binding, 'query_data_mart', args), url, request);
+    const outcome = await invoke(binding, 'query_data_mart', args);
+    return connectorResponse(outcome, url, request, args.data_mart_id);
   },
 };
 `;

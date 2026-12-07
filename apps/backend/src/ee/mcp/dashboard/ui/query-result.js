@@ -48,8 +48,10 @@ function extractTable(result, martId, expected) {
     }
   }
   if (result.isError) {
-    if (data?.error_code === 'permission_denied')
-      throw connectionError('Your current OWOX connection cannot read this Data Mart.');
+    if (data?.error_code === 'permission_denied' && data.error_scope === 'data_mart')
+      throw Object.assign(Error('Your current OWOX connection cannot read this Data Mart.'), {
+        deniedDataMart: martId,
+      });
     if (!data?.error_code || isAccessError(data))
       throw connectionError('The current OWOX connection did not authorize this request.');
     throw Error(String(data?.message || text || 'The host declined the query.').slice(0, 240));
@@ -110,7 +112,6 @@ function extractTable(result, martId, expected) {
     totals,
     updated: data.data_last_updated?.data_last_updated_at || null,
     coverage: data.data_last_updated?.coverage || null,
-    truncated: false,
     mart: data.source.data_mart,
   };
 }

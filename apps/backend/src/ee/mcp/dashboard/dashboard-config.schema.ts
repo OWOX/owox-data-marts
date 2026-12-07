@@ -6,6 +6,7 @@ import {
   IN_LIST_MAX_VALUES,
 } from '../../../data-marts/dto/schemas/filter-config.schema';
 import {
+  DEFAULT_LIMIT,
   MAX_LIMIT,
   makeMcpAggregationSchema,
   makeMcpDateBucketSchema,
@@ -15,16 +16,21 @@ import {
   queryDataMartInputSchema,
 } from '../tools/query-data-mart.input';
 
+export const MAX_RANGE_MONTHS = 36;
+
 const markupOrUrl =
-  /<\/?[a-z][^<>]*>|<!--|<!doctype|:\/\/|\b(?:javascript|vbscript|file|mailto):|\bdata:\S/i;
-const text = z
+  /<\/?[a-z][^<>]*>|<!--|<!doctype|:\/\/|\b(?:javascript|vbscript):|\b(?:file|mailto):\S/i;
+// A data URL includes a comma after its optional media type and parameters.
+const dataUrl = /\bdata:(?:[^/;,\s]+\/[^/;,\s]+)?(?:;[^,\s]*)?,/i;
+const fieldName = z
   .string()
   .min(1)
   .max(4096)
-  .refine(
-    value => Boolean(value.trim()) && !markupOrUrl.test(value),
-    'Use plain text without markup or URLs.'
-  );
+  .refine(value => Boolean(value.trim()), 'Enter at least one non-space character.');
+const text = fieldName.refine(
+  value => !markupOrUrl.test(value) && !dataUrl.test(value),
+  'Use plain text without markup or URLs.'
+);
 const reservedKey = (key: string) => key === 'prototype' || Object.hasOwn(Object.prototype, key);
 // Python JSON Schema validators cannot compile Unicode property escapes in a published pattern.
 const identifierCharacters = /^[\p{L}\p{M}\p{N}_. -]+$/u;
@@ -69,7 +75,7 @@ const scalar = z.union([z.string().max(4096), z.number()]);
 const filter = makeMcpFilterSchema()
   .strict()
   .extend({
-    field: text,
+    field: fieldName,
     value: z
       .union([
         scalar,
@@ -107,25 +113,27 @@ const query = z.strictObject({
   label: text.optional(),
   data_mart_id: id,
   scope: z.enum(['static', 'range', 'window']).optional(),
-  date_field: text.optional(),
+  date_field: fieldName.optional(),
   as_of: z.boolean().optional(),
   input: z.strictObject({
-    fields: list(text),
+    fields: list(fieldName),
     filters: z.array(filter).max(128).optional(),
     slices: z.array(filter).max(128).optional(),
     aggregations: z
-      .array(makeMcpAggregationSchema().strict().extend({ field: text }))
+      .array(makeMcpAggregationSchema().strict().extend({ field: fieldName }))
       .max(128)
       .optional(),
     date_buckets: z
-      .array(makeMcpDateBucketSchema().strict().extend({ field: text }))
+      .array(makeMcpDateBucketSchema().strict().extend({ field: fieldName }))
       .max(128)
       .optional(),
     sort: z
-      .array(makeMcpSortSchema().strict().extend({ field: text }))
+      .array(makeMcpSortSchema().strict().extend({ field: fieldName }))
       .max(128)
       .optional(),
-    limit: queryDataMartInputSchema.shape.limit,
+    limit: queryDataMartInputSchema.shape.limit.describe(
+      `Maximum rows to return. Specify at least 366 for a daily range. A monthly range defaults to its minimum of ${MAX_RANGE_MONTHS}. Plan queries default to ${MAX_LIMIT}. Other queries default to ${DEFAULT_LIMIT}. Pagination is unavailable.`
+    ),
   }),
 });
 
@@ -136,7 +144,7 @@ const source = z
     title: text.optional(),
     via: text.optional(),
     fields: z
-      .array(z.strictObject({ name: text, label: text.optional() }))
+      .array(z.strictObject({ name: fieldName, label: text.optional() }))
       .max(128)
       .optional(),
     text: text.optional(),
@@ -147,7 +155,7 @@ const source = z
   );
 
 const format = z.enum(['currency', 'number', 'percent', 'ratio', 'decimal']);
-const valueRef = z.strictObject({ query: id, value: text });
+const valueRef = z.strictObject({ query: id, value: fieldName });
 const metric = z.strictObject({
   label: text,
   short: text.optional(),
@@ -157,14 +165,14 @@ const metric = z.strictObject({
   direction: z.enum(['up', 'down']).optional(),
   static: valueRef.optional(),
   window: valueRef.optional(),
-  series: valueRef.extend({ date: text }).optional(),
+  series: valueRef.extend({ date: fieldName }).optional(),
   plan: z
     .strictObject({
       query: id,
-      date: text,
-      value: text.optional(),
-      numerator: list(text).optional(),
-      denominator: list(text).optional(),
+      date: fieldName,
+      value: fieldName.optional(),
+      numerator: list(fieldName).optional(),
+      denominator: list(fieldName).optional(),
       grain: z.enum(['day', 'month']).optional(),
       cumulative: z.boolean().optional(),
     })
@@ -207,14 +215,14 @@ const component = z.discriminatedUnion('type', [
   block.extend({
     type: z.literal('breakdown'),
     query: id,
-    dimension: text,
+    dimension: fieldName,
     dimension_label: text.optional(),
-    value: text,
+    value: fieldName,
     metric: id.optional(),
     format: format.optional(),
     top,
     ratio: z.boolean().optional(),
-    target_value: text.optional(),
+    target_value: fieldName.optional(),
     sources: list(source),
   }),
   block.extend({ type: z.literal('waterfall'), from: id, top }),
@@ -294,7 +302,7 @@ export const dashboardConfigSchema = z.strictObject({
     .min(1)
     .max(32),
   primary_metric: id.optional(),
-  summary_metrics: list(id).optional(),
+  summary_metrics: z.array(id).max(128).optional(),
   periods: z
     .strictObject({
       default: period.optional(),
@@ -304,7 +312,10 @@ export const dashboardConfigSchema = z.strictObject({
     .optional(),
   improvements: z
     .array(
-      z.union([text, z.strictObject({ text, data_mart_id: id.optional(), field: text.optional() })])
+      z.union([
+        text,
+        z.strictObject({ text, data_mart_id: id.optional(), field: fieldName.optional() }),
+      ])
     )
     .max(128)
     .optional(),

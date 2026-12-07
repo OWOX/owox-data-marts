@@ -115,7 +115,11 @@ function claudeArtifact(connector, project) {
   };
 }
 
-const { config, connector } = JSON.parse(
+const { config, connector, public_origin } = JSON.parse(
   document.getElementById('dashboard-definition').textContent
 );
-dashboardUi.showDashboard({ ...config, connector }, claudeArtifact(connector, config.project));
+dashboardUi.showDashboard(
+  { ...config, connector },
+  claudeArtifact(connector, config.project),
+  public_origin
+);

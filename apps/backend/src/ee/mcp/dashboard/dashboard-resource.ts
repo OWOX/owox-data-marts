@@ -48,7 +48,7 @@ export function getDashboardTemplate(target: Target): string {
   const logo =
     'data:image/svg+xml;base64,' + Buffer.from(read('owox-app-icon.svg')).toString('base64');
   const dashboard = [
-    `const { dateFilters, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown, stringifySortedJson, seriesDateUnit, monthlySeriesError, colorToken, colorValue, fontFamily, isGoogleFontStylesheet } = (${dashboardRules.toString()})();`,
+    `const { dateFilters, makeDashboardToday, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown, stringifySortedJson, seriesDateUnit, monthlySeriesError, colorToken, colorValue, fontFamily, isGoogleFontStylesheet } = (${dashboardRules.toString()})();`,
     `const numericFieldTypes = new Set(${JSON.stringify([...NUMERIC_TYPE_SET])});`,
     `const dashboardUi = {}; const owoxLogo = ${JSON.stringify(logo)};`,
     ...['query-result.js', 'theme.js', 'dashboard.js', 'view.js', entry].map(read),
@@ -73,12 +73,18 @@ export type DashboardPage = readonly [head: string, definition: string, body: st
 export function getExportDashboardPage(
   config: DashboardConfig,
   target: DashboardExportTarget,
-  connector: string
+  connector: string,
+  publicOrigin: string
 ): DashboardPage {
   const html = getDashboardTemplate(target);
   const endOfHead = html.indexOf('</head>');
   // A script element uses raw text even for application/json. Escape possible closing tags.
-  const definition = JSON.stringify({ config, target, connector }).replaceAll('<', '\\u003c');
+  const definition = JSON.stringify({
+    config,
+    target,
+    connector,
+    public_origin: publicOrigin,
+  }).replaceAll('<', '\\u003c');
   return [
     html.slice(0, endOfHead) + '<script type="application/json" id="dashboard-definition">',
     definition,

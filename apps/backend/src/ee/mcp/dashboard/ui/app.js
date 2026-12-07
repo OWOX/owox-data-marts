@@ -15,9 +15,15 @@ app.addEventListener('toolresult', result => {
     return;
   }
   const id = result.structuredContent?.dashboard_id;
-  if (id && id === pending?.structuredContent?.dashboard_id) return;
+  if (
+    id &&
+    id === pending?.structuredContent?.dashboard_id &&
+    pending._meta.public_origin === result._meta.public_origin
+  )
+    return;
   pending = result;
-  if (ready) dashboardUi.showDashboard(pending._meta.dashboard_config, app);
+  if (ready)
+    dashboardUi.showDashboard(pending._meta.dashboard_config, app, pending._meta.public_origin);
 });
 app.onteardown = async () => {
   pending = undefined;
@@ -32,7 +38,8 @@ async function connect() {
   try {
     await app.connect();
     ready = true;
-    if (pending) dashboardUi.showDashboard(pending._meta.dashboard_config, app);
+    if (pending)
+      dashboardUi.showDashboard(pending._meta.dashboard_config, app, pending._meta.public_origin);
   } catch {
     dashboardUi.clearDashboard();
     boot.textContent = 'The dashboard host could not establish an MCP Apps connection.';
