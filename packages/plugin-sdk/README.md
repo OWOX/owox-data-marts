@@ -46,24 +46,28 @@ redirecting paths are refused.
 
 ## Context
 
-|                                            |                                                                                                                                        |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `ctx.owox`                                 | OWOX API client. The SDK owns its transport; you cannot replace it.                                                                    |
-| `ctx.credentials`                          | Declared, installation-bound Credential handles. No raw secrets.                                                                       |
-| `ctx.collections(name)`                    | Host-stored JSON documents declared by the plugin.                                                                                     |
-| `ctx.actions`                              | Runs your backend's actions through OWOX; `undefined` on a host without backend actions.                                               |
-| `ctx.schedules`                            | Creates cron schedules for your backend's actions; `undefined` on a host without schedules.                                            |
-| `ctx.ui.openExternal(url)`                 | Ask the host to open an external https URL in a new tab.                                                                               |
-| `ctx.ui.navigate(path)`                    | Ask the host to go to a page inside OWOX, in place of your frame.                                                                      |
-| `ctx.ui.link(path)`                        | `href` and `onClick` for an `<a>` to an OWOX page; see [links to OWOX pages](#links-to-owox-pages).                                    |
-| `ctx.appOrigin`                            | The origin of the page that runs your plugin, e.g. `https://app.owox.com`; `undefined` when it is unknown. Use it only to build links. |
-| `ctx.route`                                | The plugin's own route, e.g. `/dashboards/42`; `undefined` on a host without page links.                                               |
-| `ctx.ui.setRoute(path)`                    | Tells the host which of your pages is showing, so the address in the browser is a link to it.                                          |
-| `ctx.ui.copyLink(path?)`                   | Asks the host to copy a link to one of your pages (the current one by default) and confirm it.                                         |
-| `ctx.ui.startLoading()`                    | Shows the host's loading bar until you call `stop()` on the result; see [loading bar](#loading-bar).                                   |
-| `ctx.ui.setUnsaved(dirty, message?)`       | Asks the host to confirm before the member leaves a screen with unsaved changes; see [unsaved changes](#unsaved-changes).              |
-| `ctx.signal`                               | Aborts when the host tears your plugin down.                                                                                           |
-| `ctx.userId`, `ctx.projectId`, `ctx.theme` | Display context. No tokens.                                                                                                            |
+|                                      |                                                                                                                                                    |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx.owox`                           | OWOX API client. The SDK owns its transport; you cannot replace it.                                                                                |
+| `ctx.credentials`                    | Declared, installation-bound Credential handles. No raw secrets.                                                                                   |
+| `ctx.collections(name)`              | Host-stored JSON documents declared by the plugin.                                                                                                 |
+| `ctx.actions`                        | Runs your backend's actions through OWOX; `undefined` on a host without backend actions.                                                           |
+| `ctx.schedules`                      | Creates cron schedules for your backend's actions; `undefined` on a host without schedules.                                                        |
+| `ctx.ui.openExternal(url)`           | Ask the host to open an external https URL in a new tab.                                                                                           |
+| `ctx.ui.navigate(path)`              | Ask the host to go to a page inside OWOX, in place of your frame.                                                                                  |
+| `ctx.ui.link(path)`                  | `href` and `onClick` for an `<a>` to an OWOX page; see [links to OWOX pages](#links-to-owox-pages).                                                |
+| `ctx.appOrigin`                      | The origin of the page that runs your plugin, e.g. `https://app.owox.com`; `undefined` when it is unknown. Use it only to build links.             |
+| `ctx.route`                          | The plugin's own route, e.g. `/dashboards/42`; `undefined` on a host without page links.                                                           |
+| `ctx.ui.setRoute(path)`              | Tells the host which of your pages is showing, so the address in the browser is a link to it.                                                      |
+| `ctx.ui.copyLink(path?)`             | Asks the host to copy a link to one of your pages (the current one by default) and confirm it.                                                     |
+| `ctx.ui.startLoading()`              | Shows the host's loading bar until you call `stop()` on the result; see [loading bar](#loading-bar).                                               |
+| `ctx.ui.setUnsaved(dirty, message?)` | Asks the host to confirm before the member leaves a screen with unsaved changes; see [unsaved changes](#unsaved-changes).                          |
+| `ctx.signal`                         | Aborts when the host tears your plugin down.                                                                                                       |
+| `ctx.userId`, `ctx.projectId`        | Display context. No tokens.                                                                                                                        |
+| `ctx.theme`                          | The host theme now, `light` or `dark`.                                                                                                             |
+| `ctx.onThemeChange(listener)`        | Calls `listener` with the new theme when the member or the OS changes it. Returns a function that stops the calls. An older host sends no changes. |
+
+`ctx.onThemeChange` and a `ctx.theme` that follows changes need `@owox/plugin-sdk` 0.47.0 or later.
 
 Requests time out after 30 seconds; streamed reads do not. At most 32 may be in flight.
 

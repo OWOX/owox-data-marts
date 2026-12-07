@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PluginRequest } from './protocol.js';
+import { isHostTheme, type PluginRequest } from './protocol.js';
 
 const protocolRequests: PluginRequest[] = [
   { id: 'get', kind: 'api', method: 'GET', path: '/api/x' },
@@ -36,5 +36,13 @@ describe('protocol v1 request shapes', () => {
     ).toEqual(['GET', 'POST', 'POST', 'PUT', 'PUT', 'PATCH', 'DELETE', 'GET']);
     expect(bodylessPatch).toBeDefined();
     expect(getWithBody).toBeDefined();
+  });
+});
+
+describe('isHostTheme', () => {
+  it('accepts a theme change and refuses other values', () => {
+    expect(isHostTheme({ owox: 'host-theme', v: 1, theme: 'dark' })).toBe(true);
+    expect(isHostTheme(null)).toBe(false);
+    expect(isHostTheme({ owox: 'host-theme', v: 1, theme: 'blue' })).toBe(false);
   });
 });

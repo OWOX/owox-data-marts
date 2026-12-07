@@ -18,6 +18,7 @@ import { createPluginLoading, type PluginLoading } from './loading.js';
 import { reportScroll } from './scroll.js';
 import {
   isHostInit,
+  isHostTheme,
   PLUGIN_PROTOCOL_VERSION,
   type PluginHostContext,
   type PluginHostInitMessage,
@@ -120,6 +121,20 @@ export interface PluginContext extends Omit<PluginHostContext, 'actions' | 'sche
    * is not an http or https origin. Use it to build links, not as proof that the host is OWOX Data Marts.
    */
   readonly appOrigin: string | undefined;
+
+  /**
+   * The host theme now. It changes when the member or the OS changes the theme.
+   * A copy, such as a destructured `theme`, does not update.
+   */
+  readonly theme: 'light' | 'dark';
+
+  /**
+   * Calls `listener` with each new theme, not with the current one.
+   *
+   * Read `ctx.theme` and subscribe in one step. Returns a function that stops the calls.
+   * An older host sends no changes.
+   */
+  readonly onThemeChange: (listener: (theme: 'light' | 'dark') => void) => () => void;
 
   /**
    * A real OWOX API client whose transport is owned by this SDK.
@@ -277,6 +292,26 @@ function bind(
     port.postMessage({ id: crypto.randomUUID(), kind: 'scroll', ...position });
   }, teardown.signal);
 
+  let theme = init.context.theme;
+  const themeListeners = new Set<(theme: 'light' | 'dark') => void>();
+  // The requester owns port.onmessage. No pagehide teardown: a page back from the bfcache keeps its port.
+  port.addEventListener('message', (event: MessageEvent<unknown>) => {
+    if (!isHostTheme(event.data) || event.data.theme === theme) return;
+    theme = event.data.theme;
+    for (const listener of [...themeListeners]) {
+      // An earlier listener can unsubscribe a later one during this change.
+      if (!themeListeners.has(listener)) continue;
+      try {
+        listener(theme);
+      } catch (error) {
+        // One failing listener must not keep the change from the others.
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  });
+
   const requester = createIframeRequester(port);
   const owox = new OWOXApiClient({ transport: createIframeTransport(requester) });
 
@@ -288,6 +323,19 @@ function bind(
 
   return {
     ...init.context,
+    get theme() {
+      return theme;
+    },
+    onThemeChange: (listener: (theme: 'light' | 'dark') => void) => {
+      // A new wrapper per call keeps a repeated listener as its own subscription.
+      const subscription = (next: 'light' | 'dark') => {
+        listener(next);
+      };
+      themeListeners.add(subscription);
+      return () => {
+        themeListeners.delete(subscription);
+      };
+    },
     appOrigin,
     route: init.context.route,
     owox,

@@ -856,3 +856,182 @@ describe('ctx.ui.setUnsaved', () => {
     expect(raw).not.toContainEqual({ id: expect.any(String), kind: 'unsaved', dirty: false });
   });
 });
+
+describe('theme changes', () => {
+  beforeEach(() => {
+    __resetForTests();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    unframe();
+  });
+
+  async function connectedTheme(queued?: unknown) {
+    const parent = pretendToBeFramed();
+    const channel = new MessageChannel();
+    if (queued !== undefined) channel.port1.postMessage(queued);
+
+    const pending = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    deliverFromParent(parent, hostInit(), [channel.port2]);
+    const context = await pending;
+    const fromHost = async (data: unknown) => {
+      channel.port1.postMessage(data);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { context, fromHost };
+  }
+
+  const dark = { owox: 'host-theme', v: 1, theme: 'dark' } as const;
+
+  it('follows a theme change from the host', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    await fromHost(dark);
+
+    expect(context.theme).toBe('dark');
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith('dark');
+  });
+
+  it('does not call a new listener with the current theme', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+    await vi.advanceTimersByTimeAsync(0);
+
+    await fromHost(dark);
+
+    expect(listener.mock.calls).toEqual([['dark']]);
+  });
+
+  it('stops calling a listener after unsubscribe', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    const off = context.onThemeChange(listener);
+
+    off();
+    await fromHost(dark);
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(context.theme).toBe('dark');
+  });
+
+  it('calls no listener for a repeat of the current theme', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    await fromHost({ owox: 'host-theme', v: 1, theme: 'light' });
+    await fromHost(dark);
+
+    expect(listener.mock.calls).toEqual([['dark']]);
+  });
+
+  it.each([
+    ['another protocol version', { owox: 'host-theme', v: 2, theme: 'dark' }],
+    ['an unknown theme', { owox: 'host-theme', v: 1, theme: 'blue' }],
+    ['no theme', { owox: 'host-theme', v: 1 }],
+    ['another message', { owox: 'host-init', v: 1, theme: 'dark' }],
+    ['a request-shaped message', { id: 'x', kind: 'theme', theme: 'dark' }],
+  ])('ignores %s', async (_label, data) => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    await fromHost(data);
+    await fromHost({ owox: 'host-theme', v: 1, theme: 'light' });
+    await fromHost(dark);
+
+    expect(listener.mock.calls).toEqual([['dark']]);
+    expect(context.theme).toBe('dark');
+  });
+
+  it('compares a change with the current theme, not the first one', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    await fromHost(dark);
+    await fromHost(dark);
+    await fromHost({ owox: 'host-theme', v: 1, theme: 'light' });
+
+    expect(listener.mock.calls).toEqual([['dark'], ['light']]);
+    expect(context.theme).toBe('light');
+  });
+
+  it('keeps each subscription of the same listener apart', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    const off = context.onThemeChange(listener);
+    context.onThemeChange(listener);
+
+    off();
+    await fromHost(dark);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps following theme changes after the page comes back from the back/forward cache', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    await fromHost(dark);
+
+    expect(context.theme).toBe('dark');
+    expect(listener.mock.calls).toEqual([['dark']]);
+  });
+
+  it('calls the other listeners when one throws, and reports the error', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const failure = new Error('listener failed');
+    const reported: unknown[] = [];
+    const original = globalThis.queueMicrotask.bind(globalThis);
+    const queue = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(callback => {
+      original(() => {
+        try {
+          callback();
+        } catch (error) {
+          reported.push(error);
+        }
+      });
+    });
+    const after = vi.fn();
+    context.onThemeChange(() => {
+      throw failure;
+    });
+    context.onThemeChange(after);
+
+    await fromHost(dark);
+    await vi.advanceTimersByTimeAsync(0);
+    queue.mockRestore();
+
+    expect(after.mock.calls).toEqual([['dark']]);
+    expect(reported).toEqual([failure]);
+  });
+
+  it('does not call a listener that an earlier one removes during the same change', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const later = vi.fn();
+    let offLater: (() => void) | undefined;
+    context.onThemeChange(() => offLater?.());
+    offLater = context.onThemeChange(later);
+
+    await fromHost(dark);
+
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it('applies a theme change the host queued before the port was bound', async () => {
+    const { context } = await connectedTheme(dark);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(context.theme).toBe('dark');
+  });
+});

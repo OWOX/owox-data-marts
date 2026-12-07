@@ -35,6 +35,13 @@ export interface PluginHostInitMessage {
   context: PluginHostContext;
 }
 
+/** Sent on the port after host-init when the theme changes; it has no request id, so the requester ignores it. */
+export interface PluginHostThemeMessage {
+  owox: 'host-theme';
+  v: typeof PLUGIN_PROTOCOL_VERSION;
+  theme: 'light' | 'dark';
+}
+
 export interface PluginHelloMessage {
   owox: 'plugin-hello';
   v: typeof PLUGIN_PROTOCOL_VERSION;
@@ -246,5 +253,14 @@ export function isHostInit(value: unknown): value is PluginHostInitMessage {
     message?.owox === 'host-init' &&
     message.v === PLUGIN_PROTOCOL_VERSION &&
     typeof message.nonce === 'string'
+  );
+}
+
+export function isHostTheme(value: unknown): value is PluginHostThemeMessage {
+  const message = value as PluginHostThemeMessage | null;
+  return (
+    message?.owox === 'host-theme' &&
+    message.v === PLUGIN_PROTOCOL_VERSION &&
+    (message.theme === 'light' || message.theme === 'dark')
   );
 }

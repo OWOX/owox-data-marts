@@ -19,7 +19,11 @@ export { comparePluginsByName } from './comparePluginsByName';
 export { safeHttpsUrl } from './safeHttpsUrl';
 export { describeCron } from './describeCron';
 export { describeVisibility, type GalleryVisibility, type PluginAudience } from './visibility';
-export { createPluginHostBridge, type FetchRuntimeToken } from './runtime/pluginHostBridge';
+export {
+  createPluginHostBridge,
+  type FetchRuntimeToken,
+  type PluginHostBridge,
+} from './runtime/pluginHostBridge';
 export { fetchRuntimeToken } from './runtime/fetchRuntimeToken';
 export { normalizeUnsavedMessage } from './runtime/pluginMessage';
 export { INITIAL_BAR_STATE, nextBarState } from './runtime/pluginBarState';

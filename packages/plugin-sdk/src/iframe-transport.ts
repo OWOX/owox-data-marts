@@ -53,8 +53,7 @@ export function createIframeRequester(port: MessagePort): IframeRequester {
     const response = event.data;
     const waiting = pending.get(response?.id);
     if (!waiting) {
-      // An unknown id is either a duplicate of something already settled or noise.
-      // Dropping it silently is the only safe reading.
+      // No pending id: a settled duplicate, a host message such as host-theme, or noise.
       return;
     }
 
