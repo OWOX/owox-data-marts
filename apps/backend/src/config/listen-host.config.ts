@@ -8,7 +8,8 @@ export function resolveListenHost(
   host: string | undefined,
   unauthenticated: boolean
 ): string | undefined {
-  return host || (unauthenticated ? '127.0.0.1' : undefined);
+  // ConfigService.get falls back to the raw process.env value when validation unsets a blank HOST.
+  return host?.trim() || (unauthenticated ? '127.0.0.1' : undefined);
 }
 
 function isLoopbackAddress(address: string): boolean {
@@ -35,6 +36,7 @@ export function describeListenAddress(
     message:
       `IDP_PROVIDER is none: every request gets the admin role. The server listens on ${where}, ` +
       'so any client that can reach this port gets admin access. ' +
-      'Set IDP_PROVIDER=better-auth, or set HOST=127.0.0.1.',
+      'Set IDP_PROVIDER=better-auth, or set HOST=127.0.0.1 ' +
+      '(in a container, publish the port on 127.0.0.1 instead).',
   };
 }

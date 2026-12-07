@@ -9,6 +9,12 @@ describe('resolveListenHost', () => {
     expect(resolveListenHost(undefined, false)).toBeUndefined();
   });
 
+  it('treats a blank HOST as unset', () => {
+    expect(resolveListenHost('   ', true)).toBe('127.0.0.1');
+    expect(resolveListenHost('   ', false)).toBeUndefined();
+    expect(resolveListenHost(' 0.0.0.0 ', true)).toBe('0.0.0.0');
+  });
+
   it('takes HOST in both modes', () => {
     expect(resolveListenHost('0.0.0.0', true)).toBe('0.0.0.0');
     expect(resolveListenHost('10.0.0.5', false)).toBe('10.0.0.5');

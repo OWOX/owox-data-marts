@@ -143,7 +143,7 @@ Variables specified through command line arguments override all other sources:
 owox serve --port 3030 --log-format json
 ```
 
-> **⚠️ Note**: Only `--port` and `--log-format` are currently supported as command line arguments.
+> **⚠️ Note**: Only `--port`, `--host` and `--log-format` are currently supported as command line arguments.
 
 ### 2. System Environment Variables
 
