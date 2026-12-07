@@ -391,7 +391,7 @@ describe('PluginDetailsPage', () => {
       plugin = entry({ currentReleasedAt: '2026-11-25T13:07:00.000Z' });
       renderPage();
 
-      const badge = screen.getByText('v1.0.0 · 8 days ago');
+      const badge = screen.getByText('v1.0.0 · 9 days ago');
       const trigger = badge.closest<HTMLElement>('[tabindex="0"]');
       expect(trigger).not.toBeNull();
       act(() => {

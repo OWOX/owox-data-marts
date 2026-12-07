@@ -58,9 +58,8 @@ import { UserAvatar, UserAvatarSize } from '../../../shared/components/UserAvata
 import { GitHubIcon } from '../../../shared/icons';
 import { useProjectRoute } from '../../../shared/hooks';
 import { formatDateOnly, formatDateShort } from '../../../utils/date-formatters';
-import { releaseAge } from './releaseAge';
 import { versionHint } from './versionHint';
-import { generateInitials } from '../../../shared/utils';
+import { formatRelativeTime, generateInitials } from '../../../shared/utils';
 
 const UNPUBLISH_LABELS: Record<string, string> = {
   project: 'Unpublish from project',
@@ -243,7 +242,7 @@ export default function PluginDetailsPage({
   };
 
   const releasedAt = plugin.currentReleasedAt ?? null;
-  const versionAge = plugin.currentSemver && releasedAt ? releaseAge(releasedAt) : null;
+  const versionAge = plugin.currentSemver && releasedAt ? formatRelativeTime(releasedAt) : '';
   const versionPill = (
     <Pill icon={<Tag className='text-muted-foreground size-3.5 shrink-0' />}>
       {plugin.currentSemver
