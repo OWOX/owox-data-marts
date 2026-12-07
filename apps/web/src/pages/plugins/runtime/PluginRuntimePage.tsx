@@ -298,8 +298,9 @@ export function PluginRuntime({
     pluginOrigin,
   ]);
 
+  // The frame paints a square page; clip it to the panel's rounded corners like every other page.
   const withBar = (content: ReactNode) => (
-    <div className='relative h-full'>
+    <div className='relative h-full overflow-hidden md:rounded-xl'>
       <PluginMobileBar name={projectTitle ?? undefined} hidden={bar.hidden} />
       <div className={bar.padded ? 'h-full max-md:pt-11' : 'h-full'}>{content}</div>
     </div>
