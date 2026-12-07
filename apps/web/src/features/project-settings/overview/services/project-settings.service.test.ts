@@ -33,4 +33,16 @@ describe('ProjectSettingsApiService', () => {
       undefined
     );
   });
+
+  it('gets the credits status without an error toast or sign-out', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { creditsUsedUp: true } });
+
+    await expect(service.getCreditsStatus()).resolves.toEqual({ creditsUsedUp: true });
+    expect(apiClient.get).toHaveBeenCalledWith('/projects/settings/credits-status', {
+      skipErrorToast: true,
+      skipLogoutOnUnauthorizedRetry: true,
+      skipLoadingIndicator: true,
+      params: undefined,
+    });
+  });
 });

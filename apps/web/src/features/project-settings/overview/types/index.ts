@@ -1,1 +1,5 @@
-export type { ProjectSettings, UpdateProjectDescriptionRequest } from './project-settings.types';
+export type {
+  ProjectCreditsStatus,
+  ProjectSettings,
+  UpdateProjectDescriptionRequest,
+} from './project-settings.types';

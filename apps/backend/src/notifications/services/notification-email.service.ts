@@ -32,7 +32,8 @@ export class NotificationEmailService {
   async sendBatchedEmail(
     queueItems: NotificationPendingQueue[],
     settings: ProjectNotificationSettings,
-    receiver: UserInfo
+    receiver: UserInfo,
+    creditsUsedUp = false
   ): Promise<void> {
     if (queueItems.length === 0) return;
 
@@ -45,7 +46,10 @@ export class NotificationEmailService {
     }
 
     const appUrl = this.configService.get<string>('PUBLIC_ORIGIN');
-    const { subject, bodyHtml } = handler.getEmailContent(queueItems, settings, { appUrl });
+    const { subject, bodyHtml } = handler.getEmailContent(queueItems, settings, {
+      appUrl,
+      creditsUsedUp,
+    });
 
     await this.withRetry(
       () => this.emailProvider.sendEmail(receiver.email, subject, bodyHtml),

@@ -28,6 +28,8 @@ For **Failed runs** emails, each Data Mart section shows:
 - Run timestamp and duration
 - Error message(s) that caused the failure
 
+A note at the top of the email links to **Credit consumption**, when the project cannot use more credits and the email has a restricted run (OWOX Data Marts Cloud).
+
 ![Example "Successful runs" email showing the email subject, project name, and a list of Data Marts with their successful runs](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/e118d72a-cfc5-4738-3ce7-b5d2ac9df000/public)
 
 For **Successful runs** emails, each Data Mart section shows:

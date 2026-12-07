@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import apiClient, { type AxiosRequestConfig } from '../../app/api/apiClient';
+import { useFlags } from '../../app/store/hooks';
+import { useProjectId } from '../../shared/hooks/useProjectId';
+import { trackEvent } from '../../utils/data-layer';
 import { useUser } from '../idp/hooks/useAuthState';
+import { projectSettingsApiService } from '../project-settings/overview/services';
 
 export function getCloudBillingOrigin(flags: Record<string, unknown> | null): string | null {
   if (flags?.CLOUD_BILLING_ENABLED !== 'true') {
@@ -118,5 +122,42 @@ export function useCloudBillingQuery<T>(
       const { data } = await apiClient.get<T>(endpoint, config);
       return data;
     },
+  });
+}
+
+export const CREDITS_CHECK_STALE_TIME_MS = 60_000;
+
+export function useCreditsUsedUp(): boolean {
+  const origin = getCloudBillingOrigin(useFlags().flags);
+  const projectId = useProjectId();
+  const query = useQuery({
+    queryKey: ['cloud-billing', 'credits-status', projectId],
+    // A failed check counts as "not used up" for the cache time only.
+    queryFn: () =>
+      projectSettingsApiService.getCreditsStatus().catch(() => ({ creditsUsedUp: false })),
+    // The link target is a native billing page; without it there is nothing to show.
+    enabled: origin !== null && projectId !== null,
+    staleTime: CREDITS_CHECK_STALE_TIME_MS,
+    retry: false,
+  });
+  return query.data?.creditsUsedUp === true;
+}
+
+export type CreditsLinkSource =
+  | 'run_history'
+  | 'data_quality'
+  | 'data_marts_list'
+  | 'credit_consumption';
+
+export function trackCreditsLinkClick(source: CreditsLinkSource): void {
+  trackEvent({
+    event: 'credits_link_clicked',
+    category: 'Billing',
+    action: 'CreditsLinkClicked',
+    label: source,
+    context: null,
+    value: null,
+    error: null,
+    details: JSON.stringify({ source }),
   });
 }

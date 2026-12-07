@@ -26,6 +26,11 @@ import { DataMartStatus } from '../../../../shared/enums/data-mart-status.enum';
 import { cn } from '@owox/ui/lib/utils';
 import { DataMartHealthStatus } from '../../../../shared/types';
 import type { DataMartRunItem } from '../../../../edit/model/types/data-mart-run';
+import {
+  CreditConsumptionText,
+  UPGRADE_PLAN_WORDS,
+} from '../../../../../cloud-billing/CreditConsumptionLink';
+import { parseLogEntry } from '../../../../edit/components/DataMartRunHistoryView/utils';
 import { usePrefetchOnHover } from '../../../../../../shared/hooks/usePrefetchOnHover';
 
 interface DataMartHealthStatusCellProps {
@@ -155,6 +160,15 @@ export const DataMartHealthStatusCell = ({ row }: DataMartHealthStatusCellProps)
 
   const showConnectorRun = dataMart.definitionType === DataMartDefinitionType.CONNECTOR;
   const isNotFetched = !isFetched;
+  const shownRuns = [
+    showConnectorRun ? latestRunsByType.connector : null,
+    latestRunsByType.report,
+    latestRunsByType.insight,
+  ];
+  const restrictionError = shownRuns
+    .find(run => run?.status === DataMartRunStatus.RESTRICTED)
+    ?.errors.at(-1);
+  const restrictionMessage = restrictionError && parseLogEntry(restrictionError, 0, true).message;
 
   const { dotClass, ringClass } = isFetched
     ? HEALTH_STATUS_CONFIG[healthStatus]
@@ -221,6 +235,16 @@ export const DataMartHealthStatusCell = ({ row }: DataMartHealthStatusCellProps)
             <HealthStatusRow label='Report run' run={latestRunsByType.report} />
             <HealthStatusRow label='Insight run' run={latestRunsByType.insight} />
           </HoverCardBody>
+
+          {restrictionMessage && (
+            <p className='text-muted-foreground pt-4 text-sm'>
+              <CreditConsumptionText
+                text={restrictionMessage}
+                words={UPGRADE_PLAN_WORDS}
+                source='data_marts_list'
+              />
+            </p>
+          )}
 
           <HoverCardFooter>
             <Button

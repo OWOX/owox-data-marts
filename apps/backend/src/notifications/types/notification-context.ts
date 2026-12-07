@@ -10,6 +10,7 @@ export type NotificationContext = z.infer<typeof NotificationContextSchema>;
 
 export const NotificationRuntimeConfigSchema = z.object({
   appUrl: z.string().url().optional(),
+  creditsUsedUp: z.boolean().optional(),
 });
 
 export type NotificationRuntimeConfig = z.infer<typeof NotificationRuntimeConfigSchema>;

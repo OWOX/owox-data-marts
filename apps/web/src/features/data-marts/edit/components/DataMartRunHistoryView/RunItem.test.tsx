@@ -23,6 +23,15 @@ vi.mock('../../../shared', async importOriginal => {
   };
 });
 
+vi.mock('../../../../cloud-billing/CreditConsumptionLink', () => ({
+  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
+  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-words={words} data-source={source}>
+      {text}
+    </span>
+  ),
+}));
+
 vi.mock('react-hot-toast', () => ({
   default: {
     error: vi.fn(),
@@ -127,6 +136,35 @@ function buildRunTimestamp(): Date {
 }
 
 describe('RunItem', () => {
+  const creditsError = JSON.stringify({
+    type: 'error',
+    at: '2026-06-04T12:01:00.000Z',
+    error:
+      'You’ve reached the credit limit for this OWOX Data Marts project. Upgrade your plan to get more credits.',
+  });
+
+  it('links "Upgrade your plan" in the error of an expanded restricted run', () => {
+    renderRunItem(
+      createRun({
+        status: DataMartRunStatus.RESTRICTED,
+        finishedAt: new Date('2026-06-04T12:01:00.000Z'),
+        errors: [creditsError],
+      }),
+      true
+    );
+
+    const message = within(screen.getByTestId('runLogView')).getByTestId('creditLink');
+    expect(message).toHaveTextContent(/Upgrade your plan to get more credits\./);
+    expect(message).toHaveAttribute('data-source', 'run_history');
+  });
+
+  it('does not link the words for a failed run', () => {
+    renderRunItem(createRun({ status: DataMartRunStatus.FAILED, errors: [creditsError] }), true);
+
+    expect(screen.getByText(/Upgrade your plan/)).toBeInTheDocument();
+    expect(screen.queryByTestId('creditLink')).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     dataMartServiceMock.getDataMartRunById.mockResolvedValue(

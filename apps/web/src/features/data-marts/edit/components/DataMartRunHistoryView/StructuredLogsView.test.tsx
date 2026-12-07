@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { act } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StructuredLogsView } from './StructuredLogsView';
 import { LogCategory, LogSeverity } from './log-category';
 import { LogLevel } from './types';
@@ -15,6 +15,25 @@ function makeScrollable(el: HTMLElement, scrollHeight: number, clientHeight: num
 }
 
 const at = '2026-05-02T12:00:00.000Z';
+
+vi.mock('../../../../cloud-billing/CreditConsumptionLink', () => ({
+  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
+  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-words={words} data-source={source}>
+      {text}
+    </span>
+  ),
+}));
+
+const creditsErrorLog = {
+  id: 'log-1',
+  timestamp: '2026-08-18 12:43:25',
+  level: LogLevel.ERROR,
+  category: LogCategory.ERROR,
+  severity: LogSeverity.ERROR,
+  message:
+    'You\u2019ve reached the credit limit for this OWOX Data Marts project. Upgrade your plan to get more credits.',
+};
 
 describe('StructuredLogsView', () => {
   it('renders a human category label per entry instead of the raw method name', () => {
@@ -87,6 +106,22 @@ describe('StructuredLogsView', () => {
     expect(link).toHaveAttribute('href', 'https://app.owox.com');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('passes "Upgrade your plan" of a restricted run to the credits link', () => {
+    render(<StructuredLogsView logs={[creditsErrorLog]} restricted />);
+
+    const message = screen.getByTestId('creditLink');
+    expect(message).toHaveTextContent(creditsErrorLog.message);
+    expect(message).toHaveAttribute('data-words', 'Upgrade your plan');
+    expect(message).toHaveAttribute('data-source', 'run_history');
+  });
+
+  it('keeps "Upgrade your plan" as text when the run is not restricted', () => {
+    render(<StructuredLogsView logs={[creditsErrorLog]} />);
+
+    expect(screen.queryByTestId('creditLink')).not.toBeInTheDocument();
+    expect(screen.getByText(/Upgrade your plan to get more credits\./)).toBeInTheDocument();
   });
 
   it('does not render other addresses as links', () => {

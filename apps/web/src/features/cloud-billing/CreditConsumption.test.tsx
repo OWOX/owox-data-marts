@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../../app/api/apiClient';
+import { trackEvent } from '../../utils/data-layer';
 import { CreditConsumption } from './CreditConsumption';
 import type { PluginGalleryEntry } from '../plugins/types';
 import type {
@@ -20,6 +21,17 @@ vi.mock('../idp/hooks/useAuthState', () => ({
 vi.mock('../../shared/hooks/useProjectId', () => ({
   useProjectId: () => 'cloud-project',
 }));
+vi.mock('../../app/store/hooks', () => ({
+  useFlags: vi.fn(() => ({
+    flags: {
+      CLOUD_BILLING_ENABLED: 'true',
+      CLOUD_BILLING_API_ORIGIN: 'https://billing.example.test',
+    },
+  })),
+}));
+vi.mock('../../utils/data-layer', () => ({ trackEvent: vi.fn() }));
+
+let creditsUsedUp = false;
 
 const streamingPluginId = '8b2d31f7-50d4-4418-91c8-78019c7f10f7';
 const transformationPluginId = 'fc7769eb-5013-4201-8430-34708fe774b7';
@@ -85,28 +97,35 @@ function renderCredits(
   vi.mocked(apiClient.get).mockImplementation(async url =>
     url === '/plugins/gallery'
       ? { data: plugins }
-      : {
-          data:
-            url === '/api/bi-projects/balance'
-              ? {
-                  subscriptionPlanType,
-                  consumedCredits: credits,
-                  availableCredits: 500,
-                  creditUsagePercentage: 10,
-                }
-              : { credits, products: [{ product, credits, units, entityProjections }] },
-        }
+      : url === '/projects/settings/credits-status'
+        ? { data: { creditsUsedUp } }
+        : {
+            data:
+              url === '/api/bi-projects/balance'
+                ? {
+                    subscriptionPlanType,
+                    consumedCredits: credits,
+                    availableCredits: 500,
+                    creditUsagePercentage: 10,
+                  }
+                : { credits, products: [{ product, credits, units, entityProjections }] },
+          }
   );
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <CreditConsumption origin='https://billing.example.test' />
       </MemoryRouter>
     </QueryClientProvider>
   );
+  return client;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  creditsUsedUp = false;
+});
 
 describe('Credits consumption by license', () => {
   it('groups nested rows by license and links to the originating project', async () => {
@@ -385,4 +404,49 @@ it('keeps stream names as text when the plugin is not in the accessible catalog'
   const details = within(screen.getByRole('table', { name: 'Client-Side User details' }));
   expect(await details.findByText('Web events')).toBeInTheDocument();
   expect(details.queryByRole('link', { name: 'Web events' })).not.toBeInTheDocument();
+});
+
+describe('Credit balance card', () => {
+  it.each([
+    ['FREE', 'Upgrade'],
+    ['PAID', 'Manage'],
+    ['NOT_PAID', 'View plans'],
+  ] as const)('offers %s plans the %s action', async (planType, name) => {
+    renderCredits([], {}, planType);
+    expect(await screen.findByRole('link', { name })).toHaveAttribute(
+      'href',
+      '/ui/cloud-project/pricing'
+    );
+  });
+
+  it('sends credits_link_clicked from the pricing action', async () => {
+    renderCredits([], {});
+    fireEvent.click(await screen.findByRole('link', { name: 'Manage' }));
+    expect(trackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'credits_link_clicked', label: 'credit_consumption' })
+    );
+  });
+
+  it('says the project used all its credits while it is blocked', async () => {
+    creditsUsedUp = true;
+    renderCredits([], {});
+    expect(
+      await screen.findByText(
+        'This project used all its credits. OWOX Data Marts restricts new runs until the project gets more credits.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('has no credits line while the project has credits', async () => {
+    const client = renderCredits([], {});
+    await screen.findByText('Credits consumed');
+    await waitFor(() => {
+      const state = client
+        .getQueryCache()
+        .find({ queryKey: ['cloud-billing', 'credits-status'], exact: false })?.state;
+      expect(state?.fetchStatus).toBe('idle');
+      expect(state?.status).toBe('success');
+    });
+    expect(screen.queryByText(/used all its credits/)).toBeNull();
+  });
 });

@@ -199,6 +199,9 @@ export abstract class BaseNotification {
           ? `${hiddenDmCount} more data mart${hiddenDmCount !== 1 ? 's' : ''}`
           : undefined,
       dataMartListUrl: this.buildProjectDataMartsUrl(firstItem, runtimeConfig),
+      creditConsumptionUrl: runtimeConfig?.creditsUsedUp
+        ? `${baseUrl}/ui/${projectId}/project-settings/credit`
+        : undefined,
     };
 
     const bodyHtml = Handlebars.compile(templates.body)(templateData);

@@ -1,8 +1,17 @@
 // @vitest-environment happy-dom
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DataQualitySummaryPanel } from './DataQualitySummaryPanel';
 import type { DataQualitySummary } from '../model/types';
+
+vi.mock('../../../cloud-billing/CreditConsumptionLink', () => ({
+  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
+  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-words={words} data-source={source}>
+      {text}
+    </span>
+  ),
+}));
 
 const baseSummary: DataQualitySummary = {
   state: 'NEVER_RUN',
@@ -20,6 +29,23 @@ const baseSummary: DataQualitySummary = {
 };
 
 describe('DataQualitySummaryPanel', () => {
+  it('links "available credits" in the description of a restricted run', () => {
+    render(<DataQualitySummaryPanel summary={{ ...baseSummary, state: 'RESTRICTED' }} />);
+
+    const description = screen.getByTestId('creditLink');
+    expect(description).toHaveTextContent(
+      'Project operations are currently restricted. Check the project status or available credits and try again.'
+    );
+    expect(description).toHaveAttribute('data-words', 'available credits');
+    expect(description).toHaveAttribute('data-source', 'data_quality');
+  });
+
+  it('has no credits link for other states', () => {
+    render(<DataQualitySummaryPanel summary={{ ...baseSummary, state: 'EXECUTION_FAILED' }} />);
+
+    expect(screen.queryByTestId('creditLink')).toBeNull();
+  });
+
   it('does not reserve a secondary description line while checks are running', () => {
     render(<DataQualitySummaryPanel summary={{ ...baseSummary, state: 'RUNNING' }} />);
 

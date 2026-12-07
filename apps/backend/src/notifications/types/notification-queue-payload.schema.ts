@@ -15,6 +15,7 @@ export const NotificationQueuePayloadSchema = z.object({
   connectorName: z.string().optional(),
   dataMartRunType: z.string().optional(),
   runType: z.string().optional(),
+  restricted: z.boolean().optional(),
 });
 
 export type NotificationQueuePayload = z.infer<typeof NotificationQueuePayloadSchema>;
