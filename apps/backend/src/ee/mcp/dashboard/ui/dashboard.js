@@ -788,7 +788,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     });
   };
 
-  const hasBoth = key => key !== 'ytd';
+  const hasBoth = key => key !== 'ytd' && key !== 'last_year';
   const winLabel = w =>
     w[0] === w[1]
       ? fmtDay(w[0])
@@ -1412,8 +1412,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       dimCur = D.dim(y, D.month(reader.anchor));
     const curIdx = D.month(reader.anchor) - 1;
     const monthFc =
-      !ratio && isNum(by[curKey]) && mtdDays < dimCur ? (by[curKey] / mtdDays) * dimCur : null;
-    const fy = cumulative ? forecastYear(m) : null;
+      !cumulative && !ratio && isNum(by[curKey]) && mtdDays < dimCur
+        ? (by[curKey] / mtdDays) * dimCur
+        : null;
+    const fy =
+      cumulative && isNum(fact[curIdx]) && reader.anchor !== `${y}-12-31` ? forecastYear(m) : null;
     const legend = el('div', 'legend');
     const add = (cls, label) => {
       const entry = el('span');
@@ -1425,7 +1428,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     if (plan.some(isNum)) add('plan', 'Plan');
     if (pace) add('plan', 'Pace to target');
     if (ratio && isNum(ev?.target)) add('plan', 'Target');
-    if (!cumulative && isNum(monthFc)) add('fc', 'Month forecast');
+    if (isNum(monthFc)) add('fc', 'Month forecast');
+    if (isNum(fy)) add('line fc', 'Full-year forecast');
     host.append(legend);
     const all = [
       ...fact,
@@ -1542,7 +1546,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
           })
         );
       line(fact, { stroke: 'var(--metric)', 'stroke-width': 2.4 });
-      if (isNum(fy) && isNum(fact[curIdx]))
+      if (isNum(fy))
         svg.append(
           svgEl('path', {
             d: `M${xc(curIdx)},${yv(fact[curIdx])}L${xc(11)},${yv(fy)}`,
@@ -1588,6 +1592,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       if (pace) lines.push(`Pace to target ${fmt(pace[i], m.format)}`);
       lines.push(`${y - 1} ${fmt(prior[i], m.format)}`);
       if (i === curIdx && isNum(monthFc)) lines.push(`Month forecast ${fmt(monthFc, m.format)}`);
+      if (i === 11 && isNum(fy)) lines.push(`Full-year forecast ${fmt(fy, m.format)}`);
       tip.show(e, lines);
     });
     hit.addEventListener('pointerleave', () => tip.hide());
@@ -2552,12 +2557,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   const cmpSel = $('compare');
   const showCompare = () => {
     const w = winOf(reader.period, reader.anchor || D.today());
-    // Always visible next to the period, so viewers find it; year to date only compares with last year.
     cmpSel.hidden = !CFG.anchor;
-    cmpSel.disabled = !hasBoth(reader.period);
     cmpSel.title = hasBoth(reader.period)
       ? ''
-      : 'Year to date always compares with the same dates last year';
+      : 'This period always compares with the same dates one year earlier.';
     cmpSel.value = w.cmpShort === 'last year' ? 'last_year' : 'previous';
   };
   showCompare();

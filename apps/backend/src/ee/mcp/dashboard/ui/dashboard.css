@@ -605,6 +605,9 @@ body.grid-bg {
   background: none;
   border: 1px dashed var(--metric);
 }
+.legend i.line.fc {
+  border-width: 2px 0 0;
+}
 .tip {
   position: absolute;
   pointer-events: none;

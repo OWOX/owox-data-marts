@@ -1,3 +1,4 @@
+/* istanbul ignore file -- The viewer and Site Worker run these functions without Jest's coverage counters. */
 import type { DashboardConfig } from './dashboard-config.schema';
 
 type BreakdownTable = { rows: Record<string, unknown>[]; totals: Record<string, unknown> | null };
