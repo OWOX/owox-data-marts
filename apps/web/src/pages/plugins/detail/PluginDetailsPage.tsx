@@ -57,9 +57,9 @@ import {
 import { UserAvatar, UserAvatarSize } from '../../../shared/components/UserAvatar';
 import { GitHubIcon } from '../../../shared/icons';
 import { useProjectRoute } from '../../../shared/hooks';
-import { formatDateOnly } from '../../../utils/date-formatters';
+import { formatDateOnly, formatDateShort } from '../../../utils/date-formatters';
 import { versionHint } from './versionHint';
-import { generateInitials } from '../../../shared/utils';
+import { formatRelativeTime, generateInitials } from '../../../shared/utils';
 
 const UNPUBLISH_LABELS: Record<string, string> = {
   project: 'Unpublish from project',
@@ -240,6 +240,16 @@ export default function PluginDetailsPage({
       () => undefined
     );
   };
+
+  const releasedAt = plugin.currentReleasedAt ?? null;
+  const versionAge = plugin.currentSemver && releasedAt ? formatRelativeTime(releasedAt) : '';
+  const versionPill = (
+    <Pill icon={<Tag className='text-muted-foreground size-3.5 shrink-0' />}>
+      {plugin.currentSemver
+        ? `v${plugin.currentSemver}${versionAge ? ` · ${versionAge}` : ''}`
+        : 'No eligible release'}
+    </Pill>
+  );
 
   return (
     <div className='dm-page'>
@@ -525,9 +535,18 @@ export default function PluginDetailsPage({
                   the member's own timezone.
                 */}
                   <InfoCard label='Version' hint={versionHint(plugin.nextCheckAt)}>
-                    <Pill icon={<Tag className='text-muted-foreground size-3.5 shrink-0' />}>
-                      {plugin.currentSemver ? `v${plugin.currentSemver}` : 'No eligible release'}
-                    </Pill>
+                    {versionAge ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className='inline-flex max-w-full min-w-0'>
+                            {versionPill}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>Released {formatDateShort(releasedAt)}</TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      versionPill
+                    )}
                     {/*
                     Beside the value, not in the title row: a button there is taller than
                     a line of text, which would push this card's content below the other

@@ -38,6 +38,21 @@ const memberView = (p = plugin(), v: PluginVersion | null = version()) =>
 
 describe('PluginPresentationMapper', () => {
   describe('member view', () => {
+    it('carries the release date of the current version', () => {
+      const view = memberView(
+        plugin(),
+        version({ releasePublishedAt: new Date('2026-11-25T13:07:00.000Z') })
+      );
+      expect(view.currentReleasedAt).toBe('2026-11-25T13:07:00.000Z');
+    });
+
+    it('carries no release date without a version or a stored date', () => {
+      expect(memberView(plugin({ currentVersionId: null }), null).currentReleasedAt).toBeNull();
+      expect(
+        memberView(plugin(), version({ releasePublishedAt: null })).currentReleasedAt
+      ).toBeNull();
+    });
+
     it('carries what the Gallery needs', () => {
       expect(memberView()).toMatchObject({
         pluginId: 'p1',
@@ -133,6 +148,16 @@ describe('PluginPresentationMapper', () => {
   });
 
   describe('gallery response', () => {
+    it('copies the release date', () => {
+      const view = memberView(
+        plugin(),
+        version({ releasePublishedAt: new Date('2026-11-25T13:07:00.000Z') })
+      );
+      expect(mapper.toGalleryEntryResponse(view).currentReleasedAt).toBe(
+        '2026-11-25T13:07:00.000Z'
+      );
+    });
+
     it('carries the backend origin from the DTO and omits it when absent', () => {
       const withOrigin = mapper.toGalleryEntryResponse({
         ...memberView(),
@@ -142,6 +167,24 @@ describe('PluginPresentationMapper', () => {
       expect(Object.keys(mapper.toGalleryEntryResponse(memberView()))).not.toContain(
         'backendOrigin'
       );
+    });
+  });
+
+  describe('installed plugin response', () => {
+    it('carries the release date of the current version', () => {
+      const view = memberView(
+        plugin(),
+        version({ releasePublishedAt: new Date('2026-11-25T13:07:00.000Z') })
+      );
+
+      expect(
+        mapper.toInstalledPluginResponse({
+          ...view,
+          installationId: 'i1',
+          installedAt: new Date('2026-11-26T00:00:00.000Z'),
+          uninstalledAt: null,
+        }).currentReleasedAt
+      ).toBe('2026-11-25T13:07:00.000Z');
     });
   });
 

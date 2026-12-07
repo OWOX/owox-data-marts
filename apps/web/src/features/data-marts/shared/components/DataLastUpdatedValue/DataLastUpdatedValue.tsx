@@ -4,8 +4,8 @@ import {
   describeCoverage,
   formatAbsoluteTime,
   formatDataLastUpdatedLabel,
-  formatRelativeTime,
 } from '../../utils/data-last-updated.utils';
+import { formatRelativeTime } from '../../../../../shared/utils';
 
 /**
  * Tooltip body for a Data Last Updated snapshot: exact timestamp, when the check ran, coverage,

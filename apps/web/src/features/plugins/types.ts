@@ -30,6 +30,8 @@ export interface PluginGalleryEntry {
   currentSemver: string | null;
   /** Installing confirms this id: two versions can share a SemVer. */
   currentVersionId: string | null;
+  /** GitHub release time of the current version. Optional for the same rolling-deploy reason as addedAt. */
+  currentReleasedAt?: string | null;
   /** Why this is visible. Informational: the levels are independent, with no precedence. */
   visibleViaScopes: PluginPublicationScope[];
   suspended: boolean;

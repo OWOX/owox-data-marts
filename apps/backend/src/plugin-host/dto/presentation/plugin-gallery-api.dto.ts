@@ -30,6 +30,14 @@ export class PluginGalleryEntryApiDto {
   currentVersionId: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'When GitHub published the release of the current version, ISO-8601. Null without an eligible version.',
+  })
+  currentReleasedAt: string | null;
+
+  @ApiProperty({
     enum: PluginPublicationScope,
     isArray: true,
     description:

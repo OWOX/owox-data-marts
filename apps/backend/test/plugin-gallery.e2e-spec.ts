@@ -100,6 +100,20 @@ describe('Plugin gallery (e2e)', () => {
     );
   }
 
+  // A string here instead of a Date would make toISOString throw and fail the whole Gallery.
+  it('returns the release date of the current version from the database', async () => {
+    const plugin = await givenPlugin();
+    await versions.update(
+      { pluginId: plugin.id },
+      { releasePublishedAt: new Date('2026-11-25T13:07:00.000Z') }
+    );
+    await givenPublication(plugin, PluginPublicationScope.DEPLOYMENT, { allProjects: true });
+
+    const [entry] = await gallery.run(new GetPluginGalleryCommand(MEMBER));
+
+    expect(entry.currentReleasedAt).toBe('2026-11-25T13:07:00.000Z');
+  });
+
   it('shows an all-projects deployment publication to any project', async () => {
     const plugin = await givenPlugin();
     await givenPublication(plugin, PluginPublicationScope.DEPLOYMENT, { allProjects: true });

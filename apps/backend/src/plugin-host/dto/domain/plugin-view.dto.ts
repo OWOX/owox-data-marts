@@ -34,6 +34,8 @@ export interface PluginGalleryEntryDto {
    * different version than the one it displayed.
    */
   readonly currentVersionId: string | null;
+  /** GitHub release time of the current version, ISO-8601. */
+  readonly currentReleasedAt: string | null;
   /** Which authority levels make this visible. Informational; there is no precedence. */
   readonly visibleViaScopes: PluginPublicationScope[];
   readonly suspended: boolean;
