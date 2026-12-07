@@ -4,6 +4,14 @@
 
 ### Minor Changes 0.47.0
 
+<https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe>
+
+[0:23](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe?startTime=23.7s) - From a Chat Answer to a Scheduled Report\
+[0:42](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe?startTime=43.1s) - See Which Fields Failed a Data Quality Check\
+[1:00](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe?startTime=60.7s) - Connect Your First Credential in the Field\
+[1:15](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe?startTime=75.6s) - Data, Connectors, and Plugins\
+[1:42](https://customer-4geatlj66rtkaxtz.cloudflarestream.com/331a77c9f2fa14c29a6b547f823bd53b/iframe?startTime=103.2s) - A Tidier Interface
+
 - 515cb06: **An AI assistant now offers to turn your chat answers into a report that updates on a schedule**
 - c9278dc: **Clear Google Drive folder errors when an AI assistant sets up a Google Sheets Destination**
 - ec1f0b3: **An AI assistant now offers to keep your data current and send it to a report**
