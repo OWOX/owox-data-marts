@@ -313,8 +313,9 @@ export function PluginRuntime({
     bridgeRef.current?.setTheme(theme);
   }, [theme]);
 
+  // SidebarInset has rounded-xl corners but does not clip. The frame paints a square page.
   const withBar = (content: ReactNode) => (
-    <div className='relative h-full'>
+    <div className='relative h-full md:overflow-hidden md:rounded-xl'>
       <PluginMobileBar name={projectTitle ?? undefined} hidden={bar.hidden} />
       <div className={bar.padded ? 'h-full max-md:pt-11' : 'h-full'}>{content}</div>
     </div>
