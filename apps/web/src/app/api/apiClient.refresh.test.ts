@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { showApiErrorToast } from '../../shared/utils';
+
 vi.mock('../../shared/utils', () => ({ showApiErrorToast: vi.fn() }));
 
 const refreshToken = vi.hoisted(() => vi.fn<() => Promise<string>>());
@@ -154,5 +156,62 @@ describe('apiClient — token refresh', () => {
     await expect(shared).resolves.toBe('fresh-token');
     await expect(intercepted).resolves.toEqual({ status: 200, data: 'ok' });
     expect(refreshToken).toHaveBeenCalledTimes(1);
+  });
+
+  describe('refresh service unavailable', () => {
+    const unavailableError = () =>
+      Object.assign(new Error('Something went wrong on our side. Please try again'), {
+        name: 'SessionServiceUnavailableError',
+      });
+
+    it('keeps the session when the refresh service is unavailable', async () => {
+      refreshToken.mockRejectedValue(unavailableError());
+      const { retry, onRejected } = await load();
+
+      await expect(onRejected(expired())).rejects.toThrow('Something went wrong on our side');
+
+      expect(onLogout).not.toHaveBeenCalled();
+      expect(retry).not.toHaveBeenCalled();
+      expect(showApiErrorToast).toHaveBeenCalledOnce();
+      expect(showApiErrorToast).toHaveBeenCalledWith(
+        undefined,
+        'Something went wrong on our side. Please try again',
+        expect.objectContaining({ id: expect.any(String) })
+      );
+    });
+
+    it('does not toast an unavailable refresh for a request that skips toasts', async () => {
+      refreshToken.mockRejectedValue(unavailableError());
+      const { onRejected } = await load();
+      const request = expired();
+
+      await expect(
+        onRejected({ ...request, config: { ...request.config, skipErrorToast: true } })
+      ).rejects.toThrow();
+
+      expect(showApiErrorToast).not.toHaveBeenCalled();
+      expect(onLogout).not.toHaveBeenCalled();
+    });
+
+    it('shares one failed refresh between two requests', async () => {
+      refreshToken.mockRejectedValue(unavailableError());
+      const { onRejected } = await load();
+
+      const results = await Promise.allSettled([onRejected(expired()), onRejected(expired())]);
+
+      expect(results.map(r => r.status)).toEqual(['rejected', 'rejected']);
+      expect(refreshToken).toHaveBeenCalledTimes(1);
+      expect(onLogout).not.toHaveBeenCalled();
+    });
+
+    it('still signs out when the refresh is rejected', async () => {
+      refreshToken.mockRejectedValue(new Error('Token refresh failed: atm4'));
+      const { onRejected } = await load();
+
+      await expect(onRejected(expired())).rejects.toThrow('Token refresh failed');
+
+      expect(onLogout).toHaveBeenCalledTimes(1);
+      expect((onLogout.mock.calls[0][0] as CustomEvent).detail.reason).toBe('token_refresh_failed');
+    });
   });
 });

@@ -76,6 +76,17 @@ const authClient = axios.create({
   withCredentials: true,
 });
 
+const AUTH_NAVIGATION_WINDOW_MS = 2_000;
+let lastAuthNavigationAt = -Infinity;
+
+// The browser keeps only the last navigation, and a dropped one can rotate the refresh token.
+function claimAuthNavigation(): boolean {
+  const now = Date.now();
+  if (now - lastAuthNavigationAt < AUTH_NAVIGATION_WINDOW_MS) return false;
+  lastAuthNavigationAt = now;
+  return true;
+}
+
 /**
  * Redirect to sign-in page
  * The sign-in page will handle authentication and set http-only cookies
@@ -85,6 +96,7 @@ export function signIn(options?: {
   redirect?: string;
   skipRedirectSave?: boolean;
 }): void {
+  if (!claimAuthNavigation()) return;
   const currentPath = window.location.pathname + window.location.search + window.location.hash;
   const signInUrl = new URL(AUTH_ENDPOINTS.SIGN_IN, window.location.origin);
   const redirectTarget =
@@ -106,6 +118,7 @@ export function signIn(options?: {
  * The sign-out page will clear cookies and redirect appropriately
  */
 export function signOut(): void {
+  if (!claimAuthNavigation()) return;
   const signOutUrl = new URL(AUTH_ENDPOINTS.SIGN_OUT, window.location.origin);
 
   signOutUrl.searchParams.set('redirect', AUTH_ENDPOINTS.SIGN_IN);
@@ -153,6 +166,28 @@ export async function switchProject(projectId: string, expectedUserId: string): 
   });
 }
 
+export class SessionServiceUnavailableError extends Error {
+  constructor() {
+    super('Something went wrong on our side. Please try again');
+    // Minifiers rename classes, so callers match on this fixed name.
+    this.name = 'SessionServiceUnavailableError';
+  }
+}
+
+export function isSessionServiceUnavailable(error: unknown): boolean {
+  return error instanceof Error && error.name === 'SessionServiceUnavailableError';
+}
+
+// The identity backend failed or never answered; the session itself was not rejected.
+function isRefreshFailedUpstream(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  if (!error.response) return true;
+  const { status } = error.response;
+  const data: unknown = error.response.data;
+  const reason = (data as { reason?: unknown } | null | undefined)?.reason;
+  return reason === 'atm5' || (status >= 500 && typeof reason !== 'string');
+}
+
 /**
  * Get new access token using refresh token from http-only cookie
  */
@@ -176,18 +211,27 @@ export async function refreshAccessToken(): Promise<AccessTokenResponse> {
 
     return response.data;
   } catch (error: unknown) {
+    if (isRefreshFailedUpstream(error)) throw new SessionServiceUnavailableError();
     const authError = handleAuthError(error);
     throw new Error(authError.message);
   }
 }
 
 export async function getUserApi(token: string): Promise<User> {
-  const response = await authClient.get<CurrentUserResponse>(AUTH_ENDPOINTS.API_USER, {
-    headers: {
-      'X-OWOX-Authorization': `Bearer ${token}`,
-    },
-  });
-  return currentUserResponseToUser(response.data);
+  try {
+    const response = await authClient.get<CurrentUserResponse>(AUTH_ENDPOINTS.API_USER, {
+      headers: {
+        'X-OWOX-Authorization': `Bearer ${token}`,
+      },
+    });
+    return currentUserResponseToUser(response.data);
+  } catch (error: unknown) {
+    // A restarting backend must not end a session that was not rejected.
+    if (axios.isAxiosError(error) && (!error.response || error.response.status >= 500)) {
+      throw new SessionServiceUnavailableError();
+    }
+    throw error;
+  }
 }
 
 export async function getProjectsApi(token: string): Promise<Projects> {

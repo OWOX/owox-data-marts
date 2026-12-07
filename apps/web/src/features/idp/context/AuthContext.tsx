@@ -8,6 +8,7 @@ import {
   getUserApi,
   RedirectStorageService,
   isBlockedUserError,
+  isSessionServiceUnavailable,
   isViewOnlySession,
 } from '../services';
 import { getProjectIdFromPath, isProjectPath } from '../utils/project-id';
@@ -238,6 +239,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         });
         return { accessToken, user };
       } catch (error: unknown) {
+        // A live session survives an upstream failure; the first refresh of a page has no provider.
+        if (getTokenProvider() && isSessionServiceUnavailable(error)) throw error;
         clearTokenProvider();
         if (error instanceof ConnectAccountMismatchError) {
           handleAccountMismatch(error.target);

@@ -4,6 +4,7 @@ import {
   AuthenticationError,
   AuthorizationError,
   getRoleDisplayName,
+  IdpUnavailableError,
   isViewOnlyPayload,
   Payload,
   Role as RoleType,
@@ -155,6 +156,7 @@ export class IdpGuard implements CanActivate {
       if (
         error instanceof UnauthorizedException ||
         error instanceof AuthorizationError ||
+        error instanceof IdpUnavailableError ||
         (error instanceof BusinessViolationException && error.code === 'PLUGIN_SUSPENDED')
       ) {
         throw error;

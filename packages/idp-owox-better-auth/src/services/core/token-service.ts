@@ -4,7 +4,12 @@ import { JWKSNoMatchingKey, JWSSignatureVerificationFailed } from 'jose/errors';
 import type { JWTVerifyOptions } from 'jose/jwt/verify';
 import ms from 'ms';
 import { IdentityOwoxClient } from '../../client/index.js';
+import { isUpstreamUnavailable } from '../../core/exceptions.js';
+import { createServiceLogger } from '../../core/logger.js';
 import { toPayload } from '../../mappers/client-payload-mapper.js';
+
+const JWKS_RETRY_AFTER_MS = 30_000;
+const JWKS_STALE_MAX_AGE_MS = 86_400_000;
 
 export interface TokenServiceConfig {
   algorithm: string;
@@ -17,6 +22,7 @@ interface JwksCacheEntry {
   keys: JWK[];
   keyResolver: ReturnType<typeof createLocalJWKSet>;
   exp: number;
+  fetchedAt: number;
   inflight?: Promise<JwksCacheEntry>;
 }
 
@@ -25,6 +31,7 @@ interface JwksCacheEntry {
  */
 export class TokenService {
   private cacheEntry: JwksCacheEntry | null = null;
+  private readonly logger = createServiceLogger(TokenService.name);
 
   constructor(
     private readonly client: IdentityOwoxClient,
@@ -56,11 +63,41 @@ export class TokenService {
     if (this.cacheEntry?.inflight) return this.cacheEntry.inflight;
 
     const inflight = (async (): Promise<JwksCacheEntry> => {
-      const jwks = await this.fetchJwks();
+      let jwks: { keys: JWK[] };
+      try {
+        jwks = await this.fetchJwks();
+      } catch (err) {
+        const previous = this.cacheEntry;
+        const now = Date.now();
+        // Stale keys only while the key service is down: a rejected or unparsable key set must fail closed.
+        if (
+          !isUpstreamUnavailable(err) ||
+          !previous?.keyResolver ||
+          now - previous.fetchedAt >= JWKS_STALE_MAX_AGE_MS
+        ) {
+          throw err;
+        }
+        this.logger.warn('JWKS refresh failed, keeping cached keys', {
+          keyAgeSeconds: Math.round((now - previous.fetchedAt) / 1000),
+          status: err.status,
+        });
+        const stale: JwksCacheEntry = {
+          keys: previous.keys,
+          keyResolver: previous.keyResolver,
+          fetchedAt: previous.fetchedAt,
+          exp: Math.min(
+            Math.max(previous.exp, now + JWKS_RETRY_AFTER_MS),
+            previous.fetchedAt + JWKS_STALE_MAX_AGE_MS
+          ),
+        };
+        this.cacheEntry = stale;
+        return stale;
+      }
       const entry: JwksCacheEntry = {
         keys: jwks.keys,
         keyResolver: createLocalJWKSet(jwks),
         exp: Date.now() + ttlMs,
+        fetchedAt: Date.now(),
       };
       this.cacheEntry = entry;
       return entry;

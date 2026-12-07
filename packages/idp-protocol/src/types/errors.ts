@@ -73,6 +73,16 @@ export class InvalidTokenError extends IdpError {
 }
 
 /**
+ * The identity service could not answer, so the token was not judged either way
+ */
+export class IdpUnavailableError extends IdpError {
+  constructor(message: string = 'Identity service is unavailable') {
+    super(message, 'IDP_UNAVAILABLE', 503);
+    this.name = 'IdpUnavailableError';
+  }
+}
+
+/**
  * Raised when an IDP provider does not implement an optional operation
  * (e.g. the Null provider is asked to invite a user). Maps to HTTP 501.
  */
