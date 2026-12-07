@@ -1,5 +1,5 @@
 import type { ProjectMenuItem } from './types';
-import { GitHubIcon, OWOXBIIcon } from '../../../shared';
+import { GitHubIcon } from '../../../shared';
 import { Gem, BadgeAlert, Scale, MessageCircle, Settings } from 'lucide-react';
 
 export const projectMenuItems: ProjectMenuItem[] = [
@@ -50,14 +50,5 @@ export const projectMenuItems: ProjectMenuItem[] = [
     icon: Scale,
     visible: { flagKey: 'MENU_LICENSE_VISIBLE', expectedValue: 'true' },
     group: 'legal',
-  },
-  {
-    type: 'menu-item',
-    title: 'OWOX BI',
-    href: 'https://bi.owox.com/',
-    buildHref: projectId => `https://bi.owox.com/ui/app/${projectId}`,
-    icon: OWOXBIIcon,
-    visible: { flagKey: 'MENU_OWOX_BI_VISIBLE', expectedValue: 'true' },
-    group: 'external',
   },
 ];
