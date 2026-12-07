@@ -1,5 +1,120 @@
 # owox
 
+## 0.47.0
+
+### Minor Changes 0.47.0
+
+- 515cb06: **An AI assistant now offers to turn your chat answers into a report that updates on a schedule**
+- c9278dc: **Clear Google Drive folder errors when an AI assistant sets up a Google Sheets Destination**
+- ec1f0b3: **An AI assistant now offers to keep your data current and send it to a report**
+- a8d8187: **Faster OWOX Storage creation, without a false access failure**
+
+  When you created an OWOX Storage, you waited about a minute with no feedback. After that, the storage often showed **Access validation failed** for a few more minutes, although nothing was wrong: Google needs 1 to 5 minutes to apply the access of a new storage. Now OWOX creates the storage in about 10 seconds. The storage shows **Setting up access** until its access is ready, and then it becomes valid without a page reload.
+  - Until the access is ready, an action that reads the storage, for example a save of a SQL Data Mart, a data preview or a report run, asks you to try again in a minute. You can set up a connector at once: a connector run that starts in this time waits for the access, and its log shows the wait.
+  - An AI agent on MCP gets the same information: `create_owox_storage` says that OWOX sets up the access, its other tools return the same message, and `validate_storage_access` returns `setting_up` until the access is ready.
+  - The SQL editor of a Data Mart on an OWOX Storage says that the query is in GoogleSQL, and links to the syntax and functions.
+
+  See [OWOX Storage](../../docs/storages/supported-storages/owox-storage.md).
+
+- 334c566: **Adding your first Credential takes fewer steps: connect it right in the field**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 38d827d: **What's New lists the same changes as the changelog on owox.com**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 23bf514: **Charts in plugins can include calculated metrics: the API says which ones add up**
+
+  A plugin that draws a pie, a stacked bar or a Sankey chart adds up values that a query already computed. It could not tell `SUM(amount)`, which adds up, from `SUM(revenue) / NULLIF(SUM(cost), 0)`, which does not. So it left every calculated metric out of these charts. Now the API tells it.
+  - `calculated.rollupAggregations` lists the functions that combine a calculated metric's computed values: `["SUM"]` for `SUM(x)` or `COUNT(x)`, `["MIN"]` or `["MAX"]` for `MIN(x)` or `MAX(x)`, and `[]` for a ratio, an average or a distinct count.
+  - It is on `GET /api/data-marts/{id}`, on the report output schema (`reports.getOutputSchema` in the plugin SDK), and in the MCP tools `get_data_mart_details_by_id` and `get_report_output_schema`.
+  - `GET /api/data-marts/{id}` now returns the effective `calculated.level`. A query cannot aggregate a field whose level is `metric`, and the `allowedAggregations` description now says so.
+  - On AWS Athena and AWS Redshift, a formula that divides an aggregate by a number gets `[]`, because these warehouses truncate integer division.
+
+  See [Using the Field from an API Client or Plugin](../../docs/getting-started/setup-guide/calculated-fields.md#using-the-field-from-an-api-client-or-plugin).
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 34a9dc9: **Reports, HTTP Data and MCP keep working on Data Marts with more than 5,000 join paths**
+
+  When the relationships of a storage repeat paths, one Data Mart can reach more than 5,000 join paths. Such a Data Mart returned `TOO_MANY_JOIN_PATHS` for every request, so its reports, Looker Studio data, data preview, HTTP Data reads and MCP tool calls stopped until someone removed relationships. Now OWOX Data Marts reads only the join paths that a request uses, and these requests work again.
+  - On such a Data Mart, HTTP Data `columns=**` works while it reads at most 10,000 joined columns from at most 10,000 join paths. Above that, it returns `TOO_MANY_WILDCARD_COLUMNS`. Name the columns instead.
+  - MCP: above 5,000 join paths, `get_data_mart_details_by_id` returns one level of joins. Pass `path` to open the next level. `list_data_mart_relationships` also takes `path`, and the new `search_joined_fields` finds joined fields by name.
+  - Plugins can read the joins one level at a time with `lazyJoinPaths=true` on `GET /api/data-marts/{id}/blendable-schema`. A plugin that does not send it keeps the current behavior.
+  - These web screens still show the join path error: the column picker, the Joinable Data Marts block on the Data Setup tab, joined fields in the Output Schema formula editor and the Relationship panel on the Models canvas. To use them again, remove the relationships that repeat a path. No web screen can remove a relationship whose source Data Mart is above 5,000 join paths: use the MCP tool `delete_data_mart_relationship` or the API.
+
+  See [Too many join paths](../../docs/getting-started/setup-guide/joinable-data-marts.md#too-many-join-paths).
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **Open the AI assistant with a ready prompt from every tab of a Data Mart**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **Filter the Data Marts list by a context with one click**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **See which Output Schema fields failed a Data Quality check**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **The Data Setup tab shows more of the Output Schema without scrolling**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **Every way to start the first Data Mart fits a 13-inch screen**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- db2f1f6: **The sidebar keeps the Plugins section in view on a 13-inch screen**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0e7834d: **The loading bar no longer jumps back to the start while requests are running**
+
+  The bar at the top of the OWOX Data Marts web interface shows that the app is waiting for a response. Previously, when one action sent several requests one after another, the bar ran to the end, dropped back to the start and ran again for each of them, so the screen twitched. Now requests that follow each other closely share one bar: it moves forward only and completes once, when the last of them finishes.
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- bb34dc9: **Runs start in seconds, not up to an hour, after a database lock conflict at start**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- a22d6b3: **Custom connectors: keep only the records that match several conditions**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 60f2ee3: **Complete Criteo Ads statistics when a report is broken down by device, OS or another dimension**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3b5dd59: **Reach support from the pricing page without leaving the app**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 34a9847: **Plugin pages are easier to use on a phone: the menu button no longer covers the plugin**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 2248595: **Plugins can follow a light or dark theme change without a page reload**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 63ae198: **Know how fresh a plugin is: its page shows when the current version was released**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes 0.47.0
+
+- @owox/internal-helpers@0.47.0
+- @owox/idp-protocol@0.47.0
+- @owox/idp-better-auth@0.47.0
+- @owox/idp-owox-better-auth@0.47.0
+- @owox/backend@0.47.0
+- @owox/web@0.47.0
+
 ## 0.46.0
 
 ### Minor Changes 0.46.0
