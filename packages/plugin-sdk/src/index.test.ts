@@ -976,6 +976,58 @@ describe('theme changes', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps following theme changes after the page comes back from the back/forward cache', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const listener = vi.fn();
+    context.onThemeChange(listener);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    await fromHost(dark);
+
+    expect(context.theme).toBe('dark');
+    expect(listener.mock.calls).toEqual([['dark']]);
+  });
+
+  it('calls the other listeners when one throws, and reports the error', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const failure = new Error('listener failed');
+    const reported: unknown[] = [];
+    const original = globalThis.queueMicrotask.bind(globalThis);
+    const queue = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(callback => {
+      original(() => {
+        try {
+          callback();
+        } catch (error) {
+          reported.push(error);
+        }
+      });
+    });
+    const after = vi.fn();
+    context.onThemeChange(() => {
+      throw failure;
+    });
+    context.onThemeChange(after);
+
+    await fromHost(dark);
+    await vi.advanceTimersByTimeAsync(0);
+    queue.mockRestore();
+
+    expect(after.mock.calls).toEqual([['dark']]);
+    expect(reported).toEqual([failure]);
+  });
+
+  it('does not call a listener that an earlier one removes during the same change', async () => {
+    const { context, fromHost } = await connectedTheme();
+    const later = vi.fn();
+    let offLater: (() => void) | undefined;
+    context.onThemeChange(() => offLater?.());
+    offLater = context.onThemeChange(later);
+
+    await fromHost(dark);
+
+    expect(later).not.toHaveBeenCalled();
+  });
+
   it('applies a theme change the host queued before the port was bound', async () => {
     const { context } = await connectedTheme(dark);
     await vi.advanceTimersByTimeAsync(0);

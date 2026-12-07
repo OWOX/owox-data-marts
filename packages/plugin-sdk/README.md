@@ -67,6 +67,8 @@ redirecting paths are refused.
 | `ctx.theme`                          | The host theme now, `light` or `dark`.                                                                                                             |
 | `ctx.onThemeChange(listener)`        | Calls `listener` with the new theme when the member or the OS changes it. Returns a function that stops the calls. An older host sends no changes. |
 
+`ctx.onThemeChange` and a `ctx.theme` that follows changes need `@owox/plugin-sdk` 0.47.0 or later.
+
 Requests time out after 30 seconds; streamed reads do not. At most 32 may be in flight.
 
 ## Shareable pages

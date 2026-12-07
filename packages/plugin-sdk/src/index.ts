@@ -294,16 +294,23 @@ function bind(
 
   let theme = init.context.theme;
   const themeListeners = new Set<(theme: 'light' | 'dark') => void>();
-  // The requester owns port.onmessage.
-  port.addEventListener(
-    'message',
-    (event: MessageEvent<unknown>) => {
-      if (!isHostTheme(event.data) || event.data.theme === theme) return;
-      theme = event.data.theme;
-      for (const listener of [...themeListeners]) listener(theme);
-    },
-    { signal: teardown.signal }
-  );
+  // The requester owns port.onmessage. No pagehide teardown: a page back from the bfcache keeps its port.
+  port.addEventListener('message', (event: MessageEvent<unknown>) => {
+    if (!isHostTheme(event.data) || event.data.theme === theme) return;
+    theme = event.data.theme;
+    for (const listener of [...themeListeners]) {
+      // An earlier listener can unsubscribe a later one during this change.
+      if (!themeListeners.has(listener)) continue;
+      try {
+        listener(theme);
+      } catch (error) {
+        // One failing listener must not keep the change from the others.
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  });
 
   const requester = createIframeRequester(port);
   const owox = new OWOXApiClient({ transport: createIframeTransport(requester) });

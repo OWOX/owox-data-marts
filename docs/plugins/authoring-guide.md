@@ -210,7 +210,7 @@ Marts frame or if no host answers within 10 seconds.
 | `ctx.signal`                         | Aborts when the host tears the plugin down.                                                                                                                                                                                                                                                                                                                     |
 | `ctx.userId`, `ctx.projectId`        | Provides display context without exposing tokens. The member's name and avatar are available through `ctx.owox.auth` when needed.                                                                                                                                                                                                                               |
 | `ctx.theme`                          | The host theme now, `light` or `dark`; see [theme](#make-the-plugin-feel-native).                                                                                                                                                                                                                                                                               |
-| `ctx.onThemeChange(listener)`        | Calls `listener` with the new theme when the member or the OS changes it. Returns a function that stops the calls. An older host sends no changes.                                                                                                                                                                                                              |
+| `ctx.onThemeChange(listener)`        | Calls `listener` with the new theme when the member or the OS changes it. Returns a function that stops the calls. Needs `@owox/plugin-sdk` 0.47.0 or later; an older host sends no changes.                                                                                                                                                                    |
 
 See the [API client method reference](../api/api-client.md) and [Support Matrix](../api/coverage.md)
 for currently supported calls. Requests time out after 30 seconds. Streamed reads do not, because
@@ -821,8 +821,9 @@ Use those classes for the application shell:
 ```
 
 After `connect()`, apply the host theme before rendering. The member can change the theme while
-your plugin is open, and with the System theme the OS can change it too. `ctx.onThemeChange` gives
-you each change without a reload:
+your plugin is open, and with the System theme the OS can change it too. `ctx.onThemeChange`
+(`@owox/plugin-sdk` 0.47.0 or later) gives you each change without a reload. On an older SDK,
+`ctx.theme` keeps the theme from the start and `ctx.onThemeChange` does not exist:
 
 ```ts
 const applyTheme = (theme: 'light' | 'dark') => {
