@@ -4,7 +4,7 @@ import { Button } from '@owox/ui/components/button';
 import { SkeletonList } from '@owox/ui/components/common/skeleton-list';
 import { extractApiError } from '../../../app/api';
 import { DataMartRunType, dataMartService } from '../../../features/data-marts/shared';
-import { isDataMartRunFinalStatus } from '../../../features/data-marts/shared/utils/status.utils';
+import { isDataMartRunActive } from '../../../features/data-marts/shared/utils/status.utils';
 import {
   RefreshRunsButton,
   RunItem,
@@ -110,10 +110,7 @@ export default function DataMartRunsPage() {
     void loadRuns(0);
   }, [loadRuns]);
 
-  const hasActiveRuns = useMemo(
-    () => runs.some(run => !isDataMartRunFinalStatus(run.status)),
-    [runs]
-  );
+  const hasActiveRuns = useMemo(() => runs.some(isDataMartRunActive), [runs]);
 
   useEffect(() => {
     if (!hasActiveRuns || isLoadingMore) return;

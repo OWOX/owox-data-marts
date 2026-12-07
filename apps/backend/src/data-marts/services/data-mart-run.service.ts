@@ -31,7 +31,7 @@ import {
   HTTP_DATA_RUN_INTERRUPTED_MESSAGE,
 } from './http-data/http-data.constants';
 
-import { CANCELLABLE_DATA_MART_RUN_STATUSES } from '../utils/data-mart-run-cancellation';
+import { cancellableDataMartRunStatuses } from '../utils/data-mart-run-cancellation';
 
 export const MCP_QUERY_PARAMS_KEY = 'mcpQuery';
 
@@ -316,15 +316,16 @@ export class DataMartRunService {
   }
 
   /**
-   * The data mart's one active (pending or running) connector run, or null. A backfill chain
-   * keeps exactly one segment run active at a time, so this is also the chain's active run.
+   * The data mart's one active (pending, running or interrupted) connector run, or null. A
+   * backfill chain keeps exactly one segment run active at a time, so this is also the chain's
+   * active run.
    */
   public async findActiveConnectorRun(dataMartId: string): Promise<DataMartRun | null> {
     return this.dataMartRunRepository.findOne({
       where: {
         dataMartId,
         type: DataMartRunType.CONNECTOR,
-        status: In([DataMartRunStatus.PENDING, DataMartRunStatus.RUNNING]),
+        status: In(cancellableDataMartRunStatuses(DataMartRunType.CONNECTOR)),
       },
     });
   }
@@ -333,7 +334,7 @@ export class DataMartRunService {
     const result = await this.dataMartRunRepository.update(
       {
         id: dataMartRun.id,
-        status: In(CANCELLABLE_DATA_MART_RUN_STATUSES),
+        status: In(cancellableDataMartRunStatuses(dataMartRun.type)),
       },
       {
         status: DataMartRunStatus.CANCELLED,

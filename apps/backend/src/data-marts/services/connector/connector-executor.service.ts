@@ -80,7 +80,6 @@ import {
 import { DataMartService } from '../data-mart.service';
 import { GracefulShutdownService } from '../../../common/scheduler/services/graceful-shutdown.service';
 import { SystemTimeService } from '../../../common/scheduler/services/system-time.service';
-import { ConnectorExecutionError } from '../../errors/connector-execution.error';
 import { CredentialsExpiredException } from '../../exceptions/google-oauth.exceptions';
 import { StorageCredentialUnavailableException } from '../../exceptions/storage-credential-unavailable.exception';
 import { SourceCredentialUnavailableException } from '../../exceptions/source-credential-unavailable.exception';
@@ -236,11 +235,14 @@ export class ConnectorExecutorService {
 
     try {
       if (this.gracefulShutdownService.isInShutdownMode()) {
-        throw new ConnectorExecutionError(
-          'Skipping connector execution. Application is shutting down.',
-          undefined,
-          { dataMartId: dataMart.id, projectId: dataMart.projectId, runId }
-        );
+        // The run ends INTERRUPTED, and the recovery sweep resumes it.
+        wasCancelled = signal?.aborted === true;
+        this.logger.log('Skipping connector execution. Application is shutting down.', {
+          dataMartId: dataMart.id,
+          projectId: dataMart.projectId,
+          runId,
+        });
+        return;
       }
 
       await this.projectBillingService.verifyCanPerformOperations(
@@ -1046,9 +1048,7 @@ export class ConnectorExecutorService {
           // other cause reaching here — exiting 0 without IMPORT_DONE, or reporting
           // STATUS:ERROR with no detail — ends FAILED and is never resumed, so it stays an
           // error. Downgrading those would leave a fleet-wide regression with no error signal.
-          const wasInterrupted = this.gracefulShutdownService.isInShutdownMode();
           const summary = `Configuration ${configIndex + 1} failed: ${errorMessage}`;
-          const at = this.systemTimeService.now().toISOString();
           const logMeta = {
             dataMartId: dataMart.id,
             projectId: dataMart.projectId,
@@ -1057,26 +1057,15 @@ export class ConnectorExecutorService {
             configIndex,
           };
 
-          addBoundedMessage(
-            configErrors,
-            wasInterrupted
-              ? {
-                  type: ConnectorMessageType.WARNING,
-                  at,
-                  warning: errorMessage,
-                  toFormattedString: () => `[WARNING] ${errorMessage}`,
-                }
-              : {
-                  type: ConnectorMessageType.ERROR,
-                  at,
-                  error: errorMessage,
-                  toFormattedString: () => `[ERROR] ${errorMessage}`,
-                }
-          );
-
-          if (wasInterrupted) {
+          if (this.gracefulShutdownService.isInShutdownMode()) {
             this.logger.warn(summary, logMeta);
           } else {
+            addBoundedMessage(configErrors, {
+              type: ConnectorMessageType.ERROR,
+              at: this.systemTimeService.now().toISOString(),
+              error: errorMessage,
+              toFormattedString: () => `[ERROR] ${errorMessage}`,
+            });
             this.logger.error(summary, logMeta);
           }
         }

@@ -7,10 +7,8 @@ export const CANCELLABLE_DATA_MART_RUN_STATUSES = [
 ];
 
 /**
- * Statuses a run has not yet moved out of; every other status is terminal.
- *
- * Deliberately an alias rather than a second literal: a run is cancellable
- * exactly while it is still non-terminal, so the two sets must not drift apart.
+ * Statuses an executor may still write over. An interrupted connector run is not in this
+ * set: only the retry sweep or a cancel moves it.
  */
 export const NON_TERMINAL_DATA_MART_RUN_STATUSES = CANCELLABLE_DATA_MART_RUN_STATUSES;
 
@@ -22,13 +20,24 @@ export const STANDARD_REPORT_RUN_TYPES = [
   DataMartRunType.GOOGLE_CHAT,
 ];
 
-const CANCELLABLE_DATA_MART_RUN_STATUS_SET = new Set<DataMartRunStatus>(
-  CANCELLABLE_DATA_MART_RUN_STATUSES
-);
 const STANDARD_REPORT_RUN_TYPE_SET = new Set<DataMartRunType>(STANDARD_REPORT_RUN_TYPES);
 
-export function isCancellableDataMartRunStatus(status: DataMartRunStatus): boolean {
-  return CANCELLABLE_DATA_MART_RUN_STATUS_SET.has(status);
+/**
+ * The statuses in which a run of this type can be cancelled. An interrupted connector run
+ * waits for the retry sweep to resume it, so it is still active; an interrupted HTTP Data or
+ * Excel run is final.
+ */
+export function cancellableDataMartRunStatuses(type: DataMartRunType): DataMartRunStatus[] {
+  return type === DataMartRunType.CONNECTOR
+    ? [...CANCELLABLE_DATA_MART_RUN_STATUSES, DataMartRunStatus.INTERRUPTED]
+    : CANCELLABLE_DATA_MART_RUN_STATUSES;
+}
+
+export function isCancellableDataMartRunStatus(
+  status: DataMartRunStatus,
+  type: DataMartRunType
+): boolean {
+  return cancellableDataMartRunStatuses(type).includes(status);
 }
 
 export function isStandardReportRunType(type: DataMartRunType): boolean {

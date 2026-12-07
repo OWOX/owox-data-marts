@@ -1,7 +1,7 @@
 import type { DataMartState, DataMartAction } from './types';
 import { DATA_MART_RUNS_PAGE_SIZE } from '../../constants';
 import { updateDataMartWithValidationHelper } from '../helpers';
-import { isDataMartRunFinalStatus } from '../../../shared/utils/status.utils';
+import { isDataMartRunActive } from '../../../shared/utils/status.utils';
 import { DataMartRunType } from '../../../shared';
 import type { DataMartRunItem } from '../types';
 
@@ -266,6 +266,6 @@ const NON_UPDATING_RUN_TYPES = new Set([
 function calculateHasActiveRuns(isManualRunTriggered: boolean, runs: DataMartRunItem[]): boolean {
   return (
     isManualRunTriggered ||
-    runs.some(run => !NON_UPDATING_RUN_TYPES.has(run.type) && !isDataMartRunFinalStatus(run.status))
+    runs.some(run => !NON_UPDATING_RUN_TYPES.has(run.type) && isDataMartRunActive(run))
   );
 }

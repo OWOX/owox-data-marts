@@ -232,7 +232,7 @@ describe('McpDataMartExecutionFacadeImpl', () => {
     run.run.mockRejectedValue(new Error('provider secret'));
     await expect(facade.run(ctx, { dataMartId: 'dm' })).rejects.toThrow('provider secret');
   });
-  it.each(['SUCCESS', 'FAILED', 'CANCELLED', 'INTERRUPTED', 'RESTRICTED'])(
+  it.each(['SUCCESS', 'FAILED', 'CANCELLED', 'RESTRICTED'])(
     'stops polling non-active %s runs',
     async status => {
       const { facade, get } = setup();

@@ -3,6 +3,7 @@ import { DataMartRunDto } from '../dto/domain/data-mart-run.dto';
 import { ScheduledTriggerDto } from '../dto/domain/scheduled-trigger.dto';
 import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 import { readBackfillChainMeta } from '../utils/manual-backfill-range';
+import { isCancellableDataMartRunStatus } from '../utils/data-mart-run-cancellation';
 import {
   McpDataMartRunSummary,
   McpDataMartSchedule,
@@ -37,8 +38,7 @@ export class McpDataMartExecutionMapper {
             },
           }
         : {}),
-      shouldPoll:
-        dto.status === DataMartRunStatus.PENDING || dto.status === DataMartRunStatus.RUNNING,
+      shouldPoll: isCancellableDataMartRunStatus(dto.status, dto.type),
     };
   }
   private errorSummary(dto: DataMartRunDto): string | null {

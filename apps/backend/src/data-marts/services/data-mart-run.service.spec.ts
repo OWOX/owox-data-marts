@@ -806,6 +806,26 @@ describe('DataMartRunService', () => {
     });
   });
 
+  describe('findActiveConnectorRun', () => {
+    it('counts an interrupted connector run as active', async () => {
+      const { service, dataMartRunRepository } = createService();
+
+      await service.findActiveConnectorRun('dm-1');
+
+      expect(dataMartRunRepository.findOne).toHaveBeenCalledWith({
+        where: {
+          dataMartId: 'dm-1',
+          type: DataMartRunType.CONNECTOR,
+          status: In([
+            DataMartRunStatus.PENDING,
+            DataMartRunStatus.RUNNING,
+            DataMartRunStatus.INTERRUPTED,
+          ]),
+        },
+      });
+    });
+  });
+
   describe('markAsCancelled', () => {
     it('marks an active data mart run as cancelled', async () => {
       const { service, dataMartRunRepository, systemClock } = createService();
@@ -825,6 +845,37 @@ describe('DataMartRunService', () => {
           status: DataMartRunStatus.CANCELLED,
           finishedAt: systemClock.now(),
         }
+      );
+    });
+
+    it('also cancels an interrupted connector run, but not an interrupted HTTP Data run', async () => {
+      const { service, dataMartRunRepository } = createService();
+
+      await service.markAsCancelled({
+        id: 'run-1',
+        type: DataMartRunType.CONNECTOR,
+      } as DataMartRun);
+      await service.markAsCancelled({
+        id: 'run-2',
+        type: DataMartRunType.HTTP_DATA,
+      } as DataMartRun);
+
+      expect(dataMartRunRepository.update).toHaveBeenNthCalledWith(
+        1,
+        {
+          id: 'run-1',
+          status: In([
+            DataMartRunStatus.PENDING,
+            DataMartRunStatus.RUNNING,
+            DataMartRunStatus.INTERRUPTED,
+          ]),
+        },
+        expect.anything()
+      );
+      expect(dataMartRunRepository.update).toHaveBeenNthCalledWith(
+        2,
+        { id: 'run-2', status: In([DataMartRunStatus.PENDING, DataMartRunStatus.RUNNING]) },
+        expect.anything()
       );
     });
 

@@ -1,6 +1,7 @@
 import { McpDataMartExecutionMapper } from './mcp-data-mart-execution.mapper';
 import { DataMartRunDto } from '../dto/domain/data-mart-run.dto';
 import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
+import { DataMartRunType } from '../enums/data-mart-run-type.enum';
 import { BACKFILL_CHAIN_KEY, planBackfillChain } from '../utils/manual-backfill-range';
 
 const mapper = new McpDataMartExecutionMapper();
@@ -87,6 +88,13 @@ describe('McpDataMartExecutionMapper backfill status', () => {
       shouldPoll: false,
       backfill: { segmentIndex: planned.meta.segmentsTotal },
     });
+  });
+  it('keeps polling an interrupted connector run, which the retry sweep resumes', () => {
+    expect(mapper.toRun(run(DataMartRunStatus.INTERRUPTED)).shouldPoll).toBe(true);
+    expect(
+      mapper.toRun({ ...run(DataMartRunStatus.INTERRUPTED), type: DataMartRunType.HTTP_DATA })
+        .shouldPoll
+    ).toBe(false);
   });
   it('omits malformed or absent chain metadata without exposing the raw bag', () => {
     for (const additionalParams of [

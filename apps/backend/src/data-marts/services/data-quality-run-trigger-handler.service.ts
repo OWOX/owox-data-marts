@@ -78,7 +78,7 @@ export class DataQualityRunTriggerHandlerService extends BaseRunTriggerHandlerSe
       }
       if (isCancellation(error, options?.signal)) {
         const run = await this.dataMartRunService.findById(trigger.dataMartRunId);
-        if (run && isCancellableDataMartRunStatus(run.status)) {
+        if (run && isCancellableDataMartRunStatus(run.status, run.type)) {
           await this.dataQualityRunService.cancelActiveRun(run.id, run.dataMartId);
         }
         await this.markTriggerAsCancelled(trigger);

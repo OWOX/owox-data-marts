@@ -33,6 +33,13 @@ describe('findTerminalTrackedManualConnectorRun', () => {
   });
 });
 
+describe('findTerminalTrackedManualConnectorRun with a resuming run', () => {
+  it('does not report an interrupted connector run as finished', () => {
+    const run = createRun('c1', DataMartRunType.CONNECTOR, DataMartRunStatus.INTERRUPTED);
+    expect(findTerminalTrackedManualConnectorRun([run], run.id)).toBeNull();
+  });
+});
+
 describe('countSuccessfulManualConnectorRuns', () => {
   it('counts successful manual connector runs in the polled history', () => {
     const completedRun = createRun(

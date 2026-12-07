@@ -248,7 +248,7 @@ export function RunItem({
         </div>
 
         <div className='flex shrink-0 items-center gap-2'>
-          <StatusBadge status={run.status} qualitySummary={run.qualitySummary} />
+          <StatusBadge status={run.status} type={run.type} qualitySummary={run.qualitySummary} />
           <ChevronDown
             className={`text-muted-foreground h-4 w-4 transition-transform ${
               isExpanded ? 'rotate-180' : ''

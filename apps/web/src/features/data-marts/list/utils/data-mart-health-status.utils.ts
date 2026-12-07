@@ -2,6 +2,7 @@ import type { DataMartRunItem } from '../../edit/model/types/data-mart-run';
 import { DataMartRunStatus } from '../../shared/enums/data-mart-run-status.enum';
 import { DataMartStatus } from '../../shared/enums/data-mart-status.enum';
 import { DataMartHealthStatus } from '../../shared/types';
+import { isConnectorRunResuming } from '../../shared/utils/status.utils';
 
 /**
  * Milliseconds per day.
@@ -93,7 +94,9 @@ export function computeHealthStatusFromLatestRuns(latestRunsByType: {
   const hasSuccess = statuses.has(DataMartRunStatus.SUCCESS);
   const hasFailure = statuses.has(DataMartRunStatus.FAILED);
   const hasInProgress =
-    statuses.has(DataMartRunStatus.PENDING) || statuses.has(DataMartRunStatus.RUNNING);
+    statuses.has(DataMartRunStatus.PENDING) ||
+    statuses.has(DataMartRunStatus.RUNNING) ||
+    latestRuns.some(isConnectorRunResuming);
 
   // Only in-progress runs
   if (hasInProgress && !hasSuccess && !hasFailure) {

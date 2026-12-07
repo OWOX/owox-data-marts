@@ -2,7 +2,7 @@ import {
   DataMartRunStatus,
   DataMartRunTriggerType,
   DataMartRunType,
-  isDataMartRunFinalStatus,
+  isDataMartRunActive,
 } from '../../../shared';
 import type { DataMartRunItem } from '../types';
 
@@ -16,7 +16,7 @@ export function findTerminalTrackedManualConnectorRun(
   if (
     trackedRun?.type !== DataMartRunType.CONNECTOR ||
     trackedRun.triggerType !== DataMartRunTriggerType.MANUAL ||
-    !isDataMartRunFinalStatus(trackedRun.status)
+    isDataMartRunActive(trackedRun)
   ) {
     return null;
   }

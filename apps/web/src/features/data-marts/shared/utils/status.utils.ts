@@ -1,7 +1,7 @@
 import type { DataMartStatusInfo } from '../types';
 import { StatusTypeEnum } from '../../../../shared/components/StatusLabel';
 import { DataMartStatus } from '../enums';
-import { DataMartRunStatus } from '../enums';
+import { DataMartRunStatus, DataMartRunType } from '../enums';
 import { ReportStatusEnum } from '../../reports/shared';
 import { TaskStatus } from '../../../../shared/types/task-status.enum.ts';
 import type { TaskStatusCode } from '../../insights';
@@ -113,6 +113,12 @@ export const getReportStatusText = (status: ReportStatusEnum): string => {
 };
 
 /**
+ * A connector run stopped by a restart keeps INTERRUPTED until the backend resumes the same run.
+ */
+export const isConnectorRunResuming = (run: { type: DataMartRunType; status: DataMartRunStatus }) =>
+  run.type === DataMartRunType.CONNECTOR && run.status === DataMartRunStatus.INTERRUPTED;
+
+/**
  * Checks if the DataMart run status is in a final state (completed, failed, or cancelled).
  * @param status The DataMart run status
  * @returns True if the status indicates the run has finished
@@ -130,6 +136,12 @@ export const isDataMartRunFinalStatus = (status?: DataMartRunStatus): boolean =>
 
   return finalStatuses.includes(status);
 };
+
+/**
+ * A run that has not finished: not in a final status, or a connector run that waits to resume.
+ */
+export const isDataMartRunActive = (run: { type: DataMartRunType; status: DataMartRunStatus }) =>
+  !isDataMartRunFinalStatus(run.status) || isConnectorRunResuming(run);
 
 /**
  * Checks if the Task status is in a final state.

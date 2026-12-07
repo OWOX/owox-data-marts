@@ -4,7 +4,7 @@ import {
   formatDuration,
   formatTimestamp,
 } from '../../../../../utils/date-formatters';
-import { DataMartRunType } from '../../../shared';
+import { DataMartRunType, isConnectorRunResuming } from '../../../shared';
 import type { DataMartRunItem } from '../../model';
 import type { DataMartDefinitionConfig } from '../../model/types/data-mart-definition-config';
 import type { LogEntry, SortDir } from './types';
@@ -382,12 +382,14 @@ export const getStartedAtDisplay = (run: DataMartRunItem): string => {
 };
 
 export const getTooltipContent = (run: DataMartRunItem) => {
+  // A resuming run keeps the time of its interruption, which is not its finish.
+  const finished = isConnectorRunResuming(run) ? null : run.finishedAt;
   const startedAt = formatDateForTooltipContent(run.startedAt);
-  const finishedAt = formatDateForTooltipContent(run.finishedAt);
+  const finishedAt = formatDateForTooltipContent(finished);
 
   let duration = '';
-  if (run.startedAt && run.finishedAt) {
-    duration = formatDuration(run.startedAt, run.finishedAt);
+  if (run.startedAt && finished) {
+    duration = formatDuration(run.startedAt, finished);
   }
 
   return {

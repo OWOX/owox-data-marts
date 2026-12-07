@@ -17,7 +17,7 @@ export class RetryInterruptedConnectorRunsProcessor extends BaseSystemTaskProces
   }
 
   getDefaultCron() {
-    return '0 */15 * * * *';
+    return '0 * * * * *';
   }
 
   async process(_trigger: SystemTrigger, options?: { signal?: AbortSignal }): Promise<void> {

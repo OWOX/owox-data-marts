@@ -3,18 +3,36 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { StatusBadge } from './StatusBadge';
-import { DataMartRunStatus } from '../../../shared';
+import { DataMartRunStatus, DataMartRunType } from '../../../shared';
 
 describe('StatusBadge', () => {
   it('renders a live pulse on the running badge', () => {
-    const { container } = render(<StatusBadge status={DataMartRunStatus.RUNNING} />);
+    const { container } = render(
+      <StatusBadge status={DataMartRunStatus.RUNNING} type={DataMartRunType.CONNECTOR} />
+    );
     expect(screen.getByText('Running')).toBeInTheDocument();
     expect(container.querySelector('.animate-ping')).not.toBeNull();
   });
 
   it('does not render a pulse on a finished badge', () => {
-    const { container } = render(<StatusBadge status={DataMartRunStatus.SUCCESS} />);
+    const { container } = render(
+      <StatusBadge status={DataMartRunStatus.SUCCESS} type={DataMartRunType.CONNECTOR} />
+    );
     expect(screen.getByText('Success')).toBeInTheDocument();
     expect(container.querySelector('.animate-ping')).toBeNull();
+  });
+
+  it('shows an interrupted connector run as Running', () => {
+    const { container } = render(
+      <StatusBadge status={DataMartRunStatus.INTERRUPTED} type={DataMartRunType.CONNECTOR} />
+    );
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText('Interrupted')).toBeNull();
+    expect(container.querySelector('.animate-ping')).not.toBeNull();
+  });
+
+  it('keeps the Interrupted badge for other run types', () => {
+    render(<StatusBadge status={DataMartRunStatus.INTERRUPTED} type={DataMartRunType.HTTP_DATA} />);
+    expect(screen.getByText('Interrupted')).toBeInTheDocument();
   });
 });
