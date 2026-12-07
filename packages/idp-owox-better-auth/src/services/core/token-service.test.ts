@@ -146,7 +146,10 @@ describe('TokenService', () => {
       const token = await a.sign();
 
       expect((await service.parse(token))?.email).toBe('u@example.com');
-      getJwks.mockRejectedValue(new IdpFailedException('Failed to fetch JWKS'));
+      // A real timeout has no status (IdentityOwoxClient.handleAxiosError).
+      getJwks.mockRejectedValue(
+        new IdpFailedException('Failed to fetch JWKS', { status: undefined })
+      );
       at(HOUR + 1);
 
       expect((await service.parse(token))?.email).toBe('u@example.com');
@@ -219,7 +222,7 @@ describe('TokenService', () => {
       expect(getJwks).toHaveBeenCalledTimes(2);
     });
 
-    it('shares one failed refresh between concurrent callers', async () => {
+    it('makes one JWKS request for concurrent callers while the refresh fails', async () => {
       const a = await makeKey('a');
       const getJwks = jest
         .fn<IdentityOwoxClient['getJwks']>()

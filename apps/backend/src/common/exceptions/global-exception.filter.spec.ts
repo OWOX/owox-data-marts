@@ -1,4 +1,5 @@
 import { ArgumentsHost, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
+import { IdpUnavailableError, ViewOnlyModeError } from '@owox/idp-protocol';
 import { QueryFailedError } from 'typeorm';
 import { GlobalExceptionFilter } from './global-exception.filter';
 
@@ -90,6 +91,24 @@ describe('GlobalExceptionFilter', () => {
       filter.catch(validationException(['   ']), hostFor(json));
 
       expect(body().details).toBeUndefined();
+    });
+  });
+
+  describe('identity provider errors', () => {
+    it('answers 503 with the IDP code and logs no error when the identity service is unavailable', () => {
+      filter.catch(new IdpUnavailableError(), hostFor(json));
+
+      expect(body()).toMatchObject({ statusCode: 503, code: 'IDP_UNAVAILABLE' });
+      expect(Logger.prototype.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view-only code on the guard 403', () => {
+      filter.catch(new ViewOnlyModeError(), hostFor(json));
+
+      expect(body()).toMatchObject({
+        statusCode: 403,
+        code: 'ACTION_NOT_ALLOWED_IN_VIEW_ONLY_MODE',
+      });
     });
   });
 

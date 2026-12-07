@@ -28,8 +28,10 @@ describe('OwoxTokenFacade introspectToken', () => {
   it('reports an unavailable identity service when introspection fails upstream', async () => {
     const { facade, introspectToken } = setup();
     introspectToken.mockRejectedValue(
+      // A real timeout has no status (IdentityOwoxClient.handleAxiosError).
       new IdpFailedException('Failed to introspect token', {
         cause: new Error('timeout of 3000ms exceeded'),
+        status: undefined,
       })
     );
 

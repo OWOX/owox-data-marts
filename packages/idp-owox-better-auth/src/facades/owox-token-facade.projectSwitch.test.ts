@@ -114,6 +114,8 @@ describe('Cloud refresh cookie', () => {
     [new AuthenticationException('expired'), 'atm4'],
     [new ForbiddenException('unavailable'), 'atm9'],
     [new IdpFailedException('upstream unavailable'), 'atm5'],
+    [new IdpFailedException('upstream timeout', { status: undefined }), 'atm5'],
+    [new IdpFailedException('upstream rejected', { status: 422 }), 'atm6'],
     [new Error('unexpected failure'), 'atm6'],
   ])('does not overwrite the cookie when refresh fails with %s', async (error, reason) => {
     const { getToken, refreshRes, requestRefresh } = setup();

@@ -277,7 +277,10 @@ export class OwoxTokenFacade {
           path: req.path,
           status: error.status,
         });
-        return res.status(error.status || 500).json({ reason: 'atm5' });
+        // The web keeps the session on atm5, so any other upstream status must reject it.
+        if (isUpstreamUnavailable(error)) {
+          return res.status(error.status || 500).json({ reason: 'atm5' });
+        }
       }
 
       return res.status(502).json({ reason: 'atm6' });

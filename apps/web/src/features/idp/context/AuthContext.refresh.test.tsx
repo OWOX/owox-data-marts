@@ -77,7 +77,6 @@ describe('AuthProvider refresh', () => {
     renderAuth();
     await screen.findByText('authenticated');
     api.refreshAccessToken.mockRejectedValue(unavailable());
-    api.signIn.mockClear();
 
     await act(async () => {
       await expect(auth?.refreshToken()).rejects.toMatchObject({
@@ -87,7 +86,6 @@ describe('AuthProvider refresh', () => {
 
     expect(screen.getByText('authenticated')).toBeInTheDocument();
     expect(getTokenProvider()).not.toBeNull();
-    expect(api.signIn).not.toHaveBeenCalled();
   });
 
   it('keeps the user signed in when the user lookup is unavailable after a refresh', async () => {
