@@ -30,5 +30,7 @@ LABEL org.opencontainers.image.version=$version
 WORKDIR /
 
 ENV NODE_OPTIONS="--no-deprecation"
+# Published ports reach the container's own interface, not its loopback; `-p` decides who can connect.
+ENV HOST=0.0.0.0
 ENTRYPOINT ["owox"]
 CMD ["serve"]

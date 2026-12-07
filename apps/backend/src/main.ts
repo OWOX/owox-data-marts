@@ -38,7 +38,7 @@ export async function main() {
     });
     await setupIdp(app);
 
-    await bootstrap({ express: app });
+    await bootstrap({ express: app, unauthenticated: true });
   } catch (e) {
     logger.error('Catch unhandled error', e);
     process.exit(1);

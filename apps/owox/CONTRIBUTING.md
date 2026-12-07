@@ -76,12 +76,14 @@ Start the OWOX Data Marts application in production mode
 
 ```bash
 USAGE
-  $ owox serve [-e /path/to/.env] [-f pretty|json] [-p <value>] [--web-enabled]
+  $ owox serve [-e /path/to/.env] [-f pretty|json] [--host <value>] [-p <value>] [--web-enabled]
 
 FLAGS
   -e, --env-file=/path/to/.env  Path to environment file to load variables from
   -f, --log-format=<option>     Log format to use (pretty or json)
                                 <options: pretty|json>
+      --host=<value>            Host address to listen on (default: 127.0.0.1 without an identity
+                                provider, all interfaces otherwise)
   -p, --port=<value>            Port number for the application
       --[no-]web-enabled        Enable web interface
 

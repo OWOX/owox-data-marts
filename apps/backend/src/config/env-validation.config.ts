@@ -57,6 +57,8 @@ const configSchema = z
 
     TRUST_PROXY_HOPS: trustProxyHopsSchema,
 
+    HOST: blankAsUnset(z.string().trim().optional()),
+
     MAX_CONNECTOR_RUNS_PER_PROJECT: z.coerce.number().int().min(1).max(1000).default(3),
     MAX_REPORT_RUNS_PER_PROJECT: z.coerce.number().int().min(1).max(1000).default(1000),
 

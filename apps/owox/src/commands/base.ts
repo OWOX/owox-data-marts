@@ -4,6 +4,15 @@ import { EnvManager, type Logger, LoggerFactory } from '@owox/internal-helpers';
 import { getPackageInfo } from '../utils/index.js';
 
 /**
+ * Maps flag names to the environment variables they set: --log-format sets LOG_FORMAT.
+ */
+export function flagsToEnvVars(flags: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(flags).map(([name, value]) => [name.toUpperCase().replaceAll('-', '_'), value])
+  );
+}
+
+/**
  * Base command class that provides common functionality for all CLI commands.
  * Implements configurable logging system with support for pretty and JSON formats.
  * Extends @oclif/core Command class.
@@ -142,7 +151,8 @@ export abstract class BaseCommand extends Command {
    * ```
    */
   protected loadEnvironment(flags: Record<string, boolean | number | string | undefined>): void {
-    const { 'env-file': envFileValue = '', ...flagVars } = flags;
+    const { 'env-file': envFileValue = '', ...flagValues } = flags;
+    const flagVars = flagsToEnvVars(flagValues);
     const defaultVars = {
       APP_OWOX_VERSION: getPackageInfo().version,
       PORT: BaseCommand.DEFAULT_PORT,

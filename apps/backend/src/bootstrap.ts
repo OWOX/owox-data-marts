@@ -5,6 +5,7 @@ import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express
 import { disableConditionalCaching } from '@owox/internal-helpers';
 import compression from 'compression';
 import { Express, NextFunction, Request, Response, text } from 'express';
+import type { AddressInfo } from 'node:net';
 import { initializeTransactionalContext, StorageDriver } from 'typeorm-transactional';
 import { AppModule } from './app.module';
 import { BaseExceptionFilter } from './common/exceptions/base-exception.filter';
@@ -12,6 +13,7 @@ import { GlobalExceptionFilter } from './common/exceptions/global-exception.filt
 import { createLogger } from './common/logger/logger.service';
 import { DEFAULT_PORT } from './config/constants';
 import { setupGlobalPipes } from './config/global-pipes.config';
+import { describeListenAddress, resolveListenHost } from './config/listen-host.config';
 import { setupBodyParsers } from './config/body-parser.config';
 import { runMigrationsIfNeeded } from './config/migrations.config';
 import { PROTOCOL_ROUTE_EXCLUSIONS } from './config/protocol-route-exclusions.config';
@@ -25,6 +27,8 @@ const SWAGGER_PATH = 'swagger-ui';
 
 export interface BootstrapOptions {
   express: Express;
+  /** True when the identity provider gives every request the admin role (IDP_PROVIDER=none). */
+  unauthenticated?: boolean;
 }
 
 export async function bootstrap(options: BootstrapOptions): Promise<NestExpressApplication> {
@@ -77,7 +81,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<NestExpressA
   const appConfigService = app.get(ConfigService);
   const port = appConfigService.get<number>('PORT') || DEFAULT_PORT;
 
-  const server = await app.listen(port);
+  const unauthenticated = options.unauthenticated ?? false;
+  const host = resolveListenHost(appConfigService.get<string>('HOST'), unauthenticated);
+  const server = host ? await app.listen(port, host) : await app.listen(port);
   server.setTimeout(appConfigService.getOrThrow<number>('SERVER_TIMEOUT_MS'));
   server.keepAliveTimeout = appConfigService.getOrThrow<number>('KEEP_ALIVE_TIMEOUT_MS');
   server.headersTimeout = appConfigService.getOrThrow<number>('HEADERS_TIMEOUT_MS');
@@ -85,6 +91,12 @@ export async function bootstrap(options: BootstrapOptions): Promise<NestExpressA
   const appUrl = await app.getUrl();
   const normalizedUrl = appUrl.replace('[::1]', 'localhost');
 
+  const listenLine = describeListenAddress(server.address() as AddressInfo, unauthenticated);
+  if (listenLine.warn) {
+    logger.warn(listenLine.message);
+  } else {
+    logger.log(listenLine.message);
+  }
   logger.log(`Application is running on: ${normalizedUrl}`);
   logger.log(`Swagger is available at: ${normalizedUrl}/${PATH_PREFIX}/${SWAGGER_PATH}`);
 

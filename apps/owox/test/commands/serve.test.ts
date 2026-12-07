@@ -18,6 +18,11 @@ describe('serve', () => {
     expect(stdout).to.contain('--port=<value>');
   });
 
+  it('accepts host flag', async () => {
+    const { stdout } = await execAsync(`${runCommand} serve --help`);
+    expect(stdout).to.contain('--host=<value>');
+  });
+
   it('accepts web-enabled flag', async () => {
     const { stdout } = await execAsync(`${runCommand} serve --help`);
     expect(stdout).to.contain('--web-enabled');
