@@ -56,7 +56,7 @@ describe('DirectTriggerRunnerService', () => {
     expect(handleTrigger).not.toHaveBeenCalled();
     expect(repository.update).toHaveBeenCalledWith(
       { id: 'trigger-1', version: 5, status: TriggerStatus.READY },
-      expect.objectContaining({ status: TriggerStatus.IDLE })
+      { status: TriggerStatus.IDLE, version: expect.any(Function) }
     );
     expect(trigger.onError).not.toHaveBeenCalled();
   });
@@ -95,6 +95,42 @@ describe('DirectTriggerRunnerService', () => {
     expect(trigger.onError).not.toHaveBeenCalled();
   });
 
+  it('returns a claimed trigger to IDLE when the PROCESSING update hits a busy SQLite database', async () => {
+    const busy = queryError('database is locked', { code: 'SQLITE_BUSY_SNAPSHOT' });
+    const { runner, repository, trigger } = setup(jest.fn().mockRejectedValue(busy));
+
+    await runner.runTriggers([trigger]);
+
+    expect(repository.update).toHaveBeenCalledTimes(1);
+    expect(trigger.onError).not.toHaveBeenCalled();
+  });
+
+  it('marks the trigger as failed when the handler throws a lock wait timeout', async () => {
+    const lockWaitTimeout = queryError('Lock wait timeout exceeded; try restarting transaction', {
+      code: 'ER_LOCK_WAIT_TIMEOUT',
+      errno: 1205,
+    });
+    const { runner, repository, trigger } = setup(
+      jest.fn().mockResolvedValue(undefined),
+      jest.fn().mockRejectedValue(lockWaitTimeout)
+    );
+
+    await runner.runTriggers([trigger]);
+
+    expect(repository.update).not.toHaveBeenCalled();
+    expect(trigger.onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a warning when the return to IDLE changes no row', async () => {
+    const { runner, repository, trigger } = setup(jest.fn().mockRejectedValue(deadlock()));
+    repository.update.mockResolvedValue({ affected: 0 });
+    const warn = jest.spyOn(runner['logger'], 'warn').mockImplementation();
+
+    await runner.runTriggers([trigger]);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('was not returned to IDLE'));
+  });
+
   it('marks the trigger as failed when a database error only mentions a version', async () => {
     const save = jest
       .fn()
@@ -123,7 +159,7 @@ describe('DirectTriggerRunnerService', () => {
     expect(save).not.toHaveBeenCalled();
     expect(repository.update).toHaveBeenCalledWith(
       { id: 'trigger-1', version: 5, status: TriggerStatus.READY },
-      expect.objectContaining({ status: TriggerStatus.IDLE })
+      { status: TriggerStatus.IDLE, version: expect.any(Function) }
     );
   });
 });

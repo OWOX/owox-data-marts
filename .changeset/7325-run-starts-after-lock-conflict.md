@@ -2,6 +2,6 @@
 'owox': minor
 ---
 
-**Runs no longer wait up to an hour in Pending after a database lock conflict**
+**Runs start in seconds, not up to an hour, after a database lock conflict at start**
 
 <!-- markdownlint-disable-file MD041 MD036 -->

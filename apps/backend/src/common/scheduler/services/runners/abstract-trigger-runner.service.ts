@@ -8,15 +8,7 @@ import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity
 import { SystemTimeService } from '../system-time.service';
 import { TriggerRunnerService } from './trigger-runner.interface';
 import { GracefulShutdownService } from '../graceful-shutdown.service';
-
-// Another transaction holds the lock; the statement did not run and a later try can succeed.
-const LOCK_CONFLICTS = new Set<unknown>([
-  'ER_LOCK_DEADLOCK',
-  1213,
-  'ER_LOCK_WAIT_TIMEOUT',
-  1205,
-  'SQLITE_BUSY',
-]);
+import { isLockConflict } from '../../../typeorm/query-error.utils';
 
 /**
  * Abstract base class for trigger runner services.
@@ -177,7 +169,7 @@ export abstract class AbstractTriggerRunnerService<
     repository: Repository<T>,
     handlerStarted: boolean
   ): Promise<void> {
-    if (this.isTransientConcurrencyError(error)) {
+    if (this.isTransientConcurrencyError(error, handlerStarted)) {
       this.logger.warn(
         `[${this.handlerName}] Transient concurrency error for trigger ${trigger.id} (${error instanceof Error ? error.message : 'unknown'}). Skipping — will be retried.`
       );
@@ -229,7 +221,7 @@ export abstract class AbstractTriggerRunnerService<
    */
   private async releaseClaim(trigger: T, repository: Repository<T>): Promise<void> {
     try {
-      await repository.update(
+      const { affected } = await repository.update(
         {
           id: trigger.id,
           version: trigger.version,
@@ -237,6 +229,11 @@ export abstract class AbstractTriggerRunnerService<
         } as FindOptionsWhere<T>,
         { status: TriggerStatus.IDLE, version: () => 'version + 1' } as QueryDeepPartialEntity<T>
       );
+      if (affected === 0) {
+        this.logger.warn(
+          `[${this.handlerName}] Trigger ${trigger.id} was not returned to IDLE: its status or version changed.`
+        );
+      }
     } catch (releaseError) {
       this.logger.warn(
         `[${this.handlerName}] Failed to return trigger ${trigger.id} to IDLE: ${castError(releaseError).message}`
@@ -262,12 +259,16 @@ export abstract class AbstractTriggerRunnerService<
    *
    * This includes:
    * - Optimistic lock conflicts (another instance processed the trigger)
-   * - Lock conflicts: a MySQL deadlock or lock wait timeout, or a busy SQLite database
+   * - A MySQL deadlock
+   * - Before the handler starts only: any lock conflict. The claim is then released, so the
+   *   retry is immediate. After the start nothing releases the trigger, so other lock
+   *   conflicts mark it as failed.
    *
    * @param error The error to check
+   * @param handlerStarted Whether the trigger reached PROCESSING before the error
    * @returns True if the error is a transient concurrency error, false otherwise
    */
-  private isTransientConcurrencyError(error: unknown): boolean {
+  private isTransientConcurrencyError(error: unknown, handlerStarted: boolean): boolean {
     if (!(error instanceof QueryFailedError)) {
       return false;
     }
@@ -276,8 +277,7 @@ export abstract class AbstractTriggerRunnerService<
       return true;
     }
 
-    const { code, errno } = (error.driverError ?? {}) as { code?: unknown; errno?: unknown };
-    if (LOCK_CONFLICTS.has(code) || LOCK_CONFLICTS.has(errno)) {
+    if (!handlerStarted && isLockConflict(error)) {
       return true;
     }
 
