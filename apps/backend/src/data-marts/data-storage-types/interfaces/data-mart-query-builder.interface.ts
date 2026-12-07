@@ -65,9 +65,9 @@ export interface DataMartQueryOptions {
   limit?: number | null;
 
   /**
-   * Pre-resolved fully-qualified table reference. When set, SQL-definition data
-   * marts use this as the FROM target (typically the internal view created by
-   * DataMartTableReferenceService) instead of wrapping the user SQL.
+   * Pre-resolved FROM target from DataMartTableReferenceService: the Data Mart SQL as a
+   * derived table, or the internal view. When set, SQL-definition data marts use it
+   * instead of wrapping the user SQL.
    */
   mainTableReference?: string;
 

@@ -31,7 +31,7 @@ describe('Blended output controls full-flow (e2e)', () => {
   let agent: supertest.Agent;
   let prereqs: BlendedReportPrerequisites;
 
-  // The /generated-sql path materializes a real BigQuery view for SQL-defined
+  // The /generated-sql path materializes a real BigQuery view for joined SQL-defined
   // marts (composer → resolveTableName → ensureSqlViewIsUpToDate → CreateViewService),
   // which needs live BigQuery credentials. These tests assert SQL *composition*
   // (CTEs / WHERE), not real BQ execution, so stub CreateViewService to return a
@@ -115,6 +115,27 @@ describe('Blended output controls full-flow (e2e)', () => {
       expect(sql).toContain('event_id');
       // No blended path triggered — no _raw CTE.
       expect(sql).not.toMatch(/users_raw AS \(/);
+    });
+
+    it('reads the main SQL Data Mart inline and a joined one through its view', async () => {
+      createViewServiceMock.run.mockClear();
+      const put = await putReportConfig({
+        columnConfig: ['event_id'],
+        filterConfig: [
+          { column: 'users__role', operator: 'eq', value: 'admin', placement: 'pre-join' },
+        ],
+      });
+      expect(put.status).toBe(200);
+
+      const sql = await getGeneratedSql();
+      expect(sql).toContain(
+        `-- Data Mart: Blended Test - events (home) (${prereqs.mainDataMartId})`
+      );
+      expect(extractCteBody(sql, 'users_raw')).toContain(
+        `blended_test.view_${prereqs.usersDataMartId.replace(/-/g, '_')}`
+      );
+      const viewDataMartIds = createViewServiceMock.run.mock.calls.map(([c]) => c.dataMartId);
+      expect([...new Set(viewDataMartIds)]).toEqual([prereqs.usersDataMartId]);
     });
   });
 

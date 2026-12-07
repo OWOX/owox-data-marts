@@ -884,11 +884,12 @@ export class BlendedReportDataService {
       const cteName = segments.join('_');
       const parentAlias = segments.length === 1 ? 'main' : segments.slice(0, -1).join('_');
 
+      // A join target keeps its view: inline, its SQL would reach Run History readers who cannot
+      // see that Data Mart, and could bind to the generated CTE names.
       const targetTableReference = await this.tableReferenceService.resolveTableName(
         rel.targetDataMart.id,
         projectId,
-        tableReferences,
-        { inlineSqlReferences: true }
+        tableReferences
       );
       const targetDataMartUrl = buildDataMartUrl(
         publicOrigin,

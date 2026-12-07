@@ -425,6 +425,21 @@ describe('DataMartSqlReferenceResolver', () => {
         )
       ).toBeNull();
     });
+
+    it('keeps the view when the scanner cannot close a literal that hides the semicolon', async () => {
+      const { resolver } = createResolver([]);
+
+      const inline = await resolver.inlineSource(
+        dataMart(
+          ids.b,
+          'B',
+          { sqlQuery: "SELECT $q$it's$q$ AS s;" },
+          storageOf(DataStorageType.DUCKDB)
+        )
+      );
+
+      expect(inline).toBeNull();
+    });
   });
 
   describe('withResolvedDataMart', () => {

@@ -41,7 +41,7 @@ function formatAthenaLiteral(value: string | number | boolean | null): string {
  * string value yields a valid `CAST('2024-01-01' AS DATE)`.
  *
  * `?` inside strings, quoted identifiers or comments is left intact — those are not
- * parameter markers (matching countPositionalPlaceholders).
+ * parameter markers.
  */
 export function inlineAthenaPositionalParams(
   sql: string,

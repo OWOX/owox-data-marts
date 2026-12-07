@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { scanSql } from '../calculated-fields/sql-token-scanner';
 import { DataStorageCredentialsResolver } from '../data-storage-types/data-storage-credentials-resolver.service';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { CreateViewExecutorFacade } from '../data-storage-types/facades/create-view-executor.facade';
@@ -155,6 +156,8 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
     const options = sqlLexingOptionsFor(dataMart.storage.type);
     const body = toSingleStatement(definition.sqlQuery, options);
     if (!body || isRecursiveQuery(body, options)) return null;
+    // A literal or comment the scanner cannot close (DuckDB `$tag$…$tag$`) can hide a `;`.
+    if (scanSql(body, options).some(token => token.unterminated)) return null;
     return renderDerivedTable(body, labelOf(dataMart));
   }
 
