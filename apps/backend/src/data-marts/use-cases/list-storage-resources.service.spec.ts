@@ -1,8 +1,10 @@
+import { StorageCredentialUnavailableException } from '../exceptions/storage-credential-unavailable.exception';
 import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 import {
   BadGatewayException,
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
@@ -41,6 +43,10 @@ describe('ListStorageResourcesService', () => {
     const access = { canAccess: jest.fn().mockResolvedValue(true) };
     const browser = {
       listNamespaces: jest.fn().mockResolvedValue([{ id: 'gcp-project', label: 'Project' }]),
+      listLocations: jest.fn().mockResolvedValue({
+        locations: [{ location: 'EU', datasetCount: 3 }],
+        suggestedLocation: 'EU',
+      }),
       listLeafResources: jest.fn().mockResolvedValue([
         {
           id: 'orders',
@@ -52,15 +58,23 @@ describe('ListStorageResourcesService', () => {
         },
       ]),
     };
+    const resolved = { token: 'resolved' };
+    const bindings = { checkStorageBinding: jest.fn().mockResolvedValue({ id: 'candidate' }) };
+    const resolver = { resolveCredential: jest.fn().mockResolvedValue(resolved) };
     return {
       service: new ListStorageResourcesService(
         storages as never,
         access as never,
-        browser as never
+        browser as never,
+        bindings as never,
+        resolver as never
       ),
       storages,
       access,
       browser,
+      bindings,
+      resolver,
+      resolved,
     };
   }
 
@@ -149,7 +163,13 @@ describe('ListStorageResourcesService', () => {
     const browser = new StorageResourceBrowserFacade({
       tryResolve: jest.fn().mockResolvedValue(undefined),
     } as never);
-    const service = new ListStorageResourcesService(storages as never, access as never, browser);
+    const service = new ListStorageResourcesService(
+      storages as never,
+      access as never,
+      browser,
+      {} as never,
+      {} as never
+    );
 
     await expect(service.run(command)).rejects.toThrow(
       new BadRequestException('Resource browsing is not supported for storage type: SNOWFLAKE')
@@ -169,7 +189,6 @@ describe('ListStorageResourcesService', () => {
   });
 
   it.each([
-    [{ code: 401 }, UnauthorizedException],
     [{ status: '403' }, ForbiddenException],
     [new Error('Timed out after 15000ms'), ServiceUnavailableException],
     [new Error('Provider is unavailable'), BadGatewayException],
@@ -178,5 +197,116 @@ describe('ListStorageResourcesService', () => {
     browser.listNamespaces.mockRejectedValue(error);
 
     await expect(service.run(command)).rejects.toBeInstanceOf(expected);
+  });
+
+  describe('with a selected Credential', () => {
+    const withCredential = new ListStorageResourcesCommand(
+      'storage',
+      'project',
+      'user',
+      ['editor'],
+      StorageResourceLevel.NAMESPACES,
+      undefined,
+      undefined,
+      'cred-1'
+    );
+
+    it('checks EDIT, binds and resolves the Credential, and lists without a saved config', async () => {
+      const { service, storages, access, browser, bindings, resolver, resolved } = create();
+      storages.getByProjectIdAndId.mockResolvedValue({ ...storage, config: null });
+
+      await service.run(withCredential);
+
+      expect(access.canAccess).toHaveBeenCalledWith(
+        'user',
+        ['editor'],
+        EntityType.STORAGE,
+        'storage',
+        Action.EDIT,
+        'project'
+      );
+      expect(bindings.checkStorageBinding).toHaveBeenCalledWith({
+        projectId: 'project',
+        userId: 'user',
+        roles: ['editor'],
+        credentialId: 'cred-1',
+        type: DataStorageType.GOOGLE_BIGQUERY,
+      });
+      expect(resolver.resolveCredential).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'storage' }),
+        { id: 'candidate' }
+      );
+      expect(browser.listNamespaces).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'storage' }),
+        resolved
+      );
+    });
+
+    it('refuses the Credential path without EDIT', async () => {
+      const { service, access, browser } = create();
+      access.canAccess.mockResolvedValue(false);
+
+      await expect(service.run(withCredential)).rejects.toThrow(
+        new ForbiddenException('You do not have permission to edit this Storage.')
+      );
+      expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('refuses a Credential for a type other than BigQuery', async () => {
+      const { service, storages, browser } = create();
+      storages.getByProjectIdAndId.mockResolvedValue({
+        ...storage,
+        type: DataStorageType.SNOWFLAKE,
+      });
+
+      await expect(service.run(withCredential)).rejects.toThrow(
+        new BadRequestException(
+          'Only a Google BigQuery Storage can list resources with credentialId.'
+        )
+      );
+      expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('passes a Credential state error through as it is', async () => {
+      const { service, resolver } = create();
+      const error = new StorageCredentialUnavailableException(
+        'Reconnect the Google account.',
+        true
+      );
+      resolver.resolveCredential.mockRejectedValue(error);
+
+      await expect(service.run(withCredential)).rejects.toBe(error);
+    });
+  });
+
+  it('returns location counts and the suggestion for level=locations', async () => {
+    const { service, browser } = create();
+
+    await expect(
+      service.run({ ...command, level: StorageResourceLevel.LOCATIONS, namespaceId: 'gcp-project' })
+    ).resolves.toEqual({
+      locations: [{ location: 'EU', datasetCount: 3 }],
+      suggestedLocation: 'EU',
+    });
+    expect(browser.listLocations).toHaveBeenCalledWith(storage, 'gcp-project');
+  });
+
+  it('requires a namespace for level=locations', async () => {
+    const { service, browser } = create();
+
+    await expect(
+      service.run({ ...command, level: StorageResourceLevel.LOCATIONS })
+    ).rejects.toThrow(new BadRequestException('namespaceId is required for level=locations'));
+    expect(browser.listLocations).not.toHaveBeenCalled();
+  });
+
+  it('maps a Google 401 to 424', async () => {
+    const { service, browser } = create();
+    browser.listNamespaces.mockRejectedValue({ code: 401 });
+
+    const error = await service.run(command).catch(e => e);
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error.getStatus()).toBe(424);
+    expect(error.getResponse()).toMatchObject({ code: 'STORAGE_CREDENTIAL_REJECTED' });
   });
 });

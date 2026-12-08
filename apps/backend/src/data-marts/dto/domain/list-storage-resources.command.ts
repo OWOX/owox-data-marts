@@ -1,6 +1,7 @@
 export enum StorageResourceLevel {
   NAMESPACES = 'namespaces',
   RESOURCES = 'resources',
+  LOCATIONS = 'locations',
 }
 
 export class ListStorageResourcesCommand {
@@ -13,6 +14,8 @@ export class ListStorageResourcesCommand {
     /** Top-level container ID (e.g. GCP project, Snowflake database). Required for level=resources. */
     public readonly namespaceId?: string,
     /** Optional type filter. Only meaningful for level=resources. */
-    public readonly resourceType?: 'TABLE' | 'VIEW' | 'TABLE_PATTERN'
+    public readonly resourceType?: 'TABLE' | 'VIEW' | 'TABLE_PATTERN',
+    /** Credential to browse with before the Storage has a saved config. BigQuery only. */
+    public readonly credentialId?: string
   ) {}
 }

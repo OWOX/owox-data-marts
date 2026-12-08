@@ -2,6 +2,8 @@ import {
   BadGatewayException,
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -13,8 +15,13 @@ import {
   StorageResourceLevel,
 } from '../dto/domain/list-storage-resources.command';
 import type { ListStorageResourcesDto } from '../dto/domain/list-storage-resources.dto';
+import { DataStorage } from '../entities/data-storage.entity';
 import { DataStorageService } from '../services/data-storage.service';
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
+import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
+import { DataStorageCredentials } from '../data-storage-types/data-storage-credentials.type';
+import { DataStorageCredentialsResolver } from '../data-storage-types/data-storage-credentials-resolver.service';
+import { StorageCredentialBindingService } from '../data-storage-types/storage-credential-binding.service';
 import { StorageResourceBrowserFacade } from '../data-storage-types/facades/storage-resource-browser.facade';
 
 /**
@@ -42,7 +49,9 @@ export class ListStorageResourcesService {
   constructor(
     private readonly dataStorageService: DataStorageService,
     private readonly accessDecisionService: AccessDecisionService,
-    private readonly browserFacade: StorageResourceBrowserFacade
+    private readonly browserFacade: StorageResourceBrowserFacade,
+    private readonly storageCredentials: StorageCredentialBindingService,
+    private readonly credentialsResolver: DataStorageCredentialsResolver
   ) {}
 
   async run(command: ListStorageResourcesCommand): Promise<ListStorageResourcesDto> {
@@ -51,29 +60,44 @@ export class ListStorageResourcesService {
       command.storageId
     );
 
-    if (command.userId) {
-      const allowed = await this.accessDecisionService.canAccess(
-        command.userId,
-        command.roles,
-        EntityType.STORAGE,
-        command.storageId,
-        Action.USE,
-        command.projectIdContext
-      );
-      if (!allowed) {
-        throw new ForbiddenException('You do not have access to this Storage');
+    let credentials: DataStorageCredentials | undefined;
+    if (command.credentialId) {
+      credentials = await this.resolveSelectedCredential(command, storage);
+    } else {
+      if (command.userId) {
+        const allowed = await this.accessDecisionService.canAccess(
+          command.userId,
+          command.roles,
+          EntityType.STORAGE,
+          command.storageId,
+          Action.USE,
+          command.projectIdContext
+        );
+        if (!allowed) {
+          throw new ForbiddenException('You do not have access to this Storage');
+        }
       }
-    }
 
-    if (!storage.config) {
-      throw new BadRequestException('Configure this Storage before listing resources.');
+      if (!storage.config) {
+        throw new BadRequestException('Configure this Storage before listing resources.');
+      }
     }
 
     try {
       switch (command.level) {
         case StorageResourceLevel.NAMESPACES: {
-          const namespaces = await this.browserFacade.listNamespaces(storage);
+          const namespaces = await (credentials
+            ? this.browserFacade.listNamespaces(storage, credentials)
+            : this.browserFacade.listNamespaces(storage));
           return { namespaces };
+        }
+        case StorageResourceLevel.LOCATIONS: {
+          if (!command.namespaceId) {
+            throw new BadRequestException('namespaceId is required for level=locations');
+          }
+          return credentials
+            ? await this.browserFacade.listLocations(storage, command.namespaceId, credentials)
+            : await this.browserFacade.listLocations(storage, command.namespaceId);
         }
         case StorageResourceLevel.RESOURCES: {
           if (!command.namespaceId) {
@@ -109,8 +133,13 @@ export class ListStorageResourcesService {
       // gets a meaningful status code instead of 502 Bad Gateway.
       const gcpStatus = extractGcpHttpStatus(error);
       if (gcpStatus === 401) {
-        throw new UnauthorizedException(
-          'Storage credentials are invalid or expired. Please re-authorise the storage.'
+        throw new HttpException(
+          {
+            code: 'STORAGE_CREDENTIAL_REJECTED',
+            message:
+              'Google did not accept this Credential. Reconnect the Google account or replace the Service Account key.',
+          },
+          HttpStatus.FAILED_DEPENDENCY
         );
       }
       if (gcpStatus === 403) {
@@ -121,5 +150,33 @@ export class ListStorageResourcesService {
 
       throw new BadGatewayException(`Failed to list storage resources: ${message}`);
     }
+  }
+
+  private async resolveSelectedCredential(
+    command: ListStorageResourcesCommand,
+    storage: DataStorage
+  ): Promise<DataStorageCredentials> {
+    if (storage.type !== DataStorageType.GOOGLE_BIGQUERY) {
+      throw new BadRequestException(
+        'Only a Google BigQuery Storage can list resources with credentialId.'
+      );
+    }
+    const allowed = await this.accessDecisionService.canAccess(
+      command.userId,
+      command.roles,
+      EntityType.STORAGE,
+      command.storageId,
+      Action.EDIT,
+      command.projectIdContext
+    );
+    if (!allowed) throw new ForbiddenException('You do not have permission to edit this Storage.');
+    const candidate = await this.storageCredentials.checkStorageBinding({
+      projectId: command.projectIdContext,
+      userId: command.userId,
+      roles: command.roles,
+      credentialId: command.credentialId!,
+      type: storage.type,
+    });
+    return this.credentialsResolver.resolveCredential(storage, candidate);
   }
 }
