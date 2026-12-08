@@ -9,6 +9,7 @@ import type {
   OwoxStorageLocation,
   OwoxStorageUsageResponseDto,
   PublishDataStorageDraftsResponseDto,
+  StorageLocationSummaryDto,
   StorageNamespaceNodeDto,
   StorageResourceFilter,
   StorageResourceLeafDto,
@@ -180,13 +181,36 @@ export class DataStorageApiService extends ApiService {
     } as AxiosRequestConfig);
   }
 
-  async listStorageNamespaces(storageId: string): Promise<StorageNamespaceNodeDto[]> {
+  async listStorageNamespaces(
+    storageId: string,
+    credentialId?: string
+  ): Promise<StorageNamespaceNodeDto[]> {
     const response = await this.get<ListStorageResourcesResponseDto>(
       `/${storageId}/resources`,
-      { level: 'namespaces' },
+      { level: 'namespaces', ...(credentialId ? { credentialId } : {}) },
       { skipErrorToast: true, timeout: STORAGE_RESOURCES_TIMEOUT_MS } as AxiosRequestConfig
     );
     return response.namespaces ?? [];
+  }
+
+  async listStorageLocations(
+    storageId: string,
+    projectId: string,
+    credentialId?: string
+  ): Promise<StorageLocationSummaryDto> {
+    const response = await this.get<ListStorageResourcesResponseDto>(
+      `/${storageId}/resources`,
+      {
+        level: 'locations',
+        namespaceId: projectId,
+        ...(credentialId ? { credentialId } : {}),
+      },
+      { skipErrorToast: true, timeout: STORAGE_RESOURCES_TIMEOUT_MS } as AxiosRequestConfig
+    );
+    return {
+      locations: response.locations ?? [],
+      suggestedLocation: response.suggestedLocation,
+    };
   }
 
   /**

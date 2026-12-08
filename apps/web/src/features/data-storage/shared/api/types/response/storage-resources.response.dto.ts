@@ -3,6 +3,18 @@ export interface StorageNamespaceNodeDto {
   label?: string;
   /** Shown instead of the id. Fully qualified names keep the id. */
   displayName?: string;
+  /** Set when the project comes from the Service Account key. */
+  source?: 'service_account_key';
+}
+
+export interface StorageLocationCountDto {
+  location: string;
+  datasetCount: number;
+}
+
+export interface StorageLocationSummaryDto {
+  locations: StorageLocationCountDto[];
+  suggestedLocation?: string;
 }
 
 export interface StorageResourceLeafDto {
@@ -37,4 +49,6 @@ export type StorageResourceFilter = 'TABLE' | 'VIEW' | 'TABLE_PATTERN';
 export interface ListStorageResourcesResponseDto {
   namespaces?: StorageNamespaceNodeDto[];
   resources?: StorageResourceLeafDto[];
+  locations?: StorageLocationCountDto[];
+  suggestedLocation?: string;
 }
