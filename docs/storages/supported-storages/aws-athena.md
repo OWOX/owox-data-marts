@@ -77,9 +77,9 @@ Click **AWS Athena** on the **New Storage** modal window appeared to create a ne
 #### 3. Set General Settings and Connection Details
 
 - **Title**: Provide a unique name for this Storage (e.g., "Analytics Warehouse")
+- **Credential**: Select an **AWS access key** Credential, or click **+ Create new Credential** and enter the **Access key ID** and **Secret access key** of the IAM user with Athena and S3 access (add a **Session token** only for temporary keys). If no Credential fits, the field shows these key fields in place. Click **Add Credential** to save them. The new Credential is selected. See [Credentials](../../project/credentials.md)
 - **Region**: Enter the AWS region hosting your Athena instance (e.g., us-east-1), available in the AWS Management Console
 - **Output Bucket**: Provide the S3 bucket for query results, e.g. `my-athena-results`, or a folder in it, e.g. `my-athena-results/owox/`. OWOX Data Marts deletes the results of the queries that read your data, for reports, previews and Insights, once it has read them. The small results of the queries that check access, validate SQL and look up when the data was last updated stay there, under `athena-check-access/`, `athena-dry-run/` and `athena-data-last-updated/`; an S3 lifecycle rule can remove them
-- **Credential**: Select an **AWS access key** Credential, or click **+ Create new Credential** and enter the **Access key ID** and **Secret access key** of the IAM user with Athena and S3 access (add a **Session token** only for temporary keys). If no Credential fits, the field shows these key fields in place. Click **Add Credential** to save them. The new Credential is selected. See [Credentials](../../project/credentials.md)
 
 #### 4. Finalize Setup
 
