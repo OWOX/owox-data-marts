@@ -17,24 +17,27 @@ function PermissionList({
 }) {
   if (items.length === 0) return null;
   return (
-    <>
-      <span id={id}>{heading}</span>
-      {/* role='list': Safari drops the list role from a <ul> without markers. */}
+    <div className='flex flex-col gap-1'>
+      <span id={id} className='text-muted-foreground text-xs font-medium tracking-wide uppercase'>
+        {heading}
+      </span>
       <ul
-        role='list'
         aria-labelledby={labelledBy ? `${labelledBy} ${id}` : id}
-        className='flex flex-col gap-0.5'
+        className='marker:text-muted-foreground list-disc space-y-1 pl-4'
       >
         {items.map(item => (
-          <li key={item.name} className='flex flex-col'>
-            <span className='text-foreground break-words'>{item.name}</span>
+          <li key={item.name} className='text-sm break-words'>
+            <span className='text-foreground font-medium'>{item.name}</span>
             {item.reason && (
-              <span className='text-muted-foreground break-words'>{item.reason}</span>
+              <span className='text-muted-foreground'>
+                {' — '}
+                <span>{item.reason}</span>
+              </span>
             )}
           </li>
         ))}
       </ul>
-    </>
+    </div>
   );
 }
 
@@ -52,7 +55,7 @@ export function CredentialPermissionLists({
   const baseId = useId();
   if (permissions.required.length === 0 && permissions.recommended.length === 0) return null;
   return (
-    <div className='text-muted-foreground flex flex-col gap-1 text-xs'>
+    <div className='mt-1 flex flex-col gap-3'>
       <PermissionList
         id={`${baseId}-required`}
         heading='Required permissions'
