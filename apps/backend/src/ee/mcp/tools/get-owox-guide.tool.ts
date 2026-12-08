@@ -16,7 +16,11 @@ type GetOwoxGuideInput = { topic: McpGuideTopic };
 @Injectable()
 export class GetOwoxGuideTool implements McpToolDefinition<GetOwoxGuideInput> {
   readonly name = 'get_owox_guide';
-  readonly description = `Return the OWOX workflow guide for one topic: ${MCP_GUIDE_TOPICS.join(', ')}. Each guide gives the order of calls, the rules and the error handling for the tools of its task. Call it before a multi-step task, and when a tool description tells you to. One call for each topic in a conversation is enough. The guide is static text: it does not read project data.`;
+  readonly description =
+    `Return tool steps, rules and error handling for one OWOX task. Available topics include ${MCP_GUIDE_TOPICS.join(', ')}. ` +
+    'Read the guide before a multi-step task or when a tool names its topic. One call per topic is enough for the conversation. It returns static text without reading project data. ' +
+    'The dashboards guide covers project discovery and the required setup questions. ' +
+    'For metric rules, use get_owox_guide({topic: "dashboard_reference"}). For a complete definition, use get_owox_guide({topic: "dashboard_example"}).';
   readonly zodSchema = inputSchema.shape;
   readonly annotations = {
     title: 'Get OWOX Guide',

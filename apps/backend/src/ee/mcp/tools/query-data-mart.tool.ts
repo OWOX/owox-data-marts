@@ -23,7 +23,7 @@ import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics'
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { MCP_DEFAULT_SCHEDULE, MCP_SAVED_QUERY_RULE } from '../instructions/mcp-guides';
 import { DataMartDefinitionType } from '../../../data-marts/enums/data-mart-definition-type.enum';
-import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
+import { jsonToolResult, type McpToolDefinition, type McpToolResult } from './mcp-tool.definition';
 import {
   queryDataMartInputSchema,
   type QueryDataMartInput,
@@ -102,6 +102,7 @@ function formatUtcTimestampForHumans(iso: string): string {
 export class QueryDataMartTool implements McpToolDefinition<QueryDataMartInput> {
   private readonly logger = new Logger(QueryDataMartTool.name);
   readonly name = 'query_data_mart';
+  readonly _meta = { ui: { visibility: ['model', 'app'] } };
   readonly description = `Query an OWOX data mart. Returns rows in a compact table, plus server-side totals over all matching rows (not only the returned ones). Each call costs credits, records a run, and may replace an OWOX-managed technical view when the Data Mart has a SQL definition.
 
 Call get_data_mart_details_by_id first, unless you already have that schema in context. Copy exact field names into fields; never guess them.
@@ -474,7 +475,14 @@ Slices or filters (both apply BEFORE the aggregations you request):
 
     if (err instanceof NotFoundException) {
       // Static string — a deeper resolver's NotFoundException could embed an id/title we must not leak.
-      return toStructuredToolError('permission_denied', 'Data mart not found or not accessible.');
+      return {
+        isError: true,
+        ...jsonToolResult({
+          error_code: 'permission_denied',
+          error_scope: 'data_mart',
+          message: 'Data mart not found or not accessible.',
+        }),
+      };
     }
 
     if (err instanceof ProjectOperationBlockedException) {

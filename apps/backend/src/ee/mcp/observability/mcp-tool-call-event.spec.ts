@@ -19,6 +19,7 @@ function baseParams(
 
 describe('buildMcpToolCallEvent', () => {
   it.each([
+    'render_dashboard',
     'update_data_mart_definition',
     'get_data_mart_setup',
     'preview_connector_fields',

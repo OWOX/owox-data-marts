@@ -11,6 +11,7 @@ import { satisfiesRole } from '../../../idp/utils/role-hierarchy';
 import type { ZodRawShape } from 'zod';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { McpConfigService } from '../config/mcp.config';
+import { registerDashboardResource } from '../dashboard/dashboard-resource';
 import { MCP_PROMPTS, MCP_RESOURCES } from '../instructions/mcp-prompts-and-resources';
 import { McpCallInstrumentation } from '../observability/mcp-call-instrumentation';
 import type { McpToolResult } from '../tools/mcp-tool.definition';
@@ -26,6 +27,7 @@ type McpSdkToolRegistrar = {
       inputSchema: ZodRawShape | StandardSchemaWithJSON;
       outputSchema?: StandardSchemaWithJSON;
       annotations?: ToolAnnotations;
+      _meta?: Record<string, unknown>;
     },
     callback: (input: unknown, ctx: ServerContext) => Promise<McpToolResult>
   ): unknown;
@@ -98,13 +100,17 @@ export class McpSdkServerFactory {
           inputSchema: tool.zodSchema,
           ...(tool.outputSchema ? { outputSchema: this.outputSchema(tool.outputSchema) } : {}),
           ...(tool.annotations ? { annotations: tool.annotations } : {}),
+          ...(tool._meta ? { _meta: tool._meta } : {}),
         },
         wrapped
       );
     }
 
-    // ChatGPT has no menu for prompts or resources, and it uses resources only for UI templates.
+    // ChatGPT uses UI resources but has no menu for the text guides or prompts.
     if (!chatgpt) this.registerPromptsAndResources(server, mcpContext);
+    if (mcpContext.scopes.includes('mcp:read')) {
+      registerDashboardResource(server, this.instrumentation);
+    }
 
     return server;
   }

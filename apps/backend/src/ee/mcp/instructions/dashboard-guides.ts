@@ -1,0 +1,308 @@
+export const DASHBOARD_GUIDE = `OWOX guide: Dashboards
+
+For every new dashboard, read the project metadata, then ask the setup questions below. Finish setup before you plan pages, write the definition, call query_data_mart or call render_dashboard. To save, reopen or refresh an existing dashboard, reuse its definition. For an edit, keep the agreed choices and clarify only what the change requires.
+
+Use the OWOX renderer for every dashboard. Check that the connected OWOX server offers render_dashboard. If it is unavailable, identify the missing tool before starting setup. Use its built-in chart components and its exported file. Never write a replacement HTML page or chart script. Use the user's language for questions, titles and labels. Give host names, connector setup, sharing and publishing instructions only in the chat handoff.
+
+Every displayed result must come from a live dashboard query. Use notes for definitions, filters and coverage. Keep observed amounts, rankings, percentage changes and assistant credits out of static text. Documented targets and business thresholds can appear in the definition. When revising an older dashboard, replace stale claims with a metric or chart that updates on refresh.
+
+Read the project before asking about the dashboard
+- If several OWOX connections fit, ask which project to use. Call get_project_context. Copy current_project.id and current_project.title. Read the description for the business, key metric, currency, rules and design system.
+- Call list_contexts. Read each relevant context's goal, critical metric, leading metrics and linked Data Marts. Identify its named plan or a written target with a value, period and field. Verify linked fields in the Data Mart.
+- Use get_relevant_data_marts_by_prompt with the user's words and relevant context_ids. For an open-ended question or a project without contexts, use summarize_data_catalog. Use list_data_marts to browse. If discovery returns getting_started, stop and give the user its next steps for the first published Data Mart.
+- Read field metadata when you need it for the choices. Use get_data_mart_details_by_id with detail_level="with_joined_fields" when a date or dimension needs a join. Restrict discovery to the question. Include personal fields only if the request needs them.
+- Record gaps as you read. Look for missing descriptions, plans, activity dates, calculated ratios and join keys. Note levels or running totals whose definitions omit how they change over time. When an accessible Data Mart has little documentation, build what its fields support. Carry each relevant gap into the Data Owner's recommendations.
+
+Ask the setup questions
+Use the host's choice control if available. Otherwise list the choices in chat. Accept answers in the user's own words. Offer at most four options per question. Keep each option to one line. Spell out periods and comparisons.
+
+1. What should this dashboard help you decide? Ask this question alone for every new dashboard. If the user already named a decision, offer it as the first choice. Use actual context names with their critical metrics and plans or targets. Group related contexts if needed. Without contexts, offer metrics from the available Data Marts. Allow multiple selections. Always include “Not sure. Build a business review.” End your turn and wait for the user's reply.
+
+If the user chooses the business review, skip questions 2–4. Use the project's key metric and every context with a plan. If the project has no stated key metric, use the central Data Mart and state the assumption. Keep any preferences the user gave and use the defaults for the rest.
+
+For any other answer, including free text, ask questions 2–4 together in the next turn. Tailor the options to the decision the user chose. Show any choices the user already supplied so they can confirm or change them.
+
+2. What should the dashboard make you notice? Offer breakdowns the fields or their joins support, relevant thresholds and exclusions such as test orders. Allow multiple selections.
+3. Which period and comparison should open first? Recommend year to date against the same dates last year. Offer the last 28 days against the previous 28 days. For the last full month, offer the previous month or the same month last year. Name the plan Data Mart, identify a documented target or say that no plan was found. If the sources have no date, explain why you omitted the period choice.
+4. Which look should it use? Confirm the user's stated branding or the project's named design system. Otherwise ask for the company website to use for colors, fonts and logo. Offer “default” for the OWOX look.
+
+End your turn after these questions and wait for the user's reply. If the reply covers only some questions, use defaults for the rest. State the agreed decision and any defaults in one sentence before building. Ask who will open the dashboard only if the audience is unknown and affects sharing.
+
+Apply business rules from the answers to all affected queries. Offer once to draft a project or field description for the Data Owner. Leave project edits to a separate request.
+
+Plan the pages
+- Put Overview first. Set primary_metric to the project's key metric or the first metric the user chose. Show that metric and each selected context's critical metric as scorecards. Add the primary metric's plan comparison and its five largest drivers when the data supports them.
+- For a live summary above the tabs on a dated dashboard, set summary_metrics to the selected metric IDs. Count those queries on every page that uses the summary. Keep the title and lede independent of observed values.
+- Use one page per chosen context, named for that context. Without contexts, group the available metrics by business topic. Lead with the critical metric and its leading metrics. Follow with a full-width plan comparison, half-width trends, drivers and two to four relevant breakdowns. Use a waterfall or a table when it helps explain the change.
+- Put Data last. Use a data block for the Data Marts behind each tab, source freshness, notes and improvements. Use only the blocks the decision and available data support.
+
+Choose and verify the queries
+- Read get_owox_guide({topic: "dashboard_reference"}) before choosing query shapes or calculating metrics. Check get_data_mart_details_by_id for every selected source. Reuse metadata you already read. Check joins, field descriptions, usage, allowedAggregations and operators_by_category.
+- List the queries each page needs, including its anchor, plans and drivers. Tell the user how many MCP Query Runs the opening page can use before you open a live preview. Estimate validation costs separately. Run paid checks only within the user's authorization.
+- Test each distinct new or changed query before you finalize the definition. Use its Data Mart, fields, business filters and the date bounds described in the reference. Matching column names alone do not verify two queries. Reuse a result only for identical inputs. Run at most four probes at a time.
+- Correct a failed or truncated query and test the correction within the agreed budget. Stop probing after a denial or unknown outcome. Name the unverified queries in a draft. For a zero-run draft, give the user the JSON without testing queries or opening a live preview. Schema validation alone does not verify data.
+
+Apply the user's branding
+- Use the user's choices first, then the project's design system, then the supplied company website. For a website, read its home page, one linked main stylesheet and its logo. Take the colors, fonts and corner radius from that source.
+- With no brand preference, omit config.theme. The default uses the OWOX app icon, dark palette, square corners, fine grid, Roboto text and Space Mono numbers. The dark palette uses yellow for Refresh data.
+- For a custom logo, use a supplied mark, site icon or header logo that reads on the selected background. Set logo to {src, alt} with a direct public HTTPS image URL or an embedded base64 image. Encode an accessible local attachment. Use a static logo up to 300,000 bytes. Use scale from 0.5 to 1.5 when needed. Set logo to false if requested. If the official logo is unavailable, retain the OWOX icon and tell the user.
+- Set font_body for text and font_mono for numbers. Use an installed family, a Google Fonts stylesheet in fonts_css, or {family, src} for an authorized WOFF2 file. OWOX embeds supplied logo and WOFF2 files. The viewer loads default fonts or the selected Google Fonts stylesheet from Google.
+- Put base colors in tokens.dark. For a fixed light brand, set color_scheme="light". To follow the viewer, set follow_viewer=true and supply the brand colors for both tokens.dark and tokens.light. Set radius in pixels and grid=false when the design calls for them.
+- Use --metric, --key-figure, --text-link and --focus-ring for the brand accent. Pair --cta-fill with readable --cta-ink. Distinguish the second series (--metric-2), prior period (--prior) and plan (--plan). Keep green, amber and red for status.
+- Match the site's backgrounds with --bg-page, --bg-surface and --bg-nested. Use --border-quiet, --border-default and --border-hover for borders. Use --text-primary, --text-secondary, --text-muted and --text-decor for text. Supply only changed tokens, in hex, rgb() or rgba().
+- Check contrast in every selected mode. Use at least 4.5:1 for body text and small labels, and 3:1 for large figures and chart marks. Tell the user where the colors, logo and fonts came from, including any substitutions.
+
+Build the query-only definition
+- Read get_owox_guide({topic: "dashboard_example"}) before writing the first new definition. Use the example for query and component syntax. Choose the metrics, filters and page layout from this project's data and the user's answers. Replace all example identifiers and business rules.
+- Follow the input schema of render_dashboard. Set version to 1. Write a short noun phrase for title. Put a one-sentence explanation in lede and an optional heading in kicker. Include project {id, title}, named queries, named metrics and pages with ordered components. Use stable IDs. Set currency, locale and time_zone from the brief. The defaults are USD, en-US and UTC. Clarify an unknown currency before labeling monetary values. Use the complete term “Data Mart” in reader-facing text.
+- Give each query a data_mart_id, scope and input. Name its purpose and source in label for the query log. Select fields by their exact technical names. Use {field, operator, value} for filters or slices. Use {field, function} for aggregations, {field, unit} for date_buckets and {field, direction} for sort.
+- Select each aggregated, bucketed or sorted field. Use a limit from 1 to 1000. Reference result columns by column_metadata[].name, including any aggregation suffix. Reuse identical queries across components.
+- Use static for undated values, the date anchor and complete plans. Set date_field on each range or window query. Set anchor to {query, value} from a static MAX date query. Keep the opening period's dates out of saved filters. The viewer adds date bounds and keeps the business filters. A range query needs a date bucket. Set limit to at least 366 for a daily series. A monthly range defaults to 36 and needs at least 36.
+- A window query reads the selected period. Count a second read if the view compares this value across periods. Set periods.default and periods.compare for the brief.
+- Give each metric a label, format, kind, direction, sources and a static, window or series reference. For static or window, specify {query, value}. For a series, specify {query, date, value}. Describe what it measures in about.
+- Give charts a title and a one-line description. Apply Fact to OWOX values, AI calc to page arithmetic, Estimate to forecasts and Hypothesis to explanations to test. Record the Data Mart ID, title, native field names and join path in each metric's or breakdown's sources. Derived blocks inherit their sources.
+
+Preview and use the dashboard
+- Check references, units, bounds and query shapes against the discovered fields. For a preview, call render_dashboard({config}). If the user also requests a file, include export_to and connector in this first call. Resolve validation errors before submitting the definition again. Keep the complete config and returned dashboard_id together. The ID is a SHA-256 fingerprint of the normalized definition, including its embedded brand assets.
+- A compatible MCP Apps host opens the preview. Render once per definition. Repeat only to correct an error, apply an edit, or retrieve the requested export or its parts.
+- In a writable workspace the user opened, save the editable definition at ./owox-dashboards/<project>-<slug>/config.json. Use the user's requested path if supplied. Before writing, tell the user the path and that the file contains queries and layout. Save the config you submitted, including the original links to brand assets. Keep dashboard_id separate from the JSON. Update the same file for an edit. Choose a different folder for a new dashboard if the path is already in use.
+- Without a writable workspace, offer the definition as a downloadable JSON file. In a text-only host, provide copyable JSON if a download is unavailable. Respect a request for a preview only.
+- The visible page loads automatically when the viewer opens or reopens the dashboard. Changing the page, period or comparison reads only inputs the viewer has not tried. If the viewer switches pages during a load, requests already in progress finish before the next page loads. Refresh data updates the visible page. After a partial failure, it retries only the missing or failed reads. Saving the definition or exporting an existing preview uses zero MCP Query Runs. Each successful query_data_mart call costs one MCP Query Run and needs mcp:read and mcp:write. Count the date anchor, each time window and any yearly chunks when estimating distinct calls.
+
+Save a Claude Artifact or private ChatGPT Site
+1. To save an earlier preview, reuse its dashboard_id and the original config, including any logo or font links. If you no longer have the config, ask for the saved JSON. Never reconstruct a dashboard from displayed rows or a screenshot.
+2. Select the requested host and its connection.
+   - For a Claude Artifact, use export_to="claude_artifact". Copy the exact display name of the user's OWOX MCP connection into connector.
+   - For a private ChatGPT Site, use export_to="chatgpt_site", including when the user describes the dashboard as HTML. The returned dashboard-worker.mjs serves both the page and POST /api/dashboard/query. A static upload cannot serve that query route. Call Sites list_plugin_eligibility. Select the allowed OWOX plugin that contains the connected project's connector. Copy its canonical connector ID into connector. Check that get_project_context and query_data_mart are available. If either action or an eligible connection is missing, give the user the query-only JSON and explain the limitation.
+3. For a new dashboard, call render_dashboard({config, export_to, connector}). This single call opens the preview and returns its file. To save a previous preview, call render_dashboard({config, export_to, connector, dashboard_id}). OWOX checks the supplied fingerprint before building the file. To use a changed logo or font, open a new preview with the updated config.
+4. Save the embedded MCP resource from content[].resource.text as UTF-8 under the returned filename. If the host clips the resource, read it in parts through render_dashboard.
+   - Copy dashboard_id from the first export. Send the same submitted config, export_to and connector for every part. Request part=1, then increase part by one through part_count. Each part must have the same sha256 as the first export.
+   - Each part contains encoding="gzip+base64" and data. Concatenate data in part order. Base64-decode the combined value once. Gunzip the decoded bytes once.
+5. Check the final file's byte count and SHA-256 hash against size_bytes and sha256. Use the requested host's publisher with that exact file.
+   - In Claude, use the artifact-capabilities guide when available to verify the connector display name. Publish the exported HTML as the Artifact document. Pass the returned capabilities to the publisher, including get_project_context and query_data_mart. Open the published link. The viewer can approve access when Claude asks. If a previous version reports a missing connector API, export fresh HTML and update that Artifact.
+   - In ChatGPT, keep the project ID when updating an existing private Site. For a new Site, use enable_plugins=true. With worker-esm-starter, put the exact Worker in worker/index.js before building. Verify the filename, size and hash of the built dist/server/index.js. Recheck plugin eligibility for that Site. Declare the returned plugin and connector IDs in .openai/hosting.json.
+
+     Set action_selection_mode="all" because query_data_mart requires write access. This requests connector-wide access. The dashboard uses only get_project_context and query_data_mart. Publish the private Site through Sites.
+6. Give the user the saved Artifact or the private Site URL after its host reports success. If the publisher is unavailable, give the user the exported file and identify the remaining host step. Report hosted data access only after an authorized load or refresh succeeds in that host.
+
+Reopen, refresh and edit
+- In chat, name the decision, opening period, comparison, source Data Marts and any saved config path. Report the checks you ran and what the dashboard could not measure. Give the opening page's estimated MCP Query Runs and the cost of loading the other pages. Distinguish shared queries already loaded in this view. The viewer can inspect “Queries in this view” after loading.
+- When explaining a load, describe the current implementation. The viewer waits for the date anchor, then runs up to four queries at a time. The query log and loaded rows belong to the open view. Driver figures update with the data. The actions and checks come from the author's playbook. For a deeper investigation, give the viewer a chat prompt with the driver, both periods, Data Marts and join paths. Use the method in dashboard_reference.
+- Share the saved Artifact or private Site through its host's sharing controls. Each viewer needs their own OWOX connection to the same project and access to the referenced Data Marts. For a Claude Artifact, the viewer's connection name must match the exported name. If access fails, check the connection, project, tool permissions and host consent before retrying. Reopening starts a fresh view and loads the opening page through that viewer's connection.
+- If the user requests a chart's data in Google Sheets, use get_owox_guide({topic: "reporting"}). Use the chart, dates and Google Sheets Destination the user chose. Ask for any missing choice. Use the same Data Mart, fields, grain and filters. Explain any arithmetic the dashboard performs. For multiple source queries, use one spreadsheet with a sheet per Report. Reuse the matching Report on a later export. Give the viewer the sheet links after the runs finish.
+- Close with “Get more from this dashboard” when you observed model gaps. Put the same advice in improvements. Give up to five actions. Name the context or Data Mart, the field or join key, and the block each action would unlock. Use {text, data_mart_id, field} to link a known field. Prioritize unanswered questions from the brief. Offer to draft the description or plan layout for the Data Owner.
+- To edit the dashboard, start from its complete query-only JSON. Preserve the title, project, theme, stable IDs, sources and unaffected queries unless the user requests changes. Recheck changed queries under the agreed probe budget. If the user requests a file, preview and export the revised definition in one call. For a requested update, use the existing Artifact or Site when the publisher supports it.
+- When you share JSON, include only the definition and authorized brand assets. Keep result rows, sample data, credentials, tokens and executable code out of the definition. Anyone with the definition can see its schema, filters and business targets. A shared conversation may already contain visible results.`;
+
+export const DASHBOARD_REFERENCE_GUIDE = `OWOX guide: Dashboard metrics and queries
+
+Choose fields at the right grain
+- Read the Data Mart and field descriptions to find what one row represents. Use displayName for presentation and name for queries. Where a field lacks a label, use its technical name and note the missing definition.
+- Use the Data Owner's existing join to group the base Data Mart by a related dimension. Match joined_fields[].aliasPath to joins[].aliasPath. Check the keys, relationship meaning and any usage warning about duplicate rows. Query the qualified field name exactly as returned. In sources, identify each Data Mart and use the field's native name for its link. Record the join path in via.
+- If joinPathMode is lazy, use search_joined_fields to find a field beyond the listed level. To check a deeper match, pass its parent join path to get_data_mart_details_by_id.
+- A matching key alone does not establish a join. Without a defined join, use the base Data Mart's own dimensions. Record the missing relationship and the breakdown it would unlock. Request only the fields the question needs.
+- Select a calculated field with calculated.level="metric" directly. A calculated field with no level also defines a metric. OWOX computes it at the requested grain. Keep its usage caveat in about or notes. A calculated field with level="column" follows its own allowedAggregations.
+- Use allowedAggregations for operations across rows. Never use page arithmetic to bypass an aggregation the field disallows. Use the business definition for operations across dates. A balance can sum across accounts on one day and still represent a level on that date. If the definition is unclear, ask whether values add over days, represent a level or already contain a running total. Record the answer in kind or plan.cumulative and the missing description in improvements.
+- Use COUNT_DISTINCT on an allowed identifier or the Data Mart's Unique Count field. Add counts across days or groups only when each entity belongs to exactly one of them. For returning customers, request the distinct count for the whole period.
+
+Set the calendar and query scope
+- Anchor dated queries to a static MAX of the primary Data Mart's date. Set anchor.query and anchor.value to that query and its returned column. The viewer uses the earlier of the latest source date and yesterday in config.time_zone. It uses UTC when the definition omits time_zone.
+- Use the default period list unless the user asks to change it. Year to date compares January 1 through the anchor with the same dates last year. The last 7, 28 or 365 days compare with the preceding span. The last full Monday–Sunday week compares with the previous week. The last full month or quarter compares with the same one last year. The last full year compares with the previous year.
+- Use periods.default for the opening period and periods.compare for previous or last_year. Year to date always compares with the same dates last year. Set periods.default to mtd to open on month to date. If you supply periods.options, include the opening period.
+- A static query runs as written. Use it for the anchor, an undated value, or a complete plan. A range query receives date bounds from January 1 two calendar years before the anchor year through the anchor. The viewer splits daily ranges by calendar year. Use a DAY or MONTH date bucket on the matching date field.
+- A window query reads the selected period. If the view compares this value across periods, it also reads the comparison period. Set as_of=true on a window for a level on each period's last day. Keep business filters in input. The viewer filters date_field from the first day (gte) to the start of the day after the last day (lt). This includes timestamps throughout the last day. The field can come from a join.
+- Include every projected aggregate, bucket and sort field in input.fields. Use filters for the blended result and slices for eligible fields before a join. Choose their operators from the documented field category or sliceCategory. Set limit to cover the full result, up to 1000 rows. Set a daily range limit of at least 366. A monthly range defaults to 36. Increase it if the query returns more than one row per month.
+
+Choose the metric and its plan
+- An additive metric represents a flow, such as revenue or orders by order date. Use a daily range series with one value per day. Explain that OWOX calculates each day's value and the dashboard sums those values. Use a window when the user needs only a whole-period value.
+- A monthly trend can use a monthly series alone. For a scorecard, summary or driver calculation over part of a month, add a window query or use a DAY bucket on the series date field. Use a daily series for scorecard forecasts.
+- For a ratio, average, margin or rate, select the modeled metric in a window over the whole period. For its trend, use a separate range with a MONTH bucket and one value per month. Omit extra dimensions from that query. Never sum or average rates across buckets. When two Data Marts contain only the raw parts, leave the ratio out. Name the calculated field the Data Owner could add.
+- For a snapshot such as inventory or active customers, use an as_of window for the metric and its breakdowns. Use a daily series for the trend. Each month shows its last loaded level. Forecasts apply only to additive series.
+- Use format="percent" for fractions (0.028 displays as 2.8%), "ratio" for multiples, "currency" for money, and "number" or "decimal" for other quantities. Use direction="down" when lower is better, for example cost per click or returns.
+- Use a plan only when a context or the project description names its Data Mart. Use a static query for the full plan, including future planned days needed for a full-year comparison. A plan query defaults to 1000 rows. If you supply a smaller limit, verify that it covers the full plan. Put the source's date and value columns in plan. Give each date one planned value at its documented grain.
+- For a daily additive plan, sum the days in the period. For a monthly plan, set grain="month". The dashboard prorates each month by the fraction of its days in the period.
+- For a daily running-total plan, set cumulative=true on an additive metric. The period amount is the closing total minus the total before the period starts. Use a zero opening total only before the plan starts. If the period contains no cumulative plan rows, its plan is unavailable. For a snapshot plan, supply one value column. Use the planned level on or before the closing date.
+- For a planned ratio, supply numerator and denominator arrays from the plan's documented formula. Divide their sums for the period. Prefix a column with "-" to subtract it. For example, planned completion can use ["orders","-cancelled","-returned"] divided by ["orders"] when those categories are disjoint.
+- Quote a written target in sources with role="Target". Name its context. Set horizon="period" for a target that applies to each period or "year" for an annual total. When the horizon is unclear, ask. When no field measures the target, explain the gap in notes and omit it from scorecards.
+
+Explain comparisons and drivers
+- Variance is fact minus plan. Change is current fact minus comparison fact. For a rate, express the difference in percentage points. A period target gap is target minus fact. For an annual target, compare with the full-year forecast when available.
+- Scorecards try the plan first, then a period target, then the comparison. Meeting or beating the reference gives green in the metric's direction. For a missed positive reference, a ratio of at least 0.8 gives amber. Use fact divided by reference for an upward goal and reference divided by fact for a downward goal. For a missed negative reference, a gap of up to 20% of its magnitude gives amber. Larger misses and missed zero references give red. A missing value gives a neutral status.
+- For a full-year forecast, divide this year's to-date total by last year's to-date total. Multiply last year's remaining actuals by that ratio. Add the result to this year's to-date total. The calculation needs a nonzero prior to-date total. A month forecast divides month-to-date actuals by elapsed days and multiplies by days in the month. Label forecasts Estimate and disclose incomplete history.
+- A sparkline compares the latest three full monthly values with the preceding three. A move of at least 1% gets the color of the metric's direction. Otherwise the line stays neutral. The scorecard's status uses its reference.
+- Use plan_vs_fact for a series against plan. Monthly bars show absolute amounts. A cumulative line shows an additive running total. Use a line for rates and levels. Use one dimension per chart. In a six-column layout, span=6 fills the row and span=3 fills half.
+- Use one dimension per breakdown. Let OWOX calculate one value per dimension member and period. Blank members appear as Unattributed. Use target_value for a documented target column at that grain. Mark rate breakdowns with ratio=true.
+- A table references a breakdown by ID. It shows shares for additive values. For rates and snapshot levels, it uses the total from OWOX. A missing value or total appears as a dash. A waterfall bridges the comparison total to the current total through additive contributions. Use window queries with additive breakdowns for waterfall and drivers. Use comparable units in each driver list. Use separate driver lists for different units. Rates, overlapping distinct counts and undated breakdowns cannot explain additive change.
+- On Overview, rank the five largest absolute movements of the primary metric. On context pages, rank the relevant leading or critical metric. Keep a driver's original unit. Set to_primary.multiply only for a documented conversion, such as a change in paid sessions × conversion rate × order value. Show the converted impact as an Estimate. Overlapping dimensions can explain the same change.
+- Each driver shows both periods under “What happened” (Fact). “Why it matters” shows its share of the change and the available plan or forecast comparisons (Estimate). For “What to do” and “What to check”, supply playbook[breakdown_id].up and .down when the project gives enough context. Give each direction two specific do items and two check items. The viewer selects the direction from live data and labels that advice Hypothesis. Keep observed figures out of the playbook.
+- If the user asks to investigate a driver, carry its metric, dates, dimension member, fields and joins into the conversation. Break the change into volume, rate and value where the model supports it. Test the hypotheses one dimension deeper. Aim to explain 80% of the change with distinct contributions. Report the portion the evidence explains. Apply the same query budget.
+
+Handle sparse data
+- Without a project description or contexts, start from the user's selected metrics and group them by topic. Without a documented plan, use a documented period target or the comparison. Without either, show the measured value alone.
+- When no relevant Data Mart has a date field, use static scorecards and static breakdowns. Omit anchor, summary_metrics, period options, time charts, forecasts and drivers. If only one source lacks dates, keep that source's block static and explain its coverage.
+- Record known tracking breaks, exclusions, join duplication, late loads and partial periods in notes. An event date and a source update timestamp answer different questions. Label missing history as unavailable. Do not interpret an unmeasured period as zero.
+- Give each improvement a specific action, source and outcome. For example, if Orders has no channel but shares session_id with Sessions, suggest the Data Owner verify that join to enable revenue by channel.
+
+Undated example
+The user wants to check the current support queue. The only Data Mart has ticket IDs and states. It has no date, plan or context. Its definition identifies the waiting state and permits a distinct ticket count. This view runs one query when it opens.
+
+\`\`\`json
+{
+  "version": 1, "title": "Support queue",
+  "project": { "id": "example-support", "title": "Support operations" },
+  "primary_metric": "waiting",
+  "queries": {
+    "waiting_tickets": {
+      "label": "Waiting tickets in Support Tickets", "data_mart_id": "example-tickets", "scope": "static",
+      "input": { "fields": ["ticket_id"], "filters": [{ "field": "state", "operator": "eq", "value": "waiting" }],
+        "aggregations": [{ "field": "ticket_id", "function": "COUNT_DISTINCT" }] }
+    }
+  },
+  "metrics": {
+    "waiting": { "label": "Waiting tickets", "kind": "snapshot", "format": "number", "direction": "down",
+      "about": "Distinct tickets currently in the waiting state.",
+      "static": { "query": "waiting_tickets", "value": "ticket_id | COUNTUNIQUE" },
+      "sources": [{ "role": "Fact", "data_mart_id": "example-tickets", "title": "Support Tickets", "fields": [{ "name": "ticket_id" }, { "name": "state" }] }] }
+  },
+  "pages": [
+    { "title": "Overview", "components": [{ "type": "scorecards", "title": "Queue size", "metrics": ["waiting"] }] },
+    { "title": "Data", "components": [{ "type": "data" }, { "type": "notes", "items": ["Support Tickets holds the current state. No historical snapshots are available."] }] }
+  ],
+  "improvements": [{ "text": "Keep dated snapshots of Support Tickets to compare queue size over time.", "data_mart_id": "example-tickets" }]
+}
+\`\`\`
+
+Budget and verify
+- Count distinct inputs for the visible page, including its summary and any plans it shows. A static anchor or plan costs one successful MCP Query Run. A daily range normally costs three and a monthly range costs one. Each window costs one run per period used. A dated breakdown uses both periods. A driver conversion uses only the factor's current value. A metadata project check uses zero MCP Query Runs. Identical inputs can reuse results in the open view.
+- Independent reads continue if OWOX reports an error for one query. If the connector limits requests or cannot confirm a result, the viewer pauses new reads. Requests already in progress can finish. Check the OWOX Run history if the outcome is unknown. Select Refresh data to retry failed or missing reads. If OWOX identifies one denied Data Mart, the viewer clears its rows on every page. It clears all rows when project or connector access is lost or the denied source is unknown.
+- As a starting budget, aim for about 30 query runs on a broad Overview and fewer than 10 per context page. Use fewer for a narrow request. If the user's choices exceed that budget, state the cost and offer a smaller version. Give the opening estimate before you open the preview.
+- Within the approved budget, probe every distinct query you add or change, including the anchor, plan and breakdowns. Use the same Data Mart, fields, joins, filters, slices, aggregations and buckets as the viewer. A successful query against another Data Mart or filter does not verify this one.
+- Probe a daily range over the last full month and a monthly range over its full range. For a window, use the opening period. For an as_of window, use the closing day only. For the probe, add two filters on date_field. Use gte with the first date and lt with the day after the last date. For November, the bounds are November 1 and December 1. The viewer will add its own bounds to the saved definition.
+- A short plan probe can use limit=31 to inspect rows and server totals. A sample verifies column names and grain. Verify the saved plan query with its actual limit before reporting full coverage.
+- Check the source ID, column_metadata[].name, returned_rows, limit, truncated, plausible units and source totals. Aggregated columns can have names such as "revenue | SUM". Use result names exactly. If truncated is true, raise the limit or narrow the query before interpreting rows. Recheck a correction only within the agreed budget.
+- Check each daily source's earliest and latest available date when history matters. Within the approved budget, MIN and MAX can establish coverage. Compare with the primary anchor. A weekly spend feed can lag daily revenue and understate the latest period. Disclose what you verified and which comparisons remain uncertain.`;
+
+export const DASHBOARD_EXAMPLE_GUIDE = `OWOX guide: Dashboard definition example
+
+This fictional retailer wants to know whether settled revenue meets its plan and which channels explain the change. The user excludes test orders. Orders documents is_test as a boolean and joins to Sessions on session_id. The Sales context names a daily revenue plan and a conversion target. Sessions defines conversion_rate for any requested grain and already excludes test traffic.
+
+Use this example to see how the query, metric, source and component references fit together. Replace the project, Data Marts, fields, join, target and business rules with verified values from the user's project. The example contains only the definition.
+
+\`\`\`json
+{
+  "version": 1,
+  "title": "Sales plan and performance",
+  "project": { "id": "example-project", "title": "Example retailer" },
+  "currency": "USD",
+  "time_zone": "America/New_York",
+  "primary_metric": "revenue",
+  "periods": { "default": "ytd" },
+  "anchor": { "query": "latest_order", "value": "order_date | MAX" },
+  "queries": {
+    "latest_order": {
+      "data_mart_id": "example-orders", "scope": "static", "label": "Latest order date in Orders",
+      "input": { "fields": ["order_date"], "filters": [{ "field": "is_test", "operator": "eq", "value": false }],
+        "aggregations": [{ "field": "order_date", "function": "MAX" }] }
+    },
+    "daily_revenue": {
+      "data_mart_id": "example-orders", "scope": "range", "date_field": "order_date", "label": "Daily revenue from Orders",
+      "input": {
+        "fields": ["order_date", "net_revenue"],
+        "filters": [{ "field": "is_test", "operator": "eq", "value": false }],
+        "date_buckets": [{ "field": "order_date", "unit": "DAY" }],
+        "aggregations": [{ "field": "net_revenue", "function": "SUM" }], "limit": 366
+      }
+    },
+    "planned_revenue": {
+      "data_mart_id": "example-plan", "scope": "static", "label": "Daily plan from Sales Plan",
+      "input": { "fields": ["plan_date", "revenue_goal"], "limit": 1000 }
+    },
+    "channel_revenue": {
+      "data_mart_id": "example-orders", "scope": "window", "date_field": "order_date",
+      "label": "Order revenue by session channel",
+      "input": {
+        "fields": ["sessions__channel", "net_revenue"],
+        "filters": [{ "field": "is_test", "operator": "eq", "value": false }],
+        "aggregations": [{ "field": "net_revenue", "function": "SUM" }], "limit": 100
+      }
+    },
+    "period_conversion": {
+      "data_mart_id": "example-sessions", "scope": "window", "date_field": "session_date",
+      "label": "Period conversion from Sessions", "input": { "fields": ["conversion_rate"] }
+    },
+    "monthly_conversion": {
+      "data_mart_id": "example-sessions", "scope": "range", "date_field": "session_date",
+      "label": "Monthly conversion from Sessions",
+      "input": {
+        "fields": ["session_date", "conversion_rate"],
+        "date_buckets": [{ "field": "session_date", "unit": "MONTH" }], "limit": 36
+      }
+    }
+  },
+  "metrics": {
+    "revenue": {
+      "label": "Settled revenue", "kind": "additive", "format": "currency", "direction": "up",
+      "about": "Orders records settled revenue per order. The dashboard excludes test orders and adds the daily amounts.",
+      "series": { "query": "daily_revenue", "date": "order_date", "value": "net_revenue | SUM" },
+      "plan": { "query": "planned_revenue", "date": "plan_date", "value": "revenue_goal", "grain": "day" },
+      "sources": [
+        { "role": "Fact", "data_mart_id": "example-orders", "title": "Orders", "fields": [{ "name": "net_revenue" }, { "name": "order_date" }, { "name": "is_test" }] },
+        { "role": "Plan", "data_mart_id": "example-plan", "title": "Sales Plan", "fields": [{ "name": "plan_date" }, { "name": "revenue_goal" }], "text": "The Sales context names this plan." }
+      ]
+    },
+    "conversion": {
+      "label": "Session conversion rate", "kind": "ratio", "format": "percent", "direction": "up",
+      "about": "Sessions calculates the share of sessions with an order over the requested period.",
+      "window": { "query": "period_conversion", "value": "conversion_rate" },
+      "series": { "query": "monthly_conversion", "date": "session_date", "value": "conversion_rate" },
+      "target": { "value": 0.03, "horizon": "period", "label": "Sales context" },
+      "sources": [
+        { "role": "Fact", "data_mart_id": "example-sessions", "title": "Sessions", "fields": [{ "name": "conversion_rate" }, { "name": "session_date" }] },
+        { "role": "Target", "text": "The Sales context sets this target. “At least 3% of sessions should produce an order in each reporting period.”" }
+      ]
+    }
+  },
+  "pages": [
+    { "title": "Overview", "components": [
+      { "type": "scorecards", "metrics": ["revenue", "conversion"] },
+      { "type": "plan_vs_fact", "metric": "revenue", "mode": "monthly", "title": "Revenue against plan", "tags": ["Fact", "AI calc", "Estimate"], "description": "Monthly revenue against the daily plan, with an estimate for the current month." },
+      { "type": "drivers", "from": ["by_channel"], "top": 5, "title": "Channels with the largest revenue changes", "tags": ["Fact", "Estimate", "Hypothesis"], "description": "Channels ranked by the size of their change in settled revenue.",
+        "playbook": { "by_channel": {
+          "down": {
+            "do": ["Review the campaigns that send traffic through this channel.", "Prioritize changes after identifying which campaigns account for the decline."],
+            "check": ["Did order volume fall?", "Did the value of settled orders fall?"]
+          },
+          "up": {
+            "do": ["Review the campaigns behind the increase.", "Check whether the strongest campaigns can serve more customers."],
+            "check": ["Did more sessions convert?", "Did a few large orders account for the increase?"]
+          }
+        } }
+      }
+    ] },
+    { "title": "Sales", "components": [
+      { "type": "scorecards", "metrics": ["revenue", "conversion"] },
+      { "type": "plan_vs_fact", "metric": "revenue", "mode": "cumulative", "title": "Revenue against the year’s plan", "tags": ["Fact", "AI calc", "Estimate"], "description": "Cumulative settled revenue and plan over the year, with a full-year estimate when history permits." },
+      { "type": "trend", "metric": "conversion", "title": "Conversion by month", "span": 3, "tags": ["Fact"], "description": "Sessions calculates each month's rate against the Sales target." },
+      { "type": "breakdown", "id": "by_channel", "query": "channel_revenue", "metric": "revenue",
+        "dimension": "sessions__channel", "dimension_label": "Channel", "value": "net_revenue | SUM", "span": 3, "top": 8,
+        "title": "Revenue by channel", "tags": ["Fact"], "description": "Settled order revenue grouped by the channel of the session that produced each order.",
+        "sources": [
+          { "role": "Fact", "data_mart_id": "example-orders", "title": "Orders", "fields": [{ "name": "net_revenue" }, { "name": "order_date" }, { "name": "is_test" }] },
+          { "role": "Channel", "data_mart_id": "example-sessions", "title": "Sessions", "via": "Orders joins to Sessions on session_id.", "fields": [{ "name": "channel" }] }
+        ]
+      },
+      { "type": "waterfall", "from": "by_channel", "title": "Change in revenue by channel", "tags": ["AI calc"], "description": "Channel changes connect the comparison total to the current total." },
+      { "type": "table", "from": "by_channel", "title": "Channel details", "tags": ["Fact", "AI calc"], "description": "Revenue for both periods and each channel's share of the total." }
+    ] },
+    { "title": "Data", "components": [
+      { "type": "data", "title": "About these numbers" },
+      { "type": "notes", "items": ["The revenue plan covers the current year. Earlier years have no planned amounts."] }
+    ] }
+  ],
+  "improvements": [
+    { "text": "Add a device category to Sessions so Sales can compare conversion on mobile and desktop.", "data_mart_id": "example-sessions" }
+  ]
+}
+\`\`\`
+
+Opening Overview can use up to ten MCP Query Runs. Its inputs are one anchor, three daily chunks, one plan, two channel windows, two conversion windows and one monthly series. The Sales page reuses those inputs in the same open view.`;
