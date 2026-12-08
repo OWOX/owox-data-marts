@@ -17,6 +17,18 @@ describe('listStorageResourcesSchema', () => {
     ).toBe(true);
   });
 
+  it('refuses credential_id with level resources', () => {
+    const result = listStorageResourcesSchema.safeParse({
+      storage_id: 'storage',
+      level: 'resources',
+      namespace_id: 'my-project',
+      credential_id: 'credential',
+    });
+    expect(result.success ? '' : result.error.issues[0].message).toBe(
+      'credential_id works only with level namespaces or locations.'
+    );
+  });
+
   it('requires namespace_id for locations', () => {
     const result = listStorageResourcesSchema.safeParse({
       storage_id: 'storage',

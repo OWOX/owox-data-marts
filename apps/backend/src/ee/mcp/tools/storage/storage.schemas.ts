@@ -133,6 +133,9 @@ export const listStorageResourcesSchema = z
   .strict()
   .refine(input => input.level === 'namespaces' || input.namespace_id !== undefined, {
     message: 'Supply namespace_id to list resources or locations.',
+  })
+  .refine(input => input.credential_id === undefined || input.level !== 'resources', {
+    message: 'credential_id works only with level namespaces or locations.',
   });
 
 const credentialState = z.enum([

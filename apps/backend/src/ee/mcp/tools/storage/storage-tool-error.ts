@@ -16,6 +16,10 @@ const SAFE_BAD_REQUEST_MESSAGES = new Set([
   'Set the Storage configuration before selecting a Credential.',
   'Configure this Storage before listing resources.',
 ]);
+const SAFE_FORBIDDEN_MESSAGES = new Set([
+  'You do not have permission to edit this Storage.',
+  'You cannot use this Credential.',
+]);
 const SAFE_BUSINESS_MESSAGES = new Set([
   "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed.",
 ]);
@@ -52,32 +56,38 @@ export async function storageToolCall<T>(
     if (operation === 'preview_resources') {
       if (
         error instanceof BusinessViolationException &&
-        error.code === CREDENTIAL_UNAVAILABLE_CODE
+        (error.code === CREDENTIAL_UNAVAILABLE_CODE || SAFE_BUSINESS_MESSAGES.has(error.message))
       ) {
         throw new BusinessViolationException(error.message);
       }
-      if (status === 424) {
-        throw new HttpException(
-          'Google did not accept this Credential. Ask the user to reconnect the Google account or replace the Service Account key.',
-          424
-        );
-      }
-      if (status === 403) {
-        throw new ForbiddenException(
-          'Check your permission to edit this Storage and to use the selected Credential.'
-        );
+      if (status === 403 && SAFE_FORBIDDEN_MESSAGES.has((error as HttpException).message)) {
+        throw new ForbiddenException((error as HttpException).message);
       }
       if (status === 400 && error instanceof BadRequestException) {
         throw new BadRequestException(error.message);
       }
     }
+    if ((operation === 'list_resources' || operation === 'preview_resources') && status === 424) {
+      throw new HttpException(
+        'Google did not accept this Credential. Ask the user to reconnect the Google account or replace the Service Account key.',
+        424
+      );
+    }
     if (operation === 'list_resources' || operation === 'preview_resources') {
       if (status === 403) {
         throw new ForbiddenException(
-          'Check your permission to use this Storage and the provider permissions of its Credential.'
+          operation === 'preview_resources'
+            ? 'The Credential does not have permission to read this resource in the provider.'
+            : 'Check your permission to use this Storage and the provider permissions of its Credential.'
         );
       }
-      if (status === 404) throw new NotFoundException('The Storage was not found.');
+      if (status === 404) {
+        throw new NotFoundException(
+          operation === 'preview_resources'
+            ? 'The Storage or selected Credential was not found.'
+            : 'The Storage was not found.'
+        );
+      }
       if (status === 400) {
         throw new BadRequestException(
           'Check the Storage type, namespace, and saved connection before listing resources.'

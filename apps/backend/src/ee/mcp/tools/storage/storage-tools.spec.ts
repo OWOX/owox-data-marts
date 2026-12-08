@@ -330,10 +330,42 @@ describe('Storage MCP tools', () => {
       });
     });
 
-    it('explains a permission error', async () => {
+    it.each([
+      'You do not have permission to edit this Storage.',
+      'You cannot use this Credential.',
+    ])('keeps the known permission text: %s', async message => {
+      await expect(run(new ForbiddenException(message))).rejects.toThrow(message);
+    });
+
+    it('explains a provider permission error without blaming the Storage permission', async () => {
       await expect(run(new ForbiddenException('NEVER_EXPOSE'))).rejects.toThrow(
-        'Check your permission to edit this Storage and to use the selected Credential.'
+        'The Credential does not have permission to read this resource in the provider.'
       );
+    });
+
+    it('names the Credential in a not found error', async () => {
+      await expect(run(new NotFoundException('Credential x was not found'))).rejects.toThrow(
+        'The Storage or selected Credential was not found.'
+      );
+    });
+
+    it('keeps the OWOX Storage refusal', async () => {
+      const message =
+        "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed.";
+      await expect(run(new BusinessViolationException(message))).rejects.toThrow(message);
+    });
+
+    it('explains a rejected Credential for list_resources', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new HttpException({ code: 'STORAGE_CREDENTIAL_REJECTED', message: 'x' }, 424)
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'resources', namespace_id: 'p' },
+          context
+        )
+      ).rejects.toMatchObject({ status: 424 });
     });
 
     it('keeps the message of a bad request', async () => {
