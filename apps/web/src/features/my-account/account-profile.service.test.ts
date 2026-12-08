@@ -23,7 +23,10 @@ const provider = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 vi.mock('../../shared/utils', () => ({ showApiErrorToast: vi.fn() }));
-vi.mock('../idp/services/auth-api.service', () => ({ isBlockedUserError: () => false }));
+vi.mock('../idp/services/auth-api.service', () => ({
+  isBlockedUserError: () => false,
+  isSessionServiceUnavailable: () => false,
+}));
 vi.mock('../../app/api/token-provider', () => ({
   getTokenProvider: () => ({
     getAccessToken: () => provider.token,
