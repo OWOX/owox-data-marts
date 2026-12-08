@@ -214,7 +214,11 @@ export function PluginCredentialFields({
           definitions={definitions}
           allowedDefinitionIds={allowedDefinitionIds}
           authenticationNote={
-            <CredentialPermissionLists permissions={creatingRequirement.permissions} />
+            // The sheet background is muted, so the block takes the white of the sheet's cards.
+            <CredentialPermissionLists
+              permissions={creatingRequirement.permissions}
+              className='bg-background'
+            />
           }
           initialDefinitionId={creatingRequirement.definitionId ?? allowedDefinitionIds[0]}
           onClose={() => {

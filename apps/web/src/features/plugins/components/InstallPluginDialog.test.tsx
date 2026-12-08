@@ -571,34 +571,56 @@ describe('InstallPluginDialog', () => {
         />
       );
 
-    it('lists the required and recommended permissions a requirement declares', () => {
+    it('lists each permission with a Required or Recommended badge, required first', () => {
       renderDialog([githubWithPermissions]);
 
-      for (const text of [
-        'Required permissions',
-        'Recommended permissions',
-        'Contents: Read and write',
-        'Commits the export',
-        'Metadata: Read',
-        'Pull requests: Read and write',
-      ]) {
-        expect(screen.getByText(text)).toBeInTheDocument();
-      }
-      expect(screen.getByRole('list', { name: 'Github Required permissions' })).toBeInTheDocument();
-      expect(
-        screen.getByRole('list', { name: 'Github Recommended permissions' })
-      ).toBeInTheDocument();
+      const list = screen.getByRole('list', { name: 'Github Provider permissions' });
+      const rows = within(list).getAllByRole('listitem');
+      expect(rows.map(row => row.textContent)).toEqual([
+        'Contents: Read and writeRequiredCommits the export',
+        'Metadata: ReadRequired',
+        'Pull requests: Read and writeRecommended',
+      ]);
+      expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull();
     });
 
-    it('shows no permission heading without declared permissions', () => {
+    it('shows the first five permissions and opens the rest on request', () => {
+      const names = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, index) => ({ name: `${prefix} ${String(index + 1)}` }));
+      renderDialog([
+        {
+          id: 'github',
+          optional: false,
+          permissions: { required: names('Required', 4), recommended: names('Recommended', 3) },
+        },
+      ]);
+      const list = screen.getByRole('list', { name: 'Github Provider permissions' });
+      const toggle = screen.getByRole('button', { name: 'Show all 7 permissions' });
+
+      expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+      expect(within(list).queryByText('Recommended 2')).toBeNull();
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveAttribute('aria-controls', list.id);
+
+      fireEvent.click(toggle);
+      expect(within(list).getAllByRole('listitem')).toHaveLength(7);
+      expect(within(list).getByText('Recommended 3')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+      expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+    });
+
+    it('shows no permission block without declared permissions', () => {
       const { unmount } = renderDialog(['github']);
-      expect(screen.queryByText('Required permissions')).toBeNull();
-      expect(screen.queryByText('Recommended permissions')).toBeNull();
+      expect(screen.queryByText('Provider permissions')).toBeNull();
       unmount();
 
       renderDialog([{ id: 'github', optional: false, permissions: {} }]);
-      expect(screen.queryByText('Required permissions')).toBeNull();
-      expect(screen.queryByText('Recommended permissions')).toBeNull();
+      expect(screen.queryByText('Provider permissions')).toBeNull();
     });
 
     it('shows publisher permission text as text', () => {
@@ -643,8 +665,11 @@ describe('InstallPluginDialog', () => {
         },
       ]);
 
-      expect(screen.getAllByText('Required permissions')).toHaveLength(1);
-      expect(screen.getAllByText('Recommended permissions')).toHaveLength(1);
+      const [first, second] = screen.getAllByRole('list', { name: /Provider permissions$/ });
+      expect(within(first).getByText('Contents: Read and write')).toBeInTheDocument();
+      expect(within(first).queryByText('Pull requests: Read and write')).toBeNull();
+      expect(within(second).getByText('Pull requests: Read and write')).toBeInTheDocument();
+      expect(within(second).queryByText('Contents: Read and write')).toBeNull();
 
       fireEvent.change(screen.getAllByRole('combobox')[1], {
         target: { value: '__add_credential__' },
