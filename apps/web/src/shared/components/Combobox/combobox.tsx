@@ -40,6 +40,8 @@ interface ComboboxProps {
   ariaLabel?: string;
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
+  /** Lets the member pick the typed text when it is not an option. */
+  allowCustomValue?: boolean;
   renderLabel?: (option: ComboboxOption, context: 'trigger' | 'item') => React.ReactNode;
 }
 
@@ -61,6 +63,7 @@ export function Combobox({
   ariaLabel,
   ariaInvalid,
   ariaDescribedBy,
+  allowCustomValue = false,
   renderLabel,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
@@ -136,6 +139,9 @@ export function Combobox({
   );
 
   const pinnedOptions = options.filter(option => option.forceMount);
+  const customText = searchQuery.trim();
+  const showCustom =
+    allowCustomValue && customText !== '' && !options.some(option => option.value === customText);
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange} modal={true}>
@@ -159,6 +165,8 @@ export function Combobox({
             ) : (
               <span className='min-w-0 flex-1 truncate text-left'>{selectedOption.label}</span>
             )
+          ) : allowCustomValue && value ? (
+            <span className='min-w-0 flex-1 truncate text-left'>{value}</span>
           ) : (
             <span className='min-w-0 flex-1 truncate text-left'>{placeholder}</span>
           )}
@@ -182,7 +190,8 @@ export function Combobox({
             onValueChange={setSearchQuery}
           />
           <CommandList className='max-h-[200px] overflow-auto'>
-            <CommandEmpty>{emptyMessage}</CommandEmpty>
+            {/* The custom item is force-mounted, so it would sit under "No results". */}
+            {!showCustom && <CommandEmpty>{emptyMessage}</CommandEmpty>}
             {Object.entries(groupedOptions).map(([groupName, groupOptions]) => {
               return (
                 <CommandGroup key={groupName || 'default'} heading={groupName}>
@@ -190,8 +199,22 @@ export function Combobox({
                 </CommandGroup>
               );
             })}
-            {pinnedOptions.length > 0 && (
-              <CommandGroup forceMount>{pinnedOptions.map(renderItem)}</CommandGroup>
+            {(pinnedOptions.length > 0 || showCustom) && (
+              <CommandGroup forceMount>
+                {pinnedOptions.map(renderItem)}
+                {showCustom && (
+                  <CommandItem
+                    value={`custom:${customText}`}
+                    forceMount
+                    onSelect={() => {
+                      handleSelect(customText);
+                    }}
+                    className='min-w-0'
+                  >
+                    <span className='min-w-0 flex-1 truncate'>{`Use "${customText}"`}</span>
+                  </CommandItem>
+                )}
+              </CommandGroup>
             )}
           </CommandList>
         </Command>
