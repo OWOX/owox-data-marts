@@ -1,7 +1,7 @@
 import type { ScheduledTrigger } from '../../../model/scheduled-trigger.model';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Badge } from '@owox/ui/components/badge';
-import RelativeTime from '@owox/ui/components/common/relative-time';
+import { TriggerRunTime } from '../../TriggerRunTime/TriggerRunTime';
 import { ScheduleDisplay } from '../../ScheduleDisplay/ScheduleDisplay';
 import { ScheduledTriggerActionsCell } from '../ScheduledTriggerActionsCell';
 import { StatusLabel, StatusTypeEnum } from '../../../../../../shared/components/StatusLabel';
@@ -83,7 +83,11 @@ export const getScheduledTriggerColumns = ({
       const nextRunTimestamp = row.original.nextRun;
       return (
         <div className='text-muted-foreground text-sm'>
-          {nextRunTimestamp ? <RelativeTime date={new Date(nextRunTimestamp)} /> : 'Not scheduled'}
+          {nextRunTimestamp ? (
+            <TriggerRunTime date={nextRunTimestamp} timeZone={row.original.timeZone} />
+          ) : (
+            'Not scheduled'
+          )}
         </div>
       );
     },
@@ -102,7 +106,7 @@ export const getScheduledTriggerColumns = ({
       return (
         <div className='text-sm'>
           {lastRunTimestamp ? (
-            <RelativeTime date={new Date(lastRunTimestamp)} />
+            <TriggerRunTime date={lastRunTimestamp} timeZone={row.original.timeZone} />
           ) : (
             <span className='text-muted-foreground text-sm'>Never run</span>
           )}

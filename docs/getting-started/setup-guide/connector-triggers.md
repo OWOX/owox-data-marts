@@ -24,6 +24,8 @@ Set up a `Connector Run` trigger if:
 
 ![Connector Trigger Setup Screenshot](../../res/screens/Connector-Trigger-1.png)
 
+The **Next Run** and **Last Run** columns on the **Triggers** tab show time in the trigger's time zone. Hover over a value to see the exact date, time and zone.
+
 You can return anytime to update, pause, or delete the trigger.  
 You can also add **multiple triggers** for the same Data Mart to refresh multiple reports.
 

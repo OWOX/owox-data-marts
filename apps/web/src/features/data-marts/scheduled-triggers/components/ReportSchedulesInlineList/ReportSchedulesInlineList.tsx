@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from '@owox/ui/components/alert-dialog';
 import { ScheduleConfig } from '../ScheduleConfig/ScheduleConfig';
-import RelativeTime from '@owox/ui/components/common/relative-time';
+import { TriggerRunTime } from '../TriggerRunTime/TriggerRunTime';
 import { scheduledTriggerService } from '../../services';
 import { ScheduledTriggerType, TRIGGER_CONFIG_TYPES } from '../../enums';
 import type { ScheduledTriggerResponseApiDto } from '../../model/api';
@@ -38,6 +38,8 @@ interface ScheduleItem {
   id: string | null; // null => new (not yet created)
   cron: string;
   timezone: string;
+  // The zone the server computed lastRun and nextRun in; the edited zone is not saved yet.
+  savedTimezone?: string;
   enabled: boolean;
   lastRun?: string | null;
   nextRun?: string | null;
@@ -81,6 +83,7 @@ function mapTriggerToItem(t: ScheduledTriggerResponseApiDto): ScheduleItem {
     id: t.id,
     cron: t.cronExpression,
     timezone: t.timeZone,
+    savedTimezone: t.timeZone,
     enabled: t.isActive,
     lastRun: t.lastRunTimestamp ?? null,
     nextRun: t.nextRunTimestamp ?? null,
@@ -297,13 +300,13 @@ export const ReportSchedulesInlineList = forwardRef<
                 {it.lastRun && (
                   <div>
                     <span className='text-foreground/80 font-medium'>Last run: </span>
-                    <RelativeTime date={new Date(it.lastRun)} />
+                    <TriggerRunTime date={it.lastRun} timeZone={it.savedTimezone ?? it.timezone} />
                   </div>
                 )}
                 {it.nextRun && (
                   <div>
                     <span className='text-foreground/80 font-medium'>Next run: </span>
-                    <RelativeTime date={new Date(it.nextRun)} />
+                    <TriggerRunTime date={it.nextRun} timeZone={it.savedTimezone ?? it.timezone} />
                   </div>
                 )}
               </div>

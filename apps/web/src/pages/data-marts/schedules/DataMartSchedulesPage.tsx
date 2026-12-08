@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Badge } from '@owox/ui/components/badge';
-import RelativeTime from '@owox/ui/components/common/relative-time';
 import { SkeletonList } from '@owox/ui/components/common/skeleton-list';
 import { extractApiError } from '../../../app/api';
 import { ConnectorContextProvider } from '../../../features/connectors/shared/model/context';
@@ -11,6 +10,7 @@ import { loadCustomConnectors } from '../../../features/connectors/shared/utils'
 import type { ConnectorListItem } from '../../../features/connectors/shared/model/types/connector';
 import { ScheduledTriggerType } from '../../../features/data-marts/scheduled-triggers/enums';
 import { ScheduleDisplay } from '../../../features/data-marts/scheduled-triggers/components/ScheduleDisplay/ScheduleDisplay';
+import { TriggerRunTime } from '../../../features/data-marts/scheduled-triggers/components/TriggerRunTime/TriggerRunTime';
 import { ScheduledTriggerActionsCell } from '../../../features/data-marts/scheduled-triggers/components/ScheduledTriggerTable/ScheduledTriggerActionsCell';
 import { ScheduledTriggerRunTarget } from '../../../features/data-marts/scheduled-triggers/components/ScheduledTriggerTable/ScheduledTriggerRunTarget';
 import { ScheduledTriggerMapper } from '../../../features/data-marts/scheduled-triggers/model/mappers';
@@ -333,7 +333,11 @@ function DataMartSchedulesPageContent() {
         ),
         cell: ({ row }) => (
           <div className='text-muted-foreground text-sm'>
-            {row.original.nextRun ? <RelativeTime date={row.original.nextRun} /> : 'Not scheduled'}
+            {row.original.nextRun ? (
+              <TriggerRunTime date={row.original.nextRun} timeZone={row.original.timeZone} />
+            ) : (
+              'Not scheduled'
+            )}
           </div>
         ),
       },
@@ -349,7 +353,7 @@ function DataMartSchedulesPageContent() {
         cell: ({ row }) => (
           <div className='text-sm'>
             {row.original.lastRun ? (
-              <RelativeTime date={row.original.lastRun} />
+              <TriggerRunTime date={row.original.lastRun} timeZone={row.original.timeZone} />
             ) : (
               <span className='text-muted-foreground text-sm'>Never run</span>
             )}
