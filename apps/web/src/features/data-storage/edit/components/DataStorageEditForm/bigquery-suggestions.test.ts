@@ -47,3 +47,27 @@ describe('locationSuggestion', () => {
     expect(locationSuggestion({ locations: [{ location: 'EU', datasetCount: 3 }] })).toBeNull();
   });
 });
+
+describe('locationSuggestion edge cases', () => {
+  it('suggests nothing for a location outside the option list', () => {
+    expect(
+      locationSuggestion({
+        locations: [{ location: 'mars-central1', datasetCount: 5 }],
+        suggestedLocation: 'mars-central1',
+      })
+    ).toBeNull();
+  });
+
+  it('sums counts when the casing differs', () => {
+    expect(
+      locationSuggestion({
+        locations: [
+          { location: 'EU', datasetCount: 2 },
+          { location: 'eu', datasetCount: 3 },
+          { location: 'US', datasetCount: 1 },
+        ],
+        suggestedLocation: 'EU',
+      })
+    ).toEqual({ value: 'EU', count: 5, total: 6 });
+  });
+});

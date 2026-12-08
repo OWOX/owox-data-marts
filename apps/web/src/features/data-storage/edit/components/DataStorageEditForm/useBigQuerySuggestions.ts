@@ -6,36 +6,48 @@ interface ErrorWithResponse {
   response?: { data?: { message?: string } };
 }
 
-export function useBigQueryProjects(storageId: string | undefined, credentialId: string | null) {
-  const [state, setState] = useState<{
-    projects: StorageNamespaceNodeDto[] | null;
-    loading: boolean;
-    error: string | null;
-  }>({ projects: null, loading: false, error: null });
+interface ProjectsResult {
+  projects: StorageNamespaceNodeDto[] | null;
+  loading: boolean;
+  failed: boolean;
+  error: string | null;
+}
+
+export function useBigQueryProjects(
+  storageId: string | undefined,
+  credentialId: string | null
+): ProjectsResult {
+  const key = `${storageId ?? ''}:${credentialId ?? ''}`;
+  // The key is stored with the result, so an answer for another input is never returned.
+  const [state, setState] = useState<{ key: string; result: ProjectsResult } | null>(null);
 
   useEffect(() => {
-    if (!storageId || !credentialId) {
-      setState({ projects: null, loading: false, error: null });
-      return;
-    }
+    if (!storageId || !credentialId) return;
     let cancelled = false;
-    setState({ projects: null, loading: true, error: null });
+    const done = (result: ProjectsResult) => {
+      if (!cancelled) setState({ key, result });
+    };
     dataStorageApiService
       .listStorageNamespaces(storageId, credentialId)
       .then(projects => {
-        if (!cancelled) setState({ projects, loading: false, error: null });
+        done({ projects, loading: false, failed: false, error: null });
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
         const message = (err as ErrorWithResponse | null)?.response?.data?.message;
-        setState({ projects: null, loading: false, error: message ?? null });
+        done({ projects: null, loading: false, failed: true, error: message ?? null });
       });
     return () => {
       cancelled = true;
     };
-  }, [storageId, credentialId]);
+  }, [storageId, credentialId, key]);
 
-  return state;
+  if (state?.key === key) return state.result;
+  return {
+    projects: null,
+    loading: Boolean(storageId && credentialId),
+    failed: false,
+    error: null,
+  };
 }
 
 export function useBigQueryLocationSummary(
@@ -43,24 +55,26 @@ export function useBigQueryLocationSummary(
   credentialId: string | null,
   projectId: string
 ): StorageLocationSummaryDto | null {
-  const [summary, setSummary] = useState<StorageLocationSummaryDto | null>(null);
+  const key = `${storageId ?? ''}:${credentialId ?? ''}:${projectId}`;
+  const [state, setState] = useState<{ key: string; summary: StorageLocationSummaryDto } | null>(
+    null
+  );
 
   useEffect(() => {
-    setSummary(null);
     if (!storageId || !credentialId || !projectId) return;
     let cancelled = false;
     dataStorageApiService
       .listStorageLocations(storageId, projectId, credentialId)
-      .then(result => {
-        if (!cancelled) setSummary(result);
+      .then(summary => {
+        if (!cancelled) setState({ key, summary });
       })
       .catch(() => {
-        if (!cancelled) setSummary(null);
+        // An error gives no summary.
       });
     return () => {
       cancelled = true;
     };
-  }, [storageId, credentialId, projectId]);
+  }, [storageId, credentialId, projectId, key]);
 
-  return summary;
+  return state?.key === key ? state.summary : null;
 }
