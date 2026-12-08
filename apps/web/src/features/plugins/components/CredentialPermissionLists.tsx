@@ -10,7 +10,7 @@ const COLLAPSED_ROWS = 5;
 
 /**
  * The provider permissions a plugin lists for a Credential; plain text, as the publisher wrote it.
- * `labelledBy` is the id of the requirement label, so two requirements' lists get different names.
+ * `labelledBy` is the id of the requirement label, so each list is named after its requirement.
  */
 export function CredentialPermissionLists({
   permissions,
@@ -66,7 +66,7 @@ export function CredentialPermissionLists({
           onClick={() => {
             setExpanded(value => !value);
           }}
-          className='text-muted-foreground -ml-2 h-7 w-fit gap-1 px-2 text-xs'
+          className='text-muted-foreground -ml-2.5 h-7 w-fit gap-1 text-xs'
         >
           {expanded ? 'Show less' : `Show all ${String(rows.length)} permissions`}
           <ChevronDown className={cn('size-3.5', expanded && 'rotate-180')} />
