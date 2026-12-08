@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { GoogleBigQueryFormData } from '../../../shared';
 import { locationSuggestion, projectFillIn } from './bigquery-suggestions';
@@ -34,21 +34,35 @@ export function useBigQueryFillIns(
     useState<BigQueryFillState['projectIdSource']>(null);
   const [locationSet, setLocationSet] = useState(false);
 
-  const previousCredential = useRef(credentialId);
-  useEffect(() => {
-    if (previousCredential.current === credentialId) return;
-    previousCredential.current = credentialId;
-    // A fill-in belongs to the old Credential, so clear it and let the rules run again.
-    if (fills.current.projectId && getValues('config.projectId') === fills.current.projectId) {
-      setValue('config.projectId', '', { shouldDirty: false });
-      setProjectIdSource(null);
-    }
+  // A Location fill-in belongs to the old Credential or project, so clear it and fill in again.
+  const clearLocationFillIn = useCallback(() => {
     if (fills.current.location && getValues('config.location') === fills.current.location) {
       setValue('config.location', '', { shouldDirty: false });
       setLocationSet(false);
     }
-    fills.current = {};
-  }, [credentialId, getValues, setValue]);
+    fills.current.location = undefined;
+  }, [getValues, setValue]);
+
+  const previousCredential = useRef(credentialId);
+  useEffect(() => {
+    if (previousCredential.current === credentialId) return;
+    previousCredential.current = credentialId;
+    // A Project ID fill-in belongs to the old Credential, so clear it and let the rules run again.
+    if (fills.current.projectId && getValues('config.projectId') === fills.current.projectId) {
+      setValue('config.projectId', '', { shouldDirty: false });
+      setProjectIdSource(null);
+    }
+    fills.current.projectId = undefined;
+    clearLocationFillIn();
+  }, [credentialId, getValues, setValue, clearLocationFillIn]);
+
+  // Runs before the Location fill-in below, so a cached count for the new project fills in again.
+  const previousProjectId = useRef(projectId);
+  useEffect(() => {
+    if (previousProjectId.current === projectId) return;
+    previousProjectId.current = projectId;
+    clearLocationFillIn();
+  }, [projectId, clearLocationFillIn]);
 
   const projectFillValue = projectFill?.value;
   useEffect(() => {

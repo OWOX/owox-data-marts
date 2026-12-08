@@ -127,7 +127,7 @@ export const GoogleBigQueryFields = ({
               Location
             </FormLabel>
             <FormControl>
-              <Combobox
+              <FieldCombobox
                 options={googleBigQueryLocationOptions}
                 value={field.value}
                 onValueChange={value => {
@@ -149,12 +149,17 @@ export const GoogleBigQueryFields = ({
                     variant='link'
                     size='sm'
                     className='h-auto px-0'
-                    onClick={() => {
+                    onClick={event => {
+                      // The button goes away after the click, so focus moves to the field.
+                      const trigger = event.currentTarget
+                        .closest('[data-slot="form-item"]')
+                        ?.querySelector<HTMLElement>('[role="combobox"]');
                       onLocationChange();
                       form.setValue('config.location', locationNote.value, {
                         shouldDirty: true,
                         shouldValidate: true,
                       });
+                      trigger?.focus();
                     }}
                   >
                     Use {locationNote.value}

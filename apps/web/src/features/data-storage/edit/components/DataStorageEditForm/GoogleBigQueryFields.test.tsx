@@ -40,6 +40,13 @@ const EU_SUMMARY = {
   suggestedLocation: 'EU',
 };
 
+const NO_MAJORITY = {
+  locations: [
+    { location: 'EU', datasetCount: 10 },
+    { location: 'US', datasetCount: 10 },
+  ],
+};
+
 function TestForm({
   onValid = vi.fn(),
   projectId = 'my-project',
@@ -98,6 +105,14 @@ async function typeProjectId(text: string) {
   fireEvent.click(await screen.findByRole('option', { name: `Use "${text}"` }));
   await waitFor(() => {
     expect(projectField()).toHaveTextContent(text);
+  });
+}
+
+async function pickOption(field: () => HTMLElement, name: string | RegExp) {
+  fireEvent.click(field());
+  fireEvent.click(await screen.findByRole('option', { name }));
+  await waitFor(() => {
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 }
 
@@ -293,12 +308,10 @@ describe('GoogleBigQueryFields Project ID', () => {
 
     await switchToCredentialB();
     await waitFor(() => {
-      expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b');
-    });
-    await act(async () => {
-      await Promise.resolve();
+      expect(screen.queryByText('Loading projects...')).toBeNull();
     });
 
+    expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b');
     expect(projectField()).toHaveTextContent('typed-1');
     expect(screen.queryByText('Only project available.')).toBeNull();
   });
@@ -335,7 +348,24 @@ describe('GoogleBigQueryFields Project ID', () => {
     ).toBeInTheDocument();
   });
 
-  it('removes the hint when the member picks another project', async () => {
+  it('marks a project chosen from the list as picked', async () => {
+    listStorageNamespaces.mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]);
+    const onFillStateChange = vi.fn();
+    render(
+      <TestForm storageId='s1' projectId='' location='' onFillStateChange={onFillStateChange} />
+    );
+
+    await pickOption(projectField, /^p2/);
+
+    expect(projectField()).toHaveTextContent('p2');
+    expect(onFillStateChange).toHaveBeenLastCalledWith({
+      hasFillIn: false,
+      projectIdSource: 'picked',
+      locationSource: null,
+    });
+  });
+
+  it('removes the hint when the member types another Project ID', async () => {
     listStorageNamespaces.mockResolvedValue([{ id: 'p1' }]);
     const onFillStateChange = vi.fn();
     render(
@@ -398,12 +428,14 @@ describe('GoogleBigQueryFields Location', () => {
       await screen.findByText('19 of 20 datasets in this project are in EU.')
     ).toBeInTheDocument();
     expect(locationField()).toHaveTextContent('US (multiple regions in United States)');
+    expect(locationField().getAttribute('aria-describedby')).toMatch(/form-item-description/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Use EU' }));
 
     await waitFor(() => {
       expect(locationField()).toHaveTextContent('EU (multiple regions in Europe)');
     });
+    expect(locationField()).toHaveFocus();
     expect(screen.getByTestId('dirty')).toHaveTextContent('true');
     expect(screen.queryByText('19 of 20 datasets in this project are in EU.')).toBeNull();
     expect(onFillStateChange).toHaveBeenLastCalledWith({
@@ -411,6 +443,85 @@ describe('GoogleBigQueryFields Location', () => {
       projectIdSource: null,
       locationSource: 'suggested_kept',
     });
+  });
+
+  it('marks a Location chosen against the suggestion as suggested_changed', async () => {
+    listStorageLocations.mockResolvedValue(EU_SUMMARY);
+    const onFillStateChange = vi.fn();
+    render(
+      <TestForm storageId='s1' projectId='p1' location='' onFillStateChange={onFillStateChange} />
+    );
+    expect(await screen.findByText('19 of 20 datasets are in EU.')).toBeInTheDocument();
+
+    await pickOption(locationField, 'US (multiple regions in United States)');
+
+    expect(screen.getByText('19 of 20 datasets in this project are in EU.')).toBeInTheDocument();
+    expect(onFillStateChange).toHaveBeenLastCalledWith({
+      hasFillIn: false,
+      projectIdSource: null,
+      locationSource: 'suggested_changed',
+    });
+  });
+
+  it('marks a Location chosen without a suggestion as manual', async () => {
+    const call = deferred<unknown>();
+    listStorageLocations.mockReturnValue(call.promise);
+    const onFillStateChange = vi.fn();
+    render(
+      <TestForm storageId='s1' projectId='p1' location='' onFillStateChange={onFillStateChange} />
+    );
+    await settle(call, NO_MAJORITY);
+
+    await pickOption(locationField, 'EU (multiple regions in Europe)');
+
+    expect(onFillStateChange).toHaveBeenLastCalledWith({
+      hasFillIn: false,
+      projectIdSource: null,
+      locationSource: 'manual',
+    });
+  });
+
+  it('clears a filled-in Location when the project changes', async () => {
+    const second = deferred<unknown>();
+    listStorageNamespaces.mockResolvedValue([{ id: 'project-a' }, { id: 'project-b' }]);
+    listStorageLocations.mockResolvedValueOnce(EU_SUMMARY).mockReturnValueOnce(second.promise);
+    const onFillStateChange = vi.fn();
+    render(
+      <TestForm
+        storageId='s1'
+        projectId='project-a'
+        location=''
+        onFillStateChange={onFillStateChange}
+      />
+    );
+    expect(await screen.findByText('19 of 20 datasets are in EU.')).toBeInTheDocument();
+
+    await pickOption(projectField, /^project-b/);
+    await settle(second, NO_MAJORITY);
+
+    expect(listStorageLocations).toHaveBeenLastCalledWith('s1', 'project-b', expect.any(String));
+    expect(locationField()).toHaveTextContent('Select a location');
+    expect(screen.queryByText(/datasets/)).toBeNull();
+    expect(screen.getByTestId('dirty')).toHaveTextContent('true');
+    expect(onFillStateChange).toHaveBeenLastCalledWith({
+      hasFillIn: false,
+      projectIdSource: 'picked',
+      locationSource: null,
+    });
+  });
+
+  it('keeps a chosen Location when the project changes', async () => {
+    const second = deferred<unknown>();
+    listStorageNamespaces.mockResolvedValue([{ id: 'project-a' }, { id: 'project-b' }]);
+    listStorageLocations.mockResolvedValueOnce(EU_SUMMARY).mockReturnValueOnce(second.promise);
+    render(<TestForm storageId='s1' projectId='project-a' location='' />);
+    expect(await screen.findByText('19 of 20 datasets are in EU.')).toBeInTheDocument();
+    await pickOption(locationField, 'US (multiple regions in United States)');
+
+    await pickOption(projectField, /^project-b/);
+    await settle(second, NO_MAJORITY);
+
+    expect(locationField()).toHaveTextContent('US (multiple regions in United States)');
   });
 
   it('ignores a suggestion outside the location list', async () => {
