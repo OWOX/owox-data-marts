@@ -144,18 +144,20 @@ export function ValidateDataStorageAccessSpec() {
 
 export function ListStorageResourcesSpec() {
   return applyDecorators(
-    ApiOperation({ summary: 'List storage resources (namespaces / leaf resources) for a storage' }),
+    ApiOperation({
+      summary: 'List storage resources (namespaces, locations / leaf resources) for a storage',
+    }),
     ApiParam({ name: 'id', description: 'Data Storage ID' }),
     ApiQuery({
       name: 'level',
       enum: StorageResourceLevel,
-      description: 'Tree level to load: namespaces | resources',
+      description: 'Tree level to load: namespaces | locations | resources',
     }),
     ApiQuery({
       name: 'namespaceId',
       required: false,
       description:
-        'Top-level container ID (GCP project, Snowflake database, …). Required for level=resources.',
+        'Top-level container ID (GCP project, Snowflake database, …). Required for level=locations and level=resources.',
     }),
     ApiQuery({
       name: 'resourceType',
@@ -169,7 +171,8 @@ export function ListStorageResourcesSpec() {
       description:
         'Resource browsing not supported for this storage type, or required params missing',
     }),
-    ApiResponse({ status: 403, description: 'No access to this Storage' })
+    ApiResponse({ status: 403, description: 'No access to this Storage' }),
+    ApiResponse({ status: 424, description: 'Google did not accept the Credential' })
   );
 }
 

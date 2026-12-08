@@ -16,6 +16,7 @@ import {
   ListStorageResourcesCommand,
   StorageResourceLevel,
 } from '../dto/domain/list-storage-resources.command';
+import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { Action, EntityType } from '../services/access-decision';
 import { ListStorageResourcesService } from './list-storage-resources.service';
 
@@ -61,13 +62,15 @@ describe('ListStorageResourcesService', () => {
     const resolved = { token: 'resolved' };
     const bindings = { checkStorageBinding: jest.fn().mockResolvedValue({ id: 'candidate' }) };
     const resolver = { resolveCredential: jest.fn().mockResolvedValue(resolved) };
+    const managed = { findByStorageId: jest.fn().mockResolvedValue(null) };
     return {
       service: new ListStorageResourcesService(
         storages as never,
         access as never,
         browser as never,
         bindings as never,
-        resolver as never
+        resolver as never,
+        managed as never
       ),
       storages,
       access,
@@ -75,6 +78,7 @@ describe('ListStorageResourcesService', () => {
       bindings,
       resolver,
       resolved,
+      managed,
     };
   }
 
@@ -250,6 +254,48 @@ describe('ListStorageResourcesService', () => {
         new ForbiddenException('You do not have permission to edit this Storage.')
       );
       expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('checks EDIT before the Storage type', async () => {
+      const { service, storages, access } = create();
+      storages.getByProjectIdAndId.mockResolvedValue({
+        ...storage,
+        type: DataStorageType.SNOWFLAKE,
+      });
+      access.canAccess.mockResolvedValue(false);
+
+      await expect(service.run(withCredential)).rejects.toThrow(
+        new ForbiddenException('You do not have permission to edit this Storage.')
+      );
+    });
+
+    it('refuses a Credential for an OWOX Storage', async () => {
+      const { service, managed, browser, bindings } = create();
+      managed.findByStorageId.mockResolvedValue({ id: 'managed' });
+
+      await expect(service.run(withCredential)).rejects.toThrow(
+        new BusinessViolationException(
+          "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed."
+        )
+      );
+      expect(managed.findByStorageId).toHaveBeenCalledWith('storage');
+      expect(bindings.checkStorageBinding).not.toHaveBeenCalled();
+      expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('refuses a Credential with level=resources', async () => {
+      const { service, browser } = create();
+
+      await expect(
+        service.run({
+          ...withCredential,
+          level: StorageResourceLevel.RESOURCES,
+          namespaceId: 'gcp-project',
+        })
+      ).rejects.toThrow(
+        new BadRequestException('credentialId works only with level=namespaces or level=locations.')
+      );
+      expect(browser.listLeafResources).not.toHaveBeenCalled();
     });
 
     it('refuses a Credential for a type other than BigQuery', async () => {

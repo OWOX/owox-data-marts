@@ -22,6 +22,8 @@ import { DataStorageType } from '../data-storage-types/enums/data-storage-type.e
 import { DataStorageCredentials } from '../data-storage-types/data-storage-credentials.type';
 import { DataStorageCredentialsResolver } from '../data-storage-types/data-storage-credentials-resolver.service';
 import { StorageCredentialBindingService } from '../data-storage-types/storage-credential-binding.service';
+import { ManagedStorageService } from '../owox-storage/managed-storage.service';
+import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { StorageResourceBrowserFacade } from '../data-storage-types/facades/storage-resource-browser.facade';
 
 /**
@@ -51,10 +53,16 @@ export class ListStorageResourcesService {
     private readonly accessDecisionService: AccessDecisionService,
     private readonly browserFacade: StorageResourceBrowserFacade,
     private readonly storageCredentials: StorageCredentialBindingService,
-    private readonly credentialsResolver: DataStorageCredentialsResolver
+    private readonly credentialsResolver: DataStorageCredentialsResolver,
+    private readonly managedStorages: ManagedStorageService
   ) {}
 
   async run(command: ListStorageResourcesCommand): Promise<ListStorageResourcesDto> {
+    if (command.credentialId && command.level === StorageResourceLevel.RESOURCES) {
+      throw new BadRequestException(
+        'credentialId works only with level=namespaces or level=locations.'
+      );
+    }
     const storage = await this.dataStorageService.getByProjectIdAndId(
       command.projectIdContext,
       command.storageId
@@ -156,11 +164,6 @@ export class ListStorageResourcesService {
     command: ListStorageResourcesCommand,
     storage: DataStorage
   ): Promise<DataStorageCredentials> {
-    if (storage.type !== DataStorageType.GOOGLE_BIGQUERY) {
-      throw new BadRequestException(
-        'Only a Google BigQuery Storage can list resources with credentialId.'
-      );
-    }
     const allowed = await this.accessDecisionService.canAccess(
       command.userId,
       command.roles,
@@ -170,6 +173,16 @@ export class ListStorageResourcesService {
       command.projectIdContext
     );
     if (!allowed) throw new ForbiddenException('You do not have permission to edit this Storage.');
+    if (storage.type !== DataStorageType.GOOGLE_BIGQUERY) {
+      throw new BadRequestException(
+        'Only a Google BigQuery Storage can list resources with credentialId.'
+      );
+    }
+    if (await this.managedStorages.findByStorageId(storage.id)) {
+      throw new BusinessViolationException(
+        "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed."
+      );
+    }
     const candidate = await this.storageCredentials.checkStorageBinding({
       projectId: command.projectIdContext,
       userId: command.userId,
