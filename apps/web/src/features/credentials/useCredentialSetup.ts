@@ -42,7 +42,12 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       } catch (error) {
         const cached = queryClient.getQueryData<CredentialSetup>(queryKey);
         // The cleanup deletes an expired setup; while the row exists, the server reports it as expired.
-        if (cached?.status === 'pending' && Date.parse(cached.expiresAt) <= Date.now()) {
+        // Only a 404 means the server cannot answer: other failures keep the form for a retry.
+        if (
+          (error as AxiosError).response?.status === 404 &&
+          cached?.status === 'pending' &&
+          Date.parse(cached.expiresAt) <= Date.now()
+        ) {
           return { ...cached, status: 'expired' as const };
         }
         throw error;
