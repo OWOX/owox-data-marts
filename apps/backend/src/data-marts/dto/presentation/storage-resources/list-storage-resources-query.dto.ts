@@ -5,17 +5,19 @@ import { StorageResourceLevel } from '../../domain/list-storage-resources.comman
 export class ListStorageResourcesQueryDto {
   @ApiProperty({
     enum: StorageResourceLevel,
-    description: 'Tree level to load: namespaces | resources',
+    description: 'Tree level to load: namespaces | resources | locations',
   })
   @IsEnum(StorageResourceLevel)
   level: StorageResourceLevel;
 
   @ApiPropertyOptional({
     description:
-      'Top-level container ID (GCP project, Snowflake database, …). Required for level=resources.',
+      'Top-level container ID (GCP project, Snowflake database, …). Required for level=resources and level=locations.',
     example: 'my-gcp-project',
   })
-  @ValidateIf(o => o.level === StorageResourceLevel.RESOURCES)
+  @ValidateIf(
+    o => o.level === StorageResourceLevel.RESOURCES || o.level === StorageResourceLevel.LOCATIONS
+  )
   @IsString()
   @IsNotEmpty()
   namespaceId?: string;
@@ -29,4 +31,13 @@ export class ListStorageResourcesQueryDto {
   @IsOptional()
   @IsIn(['TABLE', 'VIEW', 'TABLE_PATTERN'])
   resourceType?: 'TABLE' | 'VIEW' | 'TABLE_PATTERN';
+
+  @ApiPropertyOptional({
+    description:
+      'Reusable Credential to list with, before the Storage has a saved config. Only for Google BigQuery.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  credentialId?: string;
 }

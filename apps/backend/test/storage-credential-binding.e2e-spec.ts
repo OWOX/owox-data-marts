@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { DataStorageType } from '../src/data-marts/data-storage-types/enums/data-storage-type.enum';
 import { DataStorageAccessValidatorFacade } from '../src/data-marts/data-storage-types/facades/data-storage-access-validator-facade.service';
 import { ValidationResult } from '../src/data-marts/data-storage-types/interfaces/data-storage-access-validator.interface';
+import { StorageResourceBrowserFacade } from '../src/data-marts/data-storage-types/facades/storage-resource-browser.facade';
 import { GoogleOAuthConfigService } from '../src/data-marts/services/google-oauth/google-oauth-config.service';
 import { CredentialConsumerBinding } from '../src/data-marts/credentials/entities/credential-consumer-binding.entity';
 import { PluginInstallation } from '../src/plugin-host/entities/plugin-installation.entity';
@@ -650,6 +651,87 @@ describe('Binding a Credential to a Storage (e2e)', () => {
       expect(await installationTitle(AUTH_HEADER)).toBe('slack-digest');
       expect(await installationTitle(OWNER_AUTH_HEADER)).toBe('slack-digest');
       expect(await installationTitle(OTHER_AUTH_HEADER)).toBeNull();
+    });
+  });
+
+  describe('listing resources with a selected Credential', () => {
+    let listNamespaces: jest.SpyInstance;
+    let listLocations: jest.SpyInstance;
+
+    beforeEach(() => {
+      const facade = app.get(StorageResourceBrowserFacade);
+      listNamespaces = jest
+        .spyOn(facade, 'listNamespaces')
+        .mockResolvedValue([{ id: 'warehouse-1' }]);
+      listLocations = jest.spyOn(facade, 'listLocations').mockResolvedValue({
+        locations: [{ location: 'EU', datasetCount: 3 }],
+        suggestedLocation: 'EU',
+      });
+    });
+
+    afterEach(() => {
+      listNamespaces.mockRestore();
+      listLocations.mockRestore();
+    });
+
+    it("lists projects with the owner's Credential on an unconfigured Storage", async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'namespaces', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(200);
+      expect(res.body.namespaces).toEqual([{ id: 'warehouse-1' }]);
+      expect(listNamespaces).toHaveBeenCalledTimes(1);
+      const credentials = listNamespaces.mock.calls[0][1] as { client_email?: string };
+      expect(credentials.client_email).toBe('1@warehouse-1.iam.gserviceaccount.com');
+    });
+
+    it("refuses another member's Not shared Credential for listing", async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'namespaces', credentialId: ownerKeyId })
+        .set(OTHER_AUTH_HEADER);
+
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe('You cannot use this Credential.');
+      expect(listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('accepts level=locations with namespaceId', async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'locations', namespaceId: 'warehouse-1', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        locations: [{ location: 'EU', datasetCount: 3 }],
+        suggestedLocation: 'EU',
+      });
+      expect(listLocations).toHaveBeenCalledWith(
+        expect.anything(),
+        'warehouse-1',
+        expect.anything()
+      );
+    });
+
+    it('refuses level=locations without namespaceId', async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'locations', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(400);
+      expect(listLocations).not.toHaveBeenCalled();
     });
   });
 });

@@ -262,6 +262,19 @@ describe('DataStorageMapper', () => {
     });
   });
 
+  describe('toListStorageResourcesCommand', () => {
+    it('passes credentialId into the list resources command', () => {
+      const mapper = new DataStorageMapper(clsWith(), configWith(), noManaged);
+      const command = mapper.toListStorageResourcesCommand(
+        'storage-1',
+        { projectId: 'proj-1', userId: 'user-1', roles: ['editor'] } as AuthorizationContext,
+        { level: 'namespaces', credentialId: 'cred-1' } as never
+      );
+
+      expect(command.credentialId).toBe('cred-1');
+    });
+  });
+
   describe('toDeleteOwoxStorageTableCommand', () => {
     const context = { projectId: 'proj-1', userId: 'user-1', roles: ['editor'] };
 

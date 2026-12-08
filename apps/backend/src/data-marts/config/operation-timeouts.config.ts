@@ -17,6 +17,8 @@ const LONG_OPERATION_ROUTES = [
   { path: 'data-storages/:id/owox-storage/restore', method: RequestMethod.POST },
   // Deleting an OWOX Storage waits for IB, which can retry up to about a minute when Google is slow.
   { path: 'data-storages/:id', method: RequestMethod.DELETE },
+  // Listing projects can take 45 seconds and listing tables 75.
+  { path: 'data-storages/:id/resources', method: RequestMethod.GET },
 ];
 
 export function configureOperationTimeouts(consumer: MiddlewareConsumer): void {
