@@ -2,9 +2,11 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { TypeResolver } from '../../../common/resolver/type-resolver';
 import { DataStorage } from '../../entities/data-storage.entity';
 import { STORAGE_RESOURCE_BROWSER_RESOLVER } from '../data-storage-providers';
+import type { DataStorageCredentials } from '../data-storage-credentials.type';
 import { DataStorageType } from '../enums/data-storage-type.enum';
 import type {
   IStorageResourceBrowserProvider,
+  StorageLocationSummary,
   StorageResourceFilter,
   StorageResourceLeaf,
   StorageResourceNode,
@@ -24,14 +26,17 @@ export class StorageResourceBrowserFacade {
     private readonly resolver: TypeResolver<DataStorageType, IStorageResourceBrowserProvider>
   ) {}
 
-  async listNamespaces(storage: DataStorage): Promise<StorageResourceNode[]> {
+  async listNamespaces(
+    storage: DataStorage,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageResourceNode[]> {
     const provider = await this.resolver.tryResolve(storage.type);
     if (!provider) {
       throw new BadRequestException(
         `Resource browsing is not supported for storage type: ${storage.type}`
       );
     }
-    return provider.listNamespaces(storage);
+    return provider.listNamespaces(storage, credentials);
   }
 
   async listLeafResources(
@@ -46,5 +51,19 @@ export class StorageResourceBrowserFacade {
       );
     }
     return provider.listLeafResources(storage, namespaceId, filter);
+  }
+
+  async listLocations(
+    storage: DataStorage,
+    namespaceId: string,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageLocationSummary> {
+    const provider = await this.resolver.tryResolve(storage.type);
+    if (!provider?.listLocations) {
+      throw new BadRequestException(
+        `Location suggestion is not supported for storage type: ${storage.type}`
+      );
+    }
+    return provider.listLocations(storage, namespaceId, credentials);
   }
 }

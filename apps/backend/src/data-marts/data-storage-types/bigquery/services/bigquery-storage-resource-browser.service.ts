@@ -5,10 +5,12 @@ import { google } from 'googleapis';
 import { raceWithTimeout } from '../../../../common/utils/promise.util';
 import { DataStorage } from '../../../entities/data-storage.entity';
 import { isBigQueryManagedCredentials } from '../../data-storage-credentials.guards';
+import type { DataStorageCredentials } from '../../data-storage-credentials.type';
 import { DataStorageCredentialsResolver } from '../../data-storage-credentials-resolver.service';
 import { DataStorageType } from '../../enums/data-storage-type.enum';
 import type {
   IStorageResourceBrowserProvider,
+  StorageLocationSummary,
   StorageResourceFilter,
   StorageResourceLeaf,
   StorageResourceNode,
@@ -41,10 +43,13 @@ const GBQ_PROJECTS_PAGE_TIMEOUT_MS = 15_000;
 const GBQ_PROJECTS_OVERALL_BUDGET_MS = 45_000;
 const GBQ_PROJECTS_MAX_PAGES = 10;
 const GBQ_PROJECTS_RESULT_CAP = 1000;
+// Share of the datasets with a location that one location needs to be suggested.
+const LOCATION_SUGGESTION_THRESHOLD = 0.95;
 
 interface GbqProjectListing {
   id: string;
   friendlyName?: string;
+  source?: 'service_account_key';
 }
 
 interface GbqDatasetListing {
@@ -72,6 +77,8 @@ interface BigQueryClients {
   location?: string;
   /** Set for an OWOX Storage: browsing never leaves this project and dataset. */
   managed?: { projectId: string; datasetId: string };
+  /** Shown when listing projects yields nothing: the saved project, else the key's project. */
+  fallbackProject?: GbqProjectListing;
 }
 
 /**
@@ -92,11 +99,39 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
 
   // ── IStorageResourceBrowserProvider ───────────────────────────────────────
 
-  async listNamespaces(storage: DataStorage): Promise<StorageResourceNode[]> {
-    const clients = await this.createClients(storage);
+  async listNamespaces(
+    storage: DataStorage,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageResourceNode[]> {
+    const clients = await this.createClients(storage, credentials);
     if (clients.managed) return [{ id: clients.managed.projectId, displayName: 'OWOX Storage' }];
-    const projects = await this.listProjects(clients);
-    return projects.map(p => ({ id: p.id, label: p.friendlyName }));
+    const projects = await this.listProjects(clients, clients.fallbackProject);
+    return projects.map(p => ({ id: p.id, label: p.friendlyName, source: p.source }));
+  }
+
+  async listLocations(
+    storage: DataStorage,
+    namespaceId: string,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageLocationSummary> {
+    const clients = await this.createClients(storage, credentials);
+    const datasets = await raceWithTimeout(
+      this.listDatasets(clients, namespaceId),
+      GBQ_PROJECTS_OVERALL_BUDGET_MS,
+      `listLocations ${namespaceId}`
+    );
+    const counts = new Map<string, number>();
+    for (const { location } of datasets) {
+      if (location) counts.set(location, (counts.get(location) ?? 0) + 1);
+    }
+    const locations = [...counts]
+      .map(([location, datasetCount]) => ({ location, datasetCount }))
+      .sort((a, b) => b.datasetCount - a.datasetCount);
+    const withLocation = locations.reduce((sum, l) => sum + l.datasetCount, 0);
+    const top = locations[0];
+    return top && top.datasetCount / withLocation >= LOCATION_SUGGESTION_THRESHOLD
+      ? { locations, suggestedLocation: top.location }
+      : { locations };
   }
 
   async listLeafResources(
@@ -128,20 +163,26 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
 
   // ── Client creation ────────────────────────────────────────────────────────
 
-  protected async createClients(storage: DataStorage): Promise<BigQueryClients> {
-    const config = BigQueryConfigSchema.parse(storage.config ?? {});
-    const resolved = await this.credentialsResolver.resolve(storage);
+  protected async createClients(
+    storage: DataStorage,
+    givenCredentials?: DataStorageCredentials
+  ): Promise<BigQueryClients> {
+    // A Storage that is not saved yet has no project, so the config is read partially.
+    const config = BigQueryConfigSchema.partial().parse(storage.config ?? {});
+    const resolved = givenCredentials ?? (await this.credentialsResolver.resolve(storage));
+    const autodetect = !config.location || config.location === BIGQUERY_AUTODETECT_LOCATION;
     if (isBigQueryManagedCredentials(resolved)) {
+      if (!config.projectId) throw new Error('Managed BigQuery storage has no project');
       const authClient = resolved.authClient;
       const bigQuery = new BigQuery({
         projectId: config.projectId,
         authClient,
-        ...(config.location === BIGQUERY_AUTODETECT_LOCATION ? {} : { location: config.location }),
+        ...(autodetect ? {} : { location: config.location }),
       });
       return {
         bigQuery,
         authClient,
-        location: config.location === BIGQUERY_AUTODETECT_LOCATION ? undefined : config.location,
+        location: autodetect ? undefined : config.location,
         managed: { projectId: config.projectId, datasetId: resolved.datasetId },
       };
     }
@@ -164,16 +205,23 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
             ],
           });
 
-    const shouldAutodetect = config.location === BIGQUERY_AUTODETECT_LOCATION;
     const bigQuery = new BigQuery({
       projectId: config.projectId,
       authClient,
-      ...(shouldAutodetect ? {} : { location: config.location }),
+      ...(autodetect ? {} : { location: config.location }),
     });
 
-    const resolvedLocation =
-      config.location === BIGQUERY_AUTODETECT_LOCATION ? undefined : config.location;
-    return { bigQuery, authClient, location: resolvedLocation };
+    const fallbackProject: GbqProjectListing | undefined = config.projectId
+      ? { id: config.projectId }
+      : saParsed.success
+        ? { id: saParsed.data.project_id, source: 'service_account_key' }
+        : undefined;
+    return {
+      bigQuery,
+      authClient,
+      location: autodetect ? undefined : config.location,
+      fallbackProject,
+    };
   }
 
   // ── Listing helpers ────────────────────────────────────────────────────────
@@ -184,13 +232,13 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
    * Guarded by per-page timeouts, an overall time budget, and a result cap —
    * `projects.list` is very slow for OAuth users with many visible GCP projects.
    *
-   * Falls back to the storage's configured project when listing fails entirely,
-   * so the picker always shows at least one entry.
+   * Falls back to the given project (saved, else the Service Account key's) when listing
+   * returns nothing or fails. Without a fallback, a failure is rethrown.
    */
-  private async listProjects({
-    authClient,
-    bigQuery,
-  }: BigQueryClients): Promise<GbqProjectListing[]> {
+  private async listProjects(
+    { authClient }: BigQueryClients,
+    fallback?: GbqProjectListing
+  ): Promise<GbqProjectListing[]> {
     const bq = google.bigquery({ version: 'v2', auth: authClient });
     const results: GbqProjectListing[] = [];
     const seen = new Set<string>();
@@ -246,16 +294,12 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
       this.logger.warn(
         `listProjects: failed after ${Date.now() - startedAt}ms (${results.length} projects collected): ${message}`
       );
+      if (!fallback) throw error;
     }
 
-    if (results.length === 0) {
-      const fallbackId = bigQuery.projectId;
-      if (fallbackId && typeof fallbackId === 'string') {
-        this.logger.log(
-          `listProjects: returning storage-configured project "${fallbackId}" as a fallback`
-        );
-        return [{ id: fallbackId }];
-      }
+    if (results.length === 0 && fallback) {
+      this.logger.log(`listProjects: returning project "${fallback.id}" as a fallback`);
+      return [fallback];
     }
 
     return results;

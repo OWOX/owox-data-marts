@@ -12,6 +12,7 @@
 import type { TypedComponent } from '../../../common/resolver/typed-component.resolver';
 import type { DataStorageType } from '../enums/data-storage-type.enum';
 import type { DataStorage } from '../../entities/data-storage.entity';
+import type { DataStorageCredentials } from '../data-storage-credentials.type';
 
 export interface StorageResourceNode {
   id: string;
@@ -19,6 +20,8 @@ export interface StorageResourceNode {
   label?: string;
   /** Shown instead of the id. Fully qualified names keep the id. */
   displayName?: string;
+  /** Set when the id comes from the Service Account key, not from a project listing. */
+  source?: 'service_account_key';
 }
 
 export interface StorageResourceLeaf extends StorageResourceNode {
@@ -35,6 +38,18 @@ export interface StorageResourceLeaf extends StorageResourceNode {
    * unknown — for example, when the storage auto-detects its location.
    */
   locationMismatch?: boolean;
+}
+
+export interface StorageLocationCount {
+  location: string;
+  datasetCount: number;
+}
+
+export interface StorageLocationSummary {
+  /** Dataset counts per location, the most common first. */
+  locations: StorageLocationCount[];
+  /** The dominant location, when nearly all datasets with a location share it. */
+  suggestedLocation?: string;
 }
 
 /**
@@ -62,8 +77,23 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
   /**
    * Returns all top-level containers visible with the storage credentials.
    * For BigQuery these are GCP projects; for Snowflake these are databases; etc.
+   *
+   * @param credentials  Optional credentials to use instead of the storage's saved ones.
    */
-  listNamespaces(storage: DataStorage): Promise<StorageResourceNode[]>;
+  listNamespaces(
+    storage: DataStorage,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageResourceNode[]>;
+
+  /**
+   * Counts the datasets of a namespace per location and suggests the dominant one.
+   * Optional: only providers with locations implement it.
+   */
+  listLocations?(
+    storage: DataStorage,
+    namespaceId: string,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageLocationSummary>;
 
   /**
    * Returns all leaf resources (tables / views) within the given namespace, as a flat
