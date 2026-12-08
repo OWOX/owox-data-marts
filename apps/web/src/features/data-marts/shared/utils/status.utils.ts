@@ -114,9 +114,16 @@ export const getReportStatusText = (status: ReportStatusEnum): string => {
 
 /**
  * A connector run stopped by a restart keeps INTERRUPTED until the backend resumes the same run.
+ * The resumed run is PENDING with its first start time until a worker takes it.
  */
-export const isConnectorRunResuming = (run: { type: DataMartRunType; status: DataMartRunStatus }) =>
-  run.type === DataMartRunType.CONNECTOR && run.status === DataMartRunStatus.INTERRUPTED;
+export const isConnectorRunResuming = (run: {
+  type: DataMartRunType;
+  status: DataMartRunStatus;
+  startedAt?: Date | null;
+}) =>
+  run.type === DataMartRunType.CONNECTOR &&
+  (run.status === DataMartRunStatus.INTERRUPTED ||
+    (run.status === DataMartRunStatus.PENDING && !!run.startedAt));
 
 /**
  * Checks if the DataMart run status is in a final state (completed, failed, or cancelled).

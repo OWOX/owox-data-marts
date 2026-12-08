@@ -22,7 +22,7 @@ import {
 } from './utils';
 import { getTriggerTypeIcon } from './icons';
 import { categoryLabel, LogCategory } from './log-category';
-import { DataMartRunStatus } from '../../../shared';
+import { DataMartRunStatus, isConnectorRunResuming } from '../../../shared';
 import { useClipboard } from '../../../../../hooks/useClipboard';
 import { TypeIcon } from './TypeIcon';
 import type { ConnectorListItem } from '../../../../connectors/shared/model/types/connector';
@@ -127,14 +127,14 @@ export function RunItem({
 
   const sortedLogs = useMemo(() => sortLogEntries(filteredLogs, sortDir), [filteredLogs, sortDir]);
 
+  // A connector run that waits to resume after a restart looks like a running run.
+  const resuming = isConnectorRunResuming(run);
+  const isLive = run.status === DataMartRunStatus.RUNNING || resuming;
+
   const renderLogsContent = useCallback(() => {
     if (logViewType === LogViewType.STRUCTURED) {
       return (
-        <StructuredLogsView
-          logs={sortedLogs}
-          isLive={run.status === DataMartRunStatus.RUNNING}
-          newestFirst={sortDir === 'desc'}
-        />
+        <StructuredLogsView logs={sortedLogs} isLive={isLive} newestFirst={sortDir === 'desc'} />
       );
     } else if (logViewType === LogViewType.RAW) {
       return <RawLogsView logs={run.logs} errors={run.errors} />;
@@ -153,7 +153,7 @@ export function RunItem({
     logViewType,
     sortedLogs,
     sortDir,
-    run.status,
+    isLive,
     run.logs,
     run.errors,
     run.definitionRun,
@@ -248,7 +248,12 @@ export function RunItem({
         </div>
 
         <div className='flex shrink-0 items-center gap-2'>
-          <StatusBadge status={run.status} type={run.type} qualitySummary={run.qualitySummary} />
+          <StatusBadge
+            status={run.status}
+            type={run.type}
+            startedAt={run.startedAt}
+            qualitySummary={run.qualitySummary}
+          />
           <ChevronDown
             className={`text-muted-foreground h-4 w-4 transition-transform ${
               isExpanded ? 'rotate-180' : ''
@@ -340,8 +345,8 @@ export function RunItem({
               <LoadStatusStrip
                 entries={parsedEntries}
                 startedAt={run.startedAt}
-                finishedAt={run.finishedAt}
-                isLive={run.status === DataMartRunStatus.RUNNING}
+                finishedAt={resuming ? null : run.finishedAt}
+                isLive={isLive}
               />
 
               {renderLogsContent()}

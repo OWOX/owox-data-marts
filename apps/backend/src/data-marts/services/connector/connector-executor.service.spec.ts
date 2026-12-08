@@ -1152,6 +1152,7 @@ describe('ConnectorExecutorService', () => {
           return { affected: 1 };
         }
       ),
+      findOne: jest.fn().mockResolvedValue(null),
     } as unknown as Repository<DataMartRun>;
     const connectorRunTriggerService = {
       createTrigger: jest.fn().mockResolvedValue('trigger-1'),
@@ -1353,7 +1354,7 @@ describe('ConnectorExecutorService', () => {
     expect(fallback.type).toBe(ConnectorMessageType.ERROR);
   });
 
-  it('records a shutdown-interrupted run as one informational log entry, not a warning', async () => {
+  it('records a shutdown-interrupted run with no log entry and no error', async () => {
     // The run is marked INTERRUPTED and the retry sweep resumes it, continuing from its
     // last completed date, so a single such attempt is not individually actionable.
     const { service, dataMartRunRepository, processSpawner, gracefulShutdownService } =
@@ -1707,6 +1708,7 @@ describe('ConnectorExecutorService', () => {
             ? [interruptedRow]
             : []
         ),
+        findOne: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({ affected: 1 }),
       } as unknown as Repository<DataMartRun>;
       const connectorRunTriggerService = {

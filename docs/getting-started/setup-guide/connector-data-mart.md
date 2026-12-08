@@ -135,7 +135,7 @@ Each part is its own entry in **Run History**, one after another.
 Every entry names its backfill period and part, for example "part 3 of 18".
 
 A part counts as one run for your consumption once any of its accounts loads data.
-A part that loads nothing, or is cancelled or interrupted, does not count.
+A part that loads nothing, or is cancelled, does not count.
 The form states the number of parts and runs before you start.
 A period over 31 days asks you to confirm how many runs it costs before it starts.
 

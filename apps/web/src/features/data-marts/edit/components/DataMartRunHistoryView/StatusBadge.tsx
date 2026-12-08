@@ -10,10 +10,11 @@ import {
 interface StatusBadgeProps {
   status: DataMartRunStatus;
   type: DataMartRunType;
+  startedAt?: Date | null;
   qualitySummary?: DataQualityCompactSummary | null;
 }
 
-export function StatusBadge({ status, type, qualitySummary }: StatusBadgeProps) {
+export function StatusBadge({ status, type, startedAt, qualitySummary }: StatusBadgeProps) {
   if (qualitySummary) {
     const visual = getDataQualityStatusVisual(qualitySummary);
     return (
@@ -27,7 +28,9 @@ export function StatusBadge({ status, type, qualitySummary }: StatusBadgeProps) 
   }
 
   // A connector run that waits to resume after a restart looks like a running run.
-  switch (isConnectorRunResuming({ type, status }) ? DataMartRunStatus.RUNNING : status) {
+  switch (
+    isConnectorRunResuming({ type, status, startedAt }) ? DataMartRunStatus.RUNNING : status
+  ) {
     case DataMartRunStatus.RUNNING:
       return (
         <Badge

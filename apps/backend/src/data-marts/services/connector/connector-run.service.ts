@@ -3,6 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import {
+  CANCELLABLE_DATA_MART_RUN_STATUSES,
+  cancellableDataMartRunStatuses,
+} from '../../utils/data-mart-run-cancellation';
 import { castError } from '@owox/internal-helpers';
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
 import { DataMart } from '../../entities/data-mart.entity';
@@ -147,6 +151,24 @@ export class ConnectorRunService {
           );
           this.logger.log(`Cancelled interrupted run ${run.id}: its Data Mart is deleted`, {
             dataMartId: run.dataMartId,
+            runId: run.id,
+          });
+          continue;
+        }
+
+        // A pod of an older version can start a run next to an interrupted one.
+        const otherActiveRun = await this.dataMartRunRepository.findOne({
+          where: {
+            dataMartId: run.dataMartId,
+            type: DataMartRunType.CONNECTOR,
+            status: In(CANCELLABLE_DATA_MART_RUN_STATUSES),
+            id: Not(run.id),
+          },
+        });
+        if (otherActiveRun) {
+          this.logger.log(`Postponed resumption of run ${run.id}: another run is active`, {
+            dataMartId: run.dataMartId,
+            projectId,
             runId: run.id,
           });
           continue;
@@ -376,11 +398,7 @@ export class ConnectorRunService {
       where: {
         dataMartId: dataMart.id,
         // An interrupted run is resumed by the retry sweep, so it is still active.
-        status: In([
-          DataMartRunStatus.RUNNING,
-          DataMartRunStatus.PENDING,
-          DataMartRunStatus.INTERRUPTED,
-        ]),
+        status: In(cancellableDataMartRunStatuses(DataMartRunType.CONNECTOR)),
         type: DataMartRunType.CONNECTOR,
       },
     });

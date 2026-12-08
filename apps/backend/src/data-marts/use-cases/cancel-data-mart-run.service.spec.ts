@@ -153,19 +153,19 @@ describe('CancelDataMartRunService', () => {
       expect(connectorRunTriggerService.stopTriggersForRun).not.toHaveBeenCalledWith('run-1');
     });
 
-    it('stops an interrupted active segment when the user cancels a finished segment row', async () => {
+    it('stops the segment itself when the user cancels an interrupted segment row', async () => {
       const { service, dataMartRunService, connectorRunTriggerService } = createService();
-      (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue(finished('run-1'));
-      (dataMartRunService.findActiveConnectorRun as jest.Mock).mockResolvedValue(
-        chainRun('run-2', { status: DataMartRunStatus.INTERRUPTED })
+      (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue(
+        chainRun('run-1', { status: DataMartRunStatus.INTERRUPTED })
       );
 
       await service.run(command);
 
       expect(dataMartRunService.markAsCancelled).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'run-2' })
+        expect.objectContaining({ id: 'run-1' })
       );
-      expect(connectorRunTriggerService.stopTriggersForRun).toHaveBeenCalledWith('run-2');
+      expect(connectorRunTriggerService.stopTriggersForRun).toHaveBeenCalledWith('run-1');
+      expect(dataMartRunService.findActiveConnectorRun).not.toHaveBeenCalled();
     });
 
     it('re-reads the chain on every attempt when it advances underneath the cancel', async () => {

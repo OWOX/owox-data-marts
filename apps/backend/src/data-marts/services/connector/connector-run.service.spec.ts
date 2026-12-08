@@ -256,8 +256,8 @@ describe('ConnectorRunService', () => {
         where: {
           dataMartId: 'dm-1',
           status: In([
-            DataMartRunStatus.RUNNING,
             DataMartRunStatus.PENDING,
+            DataMartRunStatus.RUNNING,
             DataMartRunStatus.INTERRUPTED,
           ]),
           type: DataMartRunType.CONNECTOR,
@@ -314,6 +314,24 @@ describe('ConnectorRunService', () => {
         { status: DataMartRunStatus.PENDING, finishedAt: null }
       );
       expect(connectorRunTriggerService.createTrigger).toHaveBeenCalled();
+    });
+
+    it('leaves a run interrupted while another connector run of the Data Mart is active', async () => {
+      const { service, dataMartRunRepository, connectorRunTriggerService } = createService();
+      (dataMartRunRepository.find as jest.Mock).mockResolvedValue([
+        {
+          id: 'run-1',
+          dataMartId: 'dm-1',
+          type: DataMartRunType.CONNECTOR,
+          dataMart: { projectId: 'proj-1' },
+        },
+      ]);
+      (dataMartRunRepository.findOne as jest.Mock).mockResolvedValue({ id: 'run-2' });
+
+      await service.executeInterruptedRuns();
+
+      expect(dataMartRunRepository.update).not.toHaveBeenCalled();
+      expect(connectorRunTriggerService.createTrigger).not.toHaveBeenCalled();
     });
 
     it('cancels a run of a deleted Data Mart and still resumes the next run', async () => {

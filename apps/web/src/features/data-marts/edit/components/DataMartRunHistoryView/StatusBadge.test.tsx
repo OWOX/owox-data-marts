@@ -31,6 +31,22 @@ describe('StatusBadge', () => {
     expect(container.querySelector('.animate-ping')).not.toBeNull();
   });
 
+  it('shows a resumed connector run that waits for a worker as Running', () => {
+    render(
+      <StatusBadge
+        status={DataMartRunStatus.PENDING}
+        type={DataMartRunType.CONNECTOR}
+        startedAt={new Date()}
+      />
+    );
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('keeps Pending for a connector run that has not started', () => {
+    render(<StatusBadge status={DataMartRunStatus.PENDING} type={DataMartRunType.CONNECTOR} />);
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+  });
+
   it('keeps the Interrupted badge for other run types', () => {
     render(<StatusBadge status={DataMartRunStatus.INTERRUPTED} type={DataMartRunType.HTTP_DATA} />);
     expect(screen.getByText('Interrupted')).toBeInTheDocument();
