@@ -158,6 +158,17 @@ describe('PluginPresentationMapper', () => {
       );
     });
 
+    it('keeps permissions and scopes on an object Credential requirement', () => {
+      const requirement = {
+        id: 'google-service-account',
+        optional: false,
+        scopes: ['https://www.googleapis.com/auth/documents'],
+        permissions: { required: [{ name: 'Metadata: Read' }] },
+      };
+      const view = memberView(plugin(), version({ credentialRequirements: [requirement] }));
+      expect(mapper.toGalleryEntryResponse(view).credentialRequirements).toEqual([requirement]);
+    });
+
     it('carries the backend origin from the DTO and omits it when absent', () => {
       const withOrigin = mapper.toGalleryEntryResponse({
         ...memberView(),

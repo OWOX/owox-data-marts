@@ -272,6 +272,11 @@ export interface UpdateCredentialRequest {
   aiModelMappingModes?: Record<string, 'recommended' | 'override' | null> | null;
 }
 
+export interface CredentialPermission {
+  name: string;
+  reason?: string;
+}
+
 export type PluginCredentialRequirement =
   | string
   | {
@@ -280,6 +285,10 @@ export type PluginCredentialRequirement =
       optional: boolean;
       models?: readonly string[];
       scopes?: readonly string[];
+      permissions?: {
+        required?: readonly CredentialPermission[];
+        recommended?: readonly CredentialPermission[];
+      };
     };
 
 export interface NormalizedPluginCredentialRequirement {
@@ -288,6 +297,7 @@ export interface NormalizedPluginCredentialRequirement {
   optional: boolean;
   models: string[];
   scopes: string[];
+  permissions: { required: CredentialPermission[]; recommended: CredentialPermission[] };
 }
 
 export function normalizePluginCredentialRequirement(
@@ -295,9 +305,23 @@ export function normalizePluginCredentialRequirement(
 ): NormalizedPluginCredentialRequirement {
   if (typeof requirement === 'string') {
     if (requirement === 'ai') {
-      return { key: 'ai', definitionId: null, optional: false, models: ['fast'], scopes: [] };
+      return {
+        key: 'ai',
+        definitionId: null,
+        optional: false,
+        models: ['fast'],
+        scopes: [],
+        permissions: { required: [], recommended: [] },
+      };
     }
-    return { key: requirement, definitionId: requirement, optional: false, models: [], scopes: [] };
+    return {
+      key: requirement,
+      definitionId: requirement,
+      optional: false,
+      models: [],
+      scopes: [],
+      permissions: { required: [], recommended: [] },
+    };
   }
   return {
     key: requirement.id,
@@ -307,6 +331,10 @@ export function normalizePluginCredentialRequirement(
       ...(requirement.id === 'ai' ? (requirement.models ?? ['fast']) : (requirement.models ?? [])),
     ].sort(),
     scopes: [...new Set(requirement.scopes ?? [])].sort(),
+    permissions: {
+      required: [...(requirement.permissions?.required ?? [])],
+      recommended: [...(requirement.permissions?.recommended ?? [])],
+    },
   };
 }
 

@@ -80,6 +80,10 @@ export class PluginGalleryEntryApiDto {
         optional: boolean;
         models?: readonly string[];
         scopes?: readonly string[];
+        permissions?: {
+          required?: { name: string; reason?: string }[];
+          recommended?: { name: string; reason?: string }[];
+        };
       }
   >;
 

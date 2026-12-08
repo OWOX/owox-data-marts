@@ -127,6 +127,16 @@ describe('ExternalCredentialDefinitionSyncService', () => {
     ]);
   });
 
+  it('keeps the declared permissions on a resolved external requirement', async () => {
+    const state = setup();
+    const permissions = { required: [{ name: 'Read items' }] };
+    await expect(
+      state.service.resolveRequirements([{ id: '@acme/credentials', optional: true, permissions }])
+    ).resolves.toEqual([
+      { id: 'acme', definitionId: 'definition-1', optional: true, models: undefined, permissions },
+    ]);
+  });
+
   it('syncs private repositories through configured GitHub access', async () => {
     const state = setup();
     state.github.getRepo.mockResolvedValue({

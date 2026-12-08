@@ -228,6 +228,9 @@ The installer explicitly selects a project-owned Credential for each requirement
 requirements may be left unconfigured. A declared handle is absent from `ctx.credentials` until it
 is configured and usable for the current installation.
 
+An exact requirement can list the required and recommended provider permissions for the member. See
+the [authoring guide](https://docs.owox.com/docs/plugins/authoring-guide/#list-the-provider-permissions).
+
 An exact provider handle exposes only a guarded, authenticated `fetch` implementation. The host
 injects the secret, restricts requests to the definition's HTTPS origins, and never sends the raw
 secret to the plugin frame:

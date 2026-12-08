@@ -132,6 +132,8 @@ export interface CredentialFormProps {
   customConnectorPrefill?: { hosts: string[]; fieldList: CustomConnectorFieldSpec[] };
   providerLogo?: string | null;
   promo?: ReactNode;
+  /** Shown in the Authentication section, below the secret field. Sheet layout only; the inline layout ignores it. */
+  authenticationNote?: ReactNode;
   /** 'inline' is the create block inside a host form: provider tabs, Authentication, Add Credential. */
   layout?: 'sheet' | 'inline';
 }
@@ -178,6 +180,7 @@ function CredentialFormBody({
   providerLogo,
   oauthAvailable,
   promo,
+  authenticationNote,
   layout = 'sheet',
 }: CredentialFormProps & { oauthAvailable: { storage: boolean; destination: boolean } }) {
   const isEditMode = credential !== null;
@@ -903,6 +906,7 @@ function CredentialFormBody({
               fields={['fields']}
             >
               {authentication}
+              {authenticationNote}
             </FormSection>
           )}
 

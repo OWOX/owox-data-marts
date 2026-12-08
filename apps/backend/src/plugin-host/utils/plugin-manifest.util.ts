@@ -1,6 +1,7 @@
 import { castError } from '@owox/internal-helpers';
 import { z } from 'zod';
 import { BUILTIN_CREDENTIAL_DEFINITION_IDS } from '../../data-marts/credentials/services/builtin-credential-definitions';
+import { CredentialPermissionsSchema } from '../../data-marts/credentials/credential.types';
 import { CredentialExternalDefinitionRegistryService } from '../../data-marts/credentials/services/credential-external-definition-registry.service';
 import { PLUGIN_ACTION_LIMITS } from '../constants/plugin-action-limits';
 import { ReleaseRejectionCode } from '../enums/release-rejection-code.enum';
@@ -53,6 +54,7 @@ export const PluginCredentialRequirementSchema = z.union([
     optional: z.boolean().default(false),
     models: z.array(z.string().trim().min(1).max(255)).max(20).optional(),
     scopes: z.array(z.string().min(1).max(200).regex(/^\S+$/)).min(1).max(20).optional(),
+    permissions: CredentialPermissionsSchema.optional(),
   }),
 ]);
 
@@ -248,6 +250,24 @@ export const PluginManifestSchema = z
           code: z.ZodIssueCode.custom,
           path: ['credentials', index, 'scopes'],
           message: 'scopes must be unique',
+        });
+      }
+      const permissions = typeof requirement === 'string' ? undefined : requirement.permissions;
+      if (permissions && key === 'ai') {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', index, 'permissions'],
+          message: 'permissions are not supported for the logical ai requirement',
+        });
+      }
+      const names = [...(permissions?.required ?? []), ...(permissions?.recommended ?? [])].map(
+        item => item.name
+      );
+      if (new Set(names).size !== names.length) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', index, 'permissions'],
+          message: 'permission names must be unique',
         });
       }
     }

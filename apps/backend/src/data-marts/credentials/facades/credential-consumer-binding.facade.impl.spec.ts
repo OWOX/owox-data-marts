@@ -169,6 +169,32 @@ describe('CredentialConsumerBindingFacadeImpl', () => {
     );
   });
 
+  it('keeps a binding active when a release changes only the declared permissions', async () => {
+    const github = (name: string) => ({
+      id: 'github',
+      optional: false,
+      permissions: { required: [{ name }] },
+    });
+    const state = setup();
+    state.bindings.find.mockResolvedValue([
+      {
+        id: 'github',
+        requirementKey: 'github',
+        requirementSnapshot: normalizeCredentialRequirement(github('Contents: Read')),
+        requirementRevision: 'github-revision',
+        active: true,
+      },
+    ]);
+
+    await state.facade.reconcileBindings({
+      consumerType: 'plugin-installation',
+      consumerIds: ['installation-1'],
+      requirements: [github('Contents: Read and write')],
+    });
+
+    expect(state.bindings.update).not.toHaveBeenCalled();
+  });
+
   describe('Google scopes at runtime', () => {
     const DOCS = 'https://www.googleapis.com/auth/documents';
     const SHEETS = 'https://www.googleapis.com/auth/spreadsheets';

@@ -260,6 +260,19 @@ export type CredentialDefinitionContract = Omit<
   'connectors'
 > & { connectors?: string[] };
 
+const CredentialPermissionItemSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  reason: z.string().trim().min(1).max(200).optional(),
+});
+
+/** Notes for the member about what to grant the key at the provider; OWOX never checks them. */
+export const CredentialPermissionsSchema = z.object({
+  required: z.array(CredentialPermissionItemSchema).max(20).optional(),
+  recommended: z.array(CredentialPermissionItemSchema).max(20).optional(),
+});
+
+export type CredentialPermissions = z.infer<typeof CredentialPermissionsSchema>;
+
 export const CredentialRequirementSchema = z.union([
   z.string().trim().min(1).max(255),
   z.object({
@@ -267,6 +280,7 @@ export const CredentialRequirementSchema = z.union([
     optional: z.boolean().default(false),
     models: z.array(z.string().trim().min(1).max(255)).max(20).optional(),
     scopes: z.array(z.string().min(1).max(200).regex(/^\S+$/)).min(1).max(20).optional(),
+    permissions: CredentialPermissionsSchema.optional(),
   }),
 ]);
 
@@ -278,6 +292,7 @@ export interface ResolvedExternalCredentialRequirement {
   readonly definitionId: string;
   readonly optional: boolean;
   readonly models?: readonly string[];
+  readonly permissions?: CredentialPermissions;
 }
 
 export type StoredCredentialRequirement =

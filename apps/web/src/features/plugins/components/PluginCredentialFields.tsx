@@ -8,6 +8,7 @@ import {
   useCredentialDefinitions,
 } from '../../credentials';
 import type { NormalizedPluginCredentialRequirement } from '../../credentials/types';
+import { CredentialPermissionLists } from './CredentialPermissionLists';
 import { Logo } from '../../../components/Logo';
 import { Combobox, type ComboboxOption } from '../../../shared/components/Combobox/combobox';
 import { OWOX_AI_SELECTION, getRequirementPresentation } from '../credentialRequirements';
@@ -114,6 +115,7 @@ export function PluginCredentialFields({
                   ))}
                 </div>
               )}
+              <CredentialPermissionLists permissions={requirement.permissions} />
             </div>
             <div className='flex flex-col gap-1.5'>
               <Combobox
@@ -208,6 +210,9 @@ export function PluginCredentialFields({
           credential={null}
           definitions={definitions}
           allowedDefinitionIds={allowedDefinitionIds}
+          authenticationNote={
+            <CredentialPermissionLists permissions={creatingRequirement.permissions} />
+          }
           initialDefinitionId={creatingRequirement.definitionId ?? allowedDefinitionIds[0]}
           onClose={() => {
             setCreatingRequirement(null);

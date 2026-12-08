@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginGalleryEntry } from '../types';
 import { InstallPluginDialog } from './InstallPluginDialog';
@@ -59,73 +60,39 @@ vi.mock('../../../shared/components/Combobox/combobox', () => ({
   ),
 }));
 
-vi.mock('../../credentials', () => ({
-  CredentialConfigSheet: ({
-    onCreated,
-  }: {
-    onCreated: (created: ReturnType<typeof credential>) => void;
-  }) => (
-    <button
-      type='button'
-      onClick={() => {
-        onCreated(credential());
-      }}
-    >
-      Save inline Credential
-    </button>
-  ),
-  useCredentials: () => ({
-    credentials: credentialState.credentials,
-    isLoading: credentialState.credentialsLoading,
-    isError: credentialState.credentialsFailed,
-  }),
-  useCredentialDefinitions: () => ({ definitions: credentialState.definitions }),
-  normalizePluginCredentialRequirement: (
-    requirement:
-      | string
-      | {
-          id: string;
-          definitionId?: string;
-          optional: boolean;
-          models?: readonly string[];
-          scopes?: readonly string[];
-        }
-  ) =>
-    typeof requirement === 'string'
-      ? {
-          key: requirement,
-          definitionId: requirement === 'ai' ? null : requirement,
-          optional: false,
-          models: requirement === 'ai' ? ['fast'] : [],
-          scopes: [],
-        }
-      : {
-          key: requirement.id,
-          definitionId:
-            requirement.definitionId ?? (requirement.id === 'ai' ? null : requirement.id),
-          optional: requirement.optional,
-          models: requirement.models ?? (requirement.id === 'ai' ? ['fast'] : []),
-          scopes: [...(requirement.scopes ?? [])],
-        },
-  isCredentialEligible: (
-    credential: {
-      enabled: boolean;
-      definitionConsentRequired: boolean;
-      definition: { id: string; supportsAi: boolean };
-      aiModelMappings?: Record<string, string> | null;
-    },
-    requirement: { definitionId: string | null; models: string[] }
-  ) => {
-    if (!credential.enabled || credential.definitionConsentRequired) return false;
-    if (requirement.definitionId !== null) {
-      return credential.definition.id === requirement.definitionId;
-    }
-    return (
-      credential.definition.supportsAi &&
-      requirement.models.every(model => Boolean(credential.aiModelMappings?.[model]))
-    );
-  },
-}));
+vi.mock('../../credentials', async () => {
+  const credentialTypes =
+    await vi.importActual<typeof import('../../credentials/types')>('../../credentials/types');
+  return {
+    normalizePluginCredentialRequirement: credentialTypes.normalizePluginCredentialRequirement,
+    isCredentialEligible: credentialTypes.isCredentialEligible,
+    CredentialConfigSheet: ({
+      onCreated,
+      authenticationNote,
+    }: {
+      onCreated: (created: ReturnType<typeof credential>) => void;
+      authenticationNote?: ReactNode;
+    }) => (
+      <>
+        <div data-testid='sheetAuthenticationNote'>{authenticationNote}</div>
+        <button
+          type='button'
+          onClick={() => {
+            onCreated(credential());
+          }}
+        >
+          Save inline Credential
+        </button>
+      </>
+    ),
+    useCredentials: () => ({
+      credentials: credentialState.credentials,
+      isLoading: credentialState.credentialsLoading,
+      isError: credentialState.credentialsFailed,
+    }),
+    useCredentialDefinitions: () => ({ definitions: credentialState.definitions }),
+  };
+});
 
 const plugin = (over: Partial<PluginGalleryEntry> = {}): PluginGalleryEntry => ({
   pluginId: 'p1',
@@ -577,6 +544,113 @@ describe('InstallPluginDialog', () => {
       optional: false,
       models: [],
       scopes: [],
+      permissions: { required: [], recommended: [] },
+    });
+  });
+
+  describe('permissions', () => {
+    const githubWithPermissions = {
+      id: 'github',
+      optional: false,
+      permissions: {
+        required: [
+          { name: 'Contents: Read and write', reason: 'Commits the export' },
+          { name: 'Metadata: Read' },
+        ],
+        recommended: [{ name: 'Pull requests: Read and write' }],
+      },
+    };
+    const renderDialog = (credentialRequirements: PluginGalleryEntry['credentialRequirements']) =>
+      render(
+        <InstallPluginDialog
+          plugin={plugin({ credentialRequirements })}
+          open
+          onOpenChange={vi.fn()}
+          onConfirm={vi.fn()}
+          isInstalling={false}
+        />
+      );
+
+    it('lists the required and recommended permissions a requirement declares', () => {
+      renderDialog([githubWithPermissions]);
+
+      for (const text of [
+        'Required permissions',
+        'Recommended permissions',
+        'Contents: Read and write',
+        'Commits the export',
+        'Metadata: Read',
+        'Pull requests: Read and write',
+      ]) {
+        expect(screen.getByText(text)).toBeInTheDocument();
+      }
+      expect(screen.getByRole('list', { name: 'Required permissions' })).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Recommended permissions' })).toBeInTheDocument();
+    });
+
+    it('shows no permission heading without declared permissions', () => {
+      const { unmount } = renderDialog(['github']);
+      expect(screen.queryByText('Required permissions')).toBeNull();
+      expect(screen.queryByText('Recommended permissions')).toBeNull();
+      unmount();
+
+      renderDialog([{ id: 'github', optional: false, permissions: {} }]);
+      expect(screen.queryByText('Required permissions')).toBeNull();
+      expect(screen.queryByText('Recommended permissions')).toBeNull();
+    });
+
+    it('shows publisher permission text as text', () => {
+      renderDialog([
+        {
+          id: 'github',
+          optional: false,
+          permissions: { required: [{ name: '<img src=x onerror=alert(1)>' }] },
+        },
+      ]);
+
+      expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+      expect(document.querySelector('img[src="x"]')).toBeNull();
+    });
+
+    it('gives the Add Credential sheet the permissions of its requirement', () => {
+      credentialState.definitions = [definition({ id: 'github', displayName: 'GitHub' })];
+      renderDialog([githubWithPermissions]);
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Select GitHub Credential' }), {
+        target: { value: '__add_credential__' },
+      });
+
+      expect(
+        within(screen.getByTestId('sheetAuthenticationNote')).getByText('Contents: Read and write')
+      ).toBeInTheDocument();
+    });
+
+    it("shows each requirement's own permissions and gives the sheet those of the chosen one", () => {
+      credentialState.definitions = [definition({ id: 'github', displayName: 'GitHub' })];
+      renderDialog([
+        {
+          id: 'github',
+          optional: false,
+          permissions: { required: [{ name: 'Contents: Read and write' }] },
+        },
+        {
+          id: 'backup',
+          definitionId: 'github',
+          optional: false,
+          permissions: { recommended: [{ name: 'Pull requests: Read and write' }] },
+        },
+      ]);
+
+      expect(screen.getAllByText('Required permissions')).toHaveLength(1);
+      expect(screen.getAllByText('Recommended permissions')).toHaveLength(1);
+
+      fireEvent.change(screen.getAllByRole('combobox')[1], {
+        target: { value: '__add_credential__' },
+      });
+
+      const note = within(screen.getByTestId('sheetAuthenticationNote'));
+      expect(note.getByText('Pull requests: Read and write')).toBeInTheDocument();
+      expect(note.queryByText('Contents: Read and write')).toBeNull();
     });
   });
 

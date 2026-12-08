@@ -107,3 +107,25 @@ describe('normalizePluginCredentialRequirement scopes', () => {
     expect(normalizePluginCredentialRequirement('github').scopes).toEqual([]);
   });
 });
+
+describe('normalizePluginCredentialRequirement permissions', () => {
+  it('keeps both declared lists in order and gives empty lists otherwise', () => {
+    const required = [{ name: 'Contents: Read and write', reason: 'Commits the export' }];
+    const recommended = [{ name: 'Pull requests: Read and write' }];
+    expect(
+      normalizePluginCredentialRequirement({
+        id: 'github',
+        optional: false,
+        permissions: { required, recommended },
+      }).permissions
+    ).toEqual({ required, recommended });
+    expect(normalizePluginCredentialRequirement('github').permissions).toEqual({
+      required: [],
+      recommended: [],
+    });
+    expect(
+      normalizePluginCredentialRequirement({ id: 'github', optional: false, permissions: {} })
+        .permissions
+    ).toEqual({ required: [], recommended: [] });
+  });
+});

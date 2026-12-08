@@ -25,12 +25,15 @@ vi.mock('./CredentialForm', () => ({
   CredentialForm: ({
     onSubmit,
     promo,
+    authenticationNote,
   }: {
     onSubmit: (input: unknown) => Promise<void>;
     promo?: ReactNode;
+    authenticationNote?: ReactNode;
   }) => (
     <form data-testid='credentialConfigForm'>
       {promo}
+      {authenticationNote}
       <input data-testid='form-field' />
       <button type='button' onClick={() => void onSubmit({ title: 'Key' })}>
         Submit Credential
@@ -168,6 +171,21 @@ describe('CredentialConfigSheet', () => {
       />
     );
     expect(screen.queryByTestId('promo')).toBeNull();
+  });
+
+  it('passes the authentication note to the form', () => {
+    render(
+      <CredentialConfigSheet
+        isOpen
+        onClose={vi.fn()}
+        credential={null}
+        definitions={[definition]}
+        authenticationNote={<div data-testid='authenticationNote' />}
+      />
+    );
+    expect(
+      within(screen.getByTestId('credentialConfigForm')).getByTestId('authenticationNote')
+    ).toBeInTheDocument();
   });
 
   it('focuses the form, not the promo, when a promo is shown', async () => {
