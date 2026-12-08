@@ -132,6 +132,64 @@ describe('GoogleOAuthFlowService for Credentials', () => {
     expect(destinationCredentials.create).not.toHaveBeenCalled();
   });
 
+  it('logs the Google userinfo error and the granted scopes, never a token', async () => {
+    const { flow } = googleOAuthFlow();
+    const { state } = await flow.generateAuthorizationUrl(
+      'credential',
+      'project-1',
+      undefined,
+      REDIRECT_URI
+    );
+    stubGoogleConsent();
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response('invalid_token: missing scope', { status: 401, statusText: 'Unauthorized' })
+      );
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const warnings = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+    const grant = await flow.exchangeCodeForGrant('code-1', state, 'project-1');
+
+    expect(grant.user).toEqual({});
+    const logged = JSON.stringify([...errors.mock.calls, ...warnings.mock.calls]);
+    expect(logged).toContain('401 Unauthorized');
+    expect(logged).toContain('invalid_token: missing scope');
+    expect(logged).toContain(GOOGLE_TOKENS.scope);
+    for (const secret of [
+      GOOGLE_TOKENS.access_token,
+      GOOGLE_TOKENS.refresh_token,
+      GOOGLE_TOKENS.id_token,
+    ]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+
+  it('logs the granted scopes when Google returns no account email', async () => {
+    const { flow } = googleOAuthFlow();
+    const { state } = await flow.generateAuthorizationUrl(
+      'credential',
+      'project-1',
+      undefined,
+      REDIRECT_URI
+    );
+    stubGoogleConsent({ name: 'Ana Lyst' });
+    const warnings = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+    const grant = await flow.exchangeCodeForGrant('code-1', state, 'project-1');
+
+    expect(grant.user.email).toBeUndefined();
+    const logged = JSON.stringify(warnings.mock.calls);
+    expect(logged).toContain(GOOGLE_TOKENS.scope);
+    for (const secret of [
+      GOOGLE_TOKENS.access_token,
+      GOOGLE_TOKENS.refresh_token,
+      GOOGLE_TOKENS.id_token,
+    ]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+
   describe('refreshTokensByCredentialId', () => {
     function givenStoredGrant() {
       const setup = googleOAuthFlow();

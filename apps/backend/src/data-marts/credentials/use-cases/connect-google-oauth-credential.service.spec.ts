@@ -11,7 +11,7 @@ jest.mock('../services/builtin-credential-definitions', () => {
   return { ...actual, builtinOAuthAuth: jest.fn(actual.builtinOAuthAuth) };
 });
 
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpStatus, Logger } from '@nestjs/common';
 import type { AuthorizationContext } from '../../../idp';
 import * as jwt from 'jsonwebtoken';
 import {
@@ -21,7 +21,10 @@ import {
   googleOAuthFlow,
   stubGoogleConsent,
 } from '../../../../test/fixtures/google-oauth';
-import { InvalidOAuthStateException } from '../../exceptions/google-oauth.exceptions';
+import {
+  GoogleOAuthException,
+  InvalidOAuthStateException,
+} from '../../exceptions/google-oauth.exceptions';
 import * as builtinDefinitions from '../services/builtin-credential-definitions';
 import { CredentialDefinitionService } from '../services/credential-definition.service';
 import { ConnectGoogleOAuthCredentialService } from './connect-google-oauth-credential.service';
@@ -296,6 +299,28 @@ describe('ConnectGoogleOAuthCredentialService', () => {
       InvalidOAuthStateException
     );
     expect(getToken).not.toHaveBeenCalled();
+    expect(credentials.createWithAccess).not.toHaveBeenCalled();
+  });
+
+  it('answers 424 with a retry message when Google returns no account', async () => {
+    const { service, credentials, stateFor } = setup();
+    stubGoogleConsent();
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('', { status: 401, statusText: 'Unauthorized' }));
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+    const error = await service
+      .run(context, { code: 'code-1', state: await stateFor() })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GoogleOAuthException);
+    expect((error as GoogleOAuthException).getStatus()).toBe(HttpStatus.FAILED_DEPENDENCY);
+    expect((error as GoogleOAuthException).code).toBe('GOOGLE_API_ERROR');
+    expect((error as GoogleOAuthException).message).toBe(
+      'Google did not return your account details. Try again.'
+    );
     expect(credentials.createWithAccess).not.toHaveBeenCalled();
   });
 });
