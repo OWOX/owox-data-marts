@@ -1,7 +1,8 @@
 import { Badge } from '@owox/ui/components/badge';
-import { Card, CardContent, CardHeader } from '@owox/ui/components/card';
+import { Card } from '@owox/ui/components/card';
 import { cn } from '@owox/ui/lib/utils';
 import type { ReactNode } from 'react';
+import { CreditConsumptionText } from '../../../cloud-billing/CreditConsumptionLink';
 import { formatDateShort } from '../../../../utils/date-formatters';
 import { getDataQualityStatusPresentation } from '../model/data-quality.model';
 import {
@@ -47,10 +48,10 @@ export function DataQualitySummaryPanel({
 
   return (
     <Card
-      className={cn('gap-4 py-4', TONE_CLASSES[visual.tone])}
+      className={cn('flex-row items-center gap-3 p-5', TONE_CLASSES[visual.tone])}
       aria-live={visual.isActive ? 'polite' : undefined}
     >
-      <CardHeader className='grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-5'>
+      <div className='grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3'>
         <Icon
           className={cn(
             'mt-0.5 size-5',
@@ -62,24 +63,38 @@ export function DataQualitySummaryPanel({
         <div className='min-w-0'>
           <h2 className='font-semibold'>{presentation.title}</h2>
           {presentation.description && (
-            <p className='text-muted-foreground mt-1 text-sm'>{presentation.description}</p>
+            <p className='text-muted-foreground mt-1 text-sm'>
+              {summary.state === 'RESTRICTED' ? (
+                <CreditConsumptionText
+                  text={presentation.description}
+                  words='available credits'
+                  source='data_quality'
+                />
+              ) : (
+                presentation.description
+              )}
+            </p>
           )}
           {checkedAt && (
             <p className='text-muted-foreground mt-2 text-xs'>
               Last checked {formatDateShort(checkedAt)}
             </p>
           )}
+          <DataQualitySummaryChips summary={summary} className='mt-3' />
         </div>
-        {actions && <div className='flex shrink-0 items-center gap-2'>{actions}</div>}
-      </CardHeader>
-      <CardContent className='px-5'>
-        <DataQualitySummaryChips summary={summary} />
-      </CardContent>
+      </div>
+      {actions && <div className='flex shrink-0 items-center gap-2'>{actions}</div>}
     </Card>
   );
 }
 
-export function DataQualitySummaryChips({ summary }: { summary: DataQualitySummary }) {
+export function DataQualitySummaryChips({
+  summary,
+  className,
+}: {
+  summary: DataQualitySummary;
+  className?: string;
+}) {
   const chips = [
     counter(summary.enabledChecks, 'enabled'),
     counter(summary.passedChecks, 'passed', 'success'),
@@ -101,7 +116,7 @@ export function DataQualitySummaryChips({ summary }: { summary: DataQualitySumma
   if (chips.length === 0) return null;
 
   return (
-    <div className='flex flex-wrap gap-2'>
+    <div className={cn('flex flex-wrap gap-2', className)}>
       {chips.map(chip => (
         <Badge key={chip.label} variant='outline' className={SUMMARY_CHIP_TONE_CLASSES[chip.tone]}>
           {chip.label}

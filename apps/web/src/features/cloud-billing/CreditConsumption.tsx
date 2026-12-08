@@ -26,10 +26,13 @@ import {
 import { BaseTable } from '../../shared/components/Table/BaseTable';
 import { BillingLoadState } from './BillingLoadState';
 import { formatDateShort } from '../../utils/date-formatters';
+import { PricingAction } from './PricingAction';
 import { ConsumptionDetails } from './ConsumptionDetails';
 import { consumptionOperationTitle, consumptionProductTitle } from './consumption-labels';
 import {
+  trackCreditsLinkClick,
   useCloudBillingQuery,
+  useCreditsUsedUp,
   type ConsumptionProduct,
   type ConsumptionSummary,
   type ConsumptionUnit,
@@ -151,6 +154,7 @@ export function CreditConsumption({ origin }: { origin: string }) {
   const [selected, setSelected] = useState('0');
   const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
   const month = months[Number(selected)];
+  const creditsUsedUp = useCreditsUsedUp();
   const balance = useCloudBillingQuery<CreditBalance | null>(origin, '/api/bi-projects/balance');
   const summary = useCloudBillingQuery<ConsumptionSummary>(
     origin,
@@ -174,48 +178,65 @@ export function CreditConsumption({ origin }: { origin: string }) {
             Credit balance
           </CardTitle>
         </CardHeader>
-        <CardContent className='px-0'>
-          {balance.data ? (
-            <dl className='grid gap-4 sm:grid-cols-3'>
-              <div>
-                <dt className='text-muted-foreground text-sm'>Credits consumed</dt>
-                <dd className='text-xl font-semibold tabular-nums'>
-                  {number.format(balance.data.consumedCredits)}
-                </dd>
-              </div>
-              {balance.data.subscriptionPlanType !== 'NOT_PAID' && (
-                <>
-                  <div>
-                    <dt className='text-muted-foreground text-sm'>Available credits</dt>
-                    <dd className='text-xl font-semibold tabular-nums'>
-                      {number.format(balance.data.availableCredits)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className='text-muted-foreground text-sm'>Credit usage</dt>
-                    <dd className='text-xl font-semibold tabular-nums'>
-                      {number.format(balance.data.creditUsagePercentage)}%
-                    </dd>
-                  </div>
-                </>
-              )}
-            </dl>
-          ) : balance.isSuccess ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant='icon'>
-                  <Gem aria-hidden='true' />
-                </EmptyMedia>
-                <EmptyTitle>This project has no credit balance</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <BillingLoadState
-              isPending={balance.isPending}
-              errorTitle='Could not load credit balance'
-              onRetry={() => void balance.refetch()}
-            />
+        <CardContent className='space-y-4 px-0'>
+          {creditsUsedUp && (
+            <p className='text-sm'>
+              This project used all its credits. OWOX Data Marts restricts new runs until the
+              project gets more credits.
+            </p>
           )}
+          <div className='flex flex-col gap-4 sm:flex-row sm:items-center'>
+            <div className='min-w-0 flex-1'>
+              {balance.data ? (
+                <dl className='grid gap-4 sm:grid-cols-3'>
+                  <div>
+                    <dt className='text-muted-foreground text-sm'>Credits consumed</dt>
+                    <dd className='text-xl font-semibold tabular-nums'>
+                      {number.format(balance.data.consumedCredits)}
+                    </dd>
+                  </div>
+                  {balance.data.subscriptionPlanType !== 'NOT_PAID' && (
+                    <>
+                      <div>
+                        <dt className='text-muted-foreground text-sm'>Available credits</dt>
+                        <dd className='text-xl font-semibold tabular-nums'>
+                          {number.format(balance.data.availableCredits)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className='text-muted-foreground text-sm'>Credit usage</dt>
+                        <dd className='text-xl font-semibold tabular-nums'>
+                          {number.format(balance.data.creditUsagePercentage)}%
+                        </dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+              ) : balance.isSuccess ? (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant='icon'>
+                      <Gem aria-hidden='true' />
+                    </EmptyMedia>
+                    <EmptyTitle>This project has no credit balance</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                <BillingLoadState
+                  isPending={balance.isPending}
+                  errorTitle='Could not load credit balance'
+                  onRetry={() => void balance.refetch()}
+                />
+              )}
+            </div>
+            <PricingAction
+              planType={balance.data?.subscriptionPlanType}
+              primary={balance.isSuccess && balance.data?.subscriptionPlanType === 'FREE'}
+              onClick={() => {
+                trackCreditsLinkClick('credit_consumption');
+              }}
+            />
+          </div>
         </CardContent>
       </div>
       <div className='dm-card flex flex-col gap-4'>

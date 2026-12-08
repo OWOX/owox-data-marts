@@ -42,7 +42,7 @@ For better transparency and flexibility, Report Runs are broken down into follow
 
 ### Consumption from licensed self-managed deployments
 
-A self-managed deployment configured with a [managed license key](../deployment-guide/license-key-setup.md) sends successful Report Run consumption to the OWOX Data Marts Cloud project that issued the key. The calculation stays the same, while the **Credits consumption** page shows usage from each licensed deployment separately from native Cloud usage. Process Runs remain on the self-managed deployment and are not sent to Cloud for consumption billing.
+A self-managed deployment configured with a [managed license key](../deployment-guide/license-key-setup.md) sends successful Report Run consumption to the OWOX Data Marts Cloud project that issued the key. The calculation stays the same, while the **Credit consumption** page shows usage from each licensed deployment separately from native Cloud usage. Process Runs remain on the self-managed deployment and are not sent to Cloud for consumption billing.
 
 ## Process Run
 
@@ -68,7 +68,7 @@ For better transparency and flexibility, Process Runs are broken down into follo
 ## **FAQ**
 
 - **Q:** How can I monitor the number of Runs per month?
-  - **A:** In the app.owox.com, open the **Credits consumption** page to see detailed usage.
+  - **A:** In the app.owox.com, open the **Credit consumption** page to see detailed usage.
 
 - **Q:** Does querying data through the MCP Server consume credits?
   - **A:** Yes. Each successful `query_data_mart` call counts as one **MCP Query Run**, whatever number of rows it returns. Failed, cancelled, and timed-out queries cost nothing. Metadata tools stay free — listing data marts or inspecting fields never costs credits. See [What costs credits](../setup-guide/mcp.md#what-costs-credits) in the MCP Server guide.
@@ -81,3 +81,6 @@ For better transparency and flexibility, Process Runs are broken down into follo
 
 - **Q:** What happens if I exceed the set limit?
   - **A:** Excess usage is billed on a Pay As You Go basis according to the rates on our [Pricing page](https://www.owox.com/pricing#credits). For example: if you receive 150 credits (1,500 Report Runs) per month but use 2,000 Report Runs (200 credits), then the extra 50 credits will be charged to your card the following month. If this happens regularly, consider adjusting your plan — our Support Team will help you choose the best option.
+
+- **Q:** Why do my runs show **Restricted**?
+  - **A:** OWOX Data Marts restricts new runs when the project cannot run operations. The run error gives the reason. When the error says that the project reached its credit limit, the project cannot use more credits. For example, its one-time credits are used up. Then OWOX Data Marts restricts new runs until the project gets more credits. Other reasons are an inactive project, a missing license key on a self-managed deployment, and an OWOX Storage that is full or deleted. To get more credits, open **Project Settings → Credit consumption**. Select **Upgrade** (Free plan), **Manage** (paid plan), or **View plans** to open Plans and pricing. While the project cannot use more credits, Run History, Data Quality, and the Data Marts list link to **Credit consumption**.

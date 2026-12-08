@@ -17,6 +17,7 @@ jest.mock('../../idp', () => ({
 }));
 
 import { ProjectSettingsMapper } from '../mappers/project-settings.mapper';
+import { GetProjectCreditsStatusService } from '../use-cases/get-project-credits-status.service';
 import { GetProjectSettingsService } from '../use-cases/get-project-settings.service';
 import { UpdateProjectDescriptionService } from '../use-cases/update-project-description.service';
 import { ProjectSettingsController } from './project-settings.controller';
@@ -28,6 +29,7 @@ describe('ProjectSettingsController OpenAPI', () => {
   beforeAll(async () => {
     const providers = [
       GetProjectSettingsService,
+      GetProjectCreditsStatusService,
       UpdateProjectDescriptionService,
       ProjectSettingsMapper,
     ].map(provide => ({ provide, useValue: {} }));
@@ -74,6 +76,25 @@ describe('ProjectSettingsController OpenAPI', () => {
       properties: {
         description: { type: 'string', nullable: true },
       },
+    });
+  });
+
+  it('documents the credits status operation and response', () => {
+    const operation = document.paths['/api/projects/settings/credits-status']?.get;
+
+    expect(operation?.summary).toBe('Get project credits status');
+    expect(operation?.responses['200']).toMatchObject({
+      description: 'Whether the project is blocked because it used all its credits.',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/ProjectCreditsStatusResponseApiDto' },
+        },
+      },
+    });
+
+    expect(resolveRef('#/components/schemas/ProjectCreditsStatusResponseApiDto')).toMatchObject({
+      required: ['creditsUsedUp'],
+      properties: { creditsUsedUp: { type: 'boolean' } },
     });
   });
 

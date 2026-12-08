@@ -532,6 +532,8 @@ import { PluginEntityAuthorizationFacadeImpl } from './facades/plugin-entity-aut
 import { STORAGE_CREDENTIAL_IDENTITIES_FACADE } from './facades/storage-credential-identities.facade';
 import { DESTINATION_CREDENTIAL_IDENTITIES_FACADE } from './facades/destination-credential-identities.facade';
 import { DestinationCredentialIdentitiesFacadeImpl } from './facades/destination-credential-identities.facade.impl';
+import { PROJECT_CREDITS_FACADE } from './facades/project-credits.facade';
+import { ProjectCreditsFacadeImpl } from './facades/project-credits.facade.impl';
 import { StorageCredentialIdentitiesFacadeImpl } from './facades/storage-credential-identities.facade.impl';
 import { Credential } from './credentials/entities/credential.entity';
 import { CredentialOwner } from './credentials/entities/credential-owner.entity';
@@ -735,6 +737,8 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
       provide: STORAGE_CREDENTIAL_IDENTITIES_FACADE,
       useExisting: StorageCredentialIdentitiesFacadeImpl,
     },
+    ProjectCreditsFacadeImpl,
+    { provide: PROJECT_CREDITS_FACADE, useExisting: ProjectCreditsFacadeImpl },
     DestinationCredentialIdentitiesFacadeImpl,
     {
       provide: DESTINATION_CREDENTIAL_IDENTITIES_FACADE,
@@ -1208,6 +1212,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     CredentialConsumerTitlesService,
     PLUGIN_ENTITY_AUTHORIZATION_FACADE,
     STORAGE_CREDENTIAL_IDENTITIES_FACADE,
+    PROJECT_CREDITS_FACADE,
     DESTINATION_CREDENTIAL_IDENTITIES_FACADE,
     InternalProjectBillingService,
     UserProjectionsFetcherService,

@@ -59,10 +59,11 @@ export function StatusIcon({ status, error, className }: StatusIconProps) {
   // Generate unique ID for tooltip
   const tooltipId = `status-tooltip-${status}-${error ? 'error' : 'normal'}`;
   // With an error message to show, the visible tooltip drops the "Fail" heading —
-  // the red icon already carries the status. The accessible name keeps it: the
+  // the icon already carries the status. The accessible name keeps it: the
   // ERROR/CANCELLED/RESTRICTED glyphs differ only by color, so without the word a
   // screen reader would hear the message but never that the run failed.
-  const errorMessage = status === ReportStatusEnum.ERROR ? error : null;
+  const errorMessage =
+    status === ReportStatusEnum.ERROR || status === ReportStatusEnum.RESTRICTED ? error : null;
 
   return (
     <TooltipProvider>

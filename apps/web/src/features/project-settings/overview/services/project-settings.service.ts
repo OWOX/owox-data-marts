@@ -1,5 +1,10 @@
+import type { AxiosRequestConfig } from '../../../../app/api/apiClient';
 import { ApiService } from '../../../../services';
-import type { ProjectSettings, UpdateProjectDescriptionRequest } from '../types';
+import type {
+  ProjectCreditsStatus,
+  ProjectSettings,
+  UpdateProjectDescriptionRequest,
+} from '../types';
 
 export class ProjectSettingsApiService extends ApiService {
   constructor() {
@@ -8,6 +13,15 @@ export class ProjectSettingsApiService extends ApiService {
 
   async getSettings(): Promise<ProjectSettings> {
     return this.get<ProjectSettings>('');
+  }
+
+  async getCreditsStatus(): Promise<ProjectCreditsStatus> {
+    const config: AxiosRequestConfig = {
+      skipErrorToast: true,
+      skipLogoutOnUnauthorizedRetry: true,
+      skipLoadingIndicator: true,
+    };
+    return this.get<ProjectCreditsStatus>('/credits-status', undefined, config);
   }
 
   async updateDescription(description: string | null): Promise<ProjectSettings> {

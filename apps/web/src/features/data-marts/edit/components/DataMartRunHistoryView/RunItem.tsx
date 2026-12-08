@@ -130,11 +130,17 @@ export function RunItem({
   // A connector run that waits to resume after a restart looks like a running run.
   const resuming = isConnectorRunResuming(run);
   const isLive = run.status === DataMartRunStatus.RUNNING || resuming;
+  const restricted = run.status === DataMartRunStatus.RESTRICTED;
 
   const renderLogsContent = useCallback(() => {
     if (logViewType === LogViewType.STRUCTURED) {
       return (
-        <StructuredLogsView logs={sortedLogs} isLive={isLive} newestFirst={sortDir === 'desc'} />
+        <StructuredLogsView
+          logs={sortedLogs}
+          isLive={isLive}
+          newestFirst={sortDir === 'desc'}
+          restricted={restricted}
+        />
       );
     } else if (logViewType === LogViewType.RAW) {
       return <RawLogsView logs={run.logs} errors={run.errors} />;
@@ -154,6 +160,7 @@ export function RunItem({
     sortedLogs,
     sortDir,
     isLive,
+    restricted,
     run.logs,
     run.errors,
     run.definitionRun,
@@ -319,7 +326,7 @@ export function RunItem({
                       JSON
                     </Button>
                   </div>
-                  <StructuredLogsView logs={filteredLogs} />
+                  <StructuredLogsView logs={filteredLogs} restricted={restricted} />
                 </section>
               )}
             </>

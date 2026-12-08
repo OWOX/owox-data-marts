@@ -3,8 +3,10 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Auth, AuthContext, type AuthorizationContext } from '../../idp';
 import { Role, Strategy } from '../../idp/types/role-config.types';
 import { ProjectSettingsMapper } from '../mappers/project-settings.mapper';
+import { ProjectCreditsStatusResponseApiDto } from '../dto/presentation/project-credits-status-response-api.dto';
 import { ProjectSettingsResponseApiDto } from '../dto/presentation/project-settings-response-api.dto';
 import { UpdateProjectDescriptionApiDto } from '../dto/presentation/update-project-description-api.dto';
+import { GetProjectCreditsStatusService } from '../use-cases/get-project-credits-status.service';
 import { GetProjectSettingsService } from '../use-cases/get-project-settings.service';
 import { UpdateProjectDescriptionService } from '../use-cases/update-project-description.service';
 
@@ -13,6 +15,7 @@ import { UpdateProjectDescriptionService } from '../use-cases/update-project-des
 export class ProjectSettingsController {
   constructor(
     private readonly getProjectSettingsService: GetProjectSettingsService,
+    private readonly getProjectCreditsStatusService: GetProjectCreditsStatusService,
     private readonly updateProjectDescriptionService: UpdateProjectDescriptionService,
     private readonly mapper: ProjectSettingsMapper
   ) {}
@@ -29,6 +32,22 @@ export class ProjectSettingsController {
   ): Promise<ProjectSettingsResponseApiDto> {
     const settings = await this.getProjectSettingsService.run(this.mapper.toGetCommand(context));
     return this.mapper.toResponse(settings);
+  }
+
+  @Auth(Role.viewer(Strategy.PARSE))
+  @Get('credits-status')
+  @ApiOperation({ summary: 'Get project credits status' })
+  @ApiOkResponse({
+    description: 'Whether the project is blocked because it used all its credits.',
+    type: ProjectCreditsStatusResponseApiDto,
+  })
+  async getCreditsStatus(
+    @AuthContext() context: AuthorizationContext
+  ): Promise<ProjectCreditsStatusResponseApiDto> {
+    const creditsUsedUp = await this.getProjectCreditsStatusService.run(
+      this.mapper.toGetCommand(context)
+    );
+    return this.mapper.toCreditsStatusResponse(creditsUsedUp);
   }
 
   @Auth(Role.admin(Strategy.INTROSPECT))

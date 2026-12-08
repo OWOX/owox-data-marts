@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  PROJECT_CREDITS_FACADE,
+  type ProjectCreditsFacade,
+} from '../../data-marts/facades/project-credits.facade';
 import { NotificationType } from '../enums/notification-type.enum';
 import { ProjectNotificationSettingsService } from './project-notification-settings.service';
 import { NotificationQueueService } from './notification-queue.service';
@@ -15,7 +20,9 @@ export class NotificationService {
     private readonly settingsService: ProjectNotificationSettingsService,
     private readonly queueService: NotificationQueueService,
     private readonly emailService: NotificationEmailService,
-    private readonly webhookService: NotificationWebhookService
+    private readonly webhookService: NotificationWebhookService,
+    private readonly configService: ConfigService,
+    @Inject(PROJECT_CREDITS_FACADE) private readonly projectCredits: ProjectCreditsFacade
   ) {}
 
   async processQueue(getProjectMembers: (projectId: string) => Promise<UserInfo[]>): Promise<void> {
@@ -73,6 +80,11 @@ export class NotificationService {
         return;
       }
 
+      // The Balance API can take over a minute; do not hold the lock during it.
+      // Webhooks never carry the note, so skip the check without email receivers.
+      const creditsUsedUp =
+        validReceivers.length > 0 && (await this.isBlockedForCredits(projectId, queueItems));
+
       await this.queueService.lockItems(queueItems);
 
       const groupedByStatus = this.groupByRunStatus(queueItems);
@@ -81,7 +93,7 @@ export class NotificationService {
         for (const receiver of validReceivers) {
           this.logger.log(`Sending ${notificationType} notification to ${receiver.email}`);
           try {
-            await this.emailService.sendBatchedEmail(items, settings, receiver);
+            await this.emailService.sendBatchedEmail(items, settings, receiver, creditsUsedUp);
           } catch (error) {
             this.logger.error(
               `Email delivery failed for ${receiver.email} after retries: ${error instanceof Error ? error.message : String(error)}`
@@ -103,6 +115,16 @@ export class NotificationService {
       );
       this.logger.error(error);
     }
+  }
+
+  private async isBlockedForCredits(
+    projectId: string,
+    queueItems: NotificationPendingQueue[]
+  ): Promise<boolean> {
+    // The email links to a native billing page; only Cloud with native billing has one.
+    if (this.configService.get<string>('CLOUD_BILLING_ENABLED') !== 'true') return false;
+    if (!queueItems.some(item => item.payload.restricted)) return false;
+    return this.projectCredits.creditsUsedUp(projectId);
   }
 
   private getValidReceivers(

@@ -40,6 +40,13 @@ ${emailHeader}
                   Review the details below to identify the issue.
                 </p>
 
+                {{#if creditConsumptionUrl}}
+                <div style="margin:16px 0 0 0;padding:12px 16px;background-color:#fffbeb;border:1px solid #fde68a;border-radius:6px;font-size:14px;line-height:1.5;color:#92400e;">
+                  <strong>This project used all its credits.</strong><br>
+                  Because of this, some runs below did not run. To get more credits, open <a href="{{creditConsumptionUrl}}" target="_blank" rel="noopener noreferrer" style="color:#92400e;text-decoration:underline;">Credit consumption</a>.
+                </div>
+                {{/if}}
+
                 ${dmCardStart}
                   <div style="padding:12px 16px;background-color:#ffffff;border-bottom:1px solid #e5e7eb;border-radius:6px;{{#unless @last}}margin-bottom:8px;{{/unless}}">
                     <table role="presentation" width="100%">

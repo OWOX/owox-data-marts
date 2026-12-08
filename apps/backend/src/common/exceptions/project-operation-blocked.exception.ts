@@ -16,6 +16,7 @@ export class ProjectOperationBlockedException extends BusinessViolationException
       message += 'This OWOX Data Marts project is inactive. Activate the project to continue.';
     }
     if (blockedReasons.includes(ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED)) {
+      // The web links "Upgrade your plan" to Credit consumption (UPGRADE_PLAN_WORDS).
       message +=
         ' You’ve reached the credit limit for this OWOX Data Marts project. Upgrade your plan to get more credits.';
     }

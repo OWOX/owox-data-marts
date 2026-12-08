@@ -1,5 +1,4 @@
 import { BriefcaseBusiness, ExternalLink, Info } from 'lucide-react';
-import { Link } from 'react-router';
 import { Button } from '@owox/ui/components/button';
 import { ButtonGroup } from '@owox/ui/components/button-group';
 import { CardContent, CardFooter, CardHeader, CardTitle } from '@owox/ui/components/card';
@@ -16,7 +15,7 @@ import { useUser } from '../idp/hooks/useAuthState';
 import { useCanEdit } from '../idp/hooks/useRole';
 import { BillingLoadState } from './BillingLoadState';
 import { useCloudBillingQuery, type SubscriptionDetails } from './cloud-billing';
-import { buildProjectPath } from '../../utils/path';
+import { PricingAction } from './PricingAction';
 
 const portalUrl = 'https://payments.bi.owox.com/p/login/5kA3doeza1Djc9O9AA';
 const billingHelpUrl = 'https://support.owox.com/hc/en-us/sections/12401110143892';
@@ -65,19 +64,11 @@ export function Subscription({ origin }: { origin: string }) {
   const status = subscription ? subscriptionStatuses[subscription.status] : null;
   const freePlanNotice = getFreePlanNotice(subscription);
   const canManage = canEdit && !user?.viewOnly;
-  const pricingUrl = user?.projectId ? buildProjectPath(user.projectId, '/pricing') : null;
-  const isFree = query.isSuccess && subscription?.planType === 'FREE';
-  const pricingAction = pricingUrl && (
-    <Button
-      asChild
-      variant={isFree ? 'default' : 'link'}
-      size='sm'
-      className={isFree ? undefined : 'h-auto p-0'}
-    >
-      <Link to={pricingUrl}>
-        {isFree ? 'Upgrade' : subscription?.planType === 'PAID' ? 'Manage' : 'View plans'}
-      </Link>
-    </Button>
+  const pricingAction = (
+    <PricingAction
+      planType={subscription?.planType}
+      primary={query.isSuccess && subscription?.planType === 'FREE'}
+    />
   );
   const showBillingPortal =
     query.isSuccess &&

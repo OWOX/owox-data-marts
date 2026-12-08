@@ -5,3 +5,7 @@ export interface ProjectSettings {
 export interface UpdateProjectDescriptionRequest {
   description: string | null;
 }
+
+export interface ProjectCreditsStatus {
+  creditsUsedUp: boolean;
+}

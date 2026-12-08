@@ -49,6 +49,7 @@ export class FailedRunsAllDmNotification extends BaseNotification {
       dataMartTitle: item.dataMart.title,
       projectTitle,
       runStatus: 'FAILED',
+      restricted: item.status === DataMartRunStatus.RESTRICTED,
       dataMartRunType: item.type,
       runType: item.runType,
       errors: item.errors ?? undefined,

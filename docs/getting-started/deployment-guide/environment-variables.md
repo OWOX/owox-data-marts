@@ -235,8 +235,8 @@ Requests still use the Microsoft Ads developer token from `OAUTH_MICROSOFT_ADS_D
 
 ## Cloud billing pages
 
-- **CLOUD_BILLING_ENABLED**: Enables Credits consumption, Subscription, Pricing, and the
-  Checkout result. Defaults to `false`. Enable it in the managed Cloud runtime.
+- **CLOUD_BILLING_ENABLED**: Enables Credit consumption, Subscription, Pricing, and the
+  Checkout result. It also enables the Credit consumption links next to Restricted runs and in Failed runs emails. Defaults to `false`. Enable it in the managed Cloud runtime.
 - **CLOUD_BILLING_API_ORIGIN**: Public HTTPS origin of the Integrated Backend, for example
   `https://integrated-backend.bi.owox.com`. Use an origin without credentials, a path, a
   query, or a fragment. Setting `CLOUD_BILLING_ENABLED=true` requires a valid origin at
