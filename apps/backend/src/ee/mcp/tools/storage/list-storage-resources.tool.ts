@@ -17,7 +17,7 @@ type Input = z.infer<typeof listStorageResourcesSchema>;
 export class ListStorageResourcesTool implements McpToolDefinition<Input> {
   readonly name = 'list_storage_resources';
   readonly description =
-    'Browse projects and table or view resources through a saved Google BigQuery Storage. Requires permission to use the Storage. Other Storage types do not support resource browsing.';
+    'Browse projects and table or view resources through a Google BigQuery Storage. Requires permission to use the Storage. With credential_id, list the projects of that Credential before the Storage is configured. Level locations suggests a location for a project. Other Storage types do not support resource browsing.';
   readonly zodSchema = listStorageResourcesSchema;
   readonly outputSchema = storageResourcesOutputSchema;
   readonly annotations = {
@@ -36,14 +36,18 @@ export class ListStorageResourcesTool implements McpToolDefinition<Input> {
 
   async handler(input: Input, context: McpAuthContext): Promise<McpToolResult> {
     const parsed = listStorageResourcesSchema.parse(input);
+    if (parsed.credential_id && !context.scopes.includes('mcp:write')) {
+      throw new Error('Missing MCP scope: mcp:write');
+    }
     const result = await storageToolCall(
       () =>
         this.storages.listResources(this.mapper.toActor(context), parsed.storage_id, {
           level: parsed.level,
           namespaceId: parsed.namespace_id,
           resourceType: parsed.resource_type,
+          credentialId: parsed.credential_id,
         }),
-      'list_resources'
+      parsed.credential_id ? 'preview_resources' : 'list_resources'
     );
     return jsonToolResult(this.mapper.toResources(parsed.storage_id, result));
   }

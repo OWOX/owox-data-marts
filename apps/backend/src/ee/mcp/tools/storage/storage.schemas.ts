@@ -110,18 +110,29 @@ export const listStorageResourcesSchema = z
   .object({
     storage_id: storageId,
     level: z
-      .enum(['namespaces', 'resources'])
-      .describe('List BigQuery projects or resources within a project.'),
+      .enum(['namespaces', 'resources', 'locations'])
+      .describe(
+        'List BigQuery projects, resources within a project, or dataset locations of a project with a suggested location.'
+      ),
     namespace_id: z
       .string()
       .min(1)
       .optional()
-      .describe('BigQuery project ID from the namespaces result. Required for resources.'),
+      .describe(
+        'BigQuery project ID from the namespaces result. Required for resources and locations.'
+      ),
     resource_type: z.enum(['TABLE', 'VIEW', 'TABLE_PATTERN']).optional(),
+    credential_id: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Credential to list projects with, before the Storage is configured. Requires mcp:write.'
+      ),
   })
   .strict()
-  .refine(input => input.level !== 'resources' || input.namespace_id !== undefined, {
-    message: 'Supply namespace_id to list resources.',
+  .refine(input => input.level === 'namespaces' || input.namespace_id !== undefined, {
+    message: 'Supply namespace_id to list resources or locations.',
   });
 
 const credentialState = z.enum([
@@ -207,7 +218,17 @@ export const storageValidationOutputSchema = {
 };
 export const storageResourcesOutputSchema = {
   storage_id: z.string(),
-  namespaces: z.array(z.object({ id: z.string(), label: z.string().optional() })).optional(),
+  namespaces: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string().optional(),
+        source: z.literal('service_account_key').optional(),
+      })
+    )
+    .optional(),
+  locations: z.array(z.object({ location: z.string(), dataset_count: z.number() })).optional(),
+  suggested_location: z.string().optional(),
   resources: z
     .array(
       z.object({

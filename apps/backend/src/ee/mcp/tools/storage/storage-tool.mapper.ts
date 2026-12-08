@@ -76,8 +76,23 @@ export class StorageToolMapper {
     return {
       storage_id: id,
       ...(dto.namespaces
-        ? { namespaces: dto.namespaces.map(node => ({ id: node.id, label: node.label })) }
+        ? {
+            namespaces: dto.namespaces.map(node => ({
+              id: node.id,
+              label: node.label,
+              source: node.source,
+            })),
+          }
         : {}),
+      ...(dto.locations
+        ? {
+            locations: dto.locations.map(item => ({
+              location: item.location,
+              dataset_count: item.datasetCount,
+            })),
+          }
+        : {}),
+      ...(dto.suggestedLocation ? { suggested_location: dto.suggestedLocation } : {}),
       ...(dto.resources
         ? {
             resources: dto.resources.map(resource => ({

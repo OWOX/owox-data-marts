@@ -193,6 +193,7 @@ export class McpStorageMapper {
       namespaces: nodes.map(node => ({
         id: node.id,
         ...(node.label !== undefined ? { label: node.label } : {}),
+        ...(node.source ? { source: node.source } : {}),
       })),
     };
   }

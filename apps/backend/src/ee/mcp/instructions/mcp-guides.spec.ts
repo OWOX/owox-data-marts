@@ -151,6 +151,19 @@ describe('MCP guides', () => {
     expect(Object.values(MCP_GUIDES).join('\n')).not.toMatch(/temporary key/i);
   });
 
+  it('leads a BigQuery Storage setup from the Credential to the project list and the suggested location', () => {
+    const guide = MCP_GUIDES.storages_destinations;
+    for (const text of [
+      'credential_id',
+      'level locations',
+      'suggested_location',
+      'service_account_key',
+      'Do not ask the user to type a Project ID',
+    ]) {
+      expect(guide).toContain(text);
+    }
+  });
+
   it('uses the exact saved Credential when creating a Google Sheets destination', () => {
     const guide = MCP_GUIDES.storages_destinations;
     expect(guide).toContain('add_destination returns setup_id');

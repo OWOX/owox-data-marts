@@ -11,6 +11,7 @@ import { BusinessViolationException } from '../../../../common/exceptions/busine
 import { OWOX_STORAGE_SETTING_UP_CODE } from '../../../../data-marts/facades/mcp-storage-management.facade';
 import { logMcpToolError } from '../../observability/log-mcp-tool-error';
 
+const CREDENTIAL_UNAVAILABLE_CODE = 'STORAGE_CREDENTIAL_UNAVAILABLE';
 const SAFE_BAD_REQUEST_MESSAGES = new Set([
   'Set the Storage configuration before selecting a Credential.',
   'Configure this Storage before listing resources.',
@@ -30,6 +31,7 @@ export async function storageToolCall<T>(
     | 'set_access'
     | 'validate'
     | 'list_resources'
+    | 'preview_resources'
     | 'delete'
 ): Promise<T> {
   try {
@@ -47,7 +49,29 @@ export async function storageToolCall<T>(
       // Rebuild the exception to discard extra fields in its response.
       throw new BadRequestException(error.message);
     }
-    if (operation === 'list_resources') {
+    if (operation === 'preview_resources') {
+      if (
+        error instanceof BusinessViolationException &&
+        error.code === CREDENTIAL_UNAVAILABLE_CODE
+      ) {
+        throw new BusinessViolationException(error.message);
+      }
+      if (status === 424) {
+        throw new HttpException(
+          'Google did not accept this Credential. Ask the user to reconnect the Google account or replace the Service Account key.',
+          424
+        );
+      }
+      if (status === 403) {
+        throw new ForbiddenException(
+          'Check your permission to edit this Storage and to use the selected Credential.'
+        );
+      }
+      if (status === 400 && error instanceof BadRequestException) {
+        throw new BadRequestException(error.message);
+      }
+    }
+    if (operation === 'list_resources' || operation === 'preview_resources') {
       if (status === 403) {
         throw new ForbiddenException(
           'Check your permission to use this Storage and the provider permissions of its Credential.'
