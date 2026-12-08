@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
-import type { ReceiverInfo } from '../../types';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
+import { NOTIFICATIONS_DISABLED_HINT, type ReceiverInfo } from '../../types';
 import { UserAvatarGroup } from '../../../../../shared/components/UserAvatarGroup';
 import type { UserProjection } from '../../../../../shared/types';
 
@@ -28,9 +29,19 @@ export function ReceiversAvatarGroup({ receivers, maxDisplay = 5 }: ReceiversAva
         const receiver = receiverMap.get(user.userId);
         if (!receiver?.hasNotificationsEnabled) {
           return (
-            <div className='absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-yellow-500'>
-              <AlertTriangle className='h-2.5 w-2.5 text-white' />
-            </div>
+            <Tooltip>
+              {/* asChild keeps the badge a div, so a click still opens the edit sheet through the row */}
+              <TooltipTrigger asChild>
+                <div
+                  role='img'
+                  aria-label={NOTIFICATIONS_DISABLED_HINT}
+                  className='absolute -top-1 -right-1 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-yellow-500'
+                >
+                  <AlertTriangle className='h-2.5 w-2.5 text-white' />
+                </div>
+              </TooltipTrigger>
+              <TooltipContent>{NOTIFICATIONS_DISABLED_HINT}</TooltipContent>
+            </Tooltip>
           );
         }
         return null;

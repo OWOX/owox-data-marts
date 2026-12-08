@@ -3,6 +3,7 @@ import * as supertest from 'supertest';
 import { createTestApp, closeTestApp, AUTH_HEADER } from '@owox/test-utils';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
+import { IdpProjectionsService } from '../src/idp/services/idp-projections.service';
 
 // ---------------------------------------------------------------------------
 // Mock: 3 project members with different roles
@@ -207,6 +208,40 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
       expect(receiverIds).toContain('user-admin');
       expect(receiverIds).toContain('user-editor');
       expect(receiverIds).toContain('user-viewer');
+    });
+
+    // Flow: Auth → upsert({ receivers: [admin, editor] })
+    //   → UpsertNotificationSettingService reads members via IdpProjectionsService (not the facade)
+    //   → editor has notifications turned off → 200 { receivers: [admin: true, editor: false] }
+    it("keeps each receiver's notification preference in the save response", async () => {
+      const editorOff = new ProjectMemberDto(
+        EDITOR.userId,
+        EDITOR.email,
+        EDITOR.displayName,
+        undefined,
+        'editor',
+        false,
+        false
+      );
+      const spy = jest
+        .spyOn(IdpProjectionsService.prototype, 'getProjectMembers')
+        .mockResolvedValue([ADMIN, editorOff]);
+
+      try {
+        const res = await agent
+          .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+          .set(AUTH_HEADER)
+          .send({ receivers: ['user-admin', 'user-editor'] });
+
+        expect(res.status).toBe(200);
+        const byId = new Map(
+          res.body.receivers.map((r: Record<string, unknown>) => [r.userId, r])
+        ) as Map<string, Record<string, unknown>>;
+        expect(byId.get('user-admin')?.hasNotificationsEnabled).toBe(true);
+        expect(byId.get('user-editor')?.hasNotificationsEnabled).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     // MNOTIF-06

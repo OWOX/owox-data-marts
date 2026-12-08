@@ -1,5 +1,8 @@
 export type NotificationType = string;
 
+export const NOTIFICATIONS_DISABLED_HINT =
+  'This user has disabled notifications in their preferences';
+
 export enum GroupingDelayCron {
   FIVE_MINUTES = '*/5 * * * *',
   FIFTEEN_MINUTES = '*/15 * * * *',
