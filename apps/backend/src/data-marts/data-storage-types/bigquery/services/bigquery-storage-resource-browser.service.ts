@@ -1,5 +1,5 @@
 import { BigQuery } from '@google-cloud/bigquery';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { JWT, OAuth2Client } from 'google-auth-library';
 import { google } from 'googleapis';
 import { raceWithTimeout } from '../../../../common/utils/promise.util';
@@ -115,6 +115,10 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
     credentials?: DataStorageCredentials
   ): Promise<StorageLocationSummary> {
     const clients = await this.createClients(storage, credentials);
+    // The managed project holds the datasets of every OWOX Storage: never list them.
+    if (clients.managed) {
+      throw new BadRequestException('Location suggestion is not supported for OWOX Storage.');
+    }
     const datasets = await raceWithTimeout(
       this.listDatasets(clients, namespaceId),
       GBQ_PROJECTS_OVERALL_BUDGET_MS,

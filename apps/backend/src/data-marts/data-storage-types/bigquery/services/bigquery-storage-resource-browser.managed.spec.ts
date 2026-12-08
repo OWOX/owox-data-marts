@@ -60,4 +60,11 @@ describe('BigQueryStorageResourceBrowser (managed)', () => {
     expect(mockDatasets).not.toHaveBeenCalled();
     expect(leaves).toEqual([expect.objectContaining({ location: 'US' })]);
   });
+
+  it('refuses location suggestion for an OWOX Storage', async () => {
+    await expect(browser.listLocations(storage, 'other-project')).rejects.toThrow(
+      'Location suggestion is not supported for OWOX Storage.'
+    );
+    expect(mockDatasets).not.toHaveBeenCalled();
+  });
 });
