@@ -4,16 +4,15 @@ import type { DataMartRunItem } from '../types';
 
 interface UseRefreshDataMartAfterConnectorRunOptions {
   dataMartId: string;
-  isGoogleSheetsConnector: boolean;
   isManualRunTriggered: boolean;
   hasUnsavedSchemaChanges: boolean;
   runs: DataMartRunItem[];
   refreshDataMart: (id: string) => Promise<void>;
 }
 
+// A successful connector run actualizes the Output Schema on the server; refetch so the page shows it.
 export function useRefreshDataMartAfterConnectorRun({
   dataMartId,
-  isGoogleSheetsConnector,
   isManualRunTriggered,
   hasUnsavedSchemaChanges,
   runs,
@@ -23,7 +22,7 @@ export function useRefreshDataMartAfterConnectorRun({
   const hasInitializedRef = useRef(false);
 
   useEffect(() => {
-    if (runs.length === 0 || !isGoogleSheetsConnector || !dataMartId || hasUnsavedSchemaChanges) {
+    if (runs.length === 0 || !dataMartId || hasUnsavedSchemaChanges) {
       return;
     }
     const latestSuccessfulRun = runs.find(
@@ -47,12 +46,5 @@ export function useRefreshDataMartAfterConnectorRun({
 
     lastObservedSuccessfulRunIdRef.current = latestSuccessfulRun.id;
     void refreshDataMart(dataMartId);
-  }, [
-    dataMartId,
-    hasUnsavedSchemaChanges,
-    isGoogleSheetsConnector,
-    isManualRunTriggered,
-    refreshDataMart,
-    runs,
-  ]);
+  }, [dataMartId, hasUnsavedSchemaChanges, isManualRunTriggered, refreshDataMart, runs]);
 }

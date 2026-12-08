@@ -15,7 +15,6 @@ describe('useRefreshDataMartAfterConnectorRun', () => {
       ({ runs }: { runs: DataMartRunItem[] }) => {
         useRefreshDataMartAfterConnectorRun({
           dataMartId: 'dm-1',
-          isGoogleSheetsConnector: true,
           isManualRunTriggered: false,
           hasUnsavedSchemaChanges: false,
           runs,
@@ -40,7 +39,6 @@ describe('useRefreshDataMartAfterConnectorRun', () => {
     renderHook(() => {
       useRefreshDataMartAfterConnectorRun({
         dataMartId: 'dm-1',
-        isGoogleSheetsConnector: true,
         isManualRunTriggered: true,
         hasUnsavedSchemaChanges: false,
         runs: [run('new-run', DataMartRunStatus.SUCCESS)],
@@ -53,16 +51,15 @@ describe('useRefreshDataMartAfterConnectorRun', () => {
     });
   });
 
-  it('does not change the refresh behavior of other connectors', () => {
+  it('does not refresh on page open for a run that succeeded earlier', () => {
     const refreshDataMart = vi.fn().mockResolvedValue(undefined);
 
     renderHook(() => {
       useRefreshDataMartAfterConnectorRun({
         dataMartId: 'dm-1',
-        isGoogleSheetsConnector: false,
-        isManualRunTriggered: true,
+        isManualRunTriggered: false,
         hasUnsavedSchemaChanges: false,
-        runs: [run('new-run', DataMartRunStatus.SUCCESS)],
+        runs: [run('old-run', DataMartRunStatus.SUCCESS)],
         refreshDataMart,
       });
     });
@@ -82,7 +79,6 @@ describe('useRefreshDataMartAfterConnectorRun', () => {
       }) => {
         useRefreshDataMartAfterConnectorRun({
           dataMartId: 'dm-1',
-          isGoogleSheetsConnector: true,
           isManualRunTriggered: false,
           hasUnsavedSchemaChanges,
           runs,
