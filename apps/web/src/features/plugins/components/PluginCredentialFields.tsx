@@ -99,7 +99,7 @@ export function PluginCredentialFields({
           <div key={requirement.key} className={tiles ? 'dm-card-block' : 'flex flex-col gap-3'}>
             <div className='flex flex-col gap-1'>
               <span className='flex items-baseline gap-1 text-sm font-medium'>
-                <span>{presentation.label}</span>
+                <span id={`${noteId}-${requirement.key}-label`}>{presentation.label}</span>
                 {requirement.optional && (
                   <span className='text-muted-foreground font-normal'>(optional)</span>
                 )}
@@ -115,7 +115,10 @@ export function PluginCredentialFields({
                   ))}
                 </div>
               )}
-              <CredentialPermissionLists permissions={requirement.permissions} />
+              <CredentialPermissionLists
+                permissions={requirement.permissions}
+                labelledBy={`${noteId}-${requirement.key}-label`}
+              />
             </div>
             <div className='flex flex-col gap-1.5'>
               <Combobox

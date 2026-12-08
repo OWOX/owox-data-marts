@@ -584,8 +584,10 @@ describe('InstallPluginDialog', () => {
       ]) {
         expect(screen.getByText(text)).toBeInTheDocument();
       }
-      expect(screen.getByRole('list', { name: 'Required permissions' })).toBeInTheDocument();
-      expect(screen.getByRole('list', { name: 'Recommended permissions' })).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Github Required permissions' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('list', { name: 'Github Recommended permissions' })
+      ).toBeInTheDocument();
     });
 
     it('shows no permission heading without declared permissions', () => {

@@ -161,11 +161,13 @@ describe('parsePluginManifest', () => {
     const required = Array.from({ length: 20 }, (_, i) => item('r', i));
     required[0] = { name: 'n'.repeat(100), reason: 'r'.repeat(200) } as never;
     const recommended = Array.from({ length: 20 }, (_, i) => item('c', i));
-    expect(
-      parsePluginManifest(
-        raw({ credentials: [{ id: 'github', permissions: { required, recommended } }] })
-      )
-    ).toMatchObject({ ok: true });
+    const result = parsePluginManifest(
+      raw({ credentials: [{ id: 'github', permissions: { required, recommended } }] })
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      manifest: { credentials: [{ permissions: { required, recommended } }] },
+    });
   });
 
   it('trims the permission name', () => {

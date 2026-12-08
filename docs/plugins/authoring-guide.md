@@ -714,7 +714,8 @@ Each list has at most 20 items.
 A name must be unique across both lists.
 The logical `ai` requirement cannot have `permissions`.
 
-OWOX shows the lists in the install dialog, on the Credentials tab, and in the Add Credential sheet.
+OWOX shows the lists in the install dialog, on the Credentials tab, and in the Add Credential sheet
+that opens from the requirement.
 The lists are notes for the member. OWOX does not check the key against them.
 A release that changes the lists keeps the grants of the members.
 The lists show from the first release that OWOX syncs after it supports them, so publish a new release.
@@ -944,12 +945,12 @@ from the GitHub repository and the current version from the eligible GitHub Rele
 or transferring a repository does not create another plugin; two repositories with identical
 contents are two different plugins.
 
-`plugin.json` gives the plugin no OWOX API key and no OWOX permissions. The plugin acts with the permissions of the
-member who installed it. The `permissions` lists in `credentials` are only notes about the
-provider permissions for the key; see [List the provider permissions](#list-the-provider-permissions).
-The plugin can call only the SDK-supported APIs. A `backend` block
-adds one line to the install dialog: the plugin runs code on the backend's origin with the
-member's access, including when the plugin is closed.
+`plugin.json` gives the plugin no OWOX API key and no OWOX permissions. The plugin acts with the
+permissions of the member who installed it. The `permissions` lists in `credentials` are only notes
+about the provider permissions for the key; see
+[List the provider permissions](#list-the-provider-permissions). The plugin can call only the
+SDK-supported APIs. A `backend` block adds one line to the install dialog: the plugin runs code
+on the backend's origin with the member's access, including when the plugin is closed.
 
 ## Persist plugin state as JSON with collections
 

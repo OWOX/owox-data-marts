@@ -52,7 +52,8 @@ export function PluginCredentialsCard({
     [requirements, granted]
   );
   // Saved grants arriving start the form over. A newer version keeps the member's choices
-  // unless its requirements changed: query results keep their references while equal.
+  // unless its requirements changed: query results keep their references while equal. A change
+  // to the permission lists alone also starts the form over; the saved grants stay.
   const form = useCredentialSelectionsForm(requirements, initialSelections, plugin.pluginId);
   const [staleVersion, setStaleVersion] = useState(false);
 
