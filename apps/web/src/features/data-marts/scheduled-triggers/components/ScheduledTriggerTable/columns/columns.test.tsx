@@ -24,7 +24,7 @@ describe('scheduled trigger run time columns', () => {
 
   it("reads Next Run in the trigger's zone", () => {
     renderCell(ScheduledTriggerColumnKey.NEXT_RUN, {
-      nextRun: '2026-12-14T06:00:00.000Z',
+      nextRun: new Date('2026-12-14T06:00:00.000Z'),
       timeZone: 'Europe/Paris',
     });
 
@@ -33,7 +33,7 @@ describe('scheduled trigger run time columns', () => {
 
   it("reads Last Run in the trigger's zone", () => {
     renderCell(ScheduledTriggerColumnKey.LAST_RUN, {
-      lastRun: '2026-12-07T06:00:00.000Z',
+      lastRun: new Date('2026-12-07T06:00:00.000Z'),
       timeZone: 'Europe/Paris',
     });
 
