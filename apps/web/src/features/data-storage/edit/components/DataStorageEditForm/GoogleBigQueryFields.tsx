@@ -1,4 +1,6 @@
-import { Input } from '@owox/ui/components/input';
+import type { ComponentProps } from 'react';
+import { Loader2 } from 'lucide-react';
+import { Button } from '@owox/ui/components/button';
 import type { GoogleBigQueryFormData } from '../../../shared';
 import { googleBigQueryLocationOptions } from '../../../shared';
 import { Combobox } from '../../../../../shared/components/Combobox/combobox.tsx';
@@ -14,12 +16,45 @@ import {
 import type { UseFormReturn } from 'react-hook-form';
 import GoogleBigQueryProjectIdDescription from './FormDescriptions/GoogleBigQueryProjectIdDescription.tsx';
 import GoogleBigQueryLocationDescription from './FormDescriptions/GoogleBigQueryLocationDescription.tsx';
+import { useBigQueryFillIns, type BigQueryFillState } from './useBigQueryFillIns';
+
+export type { BigQueryFillState };
 
 interface GoogleBigQueryFieldsProps {
   form: UseFormReturn<GoogleBigQueryFormData>;
+  storageId?: string;
+  onFillStateChange?: (state: BigQueryFillState) => void;
 }
 
-export const GoogleBigQueryFields = ({ form }: GoogleBigQueryFieldsProps) => {
+// FormControl passes the field's ARIA state as DOM attributes; the Combobox takes them as props.
+function FieldCombobox({
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  ...props
+}: ComponentProps<typeof Combobox> & { 'aria-invalid'?: boolean; 'aria-describedby'?: string }) {
+  return <Combobox {...props} ariaInvalid={ariaInvalid} ariaDescribedBy={ariaDescribedBy} />;
+}
+
+export const GoogleBigQueryFields = ({
+  form,
+  storageId,
+  onFillStateChange,
+}: GoogleBigQueryFieldsProps) => {
+  const {
+    projectList,
+    projectHint,
+    locationHint,
+    locationNote,
+    onProjectIdChange,
+    onLocationChange,
+  } = useBigQueryFillIns(form, storageId, onFillStateChange);
+  const projects = projectList.projects ?? [];
+  const projectOptions = projects.map(p => ({
+    value: p.id,
+    label: p.id,
+    keywords: [p.id, p.label ?? ''],
+  }));
+
   return (
     <FormSection title='Connection Settings'>
       <FormField
@@ -31,9 +66,52 @@ export const GoogleBigQueryFields = ({ form }: GoogleBigQueryFieldsProps) => {
               Project ID
             </FormLabel>
             <FormControl>
-              <Input {...field} placeholder='Enter a Project Id' />
+              <FieldCombobox
+                options={projectOptions}
+                value={field.value}
+                onValueChange={value => {
+                  onProjectIdChange(value);
+                  field.onChange(value);
+                }}
+                allowCustomValue
+                placeholder='Select or enter a Project ID'
+                emptyMessage='No projects found'
+                className='w-full'
+                renderLabel={(option, context) => {
+                  const label = projects.find(p => p.id === option.value)?.label;
+                  return (
+                    // The trigger wraps the label in a flex item, so only a block span truncates there.
+                    <span
+                      className={
+                        context === 'trigger' ? 'block truncate' : 'min-w-0 flex-1 truncate'
+                      }
+                    >
+                      {option.value}
+                      {label && label !== option.value && (
+                        <span className='text-muted-foreground ml-2'>{label}</span>
+                      )}
+                    </span>
+                  );
+                }}
+              />
             </FormControl>
             <FormDescription>
+              {projectList.loading && (
+                <p role='status' className='mb-2 flex items-center gap-1.5'>
+                  <Loader2 className='size-3.5 animate-spin' aria-hidden='true' />
+                  Loading projects...
+                </p>
+              )}
+              {projectHint && <p className='mb-2'>{projectHint}</p>}
+              {projectList.projects?.length === 0 && (
+                <p className='mb-2'>
+                  This Credential has no access to any projects. Enter the Project ID.
+                </p>
+              )}
+              {projectList.failed && (
+                <p className='mb-2'>Couldn't load projects. Enter the Project ID.</p>
+              )}
+              {projectList.error && <p className='mb-2'>{projectList.error}</p>}
               <GoogleBigQueryProjectIdDescription />
             </FormDescription>
             <FormMessage />
@@ -52,13 +130,37 @@ export const GoogleBigQueryFields = ({ form }: GoogleBigQueryFieldsProps) => {
               <Combobox
                 options={googleBigQueryLocationOptions}
                 value={field.value}
-                onValueChange={field.onChange}
+                onValueChange={value => {
+                  onLocationChange();
+                  field.onChange(value);
+                }}
                 placeholder='Select a location'
                 emptyMessage='No locations found'
                 className='w-full'
               />
             </FormControl>
             <FormDescription>
+              {locationHint && <p className='mb-2'>{locationHint}</p>}
+              {locationNote && (
+                <p className='mb-2 flex flex-wrap items-center gap-x-2'>
+                  {`${locationNote.count} of ${locationNote.total} datasets in this project are in ${locationNote.value}.`}
+                  <Button
+                    type='button'
+                    variant='link'
+                    size='sm'
+                    className='h-auto px-0'
+                    onClick={() => {
+                      onLocationChange();
+                      form.setValue('config.location', locationNote.value, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      });
+                    }}
+                  >
+                    Use {locationNote.value}
+                  </Button>
+                </p>
+              )}
               <GoogleBigQueryLocationDescription />
             </FormDescription>
             <FormMessage />
