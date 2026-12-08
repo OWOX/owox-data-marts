@@ -6,7 +6,10 @@ import axios, {
   AxiosHeaders,
 } from 'axios';
 import { showApiErrorToast } from '../../shared/utils';
-import { isBlockedUserError } from '../../features/idp/services/auth-api.service';
+import {
+  isBlockedUserError,
+  isSessionServiceUnavailable,
+} from '../../features/idp/services/auth-api.service';
 import { AuthStateManager } from './auth-state-manager';
 import { getTokenProvider, type TokenProvider } from './token-provider';
 import { withLoadingIndicator } from './api-loading';
@@ -40,6 +43,7 @@ interface ExtendedInternalAxiosRequestConfig extends InternalAxiosRequestConfig 
   connectProjectTarget?: ConnectProjectTarget | null;
   connectUserId?: string | null;
   skipLogoutOnUnauthorizedRetry?: AxiosRequestConfig['skipLogoutOnUnauthorizedRetry'];
+  skipErrorToast?: AxiosRequestConfig['skipErrorToast'];
   expectedSession?: AxiosRequestConfig['expectedSession'];
 }
 
@@ -241,6 +245,15 @@ apiClient.interceptors.response.use(
 
         newAccessToken = await authStateManager.refreshToken(() => tokenProvider.refreshToken());
       } catch (refreshError) {
+        if (isSessionServiceUnavailable(refreshError)) {
+          if (!originalRequest.skipErrorToast) {
+            showApiErrorToast(undefined, (refreshError as Error).message, {
+              id: 'server-error:session-refresh',
+            });
+            toastedErrors.add(refreshError as Error);
+          }
+          return Promise.reject(refreshError as Error);
+        }
         return signOut(refreshError);
       }
 

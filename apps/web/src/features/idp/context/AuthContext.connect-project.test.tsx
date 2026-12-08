@@ -25,6 +25,8 @@ vi.mock('../services', async () => ({
   RedirectStorageService: (await import('../services/redirect-storage.service'))
     .RedirectStorageService,
   isBlockedUserError: () => false,
+  isSessionServiceUnavailable: (e: unknown) =>
+    (e as Error | undefined)?.name === 'SessionServiceUnavailableError',
   isViewOnlySession: () => false,
 }));
 vi.mock('../../../utils', () => ({

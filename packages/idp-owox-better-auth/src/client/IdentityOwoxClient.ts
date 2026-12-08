@@ -314,13 +314,18 @@ export class IdentityOwoxClient {
    * GET /api/idp/introspection
    */
   async introspectToken(req: IntrospectionRequest): Promise<IntrospectionResponse> {
-    const { data } = await this.http.get<IntrospectionResponse>('/api/idp/introspection', {
-      headers: {
-        Authorization: req.token,
-      },
-    });
+    try {
+      const { data } = await this.http.get<IntrospectionResponse>('/api/idp/introspection', {
+        headers: {
+          Authorization: req.token,
+        },
+      });
 
-    return IntrospectionResponseSchema.parse(data);
+      return IntrospectionResponseSchema.parse(data);
+    } catch (err) {
+      // Empty context: the token must not reach the error.
+      this.handleAxiosError(err, {}, 'Failed to introspect token');
+    }
   }
 
   /**
@@ -360,8 +365,12 @@ export class IdentityOwoxClient {
    * GET /api/idp/.well-known/jwks.json
    */
   async getJwks(): Promise<JwksResponse> {
-    const { data } = await this.http.get<JwksResponse>('/api/idp/.well-known/jwks.json');
-    return JwksResponseSchema.parse(data);
+    try {
+      const { data } = await this.http.get<JwksResponse>('/api/idp/.well-known/jwks.json');
+      return JwksResponseSchema.parse(data);
+    } catch (err) {
+      this.handleAxiosError(err, {}, 'Failed to fetch JWKS');
+    }
   }
 
   /**

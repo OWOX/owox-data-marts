@@ -4,6 +4,7 @@ import {
   ACTION_NOT_ALLOWED_IN_VIEW_ONLY_MODE,
   AuthenticationError,
   AuthorizationError,
+  IdpUnavailableError,
   type Payload,
   ViewOnlyModeError,
 } from '@owox/idp-protocol';
@@ -224,6 +225,26 @@ describe('IdpGuard', () => {
     await expect(guard.canActivate(context())).rejects.toThrow(
       'API key authentication is not allowed for this endpoint'
     );
+  });
+
+  it('answers 503 when the identity service is unavailable', async () => {
+    roleConfig = Role.viewer(Strategy.INTROSPECT);
+    idpProvider.introspectToken.mockRejectedValue(new IdpUnavailableError());
+
+    const error = await guard.canActivate(context()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdpUnavailableError);
+    expect((error as IdpUnavailableError).getStatus()).toBe(503);
+  });
+
+  it('still answers 401 when the identity service rejects the token', async () => {
+    roleConfig = Role.viewer(Strategy.INTROSPECT);
+    idpProvider.introspectToken.mockRejectedValue(new Error('Invalid or expired credentials'));
+
+    const error = await guard.canActivate(context()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AuthenticationError);
+    expect((error as AuthenticationError).getStatus()).toBe(401);
   });
 
   it('wraps failed authentication with the generic authentication error message', async () => {

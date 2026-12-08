@@ -1,4 +1,5 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpStatus, Logger } from '@nestjs/common';
+import { IdpError, IdpUnavailableError } from '@owox/idp-protocol';
 import { Response } from 'express';
 import { QueryFailedError } from 'typeorm';
 import { AuthenticatedRequest } from '../../idp';
@@ -141,6 +142,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...(structured && typeof structured === 'object' && !Array.isArray(structured)
         ? (structured as Record<string, unknown>)
         : {}),
+      // This catch-all filter is registered after IdpExceptionFilter, so Nest tries it first.
+      ...(exception instanceof IdpError ? { code: exception.code } : {}),
       statusCode: status,
       message:
         responseBodyMessage(structured) ??
@@ -169,7 +172,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       params: safe(request?.params),
     };
 
-    if (status >= 500) {
+    // An identity-service outage is not an ODM fault; the token facade logs a warning for it.
+    if (status >= 500 && !(exception instanceof IdpUnavailableError)) {
       this.logger.error(
         `Unhandled exception caught by ${GlobalExceptionFilter.name}`,
         err,

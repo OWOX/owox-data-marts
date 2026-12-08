@@ -109,6 +109,7 @@ export interface IdpProvider {
    * Introspect a token
    * @param token - The token to introspect
    * @returns The token payload
+   * @throws IdpUnavailableError when the identity service cannot answer.
    */
   introspectToken(token: string): Promise<Payload | null>;
 

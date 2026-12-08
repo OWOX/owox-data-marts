@@ -97,6 +97,15 @@ export class IdpFailedException extends BaseException {
 }
 
 /**
+ * True when the identity service gave no answer (no response, timeout, 408, 429, 5xx).
+ */
+export function isUpstreamUnavailable(error: unknown): error is IdpFailedException {
+  if (!(error instanceof IdpFailedException)) return false;
+  const { status } = error;
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
+
+/**
  * Error for session resolution and authentication failures.
  */
 export class SessionException extends BaseException {

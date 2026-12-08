@@ -19,6 +19,8 @@ vi.mock('../services', async () => {
     ...api,
     RedirectStorageService,
     isBlockedUserError: () => false,
+    isSessionServiceUnavailable: (e: unknown) =>
+      (e as Error | undefined)?.name === 'SessionServiceUnavailableError',
     isViewOnlySession: () => false,
   };
 });

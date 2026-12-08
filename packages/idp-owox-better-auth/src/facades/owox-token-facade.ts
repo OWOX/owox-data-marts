@@ -1,4 +1,4 @@
-import { AuthResult, Payload } from '@owox/idp-protocol';
+import { AuthResult, IdpUnavailableError, Payload } from '@owox/idp-protocol';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -16,6 +16,7 @@ import {
   AuthenticationException,
   ForbiddenException,
   IdpFailedException,
+  isUpstreamUnavailable,
 } from '../core/exceptions.js';
 import { createServiceLogger } from '../core/logger.js';
 import { toPayload } from '../mappers/client-payload-mapper.js';
@@ -87,7 +88,20 @@ export class OwoxTokenFacade {
 
   async introspectToken(token: string): Promise<Payload | null> {
     const request: IntrospectionRequest = { token: token };
-    const response: IntrospectionResponse = await this.identityClient.introspectToken(request);
+    let response: IntrospectionResponse;
+    try {
+      response = await this.identityClient.introspectToken(request);
+    } catch (error) {
+      if (isUpstreamUnavailable(error)) {
+        // Only status and cause message: the error object can carry request details.
+        this.logger.warn('Token introspection failed upstream', {
+          status: error.status,
+          reason: error.cause instanceof Error ? error.cause.message : undefined,
+        });
+        throw new IdpUnavailableError();
+      }
+      throw error;
+    }
 
     if (!response.isActive) {
       return null;
@@ -263,7 +277,10 @@ export class OwoxTokenFacade {
           path: req.path,
           status: error.status,
         });
-        return res.status(error.status || 500).json({ reason: 'atm5' });
+        // The web keeps the session on atm5, so any other upstream status must reject it.
+        if (isUpstreamUnavailable(error)) {
+          return res.status(error.status || 500).json({ reason: 'atm5' });
+        }
       }
 
       return res.status(502).json({ reason: 'atm6' });
