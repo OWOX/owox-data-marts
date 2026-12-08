@@ -38,7 +38,7 @@ interface ScheduleItem {
   id: string | null; // null => new (not yet created)
   cron: string;
   timezone: string;
-  // The zone the server computed lastRun and nextRun in; the edited zone is not saved yet.
+  // The saved zone: the server computed nextRun in it, and run times show in it until a save.
   savedTimezone?: string;
   enabled: boolean;
   lastRun?: string | null;
