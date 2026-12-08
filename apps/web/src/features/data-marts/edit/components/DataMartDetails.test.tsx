@@ -417,16 +417,31 @@ describe('DataMartDetails schema refresh', () => {
     await Promise.resolve();
     expect(mocks.actualizeSchema).not.toHaveBeenCalled();
   });
+
+  it('keeps an automatic schema refresh blocked without connected fields', async () => {
+    mocks.runs = [{ id: 'run-1', type: 'CONNECTOR', status: 'SUCCESS' }];
+    renderWithSchemaRefreshProbe();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schema automatically' }));
+
+    await Promise.resolve();
+    expect(mocks.actualizeSchema).not.toHaveBeenCalled();
+  });
 });
 
 function SchemaRefreshProbe() {
   const { runSchemaActualization } = useOutletContext<{
-    runSchemaActualization: () => Promise<void>;
+    runSchemaActualization: (options?: { manual?: boolean }) => Promise<void>;
   }>();
   return (
-    <button type='button' onClick={() => void runSchemaActualization()}>
-      Refresh schema
-    </button>
+    <>
+      <button type='button' onClick={() => void runSchemaActualization({ manual: true })}>
+        Refresh schema
+      </button>
+      <button type='button' onClick={() => void runSchemaActualization()}>
+        Refresh schema automatically
+      </button>
+    </>
   );
 }
 

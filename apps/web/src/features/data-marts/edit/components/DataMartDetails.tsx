@@ -149,19 +149,22 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
   const { run: runActualizeSchemaInternal, isLoading: isSchemaActualizationLoading } =
     useSchemaActualizeTrigger(dataMartId, onActualizeSuccess, storageId);
 
-  // A successful connector run has created the table. The saved schema can still have no connected
-  // fields, for example after a save of a stale schema, and Refresh schema must then still work.
   const hasSuccessfulConnectorRun = runs.some(
     run => run.type === DataMartRunType.CONNECTOR && run.status === DataMartRunStatus.SUCCESS
   );
 
-  // Wrap with canActualizeSchema check before running schema actualization
-  const runSchemaActualization = useCallback(async () => {
-    if (!canActualizeSchema && !hasSuccessfulConnectorRun) {
-      return;
-    }
-    await runActualizeSchemaInternal();
-  }, [canActualizeSchema, hasSuccessfulConnectorRun, runActualizeSchemaInternal]);
+  // A connector Data Mart without connected fields may have no table yet, so automatic refreshes
+  // stay blocked. A Refresh schema click also runs after a successful connector run: the saved
+  // schema can lose its fields, for example after a save of a stale schema.
+  const runSchemaActualization = useCallback(
+    async ({ manual = false }: { manual?: boolean } = {}) => {
+      if (!canActualizeSchema && !(manual && hasSuccessfulConnectorRun)) {
+        return;
+      }
+      await runActualizeSchemaInternal();
+    },
+    [canActualizeSchema, hasSuccessfulConnectorRun, runActualizeSchemaInternal]
+  );
 
   const shouldShowInsights = checkVisible('INSIGHTS_ENABLED', 'true', flags);
 

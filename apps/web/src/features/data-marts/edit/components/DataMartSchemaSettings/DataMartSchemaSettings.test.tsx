@@ -176,6 +176,9 @@ vi.mock('./SchemaContent', () => ({
             ? `${field.isHiddenForReporting ? 'hidden' : 'visible'}:${field.alias ?? ''}:${field.description ?? ''}`
             : ''}
         </div>
+        <button type='button' onClick={schemaToolbar.refresh.onClick}>
+          Refresh schema
+        </button>
         {/* Expose AI toolbar actions for DataMartSchemaSettings tests. */}
         {schemaToolbar.showAiHelper && (
           <>
@@ -261,6 +264,25 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+describe('DataMartSchemaSettings Refresh schema', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks for a manual schema refresh', async () => {
+    const runSchemaActualization = vi.fn().mockResolvedValue(undefined);
+    const context = createContext('data-mart-a', createSchema(false));
+    testState.outletContext = { ...context, runSchemaActualization } as DataMartContextType;
+    render(<DataMartSchemaSettings definitionType={DataMartDefinitionType.CONNECTOR} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schema' }));
+
+    await waitFor(() => {
+      expect(runSchemaActualization).toHaveBeenCalledWith({ manual: true });
+    });
+  });
+});
 
 describe('DataMartSchemaSettings bulk AI generation', () => {
   beforeEach(() => {
