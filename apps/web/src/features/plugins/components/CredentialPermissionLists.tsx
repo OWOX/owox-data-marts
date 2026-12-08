@@ -15,11 +15,9 @@ const COLLAPSED_ROWS = 5;
 export function CredentialPermissionLists({
   permissions,
   labelledBy,
-  className,
 }: {
   permissions: NormalizedPluginCredentialRequirement['permissions'];
   labelledBy?: string;
-  className?: string;
 }) {
   const baseId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -33,7 +31,7 @@ export function CredentialPermissionLists({
   const collapsible = rows.length > COLLAPSED_ROWS;
   const visible = collapsible && !expanded ? rows.slice(0, COLLAPSED_ROWS) : rows;
   return (
-    <div className={cn('bg-muted/50 mt-1 flex flex-col gap-2 rounded-md border p-3', className)}>
+    <div className='bg-background mt-1 flex flex-col gap-2 rounded-md border p-3'>
       <span id={headingId} className='text-foreground text-xs font-medium'>
         Provider permissions
       </span>
