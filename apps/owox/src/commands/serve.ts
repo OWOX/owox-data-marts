@@ -3,7 +3,7 @@ import type { BootstrapOptions, HealthProbeAware } from '@owox/backend';
 import type { IdpProvider } from '@owox/idp-protocol';
 
 import { Flags } from '@oclif/core';
-import { IdpProtocolMiddleware } from '@owox/idp-protocol';
+import { IdpProtocolMiddleware, NullIdpProvider } from '@owox/idp-protocol';
 import cors from 'cors';
 import express from 'express';
 import { existsSync } from 'node:fs';
@@ -25,6 +25,8 @@ import { BaseCommand } from './base.js';
  * @interface ServeFlags
  */
 interface ServeFlags {
+  /** Host address the server listens on */
+  host?: string;
   /** Log format configuration (e.g., 'json', 'pretty') */
   'log-format': string;
   /** Port number for the application server */
@@ -66,6 +68,10 @@ export default class Serve extends BaseCommand {
   ];
   static override flags = {
     ...BaseCommand.baseFlags,
+    host: Flags.string({
+      description:
+        'Host address to listen on (default: 127.0.0.1 without an identity provider, all interfaces otherwise)',
+    }),
     port: Flags.integer({
       char: 'p',
       description: 'Port number for the application',
@@ -248,7 +254,10 @@ export default class Serve extends BaseCommand {
     }
 
     try {
-      this.app = await bootstrap({ express: expressApp } as BootstrapOptions);
+      this.app = await bootstrap({
+        express: expressApp,
+        unauthenticated: idpProvider instanceof NullIdpProvider,
+      } as BootstrapOptions);
 
       // Remove NestJS's own SIGTERM/SIGINT listeners registered by enableShutdownHooks().
       // serve.ts manages the shutdown sequence itself (drain requests → wait for processes → close app),

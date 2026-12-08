@@ -109,7 +109,7 @@ owox serve --port 3030 --log-format json
 owox serve --env-file .env.production --port 3030
 ```
 
-> **⚠️ Limited scope**: Only a limited set of variables can be configured through command line arguments. Currently supported: `PORT` (via `--port`) and `LOG_FORMAT` (via `--log-format`). For other variables, use environment files or system environment variables.
+> **⚠️ Limited scope**: Only a limited set of variables can be configured through command line arguments. Currently supported: `PORT` (via `--port`), `HOST` (via `--host`) and `LOG_FORMAT` (via `--log-format`). For other variables, use environment files or system environment variables.
 
 ### Option E: Through Environment Variables
 
@@ -143,7 +143,7 @@ Variables specified through command line arguments override all other sources:
 owox serve --port 3030 --log-format json
 ```
 
-> **⚠️ Note**: Only `--port` and `--log-format` are currently supported as command line arguments.
+> **⚠️ Note**: Only `--port`, `--host` and `--log-format` are currently supported as command line arguments.
 
 ### 2. System Environment Variables
 
@@ -262,6 +262,14 @@ sign-in. Legacy links that start an App sign-in through Platform then open the A
 page directly.
 Set `IDP_OWOX_SIGN_OUT_REDIRECT_URL` to `https://app.owox.com/auth/sign-in` in production
 with the App update to keep sign-out on the App domain.
+
+## Listen address
+
+- **HOST**: Address the application server listens on. The `--host` argument of `owox serve` sets it too.
+  - Default: `127.0.0.1` when `IDP_PROVIDER` is `none` or not set. Then only this computer can connect. With any other identity provider, the server listens on all interfaces.
+  - Set `0.0.0.0` to accept connections from other hosts.
+  - Without an identity provider, every request gets the admin role. With a non-loopback `HOST`, any client that can reach the port gets admin access, and the server logs a warning at startup. To share the application with other people, set `IDP_PROVIDER=better-auth`.
+  - The container image sets `HOST=0.0.0.0`, because a container receives published ports on its own network interface. Publish the port on `127.0.0.1` (`-p 127.0.0.1:3000:3000`) to keep it on this computer.
 
 ## Reverse proxy
 

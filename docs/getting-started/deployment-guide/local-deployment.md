@@ -35,6 +35,8 @@ The CLI provides an easy way to launch the pre-built OWOX Data Marts server, inc
 
 4. **Open** your browser at **<http://localhost:3000>** and explore! 🎉
 
+   > **Note:** Without an identity provider, the server accepts connections only from this computer. To share it with other people, set up [Better Auth](../setup-guide/members-management/better-auth.md) and the `HOST` [environment variable](environment-variables.md#listen-address).
+
 ## Option 2. Deployment via container image (recommended for Docker Desktop users)
 
 1. Make sure **Docker Desktop is installed** and launched
