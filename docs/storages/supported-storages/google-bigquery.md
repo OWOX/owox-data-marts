@@ -21,7 +21,7 @@ Give the storage configuration a clear **title**, eg `OWOX Data Marts – Your N
 
 ### Select a Credential
 
-The **Credential** section comes first in the form. Select the Credential before you set the Project ID: the form uses it to list your projects.
+The **Credential** field comes before the connection fields. Select the Credential before you set the Project ID: the form uses it to list your projects.
 
 The **Credential** field selects the key this Storage uses. The list shows the Credentials that fit BigQuery and that you can use. A new Storage selects the Credential that you chose last for a new BigQuery Storage in this browser. If there is none, it selects the only fitting Credential. If no Credential fits, the field shows the provider options in place, with the Google account first. Click **Add Credential** to save a key. If Credentials exist, click **+ Create new Credential** to add one without leaving the form. The new Credential is selected. See [Credentials](../../project/credentials.md).
 
@@ -61,11 +61,11 @@ After you select a Credential, the **Project ID** field lists the projects that 
 
 - Click the field and pick a project. You can search by Project ID or by project name.
 - If the list has one project, the form fills it in and shows **Only project available.**
-- If a Service Account Credential has no listed projects, the form fills in the `project_id` from the key and shows **From the Service Account key.**
+- If a Service Account Credential lists no projects, or Google does not answer, the form fills in the `project_id` from the key and shows **From the Service Account key.**
 - To use a project that is not in the list, type its Project ID and select **Use "your-project-id"**.
 - The form never replaces a Project ID that you typed or saved. If you select another Credential, the form clears a Project ID that it filled in and fills it in again for the new Credential.
 
-If the list is empty, the form shows **This Credential has no access to any projects. Enter the Project ID.** If Google does not answer, it shows **Couldn't load projects. Enter the Project ID.** In both cases, enter the Project ID yourself:
+If the list is empty, the form shows **This Credential has no access to any projects. Enter the Project ID.** If Google does not answer and no key project is available, it shows **Couldn't load projects. Enter the Project ID.** In both cases, enter the Project ID yourself:
 
 - Go to the [Google Cloud Console](https://console.cloud.google.com/)
 - Click the project selector dropdown at the top
