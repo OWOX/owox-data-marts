@@ -214,8 +214,8 @@ export class ReportSqlComposerService {
       });
     }
 
-    // A SQL Data Mart that references other Data Marts is read as its resolved SQL rather than its
-    // technical view, so the composed query — the Report SQL preview and Run History included —
+    // A SQL Data Mart is read as its resolved SQL rather than its technical view, so the read runs
+    // no view DDL, and the composed query — the Report SQL preview and Run History included —
     // shows SQL down to the warehouse tables. On the plain path the builder reads the definition
     // itself, so that is what gets resolved there.
     let mainTableReference: string | undefined;

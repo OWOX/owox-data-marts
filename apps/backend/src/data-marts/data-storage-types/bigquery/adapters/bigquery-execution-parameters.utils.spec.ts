@@ -61,6 +61,20 @@ describe('inlineBigQueryNamedParams', () => {
     );
   });
 
+  it('does not substitute @name or interpret quotes inside a block or # comment', () => {
+    const sql = "/* customer's @p0 */\nSELECT * FROM t # don't use @p0\nWHERE x = @p0";
+    expect(inlineBigQueryNamedParams(sql, [{ name: 'p0', value: 1 }])).toBe(
+      "/* customer's @p0 */\nSELECT * FROM t # don't use @p0\nWHERE x = 1"
+    );
+  });
+
+  it('leaves @name inside a triple-quoted string untouched', () => {
+    const sql = "SELECT '''it's @p0''' AS note FROM t WHERE x = @p0";
+    expect(inlineBigQueryNamedParams(sql, [{ name: 'p0', value: 1 }])).toBe(
+      "SELECT '''it's @p0''' AS note FROM t WHERE x = 1"
+    );
+  });
+
   it('throws when not every param is substituted (placeholder missing)', () => {
     expect(() =>
       inlineBigQueryNamedParams('WHERE a = @p0', [

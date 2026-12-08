@@ -1,3 +1,6 @@
+import { scanSql } from '../../../calculated-fields/sql-token-scanner';
+import { sqlLexingOptionsFor } from '../../../sql-references/data-mart-sql-reference';
+import { DataStorageType } from '../../enums/data-storage-type.enum';
 import { SqlParameter } from '../../utils/sql-clause-renderer';
 
 /**
@@ -37,8 +40,8 @@ function formatAthenaLiteral(value: string | number | boolean | null): string {
  * are already wrapped as `CAST(? AS <type>)` by the renderer, so inlining a
  * string value yields a valid `CAST('2024-01-01' AS DATE)`.
  *
- * `?` inside single-quoted strings or double-quoted identifiers is left intact —
- * those are not parameter markers (matching countPositionalPlaceholders).
+ * `?` inside strings, quoted identifiers or comments is left intact — those are not
+ * parameter markers.
  */
 export function inlineAthenaPositionalParams(
   sql: string,
@@ -46,51 +49,20 @@ export function inlineAthenaPositionalParams(
 ): string {
   if (!params || params.length === 0) return sql;
   let result = '';
+  let copied = 0;
   let paramIndex = 0;
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < sql.length; i++) {
-    const ch = sql[i];
-    if (quote) {
-      result += ch;
-      if (ch === quote) {
-        if (sql[i + 1] === quote) {
-          // Doubled quote = an escaped quote inside the literal; stay in the string.
-          result += sql[i + 1];
-          i++;
-        } else {
-          quote = null;
-        }
-      }
-      continue;
+  for (const token of scanSql(sql, sqlLexingOptionsFor(DataStorageType.AWS_ATHENA))) {
+    if (token.kind !== 'punct' || token.value !== '?') continue;
+    if (paramIndex >= params.length) {
+      throw new Error(
+        `inlineAthenaPositionalParams: more '?' placeholders than params (${params.length})`
+      );
     }
-    if (ch === '-' && sql[i + 1] === '-') {
-      // SQL line comment — copy verbatim to end of line, never interpret its
-      // contents. The blended builder embeds the data-mart title/url (free text,
-      // often a URL with a `?` query string) as `-- ...` comments; a `?` there is
-      // NOT a positional placeholder.
-      const nl = sql.indexOf('\n', i);
-      const end = nl === -1 ? sql.length : nl;
-      result += sql.slice(i, end);
-      i = end - 1;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      result += ch;
-      continue;
-    }
-    if (ch === '?') {
-      if (paramIndex >= params.length) {
-        throw new Error(
-          `inlineAthenaPositionalParams: more '?' placeholders than params (${params.length})`
-        );
-      }
-      result += formatAthenaLiteral(params[paramIndex].value);
-      paramIndex++;
-      continue;
-    }
-    result += ch;
+    result += sql.slice(copied, token.start) + formatAthenaLiteral(params[paramIndex].value);
+    copied = token.end;
+    paramIndex++;
   }
+  result += sql.slice(copied);
   if (paramIndex !== params.length) {
     throw new Error(
       `inlineAthenaPositionalParams: placeholder/param mismatch — consumed ${paramIndex} ` +

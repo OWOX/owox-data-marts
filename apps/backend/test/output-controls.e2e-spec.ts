@@ -57,9 +57,9 @@ function buildMockResolver(
 // (athena-clause-renderer.spec.ts, athena-query.builder.spec.ts,
 // athena-blended-query-builder.spec.ts). Capability acceptance is asserted in
 // output-controls-capability.service.spec.ts. No live-warehouse e2e by design:
-// the /generated-sql path for SQL-defined data marts calls CreateViewService
-// which requires real storage credentials — stubbed below, so the one test that
-// composes asserts SQL shape without ever reaching BigQuery.
+// the /generated-sql path calls CreateViewService for a joined SQL-defined data
+// mart, which requires real storage credentials — stubbed below, so the tests that
+// compose assert SQL shape without ever reaching BigQuery.
 
 describe('Output controls API (e2e)', () => {
   let app: INestApplication;
@@ -77,10 +77,10 @@ describe('Output controls API (e2e)', () => {
     expect(res.body.errorDetails).toEqual({ unknownColumns, dataMartId });
   }
 
-  // A SQL-defined data mart materializes a real BigQuery view on the /generated-sql path
-  // (composer → resolveTableName → CreateViewService), which needs live credentials. The one
-  // test here that composes asserts SQL SHAPE, not BigQuery execution — same stub the blended
-  // full-flow e2e uses.
+  // The /generated-sql path reads the main SQL-defined data mart inline, but a joined one
+  // through its view (CreateViewService), which needs live credentials: the stub keeps it offline.
+  // The one test here that composes asserts SQL SHAPE, not BigQuery execution — same stub the
+  // blended full-flow e2e uses.
   const createViewServiceMock = {
     run: jest.fn(async (command: CreateViewCommand) => ({
       fullyQualifiedName: `\`output_controls_test.${command.viewName}\``,

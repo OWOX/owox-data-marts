@@ -195,8 +195,8 @@ export class DatabricksQueryBuilder implements DataMartQueryBuilder {
       );
     }
     if (isSqlDefinition(definition)) {
-      // Prefer the pre-materialized view the composer resolves (mirrors Snowflake/Redshift);
-      // fall back to wrapping the raw SQL when no reference was supplied (e.g. schema probe).
+      // Prefer the source the composer resolves; fall back to wrapping the raw SQL when no
+      // reference was supplied (e.g. schema probe).
       if (options?.mainTableReference) {
         return options.mainTableReference;
       }

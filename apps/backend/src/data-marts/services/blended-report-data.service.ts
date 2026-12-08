@@ -410,7 +410,8 @@ export class BlendedReportDataService {
     );
 
     // The output-schema tool needs the same selected headers and access checks as a report run,
-    // but resolving table references below would CREATE OR REPLACE VIEW for SQL Data Marts.
+    // but resolving table references below can CREATE OR REPLACE VIEW for a SQL Data Mart that
+    // keeps its technical view.
     // AvailableSourceDto already carries the source's current Unique Count key, so no warehouse
     // reference or SQL build is needed to name even a joined Unique Count column.
     if (options?.headersOnly) {
@@ -892,11 +893,12 @@ export class BlendedReportDataService {
       const cteName = segments.join('_');
       const parentAlias = segments.length === 1 ? 'main' : segments.slice(0, -1).join('_');
 
+      // A join target keeps its view: inline, its SQL would reach Run History readers who cannot
+      // see that Data Mart, and could bind to the generated CTE names.
       const targetTableReference = await this.tableReferenceService.resolveTableName(
         rel.targetDataMart.id,
         projectId,
-        tableReferences,
-        { inlineSqlReferences: true }
+        tableReferences
       );
       const targetDataMartUrl = buildDataMartUrl(
         publicOrigin,

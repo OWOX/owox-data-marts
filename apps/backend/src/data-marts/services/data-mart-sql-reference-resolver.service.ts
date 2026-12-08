@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { scanSql } from '../calculated-fields/sql-token-scanner';
 import { DataStorageCredentialsResolver } from '../data-storage-types/data-storage-credentials-resolver.service';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { CreateViewExecutorFacade } from '../data-storage-types/facades/create-view-executor.facade';
@@ -137,21 +138,26 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
   }
 
   /**
-   * The Data Mart as a derived table to read from in place of its technical view, or null when it
-   * should keep the view: it has no references (nothing to show beyond the view), or its SQL
-   * cannot sit in a subquery here.
+   * The SQL Data Mart as a derived table to read from in place of its technical view, so the read
+   * runs no view DDL. Returns null when the Data Mart keeps the view: it is not defined by SQL, or
+   * its SQL cannot sit in a subquery here.
    *
    * Redshift always keeps the view: there the relation lands inside generated CTEs, and a derived
-   * table also needs an alias there that the callers do not add.
+   * table also needs an alias there that the callers do not add. Legacy BigQuery keeps the view
+   * because only the view is created from the preprocessed SQL.
    */
   async inlineSource(dataMart: ResolvableDataMart): Promise<string | null> {
-    if (!this.hasReferences(dataMart)) return null;
-    if (dataMart.storage.type === DataStorageType.AWS_REDSHIFT) return null;
+    const type = dataMart.storage.type;
+    if (type === DataStorageType.AWS_REDSHIFT || type === DataStorageType.LEGACY_GOOGLE_BIGQUERY) {
+      return null;
+    }
     const definition = await this.resolveDefinition(dataMart);
     if (!definition || !isSqlDefinition(definition)) return null;
     const options = sqlLexingOptionsFor(dataMart.storage.type);
     const body = toSingleStatement(definition.sqlQuery, options);
     if (!body || isRecursiveQuery(body, options)) return null;
+    // A literal or comment the scanner cannot close (DuckDB `$tag$…$tag$`) can hide a `;`.
+    if (scanSql(body, options).some(token => token.unterminated)) return null;
     return renderDerivedTable(body, labelOf(dataMart));
   }
 

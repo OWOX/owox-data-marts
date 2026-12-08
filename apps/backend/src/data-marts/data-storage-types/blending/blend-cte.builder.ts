@@ -298,7 +298,7 @@ export class BlendCteBuilder {
           ? ` — '${ROW_SURROGATE_ALIAS}' collision with a physical table column cannot be statically verified under SELECT *`
           : '';
       this.logger.warn(
-        `buildRawCte(${alias}): nested-path column(s) forced SELECT * on ${tableReference}${surrogateCaveat}`
+        `buildRawCte(${alias}): nested-path column(s) forced SELECT *${surrogateCaveat}`
       );
     }
     const safeTitle = sanitizeSqlComment(title);

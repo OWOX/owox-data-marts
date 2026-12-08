@@ -248,7 +248,7 @@ export class QueryDataMartService {
           }
         };
         try {
-          // Rows and totals compose over the same Data Mart: its SQL view is created once.
+          // Rows and totals compose over the same Data Mart: its source is resolved once.
           const tableReferences: TableReferenceMemo = new Map();
           const composed = await this.composer.compose(
             readPlan,

@@ -358,11 +358,61 @@ describe('DataMartSqlReferenceResolver', () => {
       expect(inline).toMatch(/\) c\n\)$/);
     });
 
-    it('keeps the view for a Data Mart without references, and on Redshift', async () => {
+    it('returns the SQL as a derived table for a Data Mart without references', async () => {
+      const { resolver, repository, createViewExecutorFacade } = createResolver([]);
+
+      const inline = await resolver.inlineSource(
+        dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1 AS n;' })
+      );
+
+      expect(inline).toBe(`(\n-- Data Mart: B (${ids.b})\nSELECT 1 AS n\n)`);
+      expect(repository.find).not.toHaveBeenCalled();
+      expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      DataStorageType.AWS_ATHENA,
+      DataStorageType.SNOWFLAKE,
+      DataStorageType.DATABRICKS,
+      DataStorageType.DUCKDB,
+    ])('returns the SQL as a derived table on %s', async type => {
+      const { resolver, createViewExecutorFacade } = createResolver([]);
+
+      const inline = await resolver.inlineSource(
+        dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1 AS n;' }, storageOf(type))
+      );
+
+      expect(inline).toBe(`(\n-- Data Mart: B (${ids.b})\nSELECT 1 AS n\n)`);
+      expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view for recursive SQL, a script, Redshift and legacy BigQuery', async () => {
       const { resolver } = createResolver([costs]);
 
       expect(
-        await resolver.inlineSource(dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1' }))
+        await resolver.inlineSource(
+          dataMart(ids.b, 'B', {
+            sqlQuery: 'WITH RECURSIVE r AS (SELECT 1 AS n) SELECT * FROM r',
+          })
+        )
+      ).toBeNull();
+      expect(
+        await resolver.inlineSource(dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1; SELECT 2' }))
+      ).toBeNull();
+      expect(
+        await resolver.inlineSource(
+          dataMart(ids.b, 'B', { sqlQuery: 'SELECT 1' }, storageOf(DataStorageType.AWS_REDSHIFT))
+        )
+      ).toBeNull();
+      expect(
+        await resolver.inlineSource(
+          dataMart(
+            ids.b,
+            'B',
+            { sqlQuery: 'SELECT 1' },
+            storageOf(DataStorageType.LEGACY_GOOGLE_BIGQUERY)
+          )
+        )
       ).toBeNull();
       expect(
         await resolver.inlineSource(
@@ -374,6 +424,21 @@ describe('DataMartSqlReferenceResolver', () => {
           )
         )
       ).toBeNull();
+    });
+
+    it('keeps the view when the scanner cannot close a literal that hides the semicolon', async () => {
+      const { resolver } = createResolver([]);
+
+      const inline = await resolver.inlineSource(
+        dataMart(
+          ids.b,
+          'B',
+          { sqlQuery: "SELECT $q$it's$q$ AS s;" },
+          storageOf(DataStorageType.DUCKDB)
+        )
+      );
+
+      expect(inline).toBeNull();
     });
   });
 

@@ -192,9 +192,9 @@ export class PreviewDataMartService {
       if (error instanceof HttpException || error instanceof BusinessViolationException) {
         throw error;
       }
-      // A warehouse error (bad column, missing table, permissions — including the technical view
-      // a SQL Data Mart is read through) is not a server fault: hand the provider's own sentence
-      // back, the same way HTTP Data does, so the person can fix the schema or the filter.
+      // A warehouse error (bad column, missing table, permissions) is not a server fault: hand the
+      // provider's own sentence back, the same way HTTP Data does, so the person can fix the schema
+      // or the filter.
       this.logger.warn(`Preview of Data Mart ${dataMart.id} failed: ${castError(error).message}`);
       const mapper = await this.errorMapperResolver.resolve(dataMart.storage.type);
       throw mapper.toStorageReadError(error, { force: true });
@@ -238,9 +238,9 @@ export class PreviewDataMartService {
   }
 
   /**
-   * Composes and reads the preview inside one deadline/cancel race. Composing is not a pure read:
-   * for a SQL Data Mart it refreshes the technical view in the warehouse, so it belongs to the
-   * same bounded, cancellable and error-mapped section as the query itself.
+   * Composes and reads the preview inside one deadline/cancel race. Composing is not always a pure
+   * read: for a SQL Data Mart that keeps its technical view it refreshes that view in the
+   * warehouse, so it belongs to the same bounded, cancellable and error-mapped section as the query.
    */
   private async readRows(
     dataMart: DataMart,

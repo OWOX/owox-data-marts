@@ -150,7 +150,7 @@ describe('DataMartTableReferenceService — the caller-scoped table reference me
   });
 });
 
-describe('DataMartTableReferenceService — Data Marts that reference other Data Marts', () => {
+describe('DataMartTableReferenceService — SQL Data Marts read inline', () => {
   const build = (inline: string | null) => {
     const dataMartService = {
       getByIdAndProjectId: jest.fn().mockResolvedValue({

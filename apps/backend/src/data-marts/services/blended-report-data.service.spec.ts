@@ -307,6 +307,11 @@ describe('BlendedReportDataService', () => {
 
       expect(result.needsBlending).toBe(true);
       expect(result.blendedSql).toBe('SELECT native_field, blended_field FROM ...');
+      // Only the main Data Mart is read inline; a join target keeps its view.
+      expect(tableReferenceService.resolveTableName.mock.calls).toEqual([
+        ['dm-1', 'project-1', undefined, { inlineSqlReferences: true }],
+        ['dm-target-1', 'project-1', undefined],
+      ]);
       expect(blendedQueryBuilderFacade.buildBlendedQuery).toHaveBeenCalledWith(
         DataStorageType.GOOGLE_BIGQUERY,
         expect.objectContaining({
