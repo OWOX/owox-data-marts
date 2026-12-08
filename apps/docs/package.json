@@ -36,7 +36,7 @@
     "@types/js-yaml": "^4",
     "@types/papaparse": "^5",
     "cookie": "^2.0.1",
-    "glob": "^13",
+    "glob": "^14.0.6",
     "globals": "^16",
     "js-yaml": "^4",
     "papaparse": "^5.5.3",

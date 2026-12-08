@@ -80,14 +80,21 @@
   },
   "overrides": {
     "diff": "^8.0.3",
-    "typeorm": {
-      "glob": "^14.0.2"
-    },
+    "glob": "^14.0.6",
     "filelist": {
       "minimatch": "^11.0.1"
     },
     "@oclif/core": {
       "minimatch": "^11.0.1"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.8"
+    },
+    "mocha": {
+      "minimatch": "^11.0.8"
+    },
+    "test-exclude": {
+      "minimatch": "^11.0.8"
     },
     "monaco-editor": {
       "dompurify": "^3.3.2"
