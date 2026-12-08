@@ -48,6 +48,17 @@ describe('data mart run state', () => {
     expect(withConnector.hasActiveRuns).toBe(true);
   });
 
+  it('counts an interrupted connector run as active, because the backend resumes it', () => {
+    const fetched = (type: DataMartRunType) =>
+      reducer(initialState, {
+        type: 'FETCH_DATA_MART_RUNS_SUCCESS',
+        payload: [run(type, DataMartRunStatus.INTERRUPTED)],
+      });
+
+    expect(fetched(DataMartRunType.CONNECTOR).hasActiveRuns).toBe(true);
+    expect(fetched(DataMartRunType.GOOGLE_SHEETS_EXPORT).hasActiveRuns).toBe(false);
+  });
+
   it('starts the list again when the newest page shares no run with the loaded list', () => {
     const page = (prefix: string) =>
       Array.from({ length: DATA_MART_RUNS_PAGE_SIZE }, (_, index) => ({

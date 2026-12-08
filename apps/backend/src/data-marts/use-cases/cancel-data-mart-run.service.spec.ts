@@ -153,6 +153,21 @@ describe('CancelDataMartRunService', () => {
       expect(connectorRunTriggerService.stopTriggersForRun).not.toHaveBeenCalledWith('run-1');
     });
 
+    it('stops the segment itself when the user cancels an interrupted segment row', async () => {
+      const { service, dataMartRunService, connectorRunTriggerService } = createService();
+      (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue(
+        chainRun('run-1', { status: DataMartRunStatus.INTERRUPTED })
+      );
+
+      await service.run(command);
+
+      expect(dataMartRunService.markAsCancelled).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'run-1' })
+      );
+      expect(connectorRunTriggerService.stopTriggersForRun).toHaveBeenCalledWith('run-1');
+      expect(dataMartRunService.findActiveConnectorRun).not.toHaveBeenCalled();
+    });
+
     it('re-reads the chain on every attempt when it advances underneath the cancel', async () => {
       const { service, dataMartRunService, connectorRunTriggerService } = createService();
       // First attempt targets run-1, which finishes before the guarded update lands; the next
@@ -317,6 +332,36 @@ describe('CancelDataMartRunService', () => {
     (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue(null);
 
     await expect(service.run(command)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('cancels an interrupted connector run that has no trigger yet', async () => {
+    const { service, dataMartRunService, connectorRunTriggerService } = createService();
+    const run = {
+      id: 'run-1',
+      dataMartId: 'dm-1',
+      type: DataMartRunType.CONNECTOR,
+      status: DataMartRunStatus.INTERRUPTED,
+    };
+    (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue(run);
+
+    await service.run(command);
+
+    expect(dataMartRunService.markAsCancelled).toHaveBeenCalledWith(run);
+    expect(connectorRunTriggerService.stopTriggersForRun).toHaveBeenCalledWith('run-1');
+  });
+
+  it('rejects an interrupted report run, for which the status is final', async () => {
+    const { service, dataMartRunService } = createService();
+    (dataMartRunService.getByIdAndDataMartId as jest.Mock).mockResolvedValue({
+      id: 'run-1',
+      dataMartId: 'dm-1',
+      reportId: 'report-1',
+      type: DataMartRunType.GOOGLE_SHEETS_EXPORT,
+      status: DataMartRunStatus.INTERRUPTED,
+    });
+
+    await expect(service.run(command)).rejects.toBeInstanceOf(ConflictException);
+    expect(dataMartRunService.markAsCancelled).not.toHaveBeenCalled();
   });
 
   it('rejects completed runs', async () => {

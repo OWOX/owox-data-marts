@@ -1,4 +1,4 @@
-import { DataMartRunStatus, DataMartRunType } from '../../../shared';
+import { DataMartRunStatus, DataMartRunType, isConnectorRunResuming } from '../../../shared';
 
 const CANCELLABLE_RUN_TYPES = new Set<DataMartRunType>([
   DataMartRunType.CONNECTOR,
@@ -16,5 +16,8 @@ const CANCELLABLE_RUN_STATUSES = new Set<DataMartRunStatus>([
 ]);
 
 export function canCancelDataMartRun(type: DataMartRunType, status: DataMartRunStatus): boolean {
-  return CANCELLABLE_RUN_TYPES.has(type) && CANCELLABLE_RUN_STATUSES.has(status);
+  return (
+    (CANCELLABLE_RUN_TYPES.has(type) && CANCELLABLE_RUN_STATUSES.has(status)) ||
+    isConnectorRunResuming({ type, status })
+  );
 }

@@ -3,6 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import {
+  CANCELLABLE_DATA_MART_RUN_STATUSES,
+  cancellableDataMartRunStatuses,
+} from '../../utils/data-mart-run-cancellation';
 import { castError } from '@owox/internal-helpers';
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
 import { DataMart } from '../../entities/data-mart.entity';
@@ -130,50 +134,89 @@ export class ConnectorRunService {
       DataMartRunStatus.INTERRUPTED
     );
     if (interruptedRuns.length === 0) {
-      this.logger.log('No interrupted runs found to resume');
+      this.logger.debug('No interrupted runs found to resume');
       return;
     }
 
     this.logger.log(`Scheduling ${interruptedRuns.length} interrupted runs for resumption...`);
 
     for (const run of interruptedRuns) {
+      const projectId = run.dataMart?.projectId;
       try {
-        const claimed = await this.dataMartRunRepository.update(
-          { id: run.id, status: DataMartRunStatus.INTERRUPTED },
-          { status: DataMartRunStatus.PENDING }
-        );
-
-        if (!claimed.affected) {
-          this.logger.log(`Skipping resumption of run ${run.id}: no longer INTERRUPTED`, {
+        if (!projectId) {
+          // The Data Mart is deleted, so nothing can resume this run.
+          await this.dataMartRunRepository.update(
+            { id: run.id, status: DataMartRunStatus.INTERRUPTED },
+            { status: DataMartRunStatus.CANCELLED, finishedAt: this.systemTimeService.now() }
+          );
+          this.logger.log(`Cancelled interrupted run ${run.id}: its Data Mart is deleted`, {
             dataMartId: run.dataMartId,
-            projectId: run.dataMart.projectId,
             runId: run.id,
           });
           continue;
         }
 
-        await this.connectorRunTriggerService.createTrigger({
-          dataMartId: run.dataMartId,
-          projectId: run.dataMart.projectId,
-          createdById: run.createdById ?? 'system',
-          dataMartRunId: run.id,
-          runType: run.runType,
-          payload: run.additionalParams ?? undefined,
+        // A pod of an older version can start a run next to an interrupted one.
+        const otherActiveRun = await this.dataMartRunRepository.findOne({
+          where: {
+            dataMartId: run.dataMartId,
+            type: DataMartRunType.CONNECTOR,
+            status: In(CANCELLABLE_DATA_MART_RUN_STATUSES),
+            id: Not(run.id),
+          },
         });
+        if (otherActiveRun) {
+          this.logger.log(`Postponed resumption of run ${run.id}: another run is active`, {
+            dataMartId: run.dataMartId,
+            projectId,
+            runId: run.id,
+          });
+          continue;
+        }
+
+        if (!(await this.resumeInterruptedRun(run, projectId))) {
+          this.logger.log(`Skipping resumption of run ${run.id}: no longer INTERRUPTED`, {
+            dataMartId: run.dataMartId,
+            projectId,
+            runId: run.id,
+          });
+          continue;
+        }
 
         this.logger.log(`Created trigger for interrupted run ${run.id}`, {
           dataMartId: run.dataMartId,
-          projectId: run.dataMart.projectId,
+          projectId,
           runId: run.id,
         });
       } catch (error) {
+        const failure = castError(error);
         this.logger.error(
-          `Failed to schedule interrupted run ${run.id}: ${error instanceof Error ? error.message : String(error)}`,
-          error instanceof Error ? error.stack : undefined,
-          { dataMartId: run.dataMartId, projectId: run.dataMart.projectId, runId: run.id }
+          `Failed to schedule interrupted run ${run.id}: ${failure.message}`,
+          failure.stack,
+          { dataMartId: run.dataMartId, projectId, runId: run.id }
         );
       }
     }
+  }
+
+  // One transaction: a failed trigger insert leaves the run INTERRUPTED for the next sweep.
+  @Transactional()
+  private async resumeInterruptedRun(run: DataMartRun, projectId: string): Promise<boolean> {
+    const claimed = await this.dataMartRunRepository.update(
+      { id: run.id, status: DataMartRunStatus.INTERRUPTED },
+      { status: DataMartRunStatus.PENDING, finishedAt: null }
+    );
+    if (!claimed.affected) return false;
+
+    await this.connectorRunTriggerService.createTrigger({
+      dataMartId: run.dataMartId,
+      projectId,
+      createdById: run.createdById ?? 'system',
+      dataMartRunId: run.id,
+      runType: run.runType,
+      payload: run.additionalParams ?? undefined,
+    });
+    return true;
   }
 
   /**
@@ -354,7 +397,8 @@ export class ConnectorRunService {
     const dataMartRun = await this.dataMartRunRepository.findOne({
       where: {
         dataMartId: dataMart.id,
-        status: In([DataMartRunStatus.RUNNING, DataMartRunStatus.PENDING]),
+        // An interrupted run is resumed by the retry sweep, so it is still active.
+        status: In(cancellableDataMartRunStatuses(DataMartRunType.CONNECTOR)),
         type: DataMartRunType.CONNECTOR,
       },
     });

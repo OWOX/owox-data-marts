@@ -16,7 +16,7 @@ type Input = z.infer<typeof dataMartRunRefSchema>;
 export class GetDataMartRunTool implements McpToolDefinition<Input> {
   readonly name = 'get_data_mart_run';
   readonly description =
-    'Read the status and timestamps of a Data Mart run. The result excludes run logs, provider errors, and saved definitions. should_poll applies only to this run segment.\n\nWhen backfill metadata is present, use list_data_mart_runs to find later segments with the same chain_id. Use offset to read further pages. One segment with status SUCCESS does not mean that the complete backfill succeeded. A successful run alone does not prove data readiness for a later query.';
+    'Read the status and timestamps of a Data Mart run. The result excludes run logs, provider errors, and saved definitions. should_poll applies only to this run segment. A connector run with status INTERRUPTED and should_poll true resumes automatically, so continue to poll.\n\nWhen backfill metadata is present, use list_data_mart_runs to find later segments with the same chain_id. Use offset to read further pages. One segment with status SUCCESS does not mean that the complete backfill succeeded. A successful run alone does not prove data readiness for a later query.';
   readonly zodSchema = dataMartRunRefSchema;
   readonly outputSchema = runOutputSchema;
   readonly requiredScopes: McpScope[] = ['mcp:read'];

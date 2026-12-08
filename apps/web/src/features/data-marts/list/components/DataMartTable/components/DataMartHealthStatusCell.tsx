@@ -18,7 +18,7 @@ import { StatusLabel, StatusTypeEnum } from '../../../../../../shared/components
 import { Button } from '@owox/ui/components/button';
 import { ChevronRight } from 'lucide-react';
 import { useDataMartHealthStatus } from '../../../model/hooks';
-import { DataMartDefinitionType } from '../../../../shared';
+import { DataMartDefinitionType, isConnectorRunResuming } from '../../../../shared';
 import { DataMartRunStatus } from '../../../../shared/enums/data-mart-run-status.enum';
 import { useProjectRoute } from '../../../../../../shared/hooks';
 import RelativeTime from '@owox/ui/components/common/relative-time';
@@ -102,7 +102,12 @@ function HealthStatusRow({ label, run }: HealthStatusRowProps) {
       <HoverCardItemLabel>{label}</HoverCardItemLabel>
       <HoverCardItemValue>
         {run ? (
-          <StatusLabel type={RUN_STATUS_TO_TYPE[run.status]} variant='ghost'>
+          <StatusLabel
+            type={
+              isConnectorRunResuming(run) ? StatusTypeEnum.INFO : RUN_STATUS_TO_TYPE[run.status]
+            }
+            variant='ghost'
+          >
             <RelativeTime date={run.createdAt} /> ({run.triggerType})
           </StatusLabel>
         ) : (

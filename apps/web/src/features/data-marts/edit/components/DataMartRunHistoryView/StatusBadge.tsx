@@ -1,6 +1,6 @@
 import { Badge } from '@owox/ui/components/badge';
 import { cn } from '@owox/ui/lib/utils';
-import { DataMartRunStatus } from '../../../shared';
+import { DataMartRunStatus, type DataMartRunType, isConnectorRunResuming } from '../../../shared';
 import type { DataQualityCompactSummary } from '../../../shared/types';
 import {
   DATA_QUALITY_STATUS_TEXT_CLASSES,
@@ -9,10 +9,12 @@ import {
 
 interface StatusBadgeProps {
   status: DataMartRunStatus;
+  type: DataMartRunType;
+  startedAt?: Date | null;
   qualitySummary?: DataQualityCompactSummary | null;
 }
 
-export function StatusBadge({ status, qualitySummary }: StatusBadgeProps) {
+export function StatusBadge({ status, type, startedAt, qualitySummary }: StatusBadgeProps) {
   if (qualitySummary) {
     const visual = getDataQualityStatusVisual(qualitySummary);
     return (
@@ -25,7 +27,10 @@ export function StatusBadge({ status, qualitySummary }: StatusBadgeProps) {
     );
   }
 
-  switch (status) {
+  // A connector run that waits to resume after a restart looks like a running run.
+  switch (
+    isConnectorRunResuming({ type, status, startedAt }) ? DataMartRunStatus.RUNNING : status
+  ) {
     case DataMartRunStatus.RUNNING:
       return (
         <Badge

@@ -808,13 +808,47 @@ describe('ConnectorExecutorService', () => {
     expect(logsOnlyUpdate![1].logs.join()).toContain('earlier log');
   });
 
-  it('skips execution in shutdown mode', async () => {
-    const { service, gracefulShutdownService, processSpawner } = createService();
+  it('skips execution in shutdown mode and records no error', async () => {
+    const { service, gracefulShutdownService, processSpawner, dataMartRunRepository } =
+      createService();
     (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
 
     await service.executeInBackground(createDataMart(), createRun(), null);
 
     expect(processSpawner.spawnConnector).not.toHaveBeenCalled();
+    expect(dataMartRunRepository.update).toHaveBeenCalledWith(
+      { id: 'run-1', status: expect.anything() },
+      expect.objectContaining({
+        status: DataMartRunStatus.INTERRUPTED,
+        errors: null,
+      })
+    );
+  });
+
+  it('keeps the logs when a cancel landed before the interrupted write', async () => {
+    const { service, dataMartRunRepository, processSpawner, gracefulShutdownService, emitMessage } =
+      createService();
+    const state = { current: DataMartRunStatus.RUNNING, statusHistory: [] as DataMartRunStatus[] };
+    stubConditionalUpdate(dataMartRunRepository, state);
+    (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+      emitMessage({
+        type: ConnectorMessageType.LOG,
+        at: '2026-08-01T00:00:00.000Z',
+        message: 'imported 2024-01-01',
+        toFormattedString: () => '[LOG] imported 2024-01-01',
+      });
+      // The abort is not delivered during a shutdown, so the cancel only changes the row.
+      state.current = DataMartRunStatus.CANCELLED;
+      (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+    });
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(state.current).toBe(DataMartRunStatus.CANCELLED);
+    const logsOnlyUpdate = (dataMartRunRepository.update as jest.Mock).mock.calls.find(
+      ([, values]) => values.status === undefined && values.logs !== undefined
+    );
+    expect(logsOnlyUpdate![1].logs.join()).toContain('imported 2024-01-01');
   });
 
   it('handles balance check failure', async () => {
@@ -1118,6 +1152,7 @@ describe('ConnectorExecutorService', () => {
           return { affected: 1 };
         }
       ),
+      findOne: jest.fn().mockResolvedValue(null),
     } as unknown as Repository<DataMartRun>;
     const connectorRunTriggerService = {
       createTrigger: jest.fn().mockResolvedValue('trigger-1'),
@@ -1319,7 +1354,7 @@ describe('ConnectorExecutorService', () => {
     expect(fallback.type).toBe(ConnectorMessageType.ERROR);
   });
 
-  it('records a shutdown-interrupted run as a warning, not an error', async () => {
+  it('records a shutdown-interrupted run with no log entry and no error', async () => {
     // The run is marked INTERRUPTED and the retry sweep resumes it, continuing from its
     // last completed date, so a single such attempt is not individually actionable.
     const { service, dataMartRunRepository, processSpawner, gracefulShutdownService } =
@@ -1331,10 +1366,11 @@ describe('ConnectorExecutorService', () => {
 
     await service.executeInBackground(createDataMart(), createRun(), null);
 
-    const fallback = findFallbackEntry(dataMartRunRepository, DataMartRunStatus.INTERRUPTED);
-    expect(fallback.type).toBe(ConnectorMessageType.WARNING);
-    expect(fallback.warning).toBe('Connector process finished without terminal success status');
-    expect(fallback.error).toBeUndefined();
+    const finalUpdate = (dataMartRunRepository.update as jest.Mock).mock.calls.find(
+      call => call[1]?.status === DataMartRunStatus.INTERRUPTED
+    );
+    expect(finalUpdate![1].errors).toBeNull();
+    expect(finalUpdate![1].logs ?? []).toEqual([]);
   });
 
   it('persists a cancelled configuration as a warning, not an error', async () => {
@@ -1672,6 +1708,7 @@ describe('ConnectorExecutorService', () => {
             ? [interruptedRow]
             : []
         ),
+        findOne: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({ affected: 1 }),
       } as unknown as Repository<DataMartRun>;
       const connectorRunTriggerService = {
@@ -1689,7 +1726,7 @@ describe('ConnectorExecutorService', () => {
 
       expect(sweepRepository.update).toHaveBeenCalledWith(
         { id: 'run-1', status: DataMartRunStatus.INTERRUPTED },
-        { status: DataMartRunStatus.PENDING }
+        { status: DataMartRunStatus.PENDING, finishedAt: null }
       );
       expect(connectorRunTriggerService.createTrigger).toHaveBeenCalledWith(
         expect.objectContaining({ dataMartRunId: 'run-1' })

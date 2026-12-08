@@ -95,7 +95,7 @@ export class CancelDataMartRunService {
       );
     }
 
-    if (!isCancellableDataMartRunStatus(run.status)) {
+    if (!isCancellableDataMartRunStatus(run.status, run.type)) {
       throw new ConflictException(`Cannot cancel data mart run in ${run.status} status`);
     }
 
@@ -174,7 +174,7 @@ export class CancelDataMartRunService {
     chainMeta: BackfillChainMeta
   ): Promise<DataMartRun | null> {
     const clicked = await this.dataMartRunService.getByIdAndDataMartId(command.runId, command.id);
-    if (clicked && isCancellableDataMartRunStatus(clicked.status)) return clicked;
+    if (clicked && isCancellableDataMartRunStatus(clicked.status, clicked.type)) return clicked;
 
     const active = await this.dataMartRunService.findActiveConnectorRun(command.id);
     const isSameChain =

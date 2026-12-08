@@ -113,6 +113,16 @@ Next, you can add **business-friendly names** to improve usability later in BI t
 
 Also you can check the **Run History** tab for logs and results
 
+### If a restart stops a run
+
+A deploy or restart of OWOX Data Marts can stop a connector run before it finishes.
+**Run History** continues to show the run as **Running**.
+OWOX starts the same run again, usually within a minute, and the data it already loaded stays in the storage.
+You do not need to do anything.
+
+Until the run finishes, OWOX does not start another run of the same Data Mart.
+To stop the run, cancel it in **Run History**.
+
 ### Backfill a custom period
 
 Choose **Backfill (custom period)** in the **Manual Run** sheet to reload a date range from the source.
@@ -125,13 +135,14 @@ Each part is its own entry in **Run History**, one after another.
 Every entry names its backfill period and part, for example "part 3 of 18".
 
 A part counts as one run for your consumption once any of its accounts loads data.
-A part that loads nothing, or is cancelled or interrupted, does not count.
+A part that loads nothing, or is cancelled, does not count.
 The form states the number of parts and runs before you start.
 A period over 31 days asks you to confirm how many runs it costs before it starts.
 
 A failed part never stops the rest of the backfill, so OWOX attempts the whole period.
 The failed entry shows the last day it loaded, so you can backfill the gap later.
-If a restart delays a part, OWOX queues it again within 15 minutes.
+If a restart stops a part, OWOX resumes it, usually within a minute.
+If OWOX cannot queue the next part, it queues it again within 15 minutes.
 
 If the project becomes restricted, the backfill stops.
 The last entry and the history strip name the parts that did not load.

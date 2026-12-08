@@ -14,4 +14,13 @@ describe('canCancelDataMartRun', () => {
       false
     );
   });
+
+  it('allows an interrupted connector run to be cancelled while it resumes', () => {
+    expect(canCancelDataMartRun(DataMartRunType.CONNECTOR, DataMartRunStatus.INTERRUPTED)).toBe(
+      true
+    );
+    expect(canCancelDataMartRun(DataMartRunType.HTTP_DATA, DataMartRunStatus.INTERRUPTED)).toBe(
+      false
+    );
+  });
 });

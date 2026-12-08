@@ -26,7 +26,9 @@ import { CustomConnectorIcon } from '../CustomConnectorIcon';
 import {
   mapRunStatusToStatusType,
   getRunStatusText,
+  DataMartRunStatus,
   DataMartRunType,
+  isConnectorRunResuming,
 } from '../../../../data-marts/shared';
 import { getRunDataInfo } from '../../../../data-marts/shared/utils/run-data.utils.ts';
 import { getStorageButtonText, openStorageConsole } from '../../../../data-storage';
@@ -84,9 +86,16 @@ export const ConnectorHoverCard = React.memo(
 
       const lastRunStatus = useMemo(() => {
         if (!lastRunDate || !lastRunStatusValue) return null;
+        // Runs here are connector runs: one that waits to resume after a restart shows as running.
+        const status = isConnectorRunResuming({
+          type: DataMartRunType.CONNECTOR,
+          status: lastRunStatusValue,
+        })
+          ? DataMartRunStatus.RUNNING
+          : lastRunStatusValue;
         return {
-          statusType: mapRunStatusToStatusType(lastRunStatusValue),
-          statusText: getRunStatusText(lastRunStatusValue),
+          statusType: mapRunStatusToStatusType(status),
+          statusText: getRunStatusText(status),
           date: lastRunDate,
         };
       }, [lastRunDate, lastRunStatusValue]);
