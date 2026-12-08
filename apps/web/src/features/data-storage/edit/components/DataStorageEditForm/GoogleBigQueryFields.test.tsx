@@ -339,6 +339,23 @@ describe('GoogleBigQueryFields Project ID', () => {
     expect(screen.getByText(reason)).toBeInTheDocument();
   });
 
+  it('shows no failure line while a Project ID is saved', async () => {
+    const reason = 'You do not have permission to edit this Storage.';
+    listStorageNamespaces.mockRejectedValue({
+      response: { status: 403, data: { message: reason } },
+    });
+    render(<TestForm storageId='s1' projectId='saved-project' location='US' />);
+
+    await waitFor(() => {
+      expect(listStorageNamespaces).toHaveBeenCalled();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Couldn't load projects. Enter the Project ID.")).toBeNull();
+    expect(screen.queryByText(reason)).toBeNull();
+  });
+
   it('shows the error line when the call fails without a reason', async () => {
     listStorageNamespaces.mockRejectedValue(new Error('Network Error'));
     render(<TestForm storageId='s1' projectId='' location='' />);

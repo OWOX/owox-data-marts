@@ -103,15 +103,16 @@ export const GoogleBigQueryFields = ({
                 </p>
               )}
               {projectHint && <p className='mb-2'>{projectHint}</p>}
-              {projectList.projects?.length === 0 && (
+              {/* These lines ask for a Project ID, so a saved one hides them. */}
+              {!field.value && projectList.projects?.length === 0 && (
                 <p className='mb-2'>
                   This Credential has no access to any projects. Enter the Project ID.
                 </p>
               )}
-              {projectList.failed && (
+              {!field.value && projectList.failed && (
                 <p className='mb-2'>Couldn't load projects. Enter the Project ID.</p>
               )}
-              {projectList.error && <p className='mb-2'>{projectList.error}</p>}
+              {!field.value && projectList.error && <p className='mb-2'>{projectList.error}</p>}
               <GoogleBigQueryProjectIdDescription />
             </FormDescription>
             <FormMessage />
