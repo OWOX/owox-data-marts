@@ -349,9 +349,10 @@ describe('ConnectorExecutorService', () => {
       ([, update]) => update.status === DataMartRunStatus.SUCCESS
     );
     expect(successUpdate).toBeGreaterThanOrEqual(0);
-    expect(
+    // The page refetches the Data Mart when it sees SUCCESS, so the schema must be saved first.
+    expect((dataMartService.actualizeSchema as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (dataMartRunRepository.update as jest.Mock).mock.invocationCallOrder[successUpdate]
-    ).toBeLessThan((dataMartService.actualizeSchema as jest.Mock).mock.invocationCallOrder[0]);
+    );
   });
 
   const createSheetsDataMart = (overrides = {}) =>
