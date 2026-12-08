@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { wasErrorToastShown } from '../../../../../app/api';
 import { DataStorageType, type StorageCredentialSummary } from '../../../shared';
 import type { DataStorage } from '../../../shared/model/types/data-storage';
+import { dataStorageApiService } from '../../../shared/api';
 import { DataStorageForm } from './DataStorageForm';
 
 vi.mock('../../../../../app/store/hooks', () => ({
@@ -152,6 +153,11 @@ function FieldStub({
     </>
   );
 }
+
+beforeEach(() => {
+  vi.spyOn(dataStorageApiService, 'listStorageNamespaces').mockResolvedValue([]);
+  vi.spyOn(dataStorageApiService, 'listStorageLocations').mockResolvedValue({ locations: [] });
+});
 
 const boundSummary: StorageCredentialSummary = {
   access: 'visible',
@@ -687,5 +693,115 @@ describe('DataStorageForm — OWOX Storage', () => {
       projectId: 'owox-managed-project',
       location: 'EU',
     });
+  });
+});
+
+describe('DataStorageForm — BigQuery fill-ins', () => {
+  const withConfig = (projectId: string, location: string) =>
+    ({ ...storage(null), config: { projectId, location } }) as DataStorage;
+  const unset = () => withConfig('', '');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(wasErrorToastShown).mockReturnValue(false);
+    localStorage.clear();
+    vi.mocked(dataStorageApiService.listStorageNamespaces).mockResolvedValue([
+      { id: 'only-project' },
+    ]);
+    vi.mocked(dataStorageApiService.listStorageLocations).mockResolvedValue({
+      locations: [{ location: 'EU', datasetCount: 20 }],
+      suggestedLocation: 'EU',
+    });
+  });
+
+  async function fillIn(onDirtyChange?: (dirty: boolean) => void, data = unset()) {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DataStorageForm
+        initialData={data}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick automatically' }));
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: /Location/ })).toHaveTextContent('EU');
+    });
+    return onSubmit;
+  }
+
+  it.each([
+    ['BigQuery', storage(null)],
+    [
+      'Snowflake',
+      {
+        ...storage(null),
+        type: DataStorageType.SNOWFLAKE,
+        config: { account: 'a', warehouse: 'w', authType: 'PASSWORD' },
+      } as unknown as DataStorage,
+    ],
+  ])('renders Authentication before Connection Settings for %s', async (_name, data) => {
+    renderForm(vi.fn(), data);
+
+    const auth = await screen.findByRole('button', { name: /^Authentication/ });
+    const connection = screen.getByRole('button', { name: /^Connection Settings/ });
+    expect(auth.compareDocumentPosition(connection)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('enables Save when the form filled in the only project', async () => {
+    const onDirtyChange = vi.fn();
+    await fillIn(onDirtyChange);
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it('sends the filled-in project and location on save', async () => {
+    const onSubmit = await fillIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalled();
+    });
+    expect(submitted(onSubmit).config).toEqual({ projectId: 'only-project', location: 'EU' });
+  });
+
+  it('tracks how Project ID and Location were set', async () => {
+    const onSubmit = await fillIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalled();
+    });
+    const base = { category: 'DataStorage', label: 'GOOGLE_BIGQUERY', context: null, value: null };
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith({
+        ...base,
+        event: 'storage_project_id_set',
+        action: 'auto',
+      });
+    });
+    expect(trackEvent).toHaveBeenCalledWith({
+      ...base,
+      event: 'storage_location_set',
+      action: 'suggested_kept',
+    });
+  });
+
+  it('does not track a Project ID or Location that did not change', async () => {
+    const onSubmit = await fillIn(undefined, withConfig('only-project', 'EU'));
+    await changeOwners();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalled();
+    });
+    expect(trackEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'storage_project_id_set' })
+    );
+    expect(trackEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'storage_location_set' })
+    );
   });
 });
