@@ -22,6 +22,8 @@ import { CalculatedFieldIssuesContext } from '../calculated/calculated-field-iss
 import { FormulaDataMartIdContext } from '../calculated/formula-data-mart-context';
 import { FORMULA_DIAGNOSTICS_DEBOUNCE_MS } from '../calculated/useFormulaDiagnostics';
 import { dataMartService } from '../../../../shared/services/data-mart.service';
+import { useOutletContext } from 'react-router';
+import { DataMartDefinitionType } from '../../../../shared';
 
 // The formula editor's live check. Mocked here because this table is what feeds it the row's own
 // name and type — the wiring these tests are for; a real call would hit the network.
@@ -1510,6 +1512,81 @@ describe('BaseSchemaTable — calculated field row', () => {
 
       const row = screen.getAllByRole('row')[2];
       expect(within(row).getByLabelText(/aggregation/i)).toBeInTheDocument();
+    });
+  });
+});
+
+describe('BaseSchemaTable — connector fields that are not in the schema yet', () => {
+  beforeEach(() => {
+    vi.mocked(useOutletContext).mockReturnValue({
+      isSchemaActualizationLoading: false,
+      dataMart: {
+        id: 'dm-1',
+        definitionType: DataMartDefinitionType.CONNECTOR,
+        definition: {
+          connector: {
+            source: {
+              name: 'TikTokAds',
+              configuration: [],
+              node: 'ad_insights',
+              fields: ['field_a', 'clicks'],
+            },
+            storage: { fullyQualifiedName: 'dataset.table' },
+          },
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(useOutletContext).mockReturnValue({ isSchemaActualizationLoading: false });
+  });
+
+  it('shows a new connector field after the schema fields, with a hint to run the connector', () => {
+    render(
+      <AthenaSchemaTable
+        fields={[buildAthenaField()]}
+        onFieldsChange={() => {}}
+        schemaToolbar={mockSchemaToolbar}
+      />
+    );
+
+    const rows = screen.getAllByRole('row');
+    const lastRow = rows[rows.length - 1];
+    expect(within(lastRow).getByText('clicks')).toBeInTheDocument();
+    expect(within(lastRow).getByLabelText('Waiting for a run')).toBeInTheDocument();
+    expect(
+      within(lastRow).getByText('Run the connector to add this field to the Output Schema')
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/Run the connector/)).toHaveLength(1);
+  });
+
+  it('shows the new connector fields in place of the empty schema message', () => {
+    render(
+      <AthenaSchemaTable fields={[]} onFieldsChange={() => {}} schemaToolbar={mockSchemaToolbar} />
+    );
+
+    expect(screen.getByText('field_a')).toBeInTheDocument();
+    expect(screen.getByText('clicks')).toBeInTheDocument();
+    expect(screen.queryByText('Output schema has no configured fields')).not.toBeInTheDocument();
+  });
+
+  it('hides a new connector field that does not match the search', async () => {
+    render(
+      <AthenaSchemaTable
+        fields={[buildAthenaField()]}
+        onFieldsChange={() => {}}
+        schemaToolbar={mockSchemaToolbar}
+      />
+    );
+    expect(screen.getByText('clicks')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search fields' }), {
+      target: { value: 'field' },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('clicks')).not.toBeInTheDocument();
     });
   });
 });

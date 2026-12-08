@@ -7,6 +7,12 @@ import {
   TableHeader,
   TableRow,
 } from '@owox/ui/components/table';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@owox/ui/components/tooltip';
 import { cn } from '@owox/ui/lib/utils';
 import {
   type ColumnDef,
@@ -15,7 +21,7 @@ import {
   getFilteredRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { FunctionSquare, Plus } from 'lucide-react';
+import { CircleDashed, FunctionSquare, Plus } from 'lucide-react';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useOutletContext } from 'react-router';
@@ -29,6 +35,7 @@ import type { DataMartContextType } from '../../../model/context/types';
 import type { SchemaToolbar } from '../types/schema-toolbar';
 import { SchemaFieldReferenceContext } from '../schema-field-reference';
 import { CollapsibleCardContext } from '../../../../../../shared/components/CollapsibleCard/CollapsibleCardContext';
+import { getPendingConnectorFields } from '../utils/pending-connector-fields';
 
 // Sticky columns configuration
 interface StickyColumnConfig {
@@ -168,6 +175,18 @@ export function SchemaTable<T extends BaseSchemaField>({
   const preparedNavigation = useRef<string | null>(null);
   const scrolledNavigation = useRef<string | null>(null);
   const visibleRows = table.getRowModel().rows;
+  // Read-only rows for the connector fields that the next run adds. They are not schema fields,
+  // so they are not saved, counted, or edited.
+  const pendingFields = useMemo(
+    () =>
+      getPendingConnectorFields(
+        dataMart,
+        (fieldsForStatusCount ?? fields).map(field => field.name)
+      ).filter(name => name.toLowerCase().includes(searchValue)),
+    [dataMart, fields, fieldsForStatusCount, searchValue]
+  );
+  const leafColumns = table.getVisibleLeafColumns();
+  const pendingNameIndex = leafColumns.findIndex(column => column.id === 'name');
 
   useEffect(() => {
     if (!reference || preparedNavigation.current === reference.navigationKey) return;
@@ -387,7 +406,7 @@ export function SchemaTable<T extends BaseSchemaField>({
                   );
                 })}
               </DragContext>
-            ) : (
+            ) : pendingFields.length ? null : (
               <TableRow>
                 <TableCell
                   colSpan={columns.length}
@@ -398,6 +417,51 @@ export function SchemaTable<T extends BaseSchemaField>({
                 </TableCell>
               </TableRow>
             )}
+            {pendingFields.map(name => (
+              <TableRow key={`pending-${name}`} className='border-border-on-muted'>
+                {leafColumns.slice(0, pendingNameIndex + 1).map(column => (
+                  <TableCell
+                    key={column.id}
+                    className='bg-background dark:bg-muted text-muted-foreground'
+                    style={getStickyColumnStyle(column.id, {
+                      whiteSpace: 'pre',
+                      paddingTop: 8,
+                      paddingBottom: 8,
+                    })}
+                  >
+                    {column.id === 'status' && (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <CircleDashed
+                              className='h-5 w-5'
+                              role='img'
+                              aria-label='Waiting for a run'
+                              tabIndex={0}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <div className='text-xs font-medium'>Waiting for a run</div>
+                            <div className='mt-1 max-w-xs text-xs break-words whitespace-normal'>
+                              This field is in the connector setup, but not in the storage table yet
+                            </div>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    )}
+                    {column.id === 'name' && name}
+                  </TableCell>
+                ))}
+                {pendingNameIndex + 1 < leafColumns.length && (
+                  <TableCell
+                    colSpan={leafColumns.length - pendingNameIndex - 1}
+                    className='bg-background dark:bg-muted text-muted-foreground'
+                  >
+                    Run the connector to add this field to the Output Schema
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>
