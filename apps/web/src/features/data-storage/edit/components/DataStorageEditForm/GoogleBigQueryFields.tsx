@@ -80,11 +80,12 @@ export const GoogleBigQueryFields = ({
                 renderLabel={option => {
                   const label = projects.find(p => p.id === option.value)?.label;
                   return (
-                    <span className='flex min-w-0 flex-1 items-center gap-2'>
+                    <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
                       <span className='shrink-0'>{option.value}</span>
                       {label && label !== option.value && (
-                        <span className='text-muted-foreground ml-auto min-w-0 truncate'>
-                          {label}
+                        // The parentheses stay outside the truncated text, so the closing one stays visible.
+                        <span className='text-muted-foreground flex min-w-0 text-xs'>
+                          (<span className='truncate'>{label}</span>)
                         </span>
                       )}
                     </span>
