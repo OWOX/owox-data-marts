@@ -1,15 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { toast } from 'sonner';
-import {
-  BookOpenIcon,
-  ChartNoAxesColumn,
-  ExternalLink,
-  FileText,
-  Plug,
-  Settings,
-} from 'lucide-react';
-import { Button } from '@owox/ui/components/button';
+import { BookOpenIcon, ChartNoAxesColumn, FileText, Plug } from 'lucide-react';
 import { LoadingSpinner } from '@owox/ui/components/common/loading-spinner';
 import {
   CollapsibleCard,
@@ -24,10 +16,8 @@ import {
   MY_ACCOUNT_PROJECTS_PATH,
 } from '../../features/idp/utils/my-account-path';
 import { getAccountApiOrigin } from '../../features/my-account/use-account-api-origin';
-import { getCloudBillingOrigin } from '../../features/cloud-billing/cloud-billing';
 import { useFlags } from '../../app/store/hooks';
 import { useProjectRoute } from '../../shared/hooks';
-import { checkVisible } from '../../utils/check-visible';
 import { useMembersSettings } from '../../features/project-settings/members/model/members-settings.context';
 import { dataMartService } from '../../features/data-marts/shared/services/data-mart.service';
 import { dataStorageApiService } from '../../features/data-storage/shared/api/data-storage-api.service';
@@ -97,7 +87,6 @@ export function OverviewTab() {
   const user = useUser();
   const { projects, callState, loadProjects } = useProjects();
   const { flags } = useFlags();
-  const isOwoxIdpProvider = checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags);
   const { scope } = useProjectRoute();
   const { members } = useMembersSettings();
   const { copiedSection, handleCopy } = useClipboard();
@@ -435,38 +424,6 @@ export function OverviewTab() {
           disabled={!canUseProjectActions}
           onResult={onProjectDeletion}
         />
-      )}
-
-      {isOwoxIdpProvider && (!origin || !getCloudBillingOrigin(flags)) && (
-        <CollapsibleCard collapsible name='project-legacy-platform'>
-          <CollapsibleCardHeader>
-            <CollapsibleCardHeaderTitle
-              icon={Settings}
-              tooltip='Open the full project settings on platform.owox.com'
-            >
-              Legacy platform settings
-            </CollapsibleCardHeaderTitle>
-          </CollapsibleCardHeader>
-          <CollapsibleCardContent>
-            <div className='group flex w-full flex-col gap-3 rounded-md border-b border-gray-200 bg-white p-4 transition-shadow duration-200 hover:shadow-xs dark:border-0 dark:bg-white/2'>
-              <p className='text-muted-foreground text-sm'>
-                Some project-level settings still live on platform.owox.com. Open the legacy
-                settings page in a new tab to manage them.
-              </p>
-              <Button asChild variant='outline' size='sm' className='w-fit' disabled={!projectId}>
-                <a
-                  href={`https://platform.owox.com/ui/p/${projectId}/settings/general`}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                >
-                  <ExternalLink className='mr-2 h-4 w-4' />
-                  Open legacy settings
-                </a>
-              </Button>
-            </div>
-          </CollapsibleCardContent>
-          <CollapsibleCardFooter></CollapsibleCardFooter>
-        </CollapsibleCard>
       )}
     </div>
   );

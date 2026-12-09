@@ -21,7 +21,6 @@ import type { MouseEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useFlags } from '../../../app/store/hooks';
 import { getCloudBillingOrigin } from '../../../features/cloud-billing/cloud-billing';
-import { useProjectId } from '../../../shared/hooks';
 import { checkVisible } from '../../../utils';
 import { useProjectRoute } from '../../../shared/hooks';
 
@@ -35,37 +34,26 @@ type SettingsSubItem =
       isVisible?: (flags: Record<string, unknown> | null) => boolean;
     }
   | {
-      kind: 'external';
-      title: string;
-      nativePath: string;
-      /** Builds full external URL given the current projectId. */
-      buildHref: (projectId: string) => string;
-      icon: LucideIcon;
-    }
-  | {
       kind: 'separator';
     };
-
-const PLATFORM_BASE_URL =
-  import.meta.env.VITE_OWOX_PLATFORM_URL?.replace(/\/$/, '') ?? 'https://platform.owox.com';
 
 const settingsItems: SettingsSubItem[] = [
   { kind: 'internal', title: 'Overview', path: '', icon: Settings },
   { kind: 'internal', title: 'Members', path: 'members', icon: Users },
   { kind: 'internal', title: 'Contexts', path: 'contexts', icon: Tags },
   {
-    kind: 'external',
+    kind: 'internal',
     title: 'Credit consumption',
-    nativePath: 'credit',
-    buildHref: id => `${PLATFORM_BASE_URL}/ui/p/${id}/settings/consumption`,
+    path: 'credit',
     icon: Gem,
+    isVisible: flags => getCloudBillingOrigin(flags) !== null,
   },
   {
-    kind: 'external',
+    kind: 'internal',
     title: 'Subscription',
-    nativePath: 'subscription',
-    buildHref: id => `${PLATFORM_BASE_URL}/ui/p/${id}/settings/subscription`,
+    path: 'subscription',
     icon: BriefcaseBusiness,
+    isVisible: flags => getCloudBillingOrigin(flags) !== null,
   },
   {
     kind: 'internal',
@@ -97,14 +85,10 @@ interface ProjectSettingsSubmenuProps {
 export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps) {
   const { flags } = useFlags();
   const { scope } = useProjectRoute();
-  const projectId = useProjectId();
   const navigate = useNavigate();
-  const isOwoxIdpProvider = checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags);
-  const cloudBillingOrigin = getCloudBillingOrigin(flags);
 
   const visible = settingsItems.filter(item => {
     if (item.kind === 'separator') return true;
-    if (item.kind === 'external') return cloudBillingOrigin !== null || isOwoxIdpProvider;
     return item.isVisible?.(flags) ?? true;
   });
 
@@ -130,23 +114,7 @@ export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps)
               return <DropdownMenuSeparator key={`sep-${String(index)}`} />;
             }
             const Icon = item.icon;
-            if (item.kind === 'external' && !cloudBillingOrigin) {
-              if (!projectId) return null;
-              return (
-                <DropdownMenuItem asChild key={item.title}>
-                  <a
-                    href={item.buildHref(projectId)}
-                    target='_blank'
-                    rel='noopener noreferrer'
-                    className='flex items-center gap-2'
-                  >
-                    <Icon className='h-4 w-4' />
-                    {item.title}
-                  </a>
-                </DropdownMenuItem>
-              );
-            }
-            const path = item.kind === 'external' ? item.nativePath : item.path;
+            const { path } = item;
             const to = path.startsWith('/')
               ? scope(path)
               : scope(`/project-settings${path ? `/${path}` : ''}`);

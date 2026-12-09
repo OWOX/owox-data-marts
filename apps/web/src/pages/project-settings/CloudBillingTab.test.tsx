@@ -15,12 +15,7 @@ function renderTab(flags: Record<string, unknown>) {
       <Routes>
         <Route path='project-settings' element={<Outlet />}>
           <Route index element={<p>Project overview</p>} />
-          <Route
-            path='credit'
-            element={
-              <CloudBillingTab fallback={<p>Legacy billing</p>}>{renderBilling}</CloudBillingTab>
-            }
-          />
+          <Route path='credit' element={<CloudBillingTab>{renderBilling}</CloudBillingTab>} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -43,23 +38,20 @@ describe('CloudBillingTab', () => {
     }
   );
 
-  it.each([undefined, 'false'])('preserves the Cloud fallback when the flag is %s', enabled => {
-    const renderBilling = renderTab({
-      IDP_PROVIDER: 'owox-better-auth',
-      CLOUD_BILLING_ENABLED: enabled,
-      CLOUD_BILLING_API_ORIGIN: origin,
-    });
-    expect(screen.getByText('Legacy billing')).toBeInTheDocument();
-    expect(renderBilling).not.toHaveBeenCalled();
-  });
-
-  it('redirects self-hosted deep links when the flag is off', () => {
-    const renderBilling = renderTab({
-      IDP_PROVIDER: 'better-auth',
-      CLOUD_BILLING_ENABLED: 'false',
-      CLOUD_BILLING_API_ORIGIN: origin,
-    });
-    expect(screen.getByText('Project overview')).toBeInTheDocument();
-    expect(renderBilling).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['owox-better-auth', undefined],
+    ['owox-better-auth', 'false'],
+    ['better-auth', 'false'],
+  ])(
+    'redirects deep links to the overview with IDP provider %s and flag %s',
+    (provider, enabled) => {
+      const renderBilling = renderTab({
+        IDP_PROVIDER: provider,
+        CLOUD_BILLING_ENABLED: enabled,
+        CLOUD_BILLING_API_ORIGIN: origin,
+      });
+      expect(screen.getByText('Project overview')).toBeInTheDocument();
+      expect(renderBilling).not.toHaveBeenCalled();
+    }
+  );
 });

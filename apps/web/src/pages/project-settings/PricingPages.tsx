@@ -8,9 +8,7 @@ export function PricingPage() {
   const { projectId } = useParams();
   const project = useProjectRoute();
   return (
-    <CloudBillingTab
-      fallback={<Navigate to={project.scope('/project-settings/subscription')} replace />}
-    >
+    <CloudBillingTab fallback={<Navigate to={project.scope('/project-settings')} replace />}>
       {origin => <AppPricing key={projectId} origin={origin} />}
     </CloudBillingTab>
   );
@@ -19,9 +17,7 @@ export function PricingPage() {
 export function CheckoutResultPage() {
   const project = useProjectRoute();
   return (
-    <CloudBillingTab
-      fallback={<Navigate to={project.scope('/project-settings/subscription')} replace />}
-    >
+    <CloudBillingTab fallback={<Navigate to={project.scope('/project-settings')} replace />}>
       {origin => <AppCheckoutResult origin={origin} />}
     </CloudBillingTab>
   );

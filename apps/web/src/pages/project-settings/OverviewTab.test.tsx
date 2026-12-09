@@ -229,22 +229,6 @@ describe('OverviewTab project status', () => {
     expect(clipboard.handleCopy).toHaveBeenCalledWith(mcpServerUrl, 'project-mcp-url');
   });
 
-  it('renders MCP server settings before legacy platform settings', () => {
-    currentUser.value = {
-      ...currentUser.value,
-      mcpServerUrl: 'https://blocked-project.mcp.owox.com/mcp',
-    };
-
-    renderOverview();
-
-    const mcpHeading = screen.getByText('MCP server');
-    const legacyHeading = screen.getByText('Legacy platform settings');
-
-    expect(
-      Boolean(mcpHeading.compareDocumentPosition(legacyHeading) & Node.DOCUMENT_POSITION_FOLLOWING)
-    ).toBe(true);
-  });
-
   it.each(['Revenue_2026 → [EU]*, Inc. - (test)!', '→'.repeat(255)])(
     'saves an Analytics-compatible name and reloads the shared project list',
     async title => {

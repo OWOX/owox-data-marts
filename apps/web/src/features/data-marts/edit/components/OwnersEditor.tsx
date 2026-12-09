@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/too
 import { useFlags } from '../../../../app/store/hooks/useFlags';
 import { checkVisible } from '../../../../utils/check-visible';
 import { getRoleDisplayName } from '../../../idp/utils/role-display-name';
+import { buildProjectPath } from '../../../../utils/path';
 
 interface OwnersEditorProps {
   ownerUsers: UserProjectionDto[];
@@ -42,7 +43,7 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
 
   const addColleaguesHref = useMemo(() => {
     if (checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags)) {
-      return `https://platform.owox.com/ui/p/${projectId}/settings/members`;
+      return buildProjectPath(projectId, '/project-settings/members');
     }
     if (checkVisible('IDP_PROVIDER', ['better-auth'], flags)) {
       return '/auth';
@@ -249,8 +250,8 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
               <div className='flex'>
                 <a
                   href={addColleaguesHref}
-                  target={addColleaguesHref.startsWith('http') ? '_blank' : undefined}
-                  rel={addColleaguesHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  target={addColleaguesHref === '/auth' ? undefined : '_blank'}
+                  rel={addColleaguesHref === '/auth' ? undefined : 'noopener noreferrer'}
                   className='text-muted-foreground hover:text-foreground hover:bg-muted/80 dark:hover:bg-muted/20 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors'
                 >
                   <Plus className='size-4' />

@@ -7,10 +7,10 @@ import { RequestStatus } from '../../shared/types/request-status';
 
 export function CloudBillingTab({
   children,
-  fallback,
+  fallback = <Navigate to='..' replace />,
 }: {
   children: (origin: string) => ReactNode;
-  fallback: ReactNode;
+  fallback?: ReactNode;
 }) {
   const { flags, callState } = useFlags();
   if (callState === RequestStatus.IDLE || callState === RequestStatus.LOADING) {
@@ -19,5 +19,5 @@ export function CloudBillingTab({
   const origin = getCloudBillingOrigin(flags);
   if (origin) return children(origin);
 
-  return flags?.IDP_PROVIDER === 'owox-better-auth' ? fallback : <Navigate to='..' replace />;
+  return fallback;
 }

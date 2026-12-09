@@ -14,13 +14,14 @@ interface MembersState {
 const mocks = vi.hoisted(() => ({
   members: { members: [], isLoading: false, error: null } as MembersState,
   refetch: vi.fn(),
+  flags: null as Record<string, unknown> | null,
 }));
 
 vi.mock('../../../project-settings/notifications/hooks/useNotificationSettings', () => ({
   useProjectMembers: () => ({ ...mocks.members, refetch: mocks.refetch }),
 }));
 vi.mock('../../../../app/store/hooks/useFlags', () => ({
-  useFlags: () => ({ flags: null, callState: 'loaded' }),
+  useFlags: () => ({ flags: mocks.flags, callState: 'loaded' }),
 }));
 
 function member(userId: string, isOutbound = false): ProjectMember {
@@ -52,6 +53,19 @@ afterEach(() => {
   cleanup();
   mocks.members = { members: [], isLoading: false, error: null };
   mocks.refetch.mockReset();
+  mocks.flags = null;
+});
+
+describe('OwnersEditor add members link', () => {
+  it('opens the App members page of the project in a new tab for OWOX accounts', () => {
+    mocks.flags = { IDP_PROVIDER: 'owox-better-auth' };
+    render(<OwnersEditor ownerUsers={[]} onSave={vi.fn()} projectId='project-1' />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add owner' }));
+
+    const link = screen.getByRole('link', { name: 'Add members to project' });
+    expect(link).toHaveAttribute('href', '/ui/project-1/project-settings/members');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
 });
 
 describe('OwnersEditor removed-owner warning', () => {

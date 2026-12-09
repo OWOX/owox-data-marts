@@ -9,6 +9,7 @@ import { RecipientsSelector } from './RecipientsSelector';
 import { FieldItem, FieldLabel, FieldDescription } from '../form/FormField';
 import type { ProjectMember } from '../../../types';
 import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
+import { useProjectRoute } from '../../../../../../shared/hooks';
 
 interface RecipientsSectionProps {
   members: ProjectMember[];
@@ -25,6 +26,8 @@ export function RecipientsSection({
   isLoading,
   disabled,
 }: RecipientsSectionProps) {
+  const { scope } = useProjectRoute();
+
   return (
     <FormSection title='Recipients'>
       <FieldItem>
@@ -46,7 +49,7 @@ export function RecipientsSection({
                 <p className='mb-2'>
                   Only project members can receive notifications. To add new recipients, first
                   invite them to the project through{' '}
-                  <ExternalAnchor href='https://platform.owox.com/ui/p/none/settings/members'>
+                  <ExternalAnchor href={scope('/project-settings/members')}>
                     Project Settings → Members
                   </ExternalAnchor>{' '}
                   page.
