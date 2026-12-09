@@ -74,7 +74,9 @@ export const GoogleBigQueryFields = ({
                   field.onChange(value);
                 }}
                 allowCustomValue
+                clearable
                 placeholder='Select or enter a Project ID'
+                searchPlaceholder='Search or enter a Project ID'
                 emptyMessage='No projects found'
                 className='w-full'
                 renderLabel={option => {

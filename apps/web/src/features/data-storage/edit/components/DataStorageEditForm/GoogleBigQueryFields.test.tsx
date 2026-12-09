@@ -101,7 +101,9 @@ const locationField = () => screen.getByRole('combobox', { name: /Location/ });
 
 async function typeProjectId(text: string) {
   fireEvent.click(projectField());
-  fireEvent.change(await screen.findByPlaceholderText('Search...'), { target: { value: text } });
+  fireEvent.change(await screen.findByPlaceholderText('Search or enter a Project ID'), {
+    target: { value: text },
+  });
   fireEvent.click(await screen.findByRole('option', { name: `Use "${text}"` }));
   await waitFor(() => {
     expect(projectField()).toHaveTextContent(text);
@@ -156,6 +158,17 @@ describe('GoogleBigQueryFields', () => {
     expect(projectField()).toHaveAttribute('aria-invalid', 'true');
     expect(projectField().getAttribute('aria-describedby')).toMatch(/form-item-message/);
     expect(onValid).not.toHaveBeenCalled();
+  });
+
+  it('clears the Project ID and keeps the focus on the field', () => {
+    render(<TestForm projectId='my-project-123' />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+
+    expect(projectField()).toHaveTextContent('Select or enter a Project ID');
+    expect(projectField()).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    expect(screen.getByTestId('dirty')).toHaveTextContent('true');
   });
 
   it('saves a pasted Project ID without the surrounding whitespace', async () => {
@@ -224,7 +237,9 @@ describe('GoogleBigQueryFields Project ID', () => {
         .map(o => o.textContent)
     ).toEqual(['p1(Marketing)', 'p2']);
 
-    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'market' } });
+    fireEvent.change(screen.getByPlaceholderText('Search or enter a Project ID'), {
+      target: { value: 'market' },
+    });
 
     await waitFor(() => {
       expect(
