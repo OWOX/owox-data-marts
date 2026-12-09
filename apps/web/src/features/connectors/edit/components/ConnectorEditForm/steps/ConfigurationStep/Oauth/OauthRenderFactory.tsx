@@ -9,6 +9,7 @@ import { MicrosoftOauthRender } from './impl/MicrosoftOauthRender';
 import { GoogleAdsOauthRender } from './impl/GoogleAdsOauthRender';
 import { GoogleSheetsOauthRender } from './impl/GoogleSheetsOauthRender';
 import { LinkedInOauthRender } from './impl/LinkedInOauthRender';
+import { RedditOauthRender } from './impl/RedditOauthRender';
 import { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import type {
   OAuthCallbackResponseDto,
@@ -409,6 +410,15 @@ export function OauthRenderFactory({
       case 'LinkedInPages':
         return (
           <LinkedInOauthRender
+            isLoading={isLoading}
+            status={status}
+            settings={settings}
+            onOAuthSuccess={handleOAuthSuccess}
+          />
+        );
+      case 'RedditAds':
+        return (
+          <RedditOauthRender
             isLoading={isLoading}
             status={status}
             settings={settings}

@@ -2,7 +2,7 @@
 
 Before you begin, please ensure that:
 
-- You have already obtained all required credentials, as described in [CREDENTIALS](CREDENTIALS.md).  
+- You have chosen an authentication method in [CREDENTIALS](CREDENTIALS.md): sign in with Reddit (OAuth), or obtain all required credentials manually.  
 - You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
 
 ![Reddit Ads Storage](res/reddit_storage.png)
@@ -20,8 +20,8 @@ Before you begin, please ensure that:
 1. Select **Connector** as the input source type.
 2. Click **Setup connector** and choose **Reddit Ads**.  
 3. Fill in the required fields:
-    - **Credential** – select the Credential you saved following the [CREDENTIALS](CREDENTIALS) tutorial (App ID, Secret, Redirect URI and Refresh Token), or click **+ Create new Credential**.
-    - **User Agent** – `googleapps:owox-data-marts.redditads:v1.0.0 (by /u/your_reddit_username)` (replace `your_reddit_username` with your actual Reddit username).
+    - **Credential** – select the Credential you saved by following the [CREDENTIALS](CREDENTIALS.md) tutorial, or click **+ Create new Credential** and click **Continue with Reddit**.
+    - **User Agent** – the field has the default value `web:owox-data-marts:1.0`. To replace it, type your own value, for example `web:owox-data-marts:1.0 (by /u/your_reddit_username)`.
     - **Account ID** – you can find this value on your [Reddit Ads Manager](https://ads.reddit.com/).
     - Leave the other fields as default and proceed to the next step.
 

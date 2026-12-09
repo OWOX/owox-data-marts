@@ -7,50 +7,140 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+// Reddit rejects a request without a descriptive User-Agent
+const REDDIT_ADS_USER_AGENT = 'web:owox-data-marts:1.0';
+
 export class RedditAdsSource extends AbstractSource {
   constructor(context) {
     super(context);
 
     this.parameters = {
-      ClientId: {
+      AuthType: {
+        requiredType: 'object',
+        label: 'Auth Type',
+        description: 'Authentication type',
         isRequired: true,
-        requiredType: 'string',
-        label: 'App ID',
-        description: 'Reddit Ads API App ID',
-        attributes: [CONFIG_ATTRIBUTES.CREDENTIAL],
-      },
-      ClientSecret: {
-        isRequired: true,
-        requiredType: 'string',
-        label: 'Secret',
-        description: 'Reddit Ads API Secret',
-        attributes: [CONFIG_ATTRIBUTES.SECRET],
-      },
-      RedirectUri: {
-        isRequired: true,
-        requiredType: 'string',
-        label: 'Redirect URI',
-        description: 'Reddit Ads API Redirect URI for OAuth',
-        attributes: [CONFIG_ATTRIBUTES.CREDENTIAL],
-      },
-      RefreshToken: {
-        isRequired: true,
-        requiredType: 'string',
-        label: 'Refresh Token',
-        description: 'Reddit Ads API Refresh Token',
-        attributes: [CONFIG_ATTRIBUTES.SECRET],
+        errorMessage:
+          'Reddit Ads keys are missing. Select a Credential in the connector configuration.',
+        oneOf: [
+          {
+            label: 'OAuth2',
+            value: 'oauth2',
+            requiredType: 'object',
+            attributes: [CONFIG_ATTRIBUTES.OAUTH_FLOW],
+            oauthParams: {
+              vars: {
+                ClientId: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_REDDIT_ADS_CLIENT_ID',
+                  attributes: [
+                    OAUTH_CONSTANTS.UI,
+                    OAUTH_CONSTANTS.SECRET,
+                    OAUTH_CONSTANTS.REQUIRED,
+                  ],
+                },
+                ClientSecret: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_REDDIT_ADS_CLIENT_SECRET',
+                  attributes: [OAUTH_CONSTANTS.SECRET, OAUTH_CONSTANTS.REQUIRED],
+                },
+                RedirectUri: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_REDDIT_ADS_REDIRECT_URI',
+                  attributes: [OAUTH_CONSTANTS.UI, OAUTH_CONSTANTS.REQUIRED],
+                },
+                Scopes: {
+                  type: 'string',
+                  store: 'env',
+                  key: 'OAUTH_REDDIT_ADS_SCOPE',
+                  default: 'adsread',
+                  attributes: [OAUTH_CONSTANTS.UI],
+                },
+              },
+              mapping: {
+                RefreshToken: {
+                  type: 'string',
+                  required: true,
+                  store: 'secret',
+                  key: 'refresh_token',
+                },
+                ClientId: {
+                  type: 'string',
+                  required: true,
+                  store: 'secret',
+                  key: 'client_id',
+                },
+                ClientSecret: {
+                  type: 'string',
+                  required: true,
+                  store: 'secret',
+                  key: 'client_secret',
+                },
+                RedirectUri: {
+                  type: 'string',
+                  required: true,
+                  store: 'secret',
+                  key: 'redirect_uri',
+                },
+                AccessToken: {
+                  type: 'string',
+                  required: false,
+                  store: 'secret',
+                  key: 'access_token',
+                },
+              },
+            },
+            items: {
+              ClientId: {
+                isRequired: true,
+                requiredType: 'string',
+                label: 'App ID',
+                description: 'Reddit Ads API App ID',
+                attributes: [CONFIG_ATTRIBUTES.CREDENTIAL],
+              },
+              ClientSecret: {
+                isRequired: true,
+                requiredType: 'string',
+                label: 'Secret',
+                description: 'Reddit Ads API Secret',
+                attributes: [CONFIG_ATTRIBUTES.SECRET],
+              },
+              RedirectUri: {
+                isRequired: true,
+                requiredType: 'string',
+                label: 'Redirect URI',
+                description: 'Reddit Ads API Redirect URI for OAuth',
+                attributes: [CONFIG_ATTRIBUTES.CREDENTIAL],
+              },
+              RefreshToken: {
+                isRequired: true,
+                requiredType: 'string',
+                label: 'Refresh Token',
+                description: 'Reddit Ads API Refresh Token',
+                attributes: [CONFIG_ATTRIBUTES.SECRET],
+              },
+              AccessToken: {
+                requiredType: 'string',
+                label: 'Access Token',
+                description: 'Reddit Ads API Access Token (auto-generated)',
+                attributes: [CONFIG_ATTRIBUTES.SECRET],
+              },
+            },
+          },
+        ],
       },
       UserAgent: {
         isRequired: true,
         requiredType: 'string',
+        default: REDDIT_ADS_USER_AGENT,
         label: 'User Agent',
         description: 'User Agent string for Reddit API requests',
-      },
-      AccessToken: {
-        requiredType: 'string',
-        label: 'Access Token',
-        description: 'Reddit Ads API Access Token (auto-generated)',
-        attributes: [CONFIG_ATTRIBUTES.SECRET],
       },
       AccountIDs: {
         isRequired: true,
@@ -126,6 +216,90 @@ export class RedditAdsSource extends AbstractSource {
     return RedditAdsHelper.parseFields(fieldsValue);
   }
 
+  async exchangeOauthCredentials(credentials, variables) {
+    try {
+      const payload = {
+        grant_type: 'authorization_code',
+        code: credentials.code,
+        redirect_uri: variables.RedirectUri,
+      };
+
+      const response = await fetch('https://www.reddit.com/api/v1/access_token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Authorization:
+            'Basic ' + CryptoUtils.base64Encode(variables.ClientId + ':' + variables.ClientSecret),
+          // Sign-in has no UserAgent parameter
+          'User-Agent': REDDIT_ADS_USER_AGENT,
+        },
+        body: Object.entries(payload)
+          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+          .join('&'),
+      });
+      const data = await response.json();
+
+      if (data.error || !data.refresh_token) {
+        throw new OauthFlowException({
+          message:
+            data.error_description ||
+            (typeof data.error === 'string' && data.error) ||
+            data.message ||
+            `Failed to exchange Reddit authorization code (HTTP ${response.status})`,
+          payload: data,
+        });
+      }
+
+      return OauthCredentialsDto.builder()
+        .withUser(await this._fetchSignedInUser(data.access_token))
+        .withSecret({
+          refresh_token: data.refresh_token,
+          access_token: data.access_token,
+          client_id: variables.ClientId,
+          client_secret: variables.ClientSecret,
+          redirect_uri: variables.RedirectUri,
+        })
+        .withExpiresIn(data.expires_in ?? 3600)
+        .build()
+        .toObject();
+    } catch (error) {
+      if (error instanceof OauthFlowException) {
+        throw error;
+      }
+      throw new OauthFlowException({
+        message: 'Failed to exchange Reddit Ads authorization code',
+        payload: error.message,
+      });
+    }
+  }
+
+  /** Reads the Reddit user from /me. A failed call must not fail the sign-in. */
+  async _fetchSignedInUser(accessToken) {
+    const fallback = { id: 'unknown', name: 'Reddit Ads User' };
+    try {
+      const response = await fetch('https://ads-api.reddit.com/api/v3/me', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: 'Bearer ' + accessToken,
+          'User-Agent': REDDIT_ADS_USER_AGENT,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) return fallback;
+      const body = await response.json();
+      const me = body?.data ?? body;
+      if (!me?.reddit_user_id || !me?.reddit_username) return fallback;
+      return { id: me.reddit_user_id, name: me.reddit_username, ...(me.email && { email: me.email }) };
+    } catch {
+      return fallback;
+    }
+  }
+
+  _getOAuthConfig() {
+    const authTypeParam = this.context.getParameter('AuthType');
+    return authTypeParam?.value === 'oauth2' ? authTypeParam.items || {} : {};
+  }
+
   /**
    * Fetches data from the Reddit API.
    * Called per (account × node × day) by AbstractConnector. Under 'day-by-day',
@@ -151,17 +325,10 @@ export class RedditAdsSource extends AbstractSource {
     }
 
     // Refresh access token before making requests
-    const tokenResponse = await this.getRedditAccessToken(
-      this.context.getParameter('ClientId')?.value,
-      this.context.getParameter('ClientSecret')?.value,
-      this.context.getParameter('RedirectUri')?.value,
-      this.context.getParameter('RefreshToken')?.value
-    );
-
-    const accessTokenParam = this.context.getParameter('AccessToken');
-    if (tokenResponse.success && accessTokenParam) {
-      accessTokenParam.value = tokenResponse.accessToken;
-    }
+    const oauthConfig = this._getOAuthConfig();
+    // A Credential can omit the optional AccessToken. The run must keep the new token in the item.
+    const accessTokenParam = (oauthConfig.AccessToken ??= {});
+    accessTokenParam.value = await this._refreshAccessToken(oauthConfig);
 
     const baseUrl = 'https://ads-api.reddit.com/api/v3/';
     const formattedDate = startDate || null;
@@ -192,6 +359,7 @@ export class RedditAdsSource extends AbstractSource {
 
     let allData = [];
     let nextPageURL = finalUrl;
+    let refreshedThisPage = false;
 
     while (nextPageURL) {
       try {
@@ -217,21 +385,14 @@ export class RedditAdsSource extends AbstractSource {
           const processedRootData = this.processRootData(nodeName, jsonData, fields);
           allData = allData.concat(processedRootData);
         }
+        refreshedThisPage = false;
       } catch (error) {
         // Token-refresh on 401: get a fresh token and retry the same URL once.
-        if (error.statusCode === HTTP_STATUS.UNAUTHORIZED) {
-          const newTokenResponse = await this.getRedditAccessToken(
-            this.context.getParameter('ClientId')?.value,
-            this.context.getParameter('ClientSecret')?.value,
-            this.context.getParameter('RedirectUri')?.value,
-            this.context.getParameter('RefreshToken')?.value
-          );
-
-          if (newTokenResponse.success && accessTokenParam) {
-            accessTokenParam.value = newTokenResponse.accessToken;
-            options.headers['Authorization'] = 'Bearer ' + accessTokenParam.value;
-            continue;
-          }
+        if (error.statusCode === HTTP_STATUS.UNAUTHORIZED && !refreshedThisPage) {
+          refreshedThisPage = true;
+          accessTokenParam.value = await this._refreshAccessToken(oauthConfig);
+          options.headers['Authorization'] = 'Bearer ' + accessTokenParam.value;
+          continue;
         }
         throw error;
       }
@@ -242,6 +403,22 @@ export class RedditAdsSource extends AbstractSource {
       `Successfully fetched ${allData.length} records for ${nodeName}`
     );
     return allData;
+  }
+
+  /** Gets a new access token. A refused refresh fails the run with the reason from Reddit. */
+  async _refreshAccessToken(oauthConfig) {
+    const tokenResponse = await this.getRedditAccessToken(
+      oauthConfig.ClientId?.value,
+      oauthConfig.ClientSecret?.value,
+      oauthConfig.RedirectUri?.value,
+      oauthConfig.RefreshToken?.value
+    );
+    if (!tokenResponse.success) {
+      throw new Error(
+        `Reddit Ads did not refresh the access token (${tokenResponse.message}). Reconnect the Credential.`
+      );
+    }
+    return tokenResponse.accessToken;
   }
 
   /**
@@ -271,8 +448,8 @@ export class RedditAdsSource extends AbstractSource {
       const response = await fetch(url, options);
       const json = await response.json();
 
-      if (json.error) {
-        return { success: false, message: json.error };
+      if (json.error || !json.access_token) {
+        return { success: false, message: json.message || json.error || 'no access token' };
       }
 
       return { success: true, accessToken: json.access_token };
