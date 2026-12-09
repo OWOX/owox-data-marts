@@ -1517,24 +1517,27 @@ describe('BaseSchemaTable — calculated field row', () => {
 });
 
 describe('BaseSchemaTable — connector fields that are not in the schema yet', () => {
+  const connectorDataMart = {
+    id: 'dm-1',
+    definitionType: DataMartDefinitionType.CONNECTOR,
+    definition: {
+      connector: {
+        source: {
+          name: 'TikTokAds',
+          configuration: [],
+          node: 'ad_insights',
+          fields: ['field_a', 'clicks'],
+        },
+        storage: { fullyQualifiedName: 'dataset.table' },
+      },
+    },
+    schema: null,
+  };
+
   beforeEach(() => {
     vi.mocked(useOutletContext).mockReturnValue({
       isSchemaActualizationLoading: false,
-      dataMart: {
-        id: 'dm-1',
-        definitionType: DataMartDefinitionType.CONNECTOR,
-        definition: {
-          connector: {
-            source: {
-              name: 'TikTokAds',
-              configuration: [],
-              node: 'ad_insights',
-              fields: ['field_a', 'clicks'],
-            },
-            storage: { fullyQualifiedName: 'dataset.table' },
-          },
-        },
-      },
+      dataMart: connectorDataMart,
     });
   });
 
@@ -1569,6 +1572,29 @@ describe('BaseSchemaTable — connector fields that are not in the schema yet', 
     expect(screen.getByText('field_a')).toBeInTheDocument();
     expect(screen.getByText('clicks')).toBeInTheDocument();
     expect(screen.queryByText('Output schema has no configured fields')).not.toBeInTheDocument();
+  });
+
+  it('does not show a field that the saved schema lists, when it is deleted but not saved', () => {
+    vi.mocked(useOutletContext).mockReturnValue({
+      isSchemaActualizationLoading: false,
+      dataMart: {
+        ...connectorDataMart,
+        schema: {
+          type: 'athena-data-mart-schema',
+          fields: [buildAthenaField(), buildAthenaField({ name: 'clicks' })],
+        },
+      },
+    });
+
+    render(
+      <AthenaSchemaTable
+        fields={[buildAthenaField()]}
+        onFieldsChange={() => {}}
+        schemaToolbar={mockSchemaToolbar}
+      />
+    );
+
+    expect(screen.queryByText('clicks')).not.toBeInTheDocument();
   });
 
   it('hides a new connector field that does not match the search', async () => {

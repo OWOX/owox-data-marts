@@ -5,15 +5,15 @@ import {
   TooltipTrigger,
 } from '@owox/ui/components/tooltip';
 import { cn } from '@owox/ui/lib/utils';
-import { CircleCheck, OctagonAlert, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, OctagonAlert, TriangleAlert } from 'lucide-react';
 import { DataMartSchemaFieldStatus } from '../../../../../shared/types/data-mart-schema.types';
 
 /**
  * Props for the SchemaFieldStatusIcon component
  */
 interface SchemaFieldStatusIconProps {
-  /** The status of the field */
-  status: DataMartSchemaFieldStatus;
+  /** The status of the field. PENDING marks a connector field that the next run adds. */
+  status: DataMartSchemaFieldStatus | 'PENDING';
 }
 
 /**
@@ -37,6 +37,12 @@ const statusConfig = {
     color: 'text-red-500',
     label: 'Disconnected',
     description: 'Field is not connected to the data source',
+  },
+  PENDING: {
+    icon: CircleDashed,
+    color: 'text-muted-foreground',
+    label: 'Waiting for a run',
+    description: 'This field is in the connector setup, but not in the Output Schema yet',
   },
 } as const;
 

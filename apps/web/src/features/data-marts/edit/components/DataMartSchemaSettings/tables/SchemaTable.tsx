@@ -7,12 +7,6 @@ import {
   TableHeader,
   TableRow,
 } from '@owox/ui/components/table';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@owox/ui/components/tooltip';
 import { cn } from '@owox/ui/lib/utils';
 import {
   type ColumnDef,
@@ -21,13 +15,13 @@ import {
   getFilteredRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { CircleDashed, FunctionSquare, Plus } from 'lucide-react';
+import { FunctionSquare, Plus } from 'lucide-react';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useOutletContext } from 'react-router';
 import type { BaseSchemaField } from '../../../../shared/types/data-mart-schema.types.ts';
 import { DataMartSchemaFieldStatus } from '../../../../shared/types/data-mart-schema.types.ts';
-import { TableToolbar } from '../components';
+import { SchemaFieldStatusIcon, TableToolbar } from '../components';
 import { schemaFieldFilter, useColumnVisibility, useTableFilter } from '../hooks';
 import type { DragContextProps, RowComponentProps } from './BaseSchemaTable';
 import type { Props as SortableContextProps } from '@dnd-kit/sortable/dist/components/SortableContext';
@@ -181,7 +175,10 @@ export function SchemaTable<T extends BaseSchemaField>({
     () =>
       getPendingConnectorFields(
         dataMart,
-        (fieldsForStatusCount ?? fields).map(field => field.name)
+        // The saved schema too: a field deleted in the editor and not saved is not a new field.
+        [...(dataMart?.schema?.fields ?? []), ...(fieldsForStatusCount ?? fields)].map(
+          field => field.name
+        )
       ).filter(name => name.toLowerCase().includes(searchValue)),
     [dataMart, fields, fieldsForStatusCount, searchValue]
   );
@@ -429,26 +426,7 @@ export function SchemaTable<T extends BaseSchemaField>({
                       paddingBottom: 8,
                     })}
                   >
-                    {column.id === 'status' && (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <CircleDashed
-                              className='h-5 w-5'
-                              role='img'
-                              aria-label='Waiting for a run'
-                              tabIndex={0}
-                            />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <div className='text-xs font-medium'>Waiting for a run</div>
-                            <div className='mt-1 max-w-xs text-xs break-words whitespace-normal'>
-                              This field is in the connector setup, but not in the storage table yet
-                            </div>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    )}
+                    {column.id === 'status' && <SchemaFieldStatusIcon status='PENDING' />}
                     {column.id === 'name' && name}
                   </TableCell>
                 ))}
