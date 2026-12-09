@@ -5,7 +5,6 @@ import { DataQualitySummaryPanel } from './DataQualitySummaryPanel';
 import type { DataQualitySummary } from '../model/types';
 
 vi.mock('../../../cloud-billing/CreditConsumptionLink', () => ({
-  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
   CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
     <span data-testid='creditLink' data-words={words} data-source={source}>
       {text}

@@ -3,43 +3,19 @@ import type { LogEntry } from './types';
 import { LogSeverity } from './log-category';
 import { categoryLabel } from './log-category';
 import { getCategoryIcon, getCategoryColor } from './icons';
-import {
-  CreditConsumptionText,
-  UPGRADE_PLAN_WORDS,
-} from '../../../../cloud-billing/CreditConsumptionLink';
+import { RunMessageText } from './RunMessageText';
 
 interface StructuredLogsViewProps {
   logs: LogEntry[];
   isLive?: boolean;
   newestFirst?: boolean;
-  /** A Restricted run: the credits error's "Upgrade your plan" links to Credit consumption. */
+  /** A Restricted run: the credits error's "Upgrade your plan" links to Pricing. */
   restricted?: boolean;
 }
 
-const OWOX_APP_URL = 'https://app.owox.com';
-
-const renderMessage = (message: string, restricted: boolean) =>
-  message.split(/(https:\/\/app\.owox\.com)/g).map((part, index) => {
-    const key = `${part}-${String(index)}`;
-    if (part === OWOX_APP_URL) {
-      return (
-        <a key={key} href={part} target='_blank' rel='noopener noreferrer' className='underline'>
-          {part}
-        </a>
-      );
-    }
-    if (restricted && part.includes(UPGRADE_PLAN_WORDS)) {
-      return (
-        <CreditConsumptionText
-          key={key}
-          text={part}
-          words={UPGRADE_PLAN_WORDS}
-          source='run_history'
-        />
-      );
-    }
-    return part;
-  });
+const renderMessage = (message: string, restricted: boolean) => (
+  <RunMessageText message={message} restricted={restricted} source='run_history' />
+);
 
 export function StructuredLogsView({
   logs,

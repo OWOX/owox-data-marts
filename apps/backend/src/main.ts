@@ -32,6 +32,8 @@ export async function main() {
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         LICENSE_ISSUANCE_ENABLED: process.env.LICENSE_ISSUANCE_ENABLED,
+        LICENSE_CLOUD_ORIGIN: process.env.LICENSE_CLOUD_ORIGIN,
+        LICENSE_BILLING_PROJECT_ID: process.env.LICENSE_BILLING_PROJECT_ID,
         DUCKDB_STORAGE_ENABLED: String(isDuckDbStorageEnabled(process.env)),
         OWOX_STORAGE_ENABLED: owoxStorageEnabled,
       });

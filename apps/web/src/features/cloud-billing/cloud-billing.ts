@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import apiClient, { type AxiosRequestConfig } from '../../app/api/apiClient';
 import { useFlags } from '../../app/store/hooks';
 import { useProjectId } from '../../shared/hooks/useProjectId';
+import { buildProjectPath } from '../../utils/path';
 import { trackEvent } from '../../utils/data-layer';
 import { useUser } from '../idp/hooks/useAuthState';
 import { projectSettingsApiService } from '../project-settings/overview/services';
@@ -143,10 +144,23 @@ export function useCreditsUsedUp(): boolean {
   return query.data?.creditsUsedUp === true;
 }
 
+/** Pricing of the project that the license key bills, or of this project in OWOX Cloud. */
+export function usePricingUrl(): string | null {
+  const { flags } = useFlags();
+  const projectId = useProjectId();
+  const cloudOrigin = flags?.LICENSE_CLOUD_ORIGIN;
+  const billingProjectId = flags?.LICENSE_BILLING_PROJECT_ID;
+  if (typeof cloudOrigin === 'string' && typeof billingProjectId === 'string' && billingProjectId) {
+    return new URL(`/ui/${encodeURIComponent(billingProjectId)}/pricing`, cloudOrigin).href;
+  }
+  return getCloudBillingOrigin(flags) && projectId ? buildProjectPath(projectId, '/pricing') : null;
+}
+
 export type CreditsLinkSource =
   | 'run_history'
   | 'data_quality'
   | 'data_marts_list'
+  | 'looker_studio_report'
   | 'credit_consumption';
 
 export function trackCreditsLinkClick(source: CreditsLinkSource): void {

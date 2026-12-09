@@ -9,6 +9,7 @@ import {
 } from '@owox/ui/components/common/switch-item-card';
 import { type ComponentPropsWithoutRef, useCallback } from 'react';
 import type { DataDestination } from '../../../../../data-destination/shared/model/types';
+import { RunMessageText } from '../../../../edit/components/DataMartRunHistoryView/RunMessageText';
 import { ReportStatusEnum } from '../../../shared/enums/report-status.enum';
 import type { DataMartReport } from '../../../shared/model/types/data-mart-report';
 import { useLookerStudioReport } from './hooks/useLookerStudioReport';
@@ -63,7 +64,11 @@ export function LookerStudioReportCard({
                     ' but failed with error'}
                   {existingReport.lastRunError && (
                     <div className='mt-1 text-red-600 dark:text-red-400'>
-                      {existingReport.lastRunError}
+                      <RunMessageText
+                        message={existingReport.lastRunError}
+                        restricted={existingReport.lastRunStatus === ReportStatusEnum.RESTRICTED}
+                        source='looker_studio_report'
+                      />
                     </div>
                   )}
                 </>

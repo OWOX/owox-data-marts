@@ -18,6 +18,7 @@ import {
   type McpReportsFacade,
 } from '../../../data-marts/facades/mcp-reports.facade';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
+import { AppEditionConfig } from '../../../common/config/app-edition-config.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { MCP_TOOL_DIAGNOSTICS_KEY } from '../observability/mcp-tool-diagnostics';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
@@ -219,7 +220,8 @@ Slices or filters (both apply BEFORE the aggregations you request):
     private readonly cls: ClsContextService,
     private readonly publicOriginService: PublicOriginService,
     @Inject(MCP_REPORTS_FACADE)
-    private readonly reports: McpReportsFacade
+    private readonly reports: McpReportsFacade,
+    private readonly appEditionConfig: AppEditionConfig
   ) {}
 
   // The SDK already validates against zodSchema before handler(); this strict re-parse guards
@@ -395,7 +397,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
         ],
       };
     } catch (err) {
-      return this.mapError(err);
+      return this.mapError(err, context.projectId);
     }
   }
 
@@ -428,7 +430,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
     }
   }
 
-  private mapError(err: unknown): McpToolResult {
+  private mapError(err: unknown, projectId: string): McpToolResult {
     if (err instanceof z.ZodError) {
       const detail = err.issues
         .map(i => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message))
@@ -488,9 +490,11 @@ Slices or filters (both apply BEFORE the aggregations you request):
     if (err instanceof ProjectOperationBlockedException) {
       // Credits-exhausted takes priority when multiple reasons are present.
       if (err.blockedReasons.includes(ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED)) {
+        const pricingUrl = this.appEditionConfig.getPricingUrl(projectId);
         return toStructuredToolError(
           'insufficient_credits',
-          'This OWOX Data Marts project has reached its credit limit. Upgrade your plan to get more credits.'
+          'This OWOX Data Marts project has reached its credit limit. Upgrade your plan to get more credits' +
+            (pricingUrl ? `: ${pricingUrl}` : '.')
         );
       }
       if (err.blockedReasons.includes(ProjectBlockedReason.BI_PROJECT_NOT_ACTIVE)) {
@@ -499,6 +503,10 @@ Slices or filters (both apply BEFORE the aggregations you request):
           'This OWOX Data Marts project is inactive. Activate the project to continue.'
         );
       }
+      return toStructuredToolError(
+        'restricted',
+        "The query was restricted. Open the Data Mart's Run History in OWOX to see details."
+      );
     }
 
     if (err instanceof StorageCredentialUnavailableException) {

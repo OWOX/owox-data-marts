@@ -34,10 +34,10 @@ vi.mock('../../../model/hooks', () => ({
   }),
 }));
 
-vi.mock('../../../../../cloud-billing/CreditConsumptionLink', () => ({
-  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
-  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
-    <span data-testid='creditLink' data-words={words} data-source={source}>
+vi.mock('../../../../../cloud-billing/CreditConsumptionLink', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  UpgradePlanText: ({ text, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-source={source}>
       {text}
     </span>
   ),
@@ -46,14 +46,17 @@ vi.mock('../../../../../cloud-billing/CreditConsumptionLink', () => ({
 const CREDITS_ERROR =
   'You’ve reached the credit limit for this OWOX Data Marts project. Upgrade your plan to get more credits.';
 
-const run = (status: DataMartRunStatus) => ({
+const LICENSE_ERROR =
+  'Report Runs require an active OWOX Data Marts Cloud license. Open https://app.owox.com and create a managed license key in Project Settings, then set it as LICENSE_KEY to enable execution.';
+
+const run = (status: DataMartRunStatus, error = CREDITS_ERROR) => ({
   id: 'r',
   status,
   createdAt: new Date('2026-06-04T12:00:00.000Z'),
   triggerType: 'MANUAL',
   errors:
     status === DataMartRunStatus.RESTRICTED
-      ? [JSON.stringify({ type: 'error', at: '2026-06-04T12:00:01.000Z', error: CREDITS_ERROR })]
+      ? [JSON.stringify({ type: 'error', at: '2026-06-04T12:00:01.000Z', error })]
       : [],
 });
 
@@ -82,14 +85,26 @@ describe('DataMartHealthStatusCell', () => {
     health.runs = { connector: null, report: run(DataMartRunStatus.SUCCESS), insight: null };
   });
 
-  it('shows the error of a restricted run with the credits link', async () => {
+  it('shows the error of a restricted run with the Pricing link', async () => {
     health.runs = { connector: null, report: run(DataMartRunStatus.RESTRICTED), insight: null };
     await openCard();
 
     const message = screen.getByTestId('creditLink');
     expect(message).toHaveTextContent(CREDITS_ERROR);
-    expect(message).toHaveAttribute('data-words', 'Upgrade your plan');
     expect(message).toHaveAttribute('data-source', 'data_marts_list');
+  });
+
+  it('links OWOX Cloud in the license error of a restricted run', async () => {
+    health.runs = {
+      connector: null,
+      report: run(DataMartRunStatus.RESTRICTED, LICENSE_ERROR),
+      insight: null,
+    };
+    await openCard();
+
+    const link = screen.getByRole('link', { name: 'https://app.owox.com' });
+    expect(link).toHaveAttribute('href', 'https://app.owox.com');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('shows the error when the shown connector run is restricted', async () => {
