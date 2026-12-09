@@ -79,6 +79,7 @@ describeSqlite('idp-owox-better-auth — change-password session invalidation', 
       body: { email: EMAIL, password: PASSWORD },
       asResponse: true,
     });
+    expect(signInRes.status).toBe(200);
     const setCookie = signInRes.headers.get('set-cookie') ?? '';
     const tokenMatch = setCookie.match(new RegExp(`${escapedCookie}=([^;]+)`));
     expect(tokenMatch?.[1]).toBeTruthy();

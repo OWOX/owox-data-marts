@@ -47,6 +47,7 @@ describeSqlite('idp-owox-better-auth — email sign-up is disabled', () => {
     });
 
     expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'EMAIL_PASSWORD_SIGN_UP_DISABLED' });
     expect(db.prepare('SELECT COUNT(*) AS n FROM user').get()).toEqual({ n: 0 });
   });
 });
