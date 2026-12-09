@@ -33,6 +33,8 @@ export function useBigQueryFillIns(
   const [projectIdSource, setProjectIdSource] =
     useState<BigQueryFillState['projectIdSource']>(null);
   const [locationSet, setLocationSet] = useState(false);
+  // A suggestion counts only once the member saw it: as a fill-in or as the note.
+  const [suggestionShown, setSuggestionShown] = useState(false);
 
   // A Location fill-in belongs to the old Credential or project, so clear it and fill in again.
   const clearLocationFillIn = useCallback(() => {
@@ -41,6 +43,7 @@ export function useBigQueryFillIns(
       setLocationSet(false);
     }
     fills.current.location = undefined;
+    setSuggestionShown(false);
   }, [getValues, setValue]);
 
   const previousCredential = useRef(credentialId);
@@ -82,14 +85,23 @@ export function useBigQueryFillIns(
     fills.current.location = suggestedLocation;
     setValue('config.location', suggestedLocation, FILL_IN);
     setLocationSet(true);
+    setSuggestionShown(true);
   }, [suggestedLocation, getValues, setValue]);
 
   const projectIsFillIn = Boolean(projectId) && projectId === fills.current.projectId;
   const locationIsFillIn = Boolean(location) && location === fills.current.location;
   const hasFillIn = projectIsFillIn || locationIsFillIn;
+  const locationNote =
+    suggestion && location && location !== suggestion.value && !locationIsFillIn
+      ? suggestion
+      : null;
+  const noteShown = Boolean(locationNote);
+  useEffect(() => {
+    if (noteShown) setSuggestionShown(true);
+  }, [noteShown, projectId, credentialId]);
   const locationSource: BigQueryFillState['locationSource'] = !locationSet
     ? null
-    : !suggestion
+    : !suggestion || !suggestionShown
       ? 'manual'
       : location === suggestion.value
         ? 'suggested_kept'
@@ -110,10 +122,7 @@ export function useBigQueryFillIns(
         ? `${suggestion.count} of ${suggestion.total} datasets are in ${suggestion.value}.`
         : null,
     // A saved or chosen Location that differs from the suggestion gets a note, not a fill-in.
-    locationNote:
-      suggestion && location && location !== suggestion.value && !locationIsFillIn
-        ? suggestion
-        : null,
+    locationNote,
     onProjectIdChange: (value: string) => {
       fills.current.projectId = undefined;
       setProjectIdSource(projectList.projects?.some(p => p.id === value) ? 'picked' : 'typed');

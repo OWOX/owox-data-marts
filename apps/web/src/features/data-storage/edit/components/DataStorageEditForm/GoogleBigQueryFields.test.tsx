@@ -520,6 +520,25 @@ describe('GoogleBigQueryFields Location', () => {
     });
   });
 
+  it('marks a Location chosen before the suggestion arrives as manual', async () => {
+    const call = deferred<unknown>();
+    listStorageLocations.mockReturnValue(call.promise);
+    const onFillStateChange = vi.fn();
+    render(
+      <TestForm storageId='s1' projectId='p1' location='' onFillStateChange={onFillStateChange} />
+    );
+
+    await pickOption(locationField, 'EU (multiple regions in Europe)');
+    await settle(call, EU_SUMMARY);
+
+    expect(screen.queryByText(/datasets/)).toBeNull();
+    expect(onFillStateChange).toHaveBeenLastCalledWith({
+      hasFillIn: false,
+      projectIdSource: null,
+      locationSource: 'manual',
+    });
+  });
+
   it('clears a filled-in Location when the project changes', async () => {
     const second = deferred<unknown>();
     listStorageNamespaces.mockResolvedValue([{ id: 'project-a' }, { id: 'project-b' }]);
