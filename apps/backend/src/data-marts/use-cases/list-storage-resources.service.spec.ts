@@ -377,6 +377,15 @@ describe('ListStorageResourcesService', () => {
     await expect(service.run(command)).rejects.toBe(error);
   });
 
+  it('maps a Google 404 for a typed project on level=locations to 400', async () => {
+    const { service, browser } = create();
+    browser.listLocations.mockRejectedValue({ code: 404 });
+
+    await expect(
+      service.run({ ...command, level: StorageResourceLevel.LOCATIONS, namespaceId: 'typo' })
+    ).rejects.toThrow(new BadRequestException('Google did not find this project.'));
+  });
+
   it('maps a Google 401 to 424', async () => {
     const { service, browser } = create();
     browser.listNamespaces.mockRejectedValue({ code: 401 });

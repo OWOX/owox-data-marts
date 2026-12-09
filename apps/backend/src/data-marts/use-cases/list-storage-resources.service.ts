@@ -155,6 +155,10 @@ export class ListStorageResourcesService {
           HttpStatus.FAILED_DEPENDENCY
         );
       }
+      // A typed Project ID that does not exist is an input error, not a provider failure.
+      if (gcpStatus === 404 && command.level === StorageResourceLevel.LOCATIONS) {
+        throw new BadRequestException('Google did not find this project.');
+      }
       if (gcpStatus === 403) {
         throw new ForbiddenException(
           'The storage credentials do not have permission to list resources.'

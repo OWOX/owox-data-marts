@@ -15,6 +15,7 @@ const CREDENTIAL_UNAVAILABLE_CODE = 'STORAGE_CREDENTIAL_UNAVAILABLE';
 const SAFE_BAD_REQUEST_MESSAGES = new Set([
   'Set the Storage configuration before selecting a Credential.',
   'Configure this Storage before listing resources.',
+  'Google did not find this project.',
 ]);
 const SAFE_FORBIDDEN_MESSAGES = new Set([
   'You do not have permission to edit this Storage.',

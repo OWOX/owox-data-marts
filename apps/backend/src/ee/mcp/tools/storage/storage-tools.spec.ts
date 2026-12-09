@@ -368,6 +368,19 @@ describe('Storage MCP tools', () => {
       ).rejects.toMatchObject({ status: 424 });
     });
 
+    it('keeps the message of a project that Google did not find', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new BadRequestException('Google did not find this project.')
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'locations', namespace_id: 'typo' },
+          context
+        )
+      ).rejects.toThrow('Google did not find this project.');
+    });
+
     it('keeps the message of an unavailable Credential for list_resources', async () => {
       const api = facade();
       api.listResources.mockRejectedValue(
