@@ -846,6 +846,76 @@ describe('ConnectCredentialSetupPage', () => {
     expect(mocks.post.mock.calls.filter(([url]) => url === '/credentials')).toHaveLength(0);
   });
 
+  it('shows an expired setup after a 404 instead of a verification error', async () => {
+    const page = renderPage();
+    await screen.findByPlaceholderText('Enter Credential name');
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60 * 1000);
+    try {
+      setupError = Object.assign(new Error('Not found'), { response: { status: 404 } });
+      await act(async () => {
+        await page.client.refetchQueries({ queryKey: ['credential-setup'] });
+      });
+
+      expect(await screen.findByRole('heading', { name: 'Setup expired' })).toBeInTheDocument();
+      expect(
+        screen.getByText('Return to your chat to start a new setup request.')
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/could not verify this setup/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('credentialConfigForm')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel setup' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Sign out and switch account' })
+      ).not.toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a 403', Object.assign(new Error('Forbidden'), { response: { status: 403 } })],
+    ['a 503', Object.assign(new Error('Service unavailable'), { response: { status: 503 } })],
+    ['a network error', new Error('Network Error')],
+  ])('keeps the form after %s past the browser expiry', async (_, error) => {
+    const page = renderPage();
+    await screen.findByPlaceholderText('Enter Credential name');
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60 * 1000);
+    try {
+      setupError = error;
+      await act(async () => {
+        await page.client.refetchQueries({ queryKey: ['credential-setup'] });
+      });
+
+      expect(await screen.findByText(/could not verify this setup/i)).toBeInTheDocument();
+      expect(screen.getByTestId('credentialConfigForm')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Setup expired' })).not.toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the saved Credential ID when the setup expires before completion', async () => {
+    completeError = new Error('Network unavailable');
+    const page = renderPage();
+    await saveNewCredential();
+    await screen.findByRole('button', { name: 'Retry completion' });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60 * 1000);
+    try {
+      setupError = Object.assign(new Error('Not found'), { response: { status: 404 } });
+      await act(async () => {
+        await page.client.refetchQueries({ queryKey: ['credential-setup'] });
+      });
+
+      expect(await screen.findByRole('heading', { name: 'Setup expired' })).toBeInTheDocument();
+      expect(screen.getByText(credential.id)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry completion' })).not.toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('does not replace completed setup with an earlier status response', async () => {
     const page = renderPage();
     await screen.findByPlaceholderText('Enter Credential name');

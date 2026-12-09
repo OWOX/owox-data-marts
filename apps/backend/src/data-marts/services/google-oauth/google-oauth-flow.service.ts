@@ -217,6 +217,9 @@ export class GoogleOAuthFlowService {
         error instanceof Error ? error.message : String(error)
       );
     }
+    if (!user.email) {
+      this.logger.warn(`Google returned no account email (granted scopes: ${tokens.scope})`);
+    }
 
     const { clientId } = this.googleOAuthConfigService.getClient(client);
     return { state: statePayload, tokens, user, clientId };
@@ -305,7 +308,10 @@ export class GoogleOAuthFlowService {
       });
 
       if (!response.ok) {
-        throw new Error(`Failed to fetch user info: ${response.statusText}`);
+        const body = (await response.text().catch(() => '')).slice(0, 500);
+        throw new Error(
+          `Failed to fetch user info: ${response.status} ${response.statusText}: ${body}`
+        );
       }
 
       const data = await response.json();

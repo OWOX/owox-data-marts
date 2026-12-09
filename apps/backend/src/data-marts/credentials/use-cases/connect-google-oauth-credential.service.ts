@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
 import type { AuthorizationContext } from '../../../idp';
 import {
-  GoogleApiException,
+  GoogleOAuthException,
   InvalidOAuthStateException,
 } from '../../exceptions/google-oauth.exceptions';
 import { AccessDecisionService } from '../../services/access-decision';
@@ -43,7 +43,12 @@ export class ConnectGoogleOAuthCredentialService {
     }
     const { email, name, picture } = grant.user;
     if (!email) {
-      throw new GoogleApiException('Failed to fetch user information');
+      // 424, not 5xx: the web app shows a generic message for every 5xx.
+      throw new GoogleOAuthException(
+        'Google did not return your account details. Try again.',
+        'GOOGLE_API_ERROR',
+        HttpStatus.FAILED_DEPENDENCY
+      );
     }
     // Picked field by field so the id_token Google also returns is not kept.
     const { access_token, refresh_token, token_type, scope, expiry_date } = grant.tokens;
