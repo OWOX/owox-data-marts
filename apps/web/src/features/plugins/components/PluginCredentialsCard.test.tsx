@@ -212,6 +212,31 @@ describe('PluginCredentialsCard', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  it('keeps unsaved edits when a newer version changes only the permission lists', () => {
+    const withPermission = (name: string) =>
+      installedPlugin({
+        credentialRequirements: [
+          'github',
+          {
+            id: 'backup',
+            definitionId: 'github',
+            optional: true,
+            permissions: { required: [{ name }] },
+          },
+        ],
+      });
+    const { rerender, props } = renderCard({ plugin: withPermission('Contents: Read') });
+    fireEvent.change(selects()[1], { target: { value: 'credential-2' } });
+
+    rerender(
+      <PluginCredentialsCard {...props} plugin={withPermission('Contents: Read and write')} />
+    );
+
+    expect(screen.getByText('Contents: Read and write')).toBeInTheDocument();
+    expect(selects()[1]).toHaveValue('credential-2');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   // Refused when saving and at runtime, so it is no decision to keep.
   it('asks again for a granted Credential the member may no longer use', () => {
     credentialState.credentials = [
