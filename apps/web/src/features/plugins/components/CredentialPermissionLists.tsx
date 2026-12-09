@@ -30,6 +30,8 @@ export function CredentialPermissionLists({
   const listId = `${baseId}-list`;
   const collapsible = rows.length > COLLAPSED_ROWS;
   const visible = collapsible && !expanded ? rows.slice(0, COLLAPSED_ROWS) : rows;
+  // Required rows come first, so only those past the fifth row are hidden.
+  const hiddenRequired = permissions.required.length - COLLAPSED_ROWS;
   return (
     <div className='bg-background mt-1 flex flex-col gap-2 rounded-md border p-3'>
       <span id={headingId} className='text-foreground text-xs font-medium'>
@@ -68,7 +70,9 @@ export function CredentialPermissionLists({
           }}
           className='text-muted-foreground -ml-2.5 h-7 w-fit gap-1 text-xs'
         >
-          {expanded ? 'Show less' : `Show all ${String(rows.length)} permissions`}
+          {expanded
+            ? 'Show less'
+            : `Show all ${String(rows.length)} permissions${hiddenRequired > 0 ? ` (${String(hiddenRequired)} more required)` : ''}`}
           <ChevronDown className={cn('size-3.5', expanded && 'rotate-180')} />
         </Button>
       )}

@@ -614,6 +614,22 @@ describe('InstallPluginDialog', () => {
       expect(within(list).getAllByRole('listitem')).toHaveLength(5);
     });
 
+    it('says in the toggle how many required permissions it hides', () => {
+      const names = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, index) => ({ name: `${prefix} ${String(index + 1)}` }));
+      renderDialog([
+        {
+          id: 'github',
+          optional: false,
+          permissions: { required: names('Required', 8), recommended: names('Recommended', 2) },
+        },
+      ]);
+
+      expect(
+        screen.getByRole('button', { name: 'Show all 10 permissions (3 more required)' })
+      ).toBeInTheDocument();
+    });
+
     it('shows no permission block without declared permissions', () => {
       const { unmount } = renderDialog(['github']);
       expect(screen.queryByText('Provider permissions')).toBeNull();
