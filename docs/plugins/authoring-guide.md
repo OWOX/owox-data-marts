@@ -681,6 +681,45 @@ Credentials page's Validation filter lists such Credentials. When Google issues 
 the declared scopes, the request fails with `CREDENTIAL_SCOPE_INVALID` (400); fix the scopes in
 `plugin.json`.
 
+#### List the provider permissions
+
+An exact requirement may list the provider permissions that the member gives the key:
+
+```json
+{
+  "credentials": [
+    {
+      "id": "github",
+      "permissions": {
+        "required": [
+          { "name": "Contents: Read and write", "reason": "Commits the exported model" },
+          { "name": "Metadata: Read" }
+        ],
+        "recommended": [
+          {
+            "name": "Pull requests: Read and write",
+            "reason": "Opens a pull request with the export"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Each item has a `name`. The `reason` is optional.
+A `name` has 1 to 100 characters.
+A `reason` has 1 to 200 characters.
+Each list has at most 20 items.
+A name must be unique across both lists.
+The logical `ai` requirement cannot have `permissions`.
+
+OWOX shows the lists in the install dialog, on the Credentials tab, and in the Add Credential sheet
+that opens from the requirement.
+The lists are notes for the member. OWOX does not check the key against them.
+A release that changes the lists keeps the grants of the members.
+The lists show from the first release that OWOX syncs after it supports them, so publish a new release.
+
 ## Read Data Mart data
 
 `ctx.owox.dataMarts.traverseData()` streams a Data Mart's rows. Its columns, filters, sorting,
@@ -906,10 +945,12 @@ from the GitHub repository and the current version from the eligible GitHub Rele
 or transferring a repository does not create another plugin; two repositories with identical
 contents are two different plugins.
 
-There is no separate API-key or permissions list in `plugin.json`. The plugin can call only the
-SDK-supported APIs, acting with the permissions of the member who installed it. A `backend` block
-adds one line to the install dialog: the plugin runs code on the backend's origin with the
-member's access, including when the plugin is closed.
+`plugin.json` gives the plugin no OWOX API key and no OWOX permissions. The plugin acts with the
+permissions of the member who installed it. The `permissions` lists in `credentials` are only notes
+about the provider permissions for the key; see
+[List the provider permissions](#list-the-provider-permissions). The plugin can call only the
+SDK-supported APIs. A `backend` block adds one line to the install dialog: the plugin runs code
+on the backend's origin with the member's access, including when the plugin is closed.
 
 ## Persist plugin state as JSON with collections
 

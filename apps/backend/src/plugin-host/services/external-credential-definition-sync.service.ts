@@ -113,6 +113,7 @@ export class ExternalCredentialDefinitionSyncService {
         definitionId: definition.definitionId,
         optional: typeof requirement === 'string' ? false : requirement.optional,
         models: typeof requirement === 'string' ? undefined : requirement.models,
+        permissions: typeof requirement === 'string' ? undefined : requirement.permissions,
       };
       return external;
     });

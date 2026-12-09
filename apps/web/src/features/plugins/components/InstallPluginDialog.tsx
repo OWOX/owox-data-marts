@@ -94,7 +94,8 @@ export function InstallPluginDialog({
         onConfirm(form.submission);
       }}
     >
-      <div className='flex min-w-0 flex-col gap-4 overflow-hidden text-sm'>
+      {/* *:shrink-0: once the body scrolls, flex would squeeze the overflow-hidden card to nothing. */}
+      <div className='flex max-h-[60dvh] min-w-0 flex-col gap-4 overflow-x-hidden overflow-y-auto text-sm *:shrink-0'>
         {/* What is being installed, styled as the Gallery card it came from. */}
         <div className='bg-card flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4'>
           <div className='flex min-w-0 items-center gap-3 overflow-hidden'>

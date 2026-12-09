@@ -8,6 +8,7 @@ const requirement = (key: string, optional = false): NormalizedPluginCredentialR
   optional,
   models: [],
   scopes: [],
+  permissions: { required: [], recommended: [] },
 });
 
 describe('grantedCredentialSelections', () => {

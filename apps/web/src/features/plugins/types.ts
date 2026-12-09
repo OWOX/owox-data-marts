@@ -1,3 +1,4 @@
+import type { PluginCredentialRequirement } from '../credentials/types';
 import type { UserProjection } from '../../shared/types';
 
 export type PluginPublicationScope = 'deployment' | 'project' | 'member';
@@ -52,16 +53,7 @@ export interface PluginGalleryEntry {
    */
   nextCheckAt?: string | null;
   /** Immutable requirements declared by the current plugin version. */
-  credentialRequirements?: (
-    | string
-    | {
-        id: string;
-        definitionId?: string;
-        optional: boolean;
-        models?: readonly string[];
-        scopes?: readonly string[];
-      }
-  )[];
+  credentialRequirements?: PluginCredentialRequirement[];
   /** Origin of the server the current version runs backend actions on; absent without one. */
   backendOrigin?: string;
 }

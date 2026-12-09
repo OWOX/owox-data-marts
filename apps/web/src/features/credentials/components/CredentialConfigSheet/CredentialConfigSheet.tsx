@@ -45,6 +45,8 @@ export interface CredentialConfigSheetProps {
   link?: string | null;
   providerLogo?: string | null;
   promo?: ReactNode;
+  /** Shown in the Authentication section, below the secret field. */
+  authenticationNote?: ReactNode;
 }
 
 export function CredentialConfigSheet({
@@ -65,6 +67,7 @@ export function CredentialConfigSheet({
   link,
   providerLogo,
   promo,
+  authenticationNote,
 }: CredentialConfigSheetProps) {
   const actions = useCredentialActions();
   const {
@@ -141,6 +144,7 @@ export function CredentialConfigSheet({
           customConnectorPrefill={customConnectorPrefill}
           providerLogo={providerLogo}
           promo={promo}
+          authenticationNote={authenticationNote}
           onOAuthConnected={saved => {
             finishSave(saved, Boolean(credential));
           }}

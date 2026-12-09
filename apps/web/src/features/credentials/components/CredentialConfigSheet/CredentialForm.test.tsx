@@ -240,6 +240,22 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof CredentialFor
 }
 
 describe('CredentialForm', () => {
+  it('renders the authentication note inside the Authentication section', () => {
+    renderForm({
+      initialDefinitionId: 'github',
+      definitions: [githubDefinition],
+      authenticationNote: <p>Needs Metadata: Read</p>,
+    });
+
+    const section = screen.getByText('Authentication').closest('[data-slot="form-section"]');
+    const note = screen.getByText('Needs Metadata: Read');
+    expect(section).toContainElement(note);
+    const secretField = screen.getByLabelText(/Personal access token/);
+    expect(
+      secretField.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it('updates an automatic name with the provider and preserves a name entered by the user', async () => {
     renderForm({ definitions: [openAiDefinition, githubDefinition] });
     const name = screen.getByRole('textbox', { name: 'Name' });

@@ -47,12 +47,23 @@ export function PluginCredentialsCard({
     () => (plugin.credentialRequirements ?? []).map(normalizePluginCredentialRequirement),
     [plugin.credentialRequirements]
   );
+  // The permission lists are notes: a newer version that changes only them keeps the choices.
+  const structureKey = JSON.stringify(
+    requirements.map(({ key, definitionId, optional, models, scopes }) => [
+      key,
+      definitionId,
+      optional,
+      models,
+      scopes,
+    ])
+  );
   const initialSelections = useMemo(
     () => grantedCredentialSelections(requirements, granted),
-    [requirements, granted]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `structureKey` stands for `requirements`
+    [structureKey, granted]
   );
   // Saved grants arriving start the form over. A newer version keeps the member's choices
-  // unless its requirements changed: query results keep their references while equal.
+  // unless its requirements changed.
   const form = useCredentialSelectionsForm(requirements, initialSelections, plugin.pluginId);
   const [staleVersion, setStaleVersion] = useState(false);
 

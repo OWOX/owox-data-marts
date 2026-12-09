@@ -117,6 +117,128 @@ describe('parsePluginManifest', () => {
     }
   );
 
+  const CONTENTS = { name: 'Contents: Read and write', reason: 'Commits the export' };
+  const METADATA = { name: 'Metadata: Read' };
+  const PULLS = { name: 'Pull requests: Read and write' };
+
+  it('keeps the provider permissions an exact requirement declares', () => {
+    const permissions = { required: [CONTENTS, METADATA], recommended: [PULLS] };
+    expect(
+      parsePluginManifest(raw({ credentials: [{ id: 'github', permissions }] }))
+    ).toMatchObject({
+      ok: true,
+      manifest: { credentials: [{ id: 'github', optional: false, permissions }] },
+    });
+  });
+
+  it('accepts permissions on an external requirement and beside scopes', () => {
+    expect(
+      parsePluginManifest(
+        raw({
+          credentials: [
+            { id: '@acme/crm', permissions: { required: [METADATA] } },
+            {
+              id: 'google-service-account',
+              scopes: [DOCS],
+              permissions: { recommended: [PULLS] },
+            },
+          ],
+        })
+      )
+    ).toMatchObject({
+      ok: true,
+      manifest: {
+        credentials: [
+          { id: '@acme/crm', permissions: { required: [METADATA] } },
+          { id: 'google-service-account', scopes: [DOCS], permissions: { recommended: [PULLS] } },
+        ],
+      },
+    });
+  });
+
+  it('accepts the maximum permission counts and lengths', () => {
+    const item = (prefix: string, i: number) => ({ name: `${prefix}${i}` });
+    const required = Array.from({ length: 20 }, (_, i) => item('r', i));
+    required[0] = { name: 'n'.repeat(100), reason: 'r'.repeat(200) } as never;
+    const recommended = Array.from({ length: 20 }, (_, i) => item('c', i));
+    const result = parsePluginManifest(
+      raw({ credentials: [{ id: 'github', permissions: { required, recommended } }] })
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      manifest: { credentials: [{ permissions: { required, recommended } }] },
+    });
+  });
+
+  it('trims the permission name', () => {
+    expect(
+      parsePluginManifest(
+        raw({
+          credentials: [
+            { id: 'github', permissions: { required: [{ name: '  Metadata: Read  ' }] } },
+          ],
+        })
+      )
+    ).toMatchObject({
+      ok: true,
+      manifest: { credentials: [{ permissions: { required: [{ name: 'Metadata: Read' }] } }] },
+    });
+  });
+
+  it('refuses a name that repeats after trimming', () => {
+    expect(
+      parsePluginManifest(
+        raw({
+          credentials: [
+            {
+              id: 'github',
+              permissions: {
+                required: [{ name: 'Metadata: Read' }],
+                recommended: [{ name: ' Metadata: Read ' }],
+              },
+            },
+          ],
+        })
+      )
+    ).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('permission names must be unique'),
+    });
+  });
+
+  it.each([
+    [
+      { id: 'ai', permissions: { required: [METADATA] } },
+      'permissions are not supported for the logical ai requirement',
+    ],
+    [
+      { id: 'github', permissions: { required: [METADATA, METADATA] } },
+      'permission names must be unique',
+    ],
+    [
+      { id: 'github', permissions: { required: [METADATA], recommended: [METADATA] } },
+      'permission names must be unique',
+    ],
+  ])('rejects permissions %j with "%s"', (requirement, message) => {
+    expect(parsePluginManifest(raw({ credentials: [requirement] }))).toMatchObject({
+      ok: false,
+      code: ReleaseRejectionCode.MANIFEST_SCHEMA,
+      detail: expect.stringContaining(message),
+    });
+  });
+
+  it.each([
+    [{ required: [{ name: '' }] }],
+    [{ required: [{ name: 'a'.repeat(101) }] }],
+    [{ required: [{ name: 'x', reason: 'a'.repeat(201) }] }],
+    [{ required: [{ name: 'x', reason: '  ' }] }],
+    [{ required: Array.from({ length: 21 }, (_, i) => ({ name: `p${i}` })) }],
+  ])('rejects malformed permissions %j', permissions => {
+    expect(
+      parsePluginManifest(raw({ credentials: [{ id: 'github', permissions }] }))
+    ).toMatchObject({ ok: false, code: ReleaseRejectionCode.MANIFEST_SCHEMA });
+  });
+
   it('accepts exact, logical AI, and optional Credential requirements', () => {
     expect(
       parsePluginManifest(
