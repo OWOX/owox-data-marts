@@ -107,16 +107,21 @@ describe('useBigQueryProjects', () => {
     expect(second.aborted).toBe(true);
   });
 
-  it('sets no failed state when an aborted request rejects', async () => {
-    const call = deferred<{ id: string }[]>();
-    listStorageNamespaces.mockReturnValueOnce(call.promise);
-    const { result, unmount } = renderHook(() => useBigQueryProjects('s1', 'a'));
-    unmount();
+  it('ignores a rejection of a stale call that shares the current key', async () => {
+    const first = deferred<{ id: string }[]>();
+    listStorageNamespaces.mockReturnValueOnce(first.promise);
+    listStorageNamespaces.mockReturnValue(new Promise(() => undefined));
+    const { result, rerender } = renderHook(({ cred }) => useBigQueryProjects('s1', cred), {
+      initialProps: { cred: 'a' },
+    });
+    rerender({ cred: 'b' });
+    rerender({ cred: 'a' });
     await act(async () => {
-      call.reject(new Error('canceled'));
-      await call.promise.catch(() => undefined);
+      first.reject(new Error('canceled'));
+      await first.promise.catch(() => undefined);
     });
 
+    expect(result.current.loading).toBe(true);
     expect(result.current.failed).toBe(false);
   });
 });
@@ -159,14 +164,19 @@ describe('useBigQueryLocationSummary', () => {
     expect(second.aborted).toBe(true);
   });
 
-  it('returns no summary when an aborted request rejects', async () => {
-    const call = deferred<{ locations: never[] }>();
-    listStorageLocations.mockReturnValueOnce(call.promise);
-    const { result, unmount } = renderHook(() => useBigQueryLocationSummary('s1', 'a', 'p1'));
-    unmount();
+  it('ignores an answer of a stale call that shares the current key', async () => {
+    const first = deferred<{ locations: never[] }>();
+    listStorageLocations.mockReturnValueOnce(first.promise);
+    listStorageLocations.mockReturnValue(new Promise(() => undefined));
+    const { result, rerender } = renderHook(
+      ({ project }) => useBigQueryLocationSummary('s1', 'a', project),
+      { initialProps: { project: 'p1' } }
+    );
+    rerender({ project: 'p2' });
+    rerender({ project: 'p1' });
     await act(async () => {
-      call.reject(new Error('canceled'));
-      await call.promise.catch(() => undefined);
+      first.resolve({ locations: [] });
+      await first.promise;
     });
 
     expect(result.current).toBeNull();
