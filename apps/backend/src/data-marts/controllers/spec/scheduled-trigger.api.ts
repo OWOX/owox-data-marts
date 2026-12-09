@@ -66,7 +66,7 @@ export function CreateScheduledTriggerSpec() {
     ApiResponse({
       status: 400,
       description:
-        'Invalid request, invalid cron expression, invalid trigger config, or DataMart is not published',
+        'Invalid request, invalid cron expression, or invalid trigger config',
     }),
     ApiResponse({
       status: 403,
@@ -120,7 +120,7 @@ export function UpdateScheduledTriggerSpec() {
     ApiResponse({
       status: 400,
       description:
-        'Invalid request, invalid cron expression, invalid stored trigger config, or DataMart is not published',
+        'Invalid request, invalid cron expression, or invalid stored trigger config',
     }),
     ApiResponse({
       status: 403,

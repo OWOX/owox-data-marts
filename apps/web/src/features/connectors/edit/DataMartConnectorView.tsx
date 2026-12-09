@@ -3,12 +3,17 @@ import type { ReactNode } from 'react';
 import { ConnectorEditSheet } from './components/ConnectorEditSheet/ConnectorEditSheet';
 import { DataStorageType } from '../../data-storage/shared/model/types';
 import type { ConnectorConfig } from '../../data-marts/edit/model';
+import type { ConnectorRunSchedules } from '../../data-marts/edit';
 import { ConnectorContextProvider } from '../shared/model/context';
 
 interface DataMartConnectorViewProps {
   dataStorageType: DataStorageType;
   fixedDatasetName?: string;
-  onSubmit: (configuredConnector: ConnectorConfig, runAfterSave: boolean) => void;
+  onSubmit: (
+    configuredConnector: ConnectorConfig,
+    runAfterSave: boolean,
+    schedules?: ConnectorRunSchedules
+  ) => void;
   children?: ReactNode;
   configurationOnly?: boolean;
   existingConnector?: ConnectorConfig | null;

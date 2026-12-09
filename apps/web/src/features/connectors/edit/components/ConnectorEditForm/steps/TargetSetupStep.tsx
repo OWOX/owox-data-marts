@@ -1,6 +1,10 @@
 import { DataStorageType } from '../../../../../data-storage';
 import { Input } from '@owox/ui/components/input';
-import { TimeTriggerAnnouncement } from '../../../../../data-marts/scheduled-triggers';
+import {
+  ScheduleItemsEditor,
+  TimeTriggerAnnouncement,
+  type ScheduleItem,
+} from '../../../../../data-marts/scheduled-triggers';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppWizardStepItem,
@@ -35,6 +39,12 @@ interface TargetSetupStepProps {
   replacesTable?: boolean;
   /** An OWOX Storage has one dataset; connectors write into it. */
   fixedDatasetName?: string;
+  /** Whether schedules are created after the save; otherwise the Triggers tab is suggested. */
+  canSchedule?: boolean;
+  schedules?: ScheduleItem[];
+  onSchedulesChange?: (schedules: ScheduleItem[]) => void;
+  /** A draft keeps its schedules until it is published. */
+  schedulesWaitForPublish?: boolean;
 }
 
 export function TargetSetupStep({
@@ -46,6 +56,10 @@ export function TargetSetupStep({
   conflict,
   replacesTable = false,
   fixedDatasetName,
+  canSchedule = false,
+  schedules = [],
+  onSchedulesChange,
+  schedulesWaitForPublish = false,
 }: TargetSetupStepProps) {
   const { scope } = useProjectRoute();
   const sameTableWarning = replacesTable
@@ -971,7 +985,25 @@ export function TargetSetupStep({
         </p>
       )}
       <AppWizardStepSection title='Schedule updates'>
-        <TimeTriggerAnnouncement />
+        {canSchedule && onSchedulesChange ? (
+          <>
+            <ScheduleItemsEditor
+              items={schedules}
+              onItemsChange={update => {
+                onSchedulesChange(update(schedules));
+              }}
+              addLabel='+ Add schedule'
+              deleteDescription='This action will remove this schedule from the connector.'
+            />
+            {schedulesWaitForPublish && schedules.length > 0 && (
+              <p className='text-muted-foreground text-sm'>
+                Scheduled runs start once this Data Mart is published.
+              </p>
+            )}
+          </>
+        ) : (
+          <TimeTriggerAnnouncement />
+        )}
       </AppWizardStepSection>
     </AppWizardStep>
   );

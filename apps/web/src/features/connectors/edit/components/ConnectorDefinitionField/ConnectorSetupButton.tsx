@@ -3,11 +3,16 @@ import { Plug, ChevronRight } from 'lucide-react';
 import { DataMartConnectorView } from '../../DataMartConnectorView';
 import { DataStorageType } from '../../../../data-storage';
 import type { ConnectorConfig } from '../../../../data-marts/edit/model';
+import type { ConnectorRunSchedules } from '../../../../data-marts/edit';
 
 interface ConnectorSetupButtonProps {
   storageType: DataStorageType;
   fixedDatasetName?: string;
-  onSetupConnector: (connector: ConnectorConfig, runAfterSave: boolean) => void;
+  onSetupConnector: (
+    connector: ConnectorConfig,
+    runAfterSave: boolean,
+    schedules?: ConnectorRunSchedules
+  ) => void;
   preset?: string;
   connectorName?: string | null;
   isOpen?: boolean;

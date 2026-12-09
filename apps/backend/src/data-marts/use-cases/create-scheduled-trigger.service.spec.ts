@@ -66,6 +66,7 @@ describe('CreateScheduledTriggerService', () => {
 
     return {
       service,
+      dataMartService,
       reportAccessService,
       triggerRepository,
       accessDecisionService,
@@ -120,6 +121,30 @@ describe('CreateScheduledTriggerService', () => {
       expect.objectContaining({ isActive: false, timeZone: 'America/New_York' })
     );
     expect(triggerRepository.save.mock.calls[0][0].nextRunTimestamp).toBeFalsy();
+  });
+
+  it('saves a schedule of a draft Data Mart', async () => {
+    const { service, dataMartService, triggerRepository } = createService();
+    dataMartService.getByIdAndProjectId.mockResolvedValue({
+      ...dataMart,
+      status: DataMartStatus.DRAFT,
+    });
+    const command = new CreateScheduledTriggerCommand(
+      'proj-1',
+      'user-1',
+      'dm-1',
+      ScheduledTriggerType.CONNECTOR_RUN,
+      '0 9 * * *',
+      'UTC',
+      true,
+      undefined,
+      ['editor']
+    );
+
+    await service.run(command);
+    expect(triggerRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: true, cronExpression: '0 9 * * *' })
+    );
   });
 
   it('should allow viewer to create REPORT_RUN trigger when they can operate the report', async () => {

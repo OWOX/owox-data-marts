@@ -7,7 +7,6 @@ import { OwoxEventDispatcher } from '../../common/event-dispatcher/owox-event-di
 import { CreateScheduledTriggerCommand } from '../dto/domain/create-scheduled-trigger.command';
 import { ScheduledTriggerDto } from '../dto/domain/scheduled-trigger.dto';
 import { DataMartScheduledTrigger } from '../entities/data-mart-scheduled-trigger.entity';
-import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { TriggerCreatedEvent } from '../events/trigger-created.event';
 import { ScheduledTriggerMapper } from '../mappers/scheduled-trigger.mapper';
 import { DataMartService } from '../services/data-mart.service';
@@ -38,12 +37,6 @@ export class CreateScheduledTriggerService {
       command.dataMartId,
       command.projectId
     );
-
-    if (dataMart.status !== DataMartStatus.PUBLISHED) {
-      throw new BusinessViolationException(
-        DATA_MART_ERROR_MESSAGES.CREATE_TRIGGER_REQUIRES_PUBLISHED
-      );
-    }
 
     const trigger = this.triggerRepository.create({
       type: command.type,

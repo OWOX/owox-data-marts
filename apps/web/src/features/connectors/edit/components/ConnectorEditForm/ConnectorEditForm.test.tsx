@@ -39,6 +39,10 @@ const { conflictHook, connectorHook, recorded, recordedFields, recordedNavigatio
     toastError: vi.fn(),
   }));
 
+vi.mock('../../../../data-marts/scheduled-triggers/services', () => ({
+  scheduledTriggerService: { getScheduledTriggers: vi.fn().mockResolvedValue([]) },
+}));
+
 vi.mock('react-hot-toast', () => ({
   toast: { error: toastError },
 }));
@@ -409,7 +413,7 @@ describe('ConnectorEditForm configuration echo', () => {
         recordedNavigation.at(-1)?.onFinish(runAfterSave);
       });
 
-      expect(onSubmit).toHaveBeenCalledWith(expect.anything(), runAfterSave);
+      expect(onSubmit).toHaveBeenCalledWith(expect.anything(), runAfterSave, undefined);
     });
   });
 });

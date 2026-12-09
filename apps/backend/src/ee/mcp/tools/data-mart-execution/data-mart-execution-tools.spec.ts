@@ -152,7 +152,6 @@ describe('Data Mart execution tools', () => {
   it.each([
     'Only published data marts can be run manually',
     'Invalid cron expression or timezone',
-    'Cannot create a trigger for a data mart that is not published',
   ])('preserves an actionable execution failure: %s', async message => {
     const tool = new RunDataMartTool({
       run: jest

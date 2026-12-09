@@ -12,6 +12,19 @@ Set up a `Connector Run` trigger if:
 
 ## How to configure
 
+### While you set up the connector
+
+The last step of the connector setup has a **Schedule updates** section:
+
+1. Click **+ Add schedule** and choose the schedule type and time zone.
+2. Add more schedules if you need them, or turn one off with its switch.
+3. Click **Save** or **Save & Run**.
+
+The section shows the schedules this Data Mart already has, so you can change or remove them the next time you open the connector setup.
+A Data Mart that is not published yet keeps its schedules, and they start once the Data Mart is published.
+
+### In the Triggers tab
+
 1. Go to the **Triggers** tab of your Data Mart  
 2. Click **+ Add Trigger**  
 3. Select **Trigger Type** → `Connector Run`  

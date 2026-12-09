@@ -5,6 +5,7 @@ import { SCHEDULER_FACADE, SchedulerFacade } from '../../common/scheduler/shared
 import { TriggerHandler } from '../../common/scheduler/shared/trigger-handler.interface';
 import { DataMartScheduledTrigger } from '../entities/data-mart-scheduled-trigger.entity';
 import { ScheduledTriggerProcessorFacade } from '../scheduled-trigger-types/facades/scheduled-trigger-processor.facade';
+import { DataMartStatus } from '../enums/data-mart-status.enum';
 
 @Injectable()
 export class ScheduledTriggersHandlerService
@@ -24,6 +25,13 @@ export class ScheduledTriggersHandlerService
     trigger: DataMartScheduledTrigger,
     options?: { signal?: AbortSignal }
   ): Promise<void> {
+    // A draft keeps its schedule; the trigger starts firing once the Data Mart is published.
+    if (trigger.dataMart.status !== DataMartStatus.PUBLISHED) {
+      this.logger.debug(
+        `Skipping trigger ${trigger.type} ${trigger.id} of an unpublished data mart`
+      );
+      return;
+    }
     try {
       this.logger.log(`Processing trigger ${trigger.type} ${trigger.id}`);
       await this.processorFacade.process(trigger, options?.signal);
