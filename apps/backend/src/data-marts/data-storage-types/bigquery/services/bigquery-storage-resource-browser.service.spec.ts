@@ -82,7 +82,14 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
     ]);
   });
 
-  it('prefers the saved project over the key project', async () => {
+  it('throws the Google error for OAuth credentials with no saved project', async () => {
+    const error = { code: 401 };
+    mockProjectsList.mockRejectedValue(error);
+
+    await expect(browser.listNamespaces(emptyStorage, oauthCredentials)).rejects.toBe(error);
+  });
+
+  it('ignores the saved project when a selected Service Account Credential lists no projects', async () => {
     mockProjectsList.mockResolvedValue({ data: { projects: [] } });
     const storage = {
       ...emptyStorage,
@@ -90,15 +97,19 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
     } as unknown as DataStorage;
 
     expect(await browser.listNamespaces(storage, serviceAccountCredentials)).toEqual([
-      { id: 'saved-project' },
+      { id: 'key-project', source: 'service_account_key' },
     ]);
   });
 
-  it('throws the Google error for OAuth credentials with no saved project', async () => {
+  it('throws the Google error for a selected OAuth Credential even with a saved project', async () => {
     const error = { code: 401 };
     mockProjectsList.mockRejectedValue(error);
+    const storage = {
+      ...emptyStorage,
+      config: { projectId: 'saved-project', location: 'US' },
+    } as unknown as DataStorage;
 
-    await expect(browser.listNamespaces(emptyStorage, oauthCredentials)).rejects.toBe(error);
+    await expect(browser.listNamespaces(storage, oauthCredentials)).rejects.toBe(error);
   });
 
   it('returns no projects for OAuth credentials when Google lists none', async () => {
@@ -143,6 +154,45 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
         locations: [{ location: 'EU', datasetCount: 3 }],
         suggestedLocation: 'EU',
       });
+    });
+
+    it('reads every page of datasets and counts them all', async () => {
+      const page = (location: string, n: number, nextPageToken?: string) => [
+        Array.from({ length: n }, (_, i) => ({
+          id: `${location}${String(i)}`,
+          metadata: { location },
+        })),
+        nextPageToken ? { pageToken: nextPageToken } : null,
+      ];
+      mockGetDatasets
+        .mockResolvedValueOnce(page('EU', 10, 'next'))
+        .mockResolvedValueOnce(page('US', 10));
+
+      expect(await browser.listLocations(emptyStorage, 'p1', oauthCredentials)).toEqual({
+        locations: [
+          { location: 'EU', datasetCount: 10 },
+          { location: 'US', datasetCount: 10 },
+        ],
+      });
+      expect(mockGetDatasets).toHaveBeenCalledTimes(2);
+      expect(mockGetDatasets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ autoPaginate: false, pageToken: 'next' })
+      );
+    });
+
+    it('gives no suggestion when the listing stops at the cap', async () => {
+      mockGetDatasets.mockResolvedValue([
+        Array.from({ length: 2000 }, (_, i) => ({
+          id: `d${String(i)}`,
+          metadata: { location: 'EU' },
+        })),
+        { pageToken: 'more' },
+      ]);
+
+      const summary = await browser.listLocations(emptyStorage, 'p1', oauthCredentials);
+
+      expect(summary).toEqual({ locations: [{ location: 'EU', datasetCount: 2000 }] });
+      expect(mockGetDatasets).toHaveBeenCalledTimes(1);
     });
 
     it('returns no suggestion for a project without datasets', async () => {

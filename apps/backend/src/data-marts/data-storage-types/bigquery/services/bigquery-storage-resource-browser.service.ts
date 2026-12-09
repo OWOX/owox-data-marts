@@ -31,6 +31,8 @@ import { applyResourceFilter, type RawTableListing } from './bigquery-sharded-ta
 // Page size and result cap keep latency bounded on accounts with many datasets/tables.
 const GBQ_LIST_PAGE_SIZE = 500;
 const GBQ_LIST_RESULT_CAP = 2000;
+// Time budget for reading the dataset pages of one project.
+const GBQ_DATASETS_LIST_BUDGET_MS = 30_000;
 // Concurrency cap for per-dataset table listing when enumerating a whole project.
 const GBQ_PROJECT_FANOUT_CONCURRENCY = 8;
 // Overall time budget for listing all tables/views in a project, across every dataset.
@@ -119,7 +121,7 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
     if (clients.managed) {
       throw new BadRequestException('Location suggestion is not supported for OWOX Storage.');
     }
-    const datasets = await raceWithTimeout(
+    const { datasets, incomplete } = await raceWithTimeout(
       this.listDatasets(clients, namespaceId),
       GBQ_PROJECTS_OVERALL_BUDGET_MS,
       `listLocations ${namespaceId}`
@@ -133,7 +135,8 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
       .sort((a, b) => b.datasetCount - a.datasetCount);
     const withLocation = locations.reduce((sum, l) => sum + l.datasetCount, 0);
     const top = locations[0];
-    return top && top.datasetCount / withLocation >= LOCATION_SUGGESTION_THRESHOLD
+    // An incomplete listing counts only some datasets, so it must not suggest a location.
+    return !incomplete && top && top.datasetCount / withLocation >= LOCATION_SUGGESTION_THRESHOLD
       ? { locations, suggestedLocation: top.location }
       : { locations };
   }
@@ -215,11 +218,15 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
       ...(autodetect ? {} : { location: config.location }),
     });
 
-    const fallbackProject: GbqProjectListing | undefined = config.projectId
-      ? { id: config.projectId }
-      : saParsed.success
-        ? { id: saParsed.data.project_id, source: 'service_account_key' }
-        : undefined;
+    const keyProject: GbqProjectListing | undefined = saParsed.success
+      ? { id: saParsed.data.project_id, source: 'service_account_key' }
+      : undefined;
+    // A selected Credential never falls back to the saved project, which it may not reach.
+    const fallbackProject = givenCredentials
+      ? keyProject
+      : config.projectId
+        ? { id: config.projectId }
+        : keyProject;
     return {
       bigQuery,
       authClient,
@@ -309,18 +316,27 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
     return results;
   }
 
+  /** Pages by hand: the paginator turns auto-paging off whenever `maxResults` is set. */
   private async listDatasets(
     clients: BigQueryClients,
     projectId: string
-  ): Promise<GbqDatasetListing[]> {
+  ): Promise<{ datasets: GbqDatasetListing[]; incomplete: boolean }> {
     const bq = this.cloneForProject(clients, projectId);
-    const [datasets] = await bq.getDatasets({
-      autoPaginate: true,
-      maxResults: GBQ_LIST_PAGE_SIZE,
-    });
-    return datasets
-      .slice(0, GBQ_LIST_RESULT_CAP)
-      .map(dataset => {
+    const startedAt = Date.now();
+    const datasets: GbqDatasetListing[] = [];
+    let pageToken: string | undefined;
+    let incomplete = false;
+    do {
+      if (Date.now() - startedAt >= GBQ_DATASETS_LIST_BUDGET_MS) {
+        incomplete = true;
+        break;
+      }
+      const [page, nextQuery] = await bq.getDatasets({
+        autoPaginate: false,
+        maxResults: GBQ_LIST_PAGE_SIZE,
+        pageToken,
+      });
+      for (const dataset of page) {
         const metadata = (dataset.metadata ?? {}) as {
           location?: string;
           datasetReference?: { datasetId?: string };
@@ -328,9 +344,12 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
         const id = dataset.id ?? metadata.datasetReference?.datasetId ?? '';
         // Only the API row is trusted: `dataset.location` falls back to the client's own
         // location (the storage's) when the row has none, which would hide a mismatch.
-        return { id, location: metadata.location };
-      })
-      .filter(dataset => dataset.id);
+        if (id) datasets.push({ id, location: metadata.location });
+      }
+      pageToken = (nextQuery as { pageToken?: string } | null | undefined)?.pageToken;
+      if (pageToken && datasets.length >= GBQ_LIST_RESULT_CAP) incomplete = true;
+    } while (pageToken && !incomplete);
+    return { datasets: datasets.slice(0, GBQ_LIST_RESULT_CAP), incomplete };
   }
 
   private async listTables(
@@ -382,7 +401,7 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
     filter?: GbqTableTypeFilter
   ): Promise<GbqTableListing[]> {
     const startedAt = Date.now();
-    const datasets = await this.listDatasets(clients, projectId);
+    const { datasets } = await this.listDatasets(clients, projectId);
     if (datasets.length === 0) return [];
 
     const results: GbqTableListing[] = [];
