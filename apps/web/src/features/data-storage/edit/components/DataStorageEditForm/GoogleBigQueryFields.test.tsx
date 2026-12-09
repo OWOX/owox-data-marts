@@ -235,7 +235,7 @@ describe('GoogleBigQueryFields Project ID', () => {
       within(listbox)
         .getAllByRole('option')
         .map(o => o.textContent)
-    ).toEqual(['p1(Marketing)', 'p2']);
+    ).toEqual(['p1 (Marketing)', 'p2']);
 
     fireEvent.change(screen.getByPlaceholderText('Search or enter a Project ID'), {
       target: { value: 'market' },
@@ -246,7 +246,7 @@ describe('GoogleBigQueryFields Project ID', () => {
         within(listbox)
           .getAllByRole('option')
           .map(o => o.textContent)
-      ).toEqual(['p1(Marketing)', 'Use "market"']);
+      ).toEqual(['p1 (Marketing)', 'Use "market"']);
     });
   });
 

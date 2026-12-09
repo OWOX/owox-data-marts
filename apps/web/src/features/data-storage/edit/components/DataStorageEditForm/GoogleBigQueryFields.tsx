@@ -34,6 +34,21 @@ function FieldCombobox({
   return <Combobox {...props} ariaInvalid={ariaInvalid} ariaDescribedBy={ariaDescribedBy} />;
 }
 
+// The id, then its name in parentheses: smaller, muted, and truncated when long.
+function IdWithName({ id, name }: { id: string; name?: string }) {
+  return (
+    <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
+      <span className='shrink-0'>{id}</span>
+      {name && name !== id && (
+        <>
+          {/* A flex row does not draw this space; it keeps the text "id (name)". */}{' '}
+          <span className='text-muted-foreground min-w-0 truncate text-xs'>({name})</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 export const GoogleBigQueryFields = ({
   form,
   storageId,
@@ -79,20 +94,12 @@ export const GoogleBigQueryFields = ({
                 // The list says it is loading, so no line under the field appears and moves the form.
                 emptyMessage={projectList.loading ? 'Loading projects...' : 'No projects found'}
                 className='w-full'
-                renderLabel={option => {
-                  const label = projects.find(p => p.id === option.value)?.label;
-                  return (
-                    <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
-                      <span className='shrink-0'>{option.value}</span>
-                      {label && label !== option.value && (
-                        // The parentheses stay outside the truncated text, so the closing one stays visible.
-                        <span className='text-muted-foreground flex min-w-0 text-xs'>
-                          (<span className='truncate'>{label}</span>)
-                        </span>
-                      )}
-                    </span>
-                  );
-                }}
+                renderLabel={option => (
+                  <IdWithName
+                    id={option.value}
+                    name={projects.find(p => p.id === option.value)?.label}
+                  />
+                )}
               />
             </FormControl>
             <FormDescription>
@@ -128,6 +135,15 @@ export const GoogleBigQueryFields = ({
                 onValueChange={value => {
                   onLocationChange();
                   field.onChange(value);
+                }}
+                renderLabel={option => {
+                  // Location labels read "<id> (<place>)".
+                  const prefix = `${option.value} (`;
+                  return option.label.startsWith(prefix) && option.label.endsWith(')') ? (
+                    <IdWithName id={option.value} name={option.label.slice(prefix.length, -1)} />
+                  ) : (
+                    <IdWithName id={option.label} />
+                  );
                 }}
                 placeholder='Select a location'
                 emptyMessage='No locations found'
