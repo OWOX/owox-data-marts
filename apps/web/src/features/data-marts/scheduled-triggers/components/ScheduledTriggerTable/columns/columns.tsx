@@ -15,11 +15,14 @@ import { getScheduledTriggerTypeLabel } from '../../../utils/scheduled-trigger-l
 interface ScheduledTriggerTableColumnsProps {
   onEditTrigger: (id: string) => void;
   onDeleteTrigger: (id: string) => void;
+  /** A draft Data Mart runs no trigger until it is published */
+  waitsForPublish?: boolean;
 }
 
 export const getScheduledTriggerColumns = ({
   onEditTrigger,
   onDeleteTrigger,
+  waitsForPublish = false,
 }: ScheduledTriggerTableColumnsProps): ColumnDef<ScheduledTrigger>[] => [
   {
     accessorKey: ScheduledTriggerColumnKey.TYPE,
@@ -83,7 +86,9 @@ export const getScheduledTriggerColumns = ({
       const nextRunTimestamp = row.original.nextRun;
       return (
         <div className='text-muted-foreground text-sm'>
-          {nextRunTimestamp ? (
+          {waitsForPublish ? (
+            'After publishing'
+          ) : nextRunTimestamp ? (
             <TriggerRunTime date={nextRunTimestamp} timeZone={row.original.timeZone} />
           ) : (
             'Not scheduled'

@@ -17,6 +17,7 @@ import {
 import { useDataMartContext } from '../../../features/data-marts/edit/model';
 import { ConnectorContextProvider } from '../../../features/connectors/shared/model/context';
 import { DataMartDefinitionType } from '../../../features/data-marts/shared';
+import { DataMartStatus } from '../../../features/data-marts/shared/enums';
 import { ScheduledTriggerType } from '../../../features/data-marts/scheduled-triggers/enums';
 
 export default function DataMartTriggersContent() {
@@ -62,6 +63,7 @@ export default function DataMartTriggersContent() {
                   <ScheduledTriggerList
                     dataMartId={dataMart.id}
                     onRequestCreate={handleOpenFormSheet}
+                    waitsForPublish={dataMart.status.code === DataMartStatus.DRAFT}
                   />
                   <ScheduledTriggerFormSheet
                     isOpen={isFormSheetOpen}

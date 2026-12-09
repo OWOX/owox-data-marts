@@ -13,6 +13,7 @@ interface ScheduledTriggerTableProps {
   onEditTrigger: (id: string) => void;
   onDeleteTrigger: (id: string) => void;
   onRequestCreate?: () => void;
+  waitsForPublish?: boolean;
 }
 
 export function ScheduledTriggerTable({
@@ -21,6 +22,7 @@ export function ScheduledTriggerTable({
   onEditTrigger,
   onDeleteTrigger,
   onRequestCreate,
+  waitsForPublish = false,
 }: ScheduledTriggerTableProps) {
   const [isFormSheetOpen, setIsFormSheetOpen] = useState(false);
 
@@ -40,8 +42,9 @@ export function ScheduledTriggerTable({
       getScheduledTriggerColumns({
         onEditTrigger,
         onDeleteTrigger: handleDeleteClick,
+        waitsForPublish,
       }),
-    [onEditTrigger, handleDeleteClick]
+    [onEditTrigger, handleDeleteClick, waitsForPublish]
   );
 
   const { table } = useBaseTable<ScheduledTrigger>({

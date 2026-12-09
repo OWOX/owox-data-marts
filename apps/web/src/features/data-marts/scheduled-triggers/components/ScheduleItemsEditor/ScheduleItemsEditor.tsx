@@ -37,6 +37,8 @@ interface ScheduleItemsEditorProps {
   onItemsChange: (update: (items: ScheduleItem[]) => ScheduleItem[]) => void;
   addLabel?: string;
   deleteDescription?: string;
+  /** A draft Data Mart runs no schedule until it is published */
+  waitsForPublish?: boolean;
 }
 
 /** Inline list of schedules; with none it previews a disabled daily schedule next to the add button. */
@@ -45,6 +47,7 @@ export function ScheduleItemsEditor({
   onItemsChange: setItems,
   addLabel = '+ Add trigger',
   deleteDescription = 'This action will remove this schedule.',
+  waitsForPublish = false,
 }: ScheduleItemsEditorProps) {
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
 
@@ -130,7 +133,11 @@ export function ScheduleItemsEditor({
                 {it.nextRun && (
                   <div>
                     <span className='text-foreground/80 font-medium'>Next run: </span>
-                    <TriggerRunTime date={it.nextRun} timeZone={it.savedTimezone ?? it.timezone} />
+                    {waitsForPublish ? (
+                      'after publishing'
+                    ) : (
+                      <TriggerRunTime date={it.nextRun} timeZone={it.savedTimezone ?? it.timezone} />
+                    )}
                   </div>
                 )}
               </div>

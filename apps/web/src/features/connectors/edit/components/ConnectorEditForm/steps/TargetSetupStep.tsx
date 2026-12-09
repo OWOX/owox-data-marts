@@ -994,6 +994,7 @@ export function TargetSetupStep({
               }}
               addLabel='+ Add schedule'
               deleteDescription='This action will remove this schedule from the connector.'
+              waitsForPublish={schedulesWaitForPublish}
             />
             {schedulesWaitForPublish && schedules.length > 0 && (
               <p className='text-muted-foreground text-sm'>
