@@ -136,7 +136,8 @@ export class McpStorageManagementFacadeImpl implements McpStorageManagementFacad
         }[input.level],
         input.namespaceId,
         input.resourceType,
-        input.credentialId
+        input.credentialId,
+        false
       )
     );
     if (result.locations) {

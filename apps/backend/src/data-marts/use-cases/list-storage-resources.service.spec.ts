@@ -246,6 +246,28 @@ describe('ListStorageResourcesService', () => {
       );
     });
 
+    it('refuses a plugin that lists with a Credential before any lookup', async () => {
+      const { service, access, bindings, browser } = create();
+      const fromPlugin = new ListStorageResourcesCommand(
+        'storage',
+        'project',
+        'user',
+        ['editor'],
+        StorageResourceLevel.NAMESPACES,
+        undefined,
+        undefined,
+        'cred-1',
+        true
+      );
+
+      await expect(service.run(fromPlugin)).rejects.toThrow(
+        new ForbiddenException('Plugins cannot use a Credential to list Storage resources.')
+      );
+      expect(access.canAccess).not.toHaveBeenCalled();
+      expect(bindings.checkStorageBinding).not.toHaveBeenCalled();
+      expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
     it('refuses the Credential path without EDIT', async () => {
       const { service, access, browser } = create();
       access.canAccess.mockResolvedValue(false);
@@ -352,6 +374,17 @@ describe('ListStorageResourcesService', () => {
 
     const error = await service.run(command).catch(e => e);
     expect(error).toBeInstanceOf(HttpException);
+    expect(error.getStatus()).toBe(424);
+    expect(error.getResponse()).toMatchObject({ code: 'STORAGE_CREDENTIAL_REJECTED' });
+  });
+
+  it('maps a Google invalid_grant to 424', async () => {
+    const { service, browser } = create();
+    browser.listNamespaces.mockRejectedValue({
+      response: { status: 400, data: { error: 'invalid_grant' } },
+    });
+
+    const error = await service.run(command).catch(e => e);
     expect(error.getStatus()).toBe(424);
     expect(error.getResponse()).toMatchObject({ code: 'STORAGE_CREDENTIAL_REJECTED' });
   });

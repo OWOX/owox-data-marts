@@ -24,6 +24,7 @@ import { DataStorageCredentialsResolver } from '../data-storage-types/data-stora
 import { StorageCredentialBindingService } from '../data-storage-types/storage-credential-binding.service';
 import { ManagedStorageService } from '../owox-storage/managed-storage.service';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import { isInvalidGoogleAuthError } from '../data-storage-types/bigquery/services/bigquery-access.validator';
 import { StorageResourceBrowserFacade } from '../data-storage-types/facades/storage-resource-browser.facade';
 
 /**
@@ -140,7 +141,8 @@ export class ListStorageResourcesService {
       // GCP returns HTTP 401 / 403 as structured errors; surface them correctly so the client
       // gets a meaningful status code instead of 502 Bad Gateway.
       const gcpStatus = extractGcpHttpStatus(error);
-      if (gcpStatus === 401) {
+      // A deleted key or a revoked grant arrives as 400 invalid_grant, not as 401.
+      if (gcpStatus === 401 || isInvalidGoogleAuthError(error)) {
         throw new HttpException(
           {
             code: 'STORAGE_CREDENTIAL_REJECTED',
@@ -164,6 +166,9 @@ export class ListStorageResourcesService {
     command: ListStorageResourcesCommand,
     storage: DataStorage
   ): Promise<DataStorageCredentials> {
+    if (command.isPluginAuth) {
+      throw new ForbiddenException('Plugins cannot use a Credential to list Storage resources.');
+    }
     const allowed = await this.accessDecisionService.canAccess(
       command.userId,
       command.roles,

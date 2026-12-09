@@ -16,6 +16,7 @@ export class ListStorageResourcesCommand {
     /** Optional type filter. Only meaningful for level=resources. */
     public readonly resourceType?: 'TABLE' | 'VIEW' | 'TABLE_PATTERN',
     /** Credential to browse with before the Storage has a saved config. BigQuery only. */
-    public readonly credentialId?: string
+    public readonly credentialId?: string,
+    public readonly isPluginAuth = false
   ) {}
 }

@@ -272,6 +272,26 @@ describe('DataStorageMapper', () => {
       );
 
       expect(command.credentialId).toBe('cred-1');
+      expect(command.isPluginAuth).toBe(false);
+    });
+
+    it('marks a plugin call', () => {
+      const command = new DataStorageMapper(
+        clsWith(),
+        configWith(),
+        noManaged
+      ).toListStorageResourcesCommand(
+        'storage-1',
+        {
+          projectId: 'proj-1',
+          userId: 'user-1',
+          roles: [],
+          authFlow: 'plugin',
+        } as AuthorizationContext,
+        { level: 'namespaces', credentialId: 'cred-1' } as never
+      );
+
+      expect(command.isPluginAuth).toBe(true);
     });
   });
 
