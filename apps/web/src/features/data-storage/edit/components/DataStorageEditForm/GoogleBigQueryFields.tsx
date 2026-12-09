@@ -1,5 +1,4 @@
 import type { ComponentProps } from 'react';
-import { Loader2 } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
 import type { GoogleBigQueryFormData } from '../../../shared';
 import { googleBigQueryLocationOptions } from '../../../shared';
@@ -77,7 +76,8 @@ export const GoogleBigQueryFields = ({
                 clearable
                 placeholder='Select or enter a Project ID'
                 searchPlaceholder='Search or enter a Project ID'
-                emptyMessage='No projects found'
+                // The list says it is loading, so no line under the field appears and moves the form.
+                emptyMessage={projectList.loading ? 'Loading projects...' : 'No projects found'}
                 className='w-full'
                 renderLabel={option => {
                   const label = projects.find(p => p.id === option.value)?.label;
@@ -96,12 +96,6 @@ export const GoogleBigQueryFields = ({
               />
             </FormControl>
             <FormDescription>
-              {projectList.loading && (
-                <p role='status' className='mb-2 flex items-center gap-1.5'>
-                  <Loader2 className='size-3.5 animate-spin' aria-hidden='true' />
-                  Loading projects...
-                </p>
-              )}
               {projectHint && <p className='mb-2'>{projectHint}</p>}
               {/* These lines ask for a Project ID, so a saved one hides them. */}
               {!field.value && projectList.projects?.length === 0 && (

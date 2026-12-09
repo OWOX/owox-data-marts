@@ -322,8 +322,11 @@ describe('GoogleBigQueryFields Project ID', () => {
     await typeProjectId('typed-1');
 
     await switchToCredentialB();
+    fireEvent.click(projectField());
+    expect(await screen.findByRole('option', { name: 'project-b' })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.queryByText('Loading projects...')).toBeNull();
+      expect(screen.queryByRole('listbox')).toBeNull();
     });
 
     expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b');
@@ -415,11 +418,15 @@ describe('GoogleBigQueryFields Project ID', () => {
     });
   });
 
-  it('shows a spinner while the projects load and keeps the field open for typing', () => {
+  it('says the projects are loading inside the list and keeps the field open for typing', async () => {
     render(<TestForm storageId='s1' projectId='' location='' />);
 
-    expect(screen.getByText('Loading projects...')).toHaveAttribute('role', 'status');
-    expect(projectField()).toBeEnabled();
+    expect(screen.queryByText('Loading projects...')).toBeNull();
+    fireEvent.click(projectField());
+    expect(
+      await within(await screen.findByRole('listbox')).findByText('Loading projects...')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No projects found')).toBeNull();
   });
 });
 
