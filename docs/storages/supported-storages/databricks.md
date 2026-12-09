@@ -90,9 +90,9 @@ Personal Access Tokens (PAT) provide secure authentication to Databricks.
 3. Select **Databricks** as the storage type
 4. Fill in the required fields:
    - **Title**: A friendly name for this storage (e.g., "Production Databricks")
+   - **Credential**: Select a **Databricks token** Credential, or click **+ Create new Credential** and paste the token generated in Step 3 as the **Personal access token**. If no Credential fits, the field shows these fields in place. Click **Add Credential** to save them. See [Credentials](../../project/credentials.md)
    - **Host**: Your workspace URL from Step 1
    - **HTTP Path**: SQL warehouse path from Step 2
-   - **Credential**: Select a **Databricks token** Credential, or click **+ Create new Credential** and paste the token generated in Step 3 as the **Personal access token**. If no Credential fits, the field shows these fields in place. Click **Add Credential** to save them. See [Credentials](../../project/credentials.md)
 5. Click **Test Connection** to verify the connection
 6. Click **Save**
 

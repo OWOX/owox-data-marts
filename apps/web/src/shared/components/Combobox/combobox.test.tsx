@@ -72,3 +72,81 @@ describe('Combobox options', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 });
+
+describe('Combobox custom value', () => {
+  async function typeInto(
+    text: string,
+    props: { allowCustomValue?: boolean; value?: string } = {}
+  ) {
+    const onValueChange = vi.fn();
+    render(
+      <Combobox
+        options={[{ value: 'proj-a', label: 'Project A' }]}
+        value={props.value ?? ''}
+        onValueChange={onValueChange}
+        allowCustomValue={props.allowCustomValue}
+        ariaLabel='Pick'
+      />
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Pick' }));
+    const input = await screen.findByPlaceholderText('Search...');
+    fireEvent.change(input, { target: { value: text } });
+    return onValueChange;
+  }
+
+  it('offers the typed text as a custom value', async () => {
+    const onValueChange = await typeInto('my-proj', { allowCustomValue: true });
+
+    fireEvent.click(await screen.findByRole('option', { name: /Use "my-proj"/ }));
+
+    expect(onValueChange).toHaveBeenCalledWith('my-proj');
+  });
+
+  it('trims the custom value', async () => {
+    const onValueChange = await typeInto('  my-proj ', { allowCustomValue: true });
+
+    fireEvent.click(await screen.findByRole('option', { name: /Use "my-proj"/ }));
+
+    expect(onValueChange).toHaveBeenCalledWith('my-proj');
+  });
+
+  it('does not offer a custom value that equals an option value', async () => {
+    await typeInto('proj-a', { allowCustomValue: true });
+
+    await waitFor(() => {
+      expect(listed()).toEqual(['Project A']);
+    });
+  });
+
+  it('hides "No results" while the custom value is offered', async () => {
+    await typeInto('my-proj', { allowCustomValue: true });
+
+    await waitFor(() => {
+      expect(listed()).toEqual(['Use "my-proj"']);
+    });
+    expect(screen.queryByText('No results found.')).not.toBeInTheDocument();
+  });
+
+  it('shows a value that is not an option on the trigger', () => {
+    render(
+      <Combobox
+        options={[]}
+        value='typed-id'
+        onValueChange={() => undefined}
+        allowCustomValue
+        ariaLabel='Pick'
+      />
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Pick' })).toHaveTextContent('typed-id');
+  });
+
+  it('offers no custom value by default', async () => {
+    await typeInto('my-proj');
+
+    await waitFor(() => {
+      expect(listed()).toEqual([]);
+    });
+    expect(screen.getByText('No results found.')).toBeInTheDocument();
+  });
+});

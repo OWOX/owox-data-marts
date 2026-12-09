@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { Check, ChevronsUpDown, X } from 'lucide-react';
 
 import { Button } from '@owox/ui/components/button';
 import {
@@ -40,6 +40,11 @@ interface ComboboxProps {
   ariaLabel?: string;
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
+  /** Lets the member pick the typed text when it is not an option. */
+  allowCustomValue?: boolean;
+  /** Shows a button that clears the value. */
+  clearable?: boolean;
+  searchPlaceholder?: string;
   renderLabel?: (option: ComboboxOption, context: 'trigger' | 'item') => React.ReactNode;
 }
 
@@ -61,8 +66,12 @@ export function Combobox({
   ariaLabel,
   ariaInvalid,
   ariaDescribedBy,
+  allowCustomValue = false,
+  clearable = false,
+  searchPlaceholder = 'Search...',
   renderLabel,
 }: ComboboxProps) {
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [activeValue, setActiveValue] = React.useState(value);
@@ -136,11 +145,17 @@ export function Combobox({
   );
 
   const pinnedOptions = options.filter(option => option.forceMount);
+  const customText = searchQuery.trim();
+  const showCustom =
+    allowCustomValue && customText !== '' && !options.some(option => option.value === customText);
 
-  return (
+  const showClear = clearable && value !== '' && !disabled;
+
+  const popover = (
     <Popover open={open} onOpenChange={handleOpenChange} modal={true}>
       <PopoverTrigger asChild>
         <Button
+          ref={triggerRef}
           id={id}
           variant='outline'
           role='combobox'
@@ -159,9 +174,13 @@ export function Combobox({
             ) : (
               <span className='min-w-0 flex-1 truncate text-left'>{selectedOption.label}</span>
             )
+          ) : allowCustomValue && value ? (
+            <span className='min-w-0 flex-1 truncate text-left'>{value}</span>
           ) : (
             <span className='min-w-0 flex-1 truncate text-left'>{placeholder}</span>
           )}
+          {/* Keeps the text clear of the Clear button, which sits over this space. */}
+          {showClear && <span className='w-6 shrink-0' aria-hidden='true' />}
           <ChevronsUpDown className='ml-2 h-4 w-4 shrink-0 opacity-50' />
         </Button>
       </PopoverTrigger>
@@ -177,12 +196,13 @@ export function Combobox({
           className='[&_[data-slot=command-input-wrapper]]:gap-3 [&_[data-slot=command-input-wrapper]]:px-4'
         >
           <CommandInput
-            placeholder='Search...'
+            placeholder={searchPlaceholder}
             value={searchQuery}
             onValueChange={setSearchQuery}
           />
           <CommandList className='max-h-[200px] overflow-auto'>
-            <CommandEmpty>{emptyMessage}</CommandEmpty>
+            {/* The custom item is force-mounted, so it would sit under "No results". */}
+            {!showCustom && <CommandEmpty>{emptyMessage}</CommandEmpty>}
             {Object.entries(groupedOptions).map(([groupName, groupOptions]) => {
               return (
                 <CommandGroup key={groupName || 'default'} heading={groupName}>
@@ -190,12 +210,49 @@ export function Combobox({
                 </CommandGroup>
               );
             })}
-            {pinnedOptions.length > 0 && (
-              <CommandGroup forceMount>{pinnedOptions.map(renderItem)}</CommandGroup>
+            {(pinnedOptions.length > 0 || showCustom) && (
+              <CommandGroup forceMount>
+                {pinnedOptions.map(renderItem)}
+                {showCustom && (
+                  <CommandItem
+                    value={`custom:${customText}`}
+                    forceMount
+                    onSelect={() => {
+                      handleSelect(customText);
+                    }}
+                    className='min-w-0'
+                  >
+                    <span className='min-w-0 flex-1 truncate'>{`Use "${customText}"`}</span>
+                  </CommandItem>
+                )}
+              </CommandGroup>
             )}
           </CommandList>
         </Command>
       </PopoverContent>
     </Popover>
+  );
+
+  if (!clearable) return popover;
+  return (
+    <div className='relative'>
+      {popover}
+      {showClear && (
+        // A button cannot sit inside the trigger button, so it lies over the trigger's spacer.
+        <Button
+          type='button'
+          variant='ghost'
+          size='sm'
+          className='text-muted-foreground hover:text-foreground absolute top-1/2 right-11 h-6 w-6 -translate-y-1/2 p-0'
+          aria-label='Clear'
+          onClick={() => {
+            onValueChange('');
+            triggerRef.current?.focus();
+          }}
+        >
+          <X className='h-4 w-4' />
+        </Button>
+      )}
+    </div>
   );
 }

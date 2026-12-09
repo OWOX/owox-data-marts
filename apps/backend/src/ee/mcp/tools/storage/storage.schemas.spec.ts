@@ -1,5 +1,44 @@
 import { z } from 'zod';
-import { storageConfigurationSchema, storageValidationOutputSchema } from './storage.schemas';
+import {
+  listStorageResourcesSchema,
+  storageConfigurationSchema,
+  storageValidationOutputSchema,
+} from './storage.schemas';
+
+describe('listStorageResourcesSchema', () => {
+  it('accepts credential_id and level locations', () => {
+    expect(
+      listStorageResourcesSchema.safeParse({
+        storage_id: 'storage',
+        level: 'locations',
+        namespace_id: 'my-project',
+        credential_id: 'credential',
+      }).success
+    ).toBe(true);
+  });
+
+  it('refuses credential_id with level resources', () => {
+    const result = listStorageResourcesSchema.safeParse({
+      storage_id: 'storage',
+      level: 'resources',
+      namespace_id: 'my-project',
+      credential_id: 'credential',
+    });
+    expect(result.success ? '' : result.error.issues[0].message).toBe(
+      'credential_id works only with level namespaces or locations.'
+    );
+  });
+
+  it('requires namespace_id for locations', () => {
+    const result = listStorageResourcesSchema.safeParse({
+      storage_id: 'storage',
+      level: 'locations',
+    });
+    expect(result.success ? '' : result.error.issues[0].message).toBe(
+      'Supply namespace_id to list resources or locations.'
+    );
+  });
+});
 
 describe('storageConfigurationSchema', () => {
   it.each([undefined, null])('defaults BigQuery location %s to automatic detection', location => {

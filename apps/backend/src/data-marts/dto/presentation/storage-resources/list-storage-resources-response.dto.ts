@@ -18,6 +18,20 @@ export class StorageNamespaceNodeDto {
     example: 'OWOX Storage',
   })
   displayName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Set when the id comes from the Service Account key, not from a project listing.',
+    enum: ['service_account_key'],
+  })
+  source?: 'service_account_key';
+}
+
+export class StorageLocationCountDto {
+  @ApiProperty({ description: 'Dataset location', example: 'EU' })
+  location: string;
+
+  @ApiProperty({ description: 'Number of datasets in this location', example: 12 })
+  datasetCount: number;
 }
 
 export class StorageResourceLeafDto {
@@ -60,4 +74,16 @@ export class ListStorageResourcesResponseDto {
 
   @ApiPropertyOptional({ type: [StorageResourceLeafDto] })
   resources?: StorageResourceLeafDto[];
+
+  @ApiPropertyOptional({
+    type: [StorageLocationCountDto],
+    description: 'Dataset counts per location, the most common first. Only for level=locations.',
+  })
+  locations?: StorageLocationCountDto[];
+
+  @ApiPropertyOptional({
+    description: 'The dominant location, when nearly all datasets with a location share it.',
+    example: 'EU',
+  })
+  suggestedLocation?: string;
 }

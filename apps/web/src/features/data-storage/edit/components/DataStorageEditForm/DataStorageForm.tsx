@@ -28,7 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@owox/ui/components/select';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { OwnersSection } from '../../../../../shared/components/OwnersSection/OwnersSection';
 import { ContextPicker } from '../../../../../features/contexts/components/ContextPicker/ContextPicker';
 import { AddContextSheet } from '../../../../../features/contexts/components/AddContextSheet/AddContextSheet';
@@ -77,11 +77,17 @@ import StorageTypeLegacyBigQueryDescription from './FormDescriptions/StorageType
 import StorageTypeRedshiftDescription from './FormDescriptions/StorageTypeRedshiftDescription.tsx';
 import StorageTypeSnowflakeDescription from './FormDescriptions/StorageTypeSnowflakeDescription.tsx';
 import { DuckDbFields } from './DuckDbFields';
-import { GoogleBigQueryFields } from './GoogleBigQueryFields';
+import { GoogleBigQueryFields, type BigQueryFillState } from './GoogleBigQueryFields';
 import { LegacyGoogleBigQueryFields } from './LegacyGoogleBigQueryFields';
 import { RedshiftFields } from './RedshiftFields';
 import { SnowflakeFields } from './SnowflakeFields';
 import { ConsumerCredentialField, useCredentialFormBinding } from '../../../../credentials';
+
+const NO_FILL_STATE: BigQueryFillState = {
+  hasFillIn: false,
+  projectIdSource: null,
+  locationSource: null,
+};
 
 const OWOX_STORAGE_LOCATIONS: OwoxStorageLocation[] = ['US', 'EU'];
 
@@ -182,6 +188,17 @@ export function DataStorageForm({
   const selectedType = watch('type');
   const storageId = initialData?.id;
 
+  const [fillState, setFillState] = useState(NO_FILL_STATE);
+  // Read at submit time, so a save never closes over an older state.
+  const fillStateRef = useRef(fillState);
+  fillStateRef.current = fillState;
+  const handleFillStateChange = useCallback((state: BigQueryFillState) => {
+    setFillState(state);
+  }, []);
+  // The fields unmount with the type, so their last state would stay behind.
+  const isBigQuery = selectedType === DataStorageType.GOOGLE_BIGQUERY && !owoxMode;
+  const hasFillIn = isBigQuery && fillState.hasFillIn;
+
   useEffect(() => {
     onDirtyChange?.(isDirty || ownersDirty || sharingDirty || contextsDirty);
   }, [isDirty, ownersDirty, sharingDirty, contextsDirty, onDirtyChange]);
@@ -213,6 +230,31 @@ export function DataStorageForm({
     try {
       await onSubmit(payload);
       consumePendingOwnerIds();
+      if (data.type === DataStorageType.GOOGLE_BIGQUERY) {
+        const saved =
+          initialData && isGoogleBigQueryStorage(initialData) ? initialData.config : null;
+        const { projectIdSource, locationSource } = fillStateRef.current;
+        if (projectIdSource && data.config.projectId !== saved?.projectId) {
+          trackEvent({
+            event: 'storage_project_id_set',
+            category: 'DataStorage',
+            action: projectIdSource,
+            label: data.type,
+            context: null,
+            value: null,
+          });
+        }
+        if (locationSource && data.config.location !== saved?.location) {
+          trackEvent({
+            event: 'storage_location_set',
+            category: 'DataStorage',
+            action: locationSource,
+            label: data.type,
+            context: null,
+            value: null,
+          });
+        }
+      }
       if (credentialChanged) {
         trackEvent({
           event: 'storage_credential_selected',
@@ -408,25 +450,6 @@ export function DataStorageForm({
               </FormItem>
             </FormSection>
           )}
-          {!owoxMode && selectedType === DataStorageType.GOOGLE_BIGQUERY && (
-            <GoogleBigQueryFields form={form as UseFormReturn<GoogleBigQueryFormData>} />
-          )}
-          {selectedType === DataStorageType.LEGACY_GOOGLE_BIGQUERY && (
-            <LegacyGoogleBigQueryFields
-              form={form as UseFormReturn<LegacyGoogleBigQueryFormData>}
-            />
-          )}
-          {selectedType === DataStorageType.AWS_ATHENA && <AwsAthenaFields form={form} />}
-          {selectedType === DataStorageType.SNOWFLAKE && <SnowflakeFields form={form} />}
-          {selectedType === DataStorageType.AWS_REDSHIFT && <RedshiftFields form={form} />}
-          {selectedType === DataStorageType.DATABRICKS && <DatabricksFields form={form} />}
-          {selectedType === DataStorageType.DUCKDB && (
-            <DuckDbFields
-              databasePath={
-                initialData?.type === DataStorageType.DUCKDB ? initialData.databasePath : undefined
-              }
-            />
-          )}
           {/* DuckDB is a local file and an OWOX Storage's Credential is managed: neither takes one. */}
           {selectedType !== DataStorageType.DUCKDB && !owoxMode && (
             <FormSection title='Authentication' fields={['reusableCredentialId']}>
@@ -458,6 +481,29 @@ export function DataStorageForm({
                 )}
               />
             </FormSection>
+          )}
+          {!owoxMode && selectedType === DataStorageType.GOOGLE_BIGQUERY && (
+            <GoogleBigQueryFields
+              form={form as UseFormReturn<GoogleBigQueryFormData>}
+              storageId={storageId}
+              onFillStateChange={handleFillStateChange}
+            />
+          )}
+          {selectedType === DataStorageType.LEGACY_GOOGLE_BIGQUERY && (
+            <LegacyGoogleBigQueryFields
+              form={form as UseFormReturn<LegacyGoogleBigQueryFormData>}
+            />
+          )}
+          {selectedType === DataStorageType.AWS_ATHENA && <AwsAthenaFields form={form} />}
+          {selectedType === DataStorageType.SNOWFLAKE && <SnowflakeFields form={form} />}
+          {selectedType === DataStorageType.AWS_REDSHIFT && <RedshiftFields form={form} />}
+          {selectedType === DataStorageType.DATABRICKS && <DatabricksFields form={form} />}
+          {selectedType === DataStorageType.DUCKDB && (
+            <DuckDbFields
+              databasePath={
+                initialData?.type === DataStorageType.DUCKDB ? initialData.databasePath : undefined
+              }
+            />
           )}
 
           <FormSection title='Ownership' defaultOpen={false} name='storage-ownership'>
@@ -595,7 +641,10 @@ export function DataStorageForm({
             type='submit'
             className='w-full'
             aria-label='Save'
-            disabled={(!isDirty && !ownersDirty && !sharingDirty && !contextsDirty) || isSubmitting}
+            disabled={
+              (!isDirty && !ownersDirty && !sharingDirty && !contextsDirty && !hasFillIn) ||
+              isSubmitting
+            }
           >
             Save
           </Button>

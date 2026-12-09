@@ -178,7 +178,9 @@ export class DataStorageMapper {
       context.roles ?? [],
       query.level,
       query.namespaceId,
-      query.resourceType
+      query.resourceType,
+      query.credentialId,
+      context.authFlow === 'plugin'
     );
   }
 

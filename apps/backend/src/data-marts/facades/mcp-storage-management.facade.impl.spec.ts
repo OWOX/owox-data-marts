@@ -232,6 +232,28 @@ describe('McpStorageManagementFacadeImpl', () => {
     );
   });
 
+  it('maps level locations and passes the Credential id', async () => {
+    const f = fixture();
+    f.resources.run.mockResolvedValue({
+      locations: [{ location: 'EU', datasetCount: 19 }],
+      suggestedLocation: 'EU',
+    });
+    expect(
+      await f.facade.listResources(actor, 'storage', {
+        level: 'locations',
+        namespaceId: 'my-project',
+        credentialId: 'credential',
+      })
+    ).toEqual({ locations: [{ location: 'EU', datasetCount: 19 }], suggestedLocation: 'EU' });
+    expect(f.resources.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'locations',
+        namespaceId: 'my-project',
+        credentialId: 'credential',
+      })
+    );
+  });
+
   it('propagates resource browsing errors to the caller', async () => {
     const f = fixture();
     const error = new ForbiddenException('The Credential cannot list resources.');

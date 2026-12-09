@@ -8,8 +8,10 @@ import { DataSource } from 'typeorm';
 import { DataStorageType } from '../src/data-marts/data-storage-types/enums/data-storage-type.enum';
 import { DataStorageAccessValidatorFacade } from '../src/data-marts/data-storage-types/facades/data-storage-access-validator-facade.service';
 import { ValidationResult } from '../src/data-marts/data-storage-types/interfaces/data-storage-access-validator.interface';
+import { StorageResourceBrowserFacade } from '../src/data-marts/data-storage-types/facades/storage-resource-browser.facade';
 import { GoogleOAuthConfigService } from '../src/data-marts/services/google-oauth/google-oauth-config.service';
 import { CredentialConsumerBinding } from '../src/data-marts/credentials/entities/credential-consumer-binding.entity';
+import { ManagedStorageService } from '../src/data-marts/owox-storage/managed-storage.service';
 import { PluginInstallation } from '../src/plugin-host/entities/plugin-installation.entity';
 import { Plugin } from '../src/plugin-host/entities/plugin.entity';
 import { PluginRuntimeAuthorizerService } from '../src/plugin-host/services/plugin-runtime-authorizer.service';
@@ -19,6 +21,7 @@ import { StorageCredentialUnavailableException } from '../src/data-marts/excepti
 
 const OWNER_AUTH_HEADER = { 'x-owox-authorization': 'owner-token' };
 const OTHER_AUTH_HEADER = { 'x-owox-authorization': 'other-token' };
+const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
 const PLUGIN_AUTH_HEADER = { 'x-owox-authorization': 'plugin-token' };
 const BIGQUERY_SCOPE = 'https://www.googleapis.com/auth/bigquery';
 
@@ -37,6 +40,7 @@ function resolvePayload(token: string): Payload {
     };
   }
   if (token.startsWith('owner')) return payload('1', ['editor']);
+  if (token.startsWith('viewer')) return payload('4', ['viewer']);
   if (token.startsWith('other')) return payload('3', ['editor']);
   return payload('0', ['admin']);
 }
@@ -650,6 +654,221 @@ describe('Binding a Credential to a Storage (e2e)', () => {
       expect(await installationTitle(AUTH_HEADER)).toBe('slack-digest');
       expect(await installationTitle(OWNER_AUTH_HEADER)).toBe('slack-digest');
       expect(await installationTitle(OTHER_AUTH_HEADER)).toBeNull();
+    });
+  });
+
+  describe('listing resources with a selected Credential', () => {
+    let listNamespaces: jest.SpyInstance;
+    let listLocations: jest.SpyInstance;
+
+    beforeEach(() => {
+      const facade = app.get(StorageResourceBrowserFacade);
+      listNamespaces = jest
+        .spyOn(facade, 'listNamespaces')
+        .mockResolvedValue([{ id: 'warehouse-1' }]);
+      listLocations = jest.spyOn(facade, 'listLocations').mockResolvedValue({
+        locations: [{ location: 'EU', datasetCount: 3 }],
+        suggestedLocation: 'EU',
+      });
+    });
+
+    afterEach(() => {
+      listNamespaces.mockRestore();
+      listLocations.mockRestore();
+    });
+
+    it("lists projects with the owner's Credential on an unconfigured Storage", async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'namespaces', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(200);
+      expect(res.body.namespaces).toEqual([{ id: 'warehouse-1' }]);
+      expect(listNamespaces).toHaveBeenCalledTimes(1);
+      const credentials = listNamespaces.mock.calls[0][1] as { client_email?: string };
+      expect(credentials.client_email).toBe('1@warehouse-1.iam.gserviceaccount.com');
+    });
+
+    it("refuses another member's Not shared Credential for listing", async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'namespaces', credentialId: ownerKeyId })
+        .set(OTHER_AUTH_HEADER);
+
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe('You cannot use this Credential.');
+      expect(listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('accepts level=locations with namespaceId', async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'locations', namespaceId: 'warehouse-1', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        locations: [{ location: 'EU', datasetCount: 3 }],
+        suggestedLocation: 'EU',
+      });
+      expect(listLocations).toHaveBeenCalledWith(
+        expect.anything(),
+        'warehouse-1',
+        expect.anything()
+      );
+    });
+
+    it('refuses level=locations without namespaceId', async () => {
+      const storageId = await givenStorage();
+
+      const res = await agent
+        .get(`/api/data-storages/${storageId}/resources`)
+        .query({ level: 'locations', credentialId: ownerKeyId })
+        .set(OWNER_AUTH_HEADER);
+
+      expect(res.status).toBe(400);
+      expect(listLocations).not.toHaveBeenCalled();
+    });
+
+    describe('access and shape of the Credential path', () => {
+      const listWith = (storageId: string, query: Record<string, string>, headers: object) =>
+        agent.get(`/api/data-storages/${storageId}/resources`).query(query).set(headers);
+
+      it('refuses a viewer', async () => {
+        const storageId = await givenStorage();
+
+        const res = await listWith(
+          storageId,
+          { level: 'namespaces', credentialId: ownerKeyId },
+          VIEWER_AUTH_HEADER
+        );
+
+        expect(res.status).toBe(403);
+        expect(res.body.message).toBe('You do not have permission to edit this Storage.');
+        expect(listNamespaces).not.toHaveBeenCalled();
+      });
+
+      it('refuses a plugin', async () => {
+        const storageId = await givenStorage();
+
+        const res = await listWith(
+          storageId,
+          { level: 'namespaces', credentialId: adminKeyId },
+          PLUGIN_AUTH_HEADER
+        );
+
+        expect(res.status).toBe(403);
+        expect(res.body.message).toBe('Plugins cannot use a Credential to list Storage resources.');
+        expect(listNamespaces).not.toHaveBeenCalled();
+      });
+
+      it('does not find a Credential of another project', async () => {
+        const storageId = await givenStorage();
+        const foreignId = await createCredential(app, {
+          projectId: 'other-project',
+          definitionId: 'google-service-account',
+          title: 'Foreign key',
+          secret: { value: serviceAccountKey('9@warehouse-1.iam.gserviceaccount.com') },
+          publicMetadata: {
+            clientEmail: '9@warehouse-1.iam.gserviceaccount.com',
+            projectId: 'warehouse-1',
+            privateKeyId: 'key-1',
+          },
+          ownerIds: ['0'],
+          contextIds: [],
+        });
+
+        const res = await listWith(
+          storageId,
+          { level: 'namespaces', credentialId: foreignId },
+          AUTH_HEADER
+        );
+
+        expect(res.status).toBe(404);
+        expect(JSON.stringify(res.body)).not.toContain('Foreign key');
+        expect(listNamespaces).not.toHaveBeenCalled();
+      });
+
+      it('refuses an OWOX Storage', async () => {
+        const storageId = await givenStorage();
+        const managed = jest
+          .spyOn(app.get(ManagedStorageService), 'findByStorageId')
+          .mockResolvedValue({ storageId } as never);
+
+        let res: supertest.Response;
+        try {
+          res = await listWith(
+            storageId,
+            { level: 'namespaces', credentialId: adminKeyId },
+            AUTH_HEADER
+          );
+        } finally {
+          managed.mockRestore();
+        }
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed."
+        );
+        expect(listNamespaces).not.toHaveBeenCalled();
+      });
+
+      it('refuses a Storage type other than BigQuery', async () => {
+        const storage = await agent
+          .post('/api/data-storages')
+          .set(AUTH_HEADER)
+          .send(new StorageBuilder().withType(DataStorageType.AWS_ATHENA).build())
+          .expect(201);
+
+        const res = await listWith(
+          storage.body.id,
+          { level: 'namespaces', credentialId: adminKeyId },
+          AUTH_HEADER
+        );
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          'Only a Google BigQuery Storage can list resources with credentialId.'
+        );
+      });
+
+      it('refuses level=resources', async () => {
+        const storageId = await givenStorage();
+
+        const res = await listWith(
+          storageId,
+          { level: 'resources', namespaceId: 'warehouse-1', credentialId: ownerKeyId },
+          OWNER_AUTH_HEADER
+        );
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          'credentialId works only with level=namespaces or level=locations.'
+        );
+      });
+
+      it('answers 424 when Google rejects the Credential', async () => {
+        const storageId = await givenStorage();
+        listLocations.mockRejectedValue({
+          response: { status: 400, data: { error: 'invalid_grant' } },
+        });
+
+        const res = await listWith(
+          storageId,
+          { level: 'locations', namespaceId: 'warehouse-1', credentialId: ownerKeyId },
+          OWNER_AUTH_HEADER
+        );
+
+        expect(res.status).toBe(424);
+        expect(res.body.code).toBe('STORAGE_CREDENTIAL_REJECTED');
+      });
     });
   });
 });

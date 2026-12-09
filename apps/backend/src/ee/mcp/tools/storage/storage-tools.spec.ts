@@ -3,8 +3,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
+import { StorageCredentialUnavailableException } from '../../../../data-marts/exceptions/storage-credential-unavailable.exception';
 import { AccessValidationException } from '../../../../common/exceptions/access-validation.exception';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
 import { ListStoragesTool } from './list-storages.tool';
@@ -256,6 +258,155 @@ describe('Storage MCP tools', () => {
     await expect(
       tool.handler({ storage_id: 'storage', level: 'resources' } as never, context)
     ).rejects.toBeInstanceOf(z.ZodError);
+  });
+
+  it('refuses credential_id without the mcp:write scope', async () => {
+    const api = facade();
+    await expect(
+      new ListStorageResourcesTool(api as never).handler(
+        { storage_id: 'storage', level: 'namespaces', credential_id: 'credential' },
+        { ...context, scopes: ['mcp:read'] }
+      )
+    ).rejects.toThrow('Missing MCP scope: mcp:write');
+    expect(api.listResources).not.toHaveBeenCalled();
+  });
+
+  it('passes credential_id to the facade with mcp:write', async () => {
+    const api = facade();
+    api.listResources.mockResolvedValue({ namespaces: [{ id: 'p' }] });
+    await new ListStorageResourcesTool(api as never).handler(
+      { storage_id: 'storage', level: 'namespaces', credential_id: 'credential' },
+      context
+    );
+    expect(api.listResources).toHaveBeenCalledWith(actor, 'storage', {
+      level: 'namespaces',
+      namespaceId: undefined,
+      resourceType: undefined,
+      credentialId: 'credential',
+    });
+  });
+
+  it('returns locations and suggested_location', async () => {
+    const api = facade();
+    api.listResources.mockResolvedValue({
+      namespaces: [{ id: 'p', source: 'service_account_key' }],
+      locations: [{ location: 'EU', datasetCount: 19 }],
+      suggestedLocation: 'EU',
+    });
+    const result = await new ListStorageResourcesTool(api as never).handler(
+      { storage_id: 'storage', level: 'locations', namespace_id: 'p' },
+      context
+    );
+    expect(result.structuredContent).toMatchObject({
+      namespaces: [{ id: 'p', source: 'service_account_key' }],
+      locations: [{ location: 'EU', dataset_count: 19 }],
+      suggested_location: 'EU',
+    });
+  });
+
+  describe('preview_resources errors', () => {
+    const run = (error: Error) => {
+      const api = facade();
+      api.listResources.mockRejectedValue(error);
+      return new ListStorageResourcesTool(api as never).handler(
+        { storage_id: 'storage', level: 'namespaces', credential_id: 'credential' },
+        context
+      );
+    };
+
+    it('keeps the message of an unavailable Credential', async () => {
+      await expect(
+        run(new StorageCredentialUnavailableException('Reconnect this Credential.', true))
+      ).rejects.toThrow('Reconnect this Credential.');
+    });
+
+    it('explains a rejected Credential', async () => {
+      await expect(
+        run(new HttpException({ code: 'STORAGE_CREDENTIAL_REJECTED', message: 'x' }, 424))
+      ).rejects.toMatchObject({
+        status: 424,
+        message:
+          'Google did not accept this Credential. Ask the user to reconnect the Google account or replace the Service Account key.',
+      });
+    });
+
+    it.each([
+      'You do not have permission to edit this Storage.',
+      'You cannot use this Credential.',
+    ])('keeps the known permission text: %s', async message => {
+      await expect(run(new ForbiddenException(message))).rejects.toThrow(message);
+    });
+
+    it('explains a provider permission error without blaming the Storage permission', async () => {
+      await expect(run(new ForbiddenException('NEVER_EXPOSE'))).rejects.toThrow(
+        'The Credential does not have permission to read this resource in the provider.'
+      );
+    });
+
+    it('names the Credential in a not found error', async () => {
+      await expect(run(new NotFoundException('Credential x was not found'))).rejects.toThrow(
+        'The Storage or selected Credential was not found.'
+      );
+    });
+
+    it('keeps the OWOX Storage refusal', async () => {
+      const message =
+        "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed.";
+      await expect(run(new BusinessViolationException(message))).rejects.toThrow(message);
+    });
+
+    it('explains a rejected Credential for list_resources', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new HttpException({ code: 'STORAGE_CREDENTIAL_REJECTED', message: 'x' }, 424)
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'resources', namespace_id: 'p' },
+          context
+        )
+      ).rejects.toMatchObject({ status: 424 });
+    });
+
+    it('keeps the message of a project that Google did not find', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new BadRequestException('Google did not find this project.')
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'locations', namespace_id: 'typo' },
+          context
+        )
+      ).rejects.toThrow('Google did not find this project.');
+    });
+
+    it('keeps the message of an unavailable Credential for list_resources', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new StorageCredentialUnavailableException('Reconnect this Credential.', true)
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'namespaces' },
+          context
+        )
+      ).rejects.toThrow('Reconnect this Credential.');
+    });
+
+    it('keeps the message of a bad request', async () => {
+      await expect(run(new BadRequestException('Only a Google BigQuery Storage.'))).rejects.toThrow(
+        'Only a Google BigQuery Storage.'
+      );
+    });
+
+    it('hides other errors behind the listing message', async () => {
+      await expect(run(new Error('NEVER_EXPOSE'))).rejects.toMatchObject({
+        status: 502,
+        message:
+          'Storage resources could not be listed. Check the saved connection and provider permissions.',
+      });
+    });
   });
 
   const setupErrors = [

@@ -1,6 +1,7 @@
 import {
   Controller,
   Delete,
+  Get,
   INestApplication,
   MiddlewareConsumer,
   Module,
@@ -52,6 +53,11 @@ class StubController {
 
   @Post('data-storages/:id/owox-storage/restore')
   restoreOwoxStorage(): string {
+    return 'ok';
+  }
+
+  @Get('data-storages/:id/resources')
+  listResources(): string {
     return 'ok';
   }
 
@@ -129,6 +135,13 @@ describe('configureOperationTimeouts', () => {
     await supertest
       .default(app.getHttpServer())
       .delete('/api/data-storages/storage-1')
+      .expect('x-operation-timeout-ms', '180000');
+  });
+
+  it('gives the resources listing 180 seconds', async () => {
+    await supertest
+      .default(app.getHttpServer())
+      .get('/api/data-storages/storage-1/resources')
       .expect('x-operation-timeout-ms', '180000');
   });
 

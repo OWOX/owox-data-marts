@@ -129,13 +129,23 @@ export class McpStorageManagementFacadeImpl implements McpStorageManagementFacad
         actor.projectId,
         actor.userId,
         actor.roles ?? [],
-        input.level === 'namespaces'
-          ? StorageResourceLevel.NAMESPACES
-          : StorageResourceLevel.RESOURCES,
+        {
+          namespaces: StorageResourceLevel.NAMESPACES,
+          resources: StorageResourceLevel.RESOURCES,
+          locations: StorageResourceLevel.LOCATIONS,
+        }[input.level],
         input.namespaceId,
-        input.resourceType
+        input.resourceType,
+        input.credentialId,
+        false
       )
     );
+    if (result.locations) {
+      return {
+        locations: result.locations,
+        ...(result.suggestedLocation ? { suggestedLocation: result.suggestedLocation } : {}),
+      };
+    }
     return result.namespaces
       ? this.mapper.toNamespaces(result.namespaces)
       : this.mapper.toResources(result.resources ?? []);

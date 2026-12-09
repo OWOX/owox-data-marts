@@ -31,7 +31,7 @@ interface GoogleAuthErrorBody {
   };
 }
 
-function isInvalidGoogleAuthError(error: unknown): boolean {
+export function isInvalidGoogleAuthError(error: unknown): boolean {
   const body = error as GoogleAuthErrorBody | null;
   const httpStatus = body?.code ?? body?.response?.status;
   const data = body?.response?.data;

@@ -5,8 +5,10 @@ export interface LocationOption {
 }
 
 export const googleBigQueryLocationOptions: LocationOption[] = [
+  // Multi-region: most datasets live here, so it comes first
+  { value: 'US', label: 'US (multiple regions in United States)', group: 'Multi-region' },
+  { value: 'EU', label: 'EU (multiple regions in Europe)', group: 'Multi-region' },
   // North America
-  { value: 'US', label: 'US (multiple regions in United States)', group: 'North America' },
   {
     value: 'northamerica-northeast1',
     label: 'northamerica-northeast1 (Montréal, Canada)',
@@ -49,7 +51,6 @@ export const googleBigQueryLocationOptions: LocationOption[] = [
   { value: 'us-west4', label: 'us-west4 (Las Vegas, United States)', group: 'North America' },
 
   // Europe
-  { value: 'EU', label: 'EU (multiple regions in Europe)', group: 'Europe' },
   {
     value: 'europe-central2',
     label: 'europe-central2 (Warsaw, Poland)',

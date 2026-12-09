@@ -49,9 +49,10 @@ export interface McpSetStorageAccessInput {
   availableForMaintenance?: boolean;
 }
 export interface McpListStorageResourcesInput {
-  level: 'namespaces' | 'resources';
+  level: 'namespaces' | 'resources' | 'locations';
   namespaceId?: string;
   resourceType?: StorageResourceFilter;
+  credentialId?: string;
 }
 export interface McpStorageValidationDto {
   valid: boolean;

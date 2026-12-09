@@ -11,7 +11,12 @@ import type { DataStorage } from '../../../shared/model/types/data-storage';
 import { DataStorageConfigSheet } from './DataStorageConfigSheet';
 
 vi.mock('../../../shared/api/data-storage-api.service', () => ({
-  dataStorageApiService: { getDataStorageById: vi.fn(), updateDataStorage: vi.fn() },
+  dataStorageApiService: {
+    getDataStorageById: vi.fn(),
+    updateDataStorage: vi.fn(),
+    listStorageNamespaces: vi.fn().mockResolvedValue([]),
+    listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
+  },
 }));
 
 const trackEvent = vi.hoisted(() => vi.fn());
