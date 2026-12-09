@@ -96,6 +96,8 @@ To load data again later, use the **Manual Run** button. It sits in the header o
 
 After the first run, you’ll see that the **Output schema was generated automatically**.
 
+Until a run loads a field, the **Output Schema** lists it as waiting for a run. This also applies to fields that you add to the connector later.
+
 Each field includes:
 
 - Name
