@@ -30,10 +30,18 @@ export class UpsertNotificationSettingService {
       }
     );
 
-    const userProjections = await this.idpProjectionsService.getUserProjectionList(
-      settings.receivers
+    const [userProjections, members] = await Promise.all([
+      this.idpProjectionsService.getUserProjectionList(settings.receivers),
+      this.idpProjectionsService.getProjectMembers(command.projectId),
+    ]);
+    const membersMap = new Map(members.filter(m => !m.isOutbound).map(m => [m.userId, m]));
+    // Same as the GET path: the member list is the source of the notification preference.
+    const userMap = new Map(
+      userProjections.map(u => [
+        u.userId,
+        { ...u, hasNotificationsEnabled: membersMap.get(u.userId)?.hasNotificationsEnabled },
+      ])
     );
-    const userMap = new Map(userProjections.map(u => [u.userId, u]));
 
     return this.mapper.toResponseItem(settings, userMap);
   }

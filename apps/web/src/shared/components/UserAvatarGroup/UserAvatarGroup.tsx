@@ -36,7 +36,10 @@ export function UserAvatarGroup({ users, maxDisplay = 3, renderBadge }: UserAvat
           <HoverCardContent side='top' align='start' className='w-auto p-2'>
             <div className='flex flex-col gap-1'>
               {hiddenUsers.map(user => (
-                <UserReference key={user.userId} userProjection={user} variant='full' />
+                <div key={user.userId} className='relative flex flex-col'>
+                  <UserReference userProjection={user} variant='full' />
+                  {renderBadge?.(user)}
+                </div>
               ))}
             </div>
           </HoverCardContent>

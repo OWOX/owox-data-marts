@@ -4,7 +4,7 @@ import { Label } from '@owox/ui/components/label';
 import { Skeleton } from '@owox/ui/components/skeleton';
 import { AlertTriangle, User } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
-import type { ProjectMember } from '../../../types';
+import { NOTIFICATIONS_DISABLED_HINT, type ProjectMember } from '../../../types';
 import { getRoleDisplayName } from '../../../../../idp/utils/role-display-name';
 
 interface RecipientsSelectorProps {
@@ -100,9 +100,7 @@ export function RecipientsSelector({
                     <TooltipTrigger asChild>
                       <AlertTriangle className='h-4 w-4 text-yellow-500' />
                     </TooltipTrigger>
-                    <TooltipContent>
-                      This user has disabled notifications in their preferences
-                    </TooltipContent>
+                    <TooltipContent>{NOTIFICATIONS_DISABLED_HINT}</TooltipContent>
                   </Tooltip>
                 )}
               </span>

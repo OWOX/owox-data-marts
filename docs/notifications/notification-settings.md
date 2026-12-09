@@ -6,6 +6,8 @@ Each project has its own set of notification settings, one per notification type
 
 ![Notification settings table showing both notification types (Failed Runs, Successful Runs) with receivers avatars and enabled/disabled toggles](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/cffe39ae-c32e-4a3e-2aa7-59130da57c00/public)
 
+In the receivers column, a warning badge marks a member who turned off notifications. This member gets no emails. Hover over the badge to see the reason.
+
 ---
 
 ## Notification Types
