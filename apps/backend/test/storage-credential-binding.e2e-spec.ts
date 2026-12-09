@@ -751,6 +751,7 @@ describe('Binding a Credential to a Storage (e2e)', () => {
         );
 
         expect(res.status).toBe(403);
+        expect(res.body.message).toBe('You do not have permission to edit this Storage.');
         expect(listNamespaces).not.toHaveBeenCalled();
       });
 
@@ -801,14 +802,21 @@ describe('Binding a Credential to a Storage (e2e)', () => {
           .spyOn(app.get(ManagedStorageService), 'findByStorageId')
           .mockResolvedValue({ storageId } as never);
 
-        const res = await listWith(
-          storageId,
-          { level: 'namespaces', credentialId: adminKeyId },
-          AUTH_HEADER
-        );
-        managed.mockRestore();
+        let res: supertest.Response;
+        try {
+          res = await listWith(
+            storageId,
+            { level: 'namespaces', credentialId: adminKeyId },
+            AUTH_HEADER
+          );
+        } finally {
+          managed.mockRestore();
+        }
 
         expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          "An OWOX Storage's connection and Credential are managed by OWOX and cannot be changed."
+        );
         expect(listNamespaces).not.toHaveBeenCalled();
       });
 
@@ -841,17 +849,20 @@ describe('Binding a Credential to a Storage (e2e)', () => {
         );
 
         expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          'credentialId works only with level=namespaces or level=locations.'
+        );
       });
 
       it('answers 424 when Google rejects the Credential', async () => {
         const storageId = await givenStorage();
-        listNamespaces.mockRejectedValue({
+        listLocations.mockRejectedValue({
           response: { status: 400, data: { error: 'invalid_grant' } },
         });
 
         const res = await listWith(
           storageId,
-          { level: 'namespaces', credentialId: ownerKeyId },
+          { level: 'locations', namespaceId: 'warehouse-1', credentialId: ownerKeyId },
           OWNER_AUTH_HEADER
         );
 
