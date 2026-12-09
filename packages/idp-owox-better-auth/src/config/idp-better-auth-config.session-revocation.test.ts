@@ -62,11 +62,24 @@ describeSqlite('idp-owox-better-auth — change-password session invalidation', 
   it('revokes other sessions when the client omits revokeOtherSessions', async () => {
     const auth = await buildAuth();
 
-    const signUpRes = await auth.api.signUpEmail({
-      body: { email: EMAIL, password: PASSWORD, name: 'User' },
+    // Sign-up is disabled, so create the user and its credential account directly.
+    const ctx = await auth.$context;
+    const user = await ctx.internalAdapter.createUser({
+      email: EMAIL,
+      name: 'User',
+      emailVerified: true,
+    });
+    await ctx.internalAdapter.linkAccount({
+      userId: user.id,
+      providerId: 'credential',
+      accountId: user.id,
+      password: await ctx.password.hash(PASSWORD),
+    });
+    const signInRes = await auth.api.signInEmail({
+      body: { email: EMAIL, password: PASSWORD },
       asResponse: true,
     });
-    const setCookie = signUpRes.headers.get('set-cookie') ?? '';
+    const setCookie = signInRes.headers.get('set-cookie') ?? '';
     const tokenMatch = setCookie.match(new RegExp(`${escapedCookie}=([^;]+)`));
     expect(tokenMatch?.[1]).toBeTruthy();
     const sessionAToken = decodeURIComponent(tokenMatch![1]).split('.')[0];
