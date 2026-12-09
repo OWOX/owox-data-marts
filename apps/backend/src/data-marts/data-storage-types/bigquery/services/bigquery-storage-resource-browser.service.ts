@@ -244,7 +244,7 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
    * `projects.list` is very slow for OAuth users with many visible GCP projects.
    *
    * Falls back to the given project (saved, else the Service Account key's) when listing
-   * returns nothing or fails. Without a fallback, a failure is rethrown.
+   * returns nothing or fails. Without a fallback, a failure before the first project is rethrown.
    */
   private async listProjects(
     { authClient }: BigQueryClients,
@@ -305,7 +305,7 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
       this.logger.warn(
         `listProjects: failed after ${Date.now() - startedAt}ms (${results.length} projects collected): ${message}`
       );
-      if (!fallback) throw error;
+      if (!fallback && results.length === 0) throw error;
     }
 
     if (results.length === 0 && fallback) {

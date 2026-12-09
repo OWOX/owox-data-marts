@@ -53,10 +53,17 @@ export async function storageToolCall<T>(
       // Rebuild the exception to discard extra fields in its response.
       throw new BadRequestException(error.message);
     }
+    if (
+      (operation === 'list_resources' || operation === 'preview_resources') &&
+      error instanceof BusinessViolationException &&
+      error.code === CREDENTIAL_UNAVAILABLE_CODE
+    ) {
+      throw new BusinessViolationException(error.message);
+    }
     if (operation === 'preview_resources') {
       if (
         error instanceof BusinessViolationException &&
-        (error.code === CREDENTIAL_UNAVAILABLE_CODE || SAFE_BUSINESS_MESSAGES.has(error.message))
+        SAFE_BUSINESS_MESSAGES.has(error.message)
       ) {
         throw new BusinessViolationException(error.message);
       }

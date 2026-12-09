@@ -369,6 +369,14 @@ describe('ListStorageResourcesService', () => {
     expect(browser.listLocations).not.toHaveBeenCalled();
   });
 
+  it('passes a Credential state error through on the saved path', async () => {
+    const { service, browser } = create();
+    const error = new StorageCredentialUnavailableException('Reconnect the Google account.', true);
+    browser.listNamespaces.mockRejectedValue(error);
+
+    await expect(service.run(command)).rejects.toBe(error);
+  });
+
   it('maps a Google 401 to 424', async () => {
     const { service, browser } = create();
     browser.listNamespaces.mockRejectedValue({ code: 401 });

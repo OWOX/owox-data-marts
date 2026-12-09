@@ -89,6 +89,18 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
     await expect(browser.listNamespaces(emptyStorage, oauthCredentials)).rejects.toBe(error);
   });
 
+  it('keeps the projects already listed when a later page fails for OAuth credentials', async () => {
+    mockProjectsList
+      .mockResolvedValueOnce({
+        data: { projects: [{ id: 'p1', friendlyName: 'Project One' }], nextPageToken: 'next' },
+      })
+      .mockRejectedValueOnce({ code: 503 });
+
+    expect(await browser.listNamespaces(emptyStorage, oauthCredentials)).toEqual([
+      { id: 'p1', label: 'Project One' },
+    ]);
+  });
+
   it('falls back to the saved project when no Credential is passed', async () => {
     resolve.mockResolvedValue(serviceAccountCredentials);
     mockProjectsList.mockResolvedValue({ data: { projects: [] } });

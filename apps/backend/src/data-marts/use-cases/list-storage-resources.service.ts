@@ -9,7 +9,6 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { OwoxStorageSettingUpException } from '../owox-storage/owox-storage.exceptions';
 import {
   ListStorageResourcesCommand,
   StorageResourceLevel,
@@ -128,7 +127,8 @@ export class ListStorageResourcesService {
         error instanceof BadRequestException ||
         error instanceof ForbiddenException ||
         error instanceof UnauthorizedException ||
-        error instanceof OwoxStorageSettingUpException
+        // A Storage that is setting up, or a Credential that needs reconnecting.
+        error instanceof BusinessViolationException
       ) {
         throw error;
       }

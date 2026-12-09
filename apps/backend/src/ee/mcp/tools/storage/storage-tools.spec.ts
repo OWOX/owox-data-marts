@@ -368,6 +368,19 @@ describe('Storage MCP tools', () => {
       ).rejects.toMatchObject({ status: 424 });
     });
 
+    it('keeps the message of an unavailable Credential for list_resources', async () => {
+      const api = facade();
+      api.listResources.mockRejectedValue(
+        new StorageCredentialUnavailableException('Reconnect this Credential.', true)
+      );
+      await expect(
+        new ListStorageResourcesTool(api as never).handler(
+          { storage_id: 'storage', level: 'namespaces' },
+          context
+        )
+      ).rejects.toThrow('Reconnect this Credential.');
+    });
+
     it('keeps the message of a bad request', async () => {
       await expect(run(new BadRequestException('Only a Google BigQuery Storage.'))).rejects.toThrow(
         'Only a Google BigQuery Storage.'
