@@ -88,7 +88,7 @@ If **Location** already has another value, the form keeps it. It shows a note, f
 
 If the project has no datasets, or no location holds 95% of them, the form suggests nothing. Choose a data location (for example, `US` or `EU`) from the dropdown menu.
 
-![Select Your Storage - Step 3](../../res/screens/Storage-3.png)
+![BigQuery Storage form: the Credential, then the Project ID picked from the list, then the Location filled in with its dataset count](../../res/screens/Storage-3.png)
 
 ### Enable BigQuery API
 
