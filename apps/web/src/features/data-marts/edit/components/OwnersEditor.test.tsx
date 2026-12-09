@@ -66,6 +66,16 @@ describe('OwnersEditor add members link', () => {
     expect(link).toHaveAttribute('href', '/ui/project-1/project-settings/members');
     expect(link).toHaveAttribute('target', '_blank');
   });
+
+  it('opens the sign-in page in the same tab for self-hosted accounts', () => {
+    mocks.flags = { IDP_PROVIDER: 'better-auth' };
+    render(<OwnersEditor ownerUsers={[]} onSave={vi.fn()} projectId='project-1' />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add owner' }));
+
+    const link = screen.getByRole('link', { name: 'Add members to project' });
+    expect(link).toHaveAttribute('href', '/auth');
+    expect(link).not.toHaveAttribute('target');
+  });
 });
 
 describe('OwnersEditor removed-owner warning', () => {

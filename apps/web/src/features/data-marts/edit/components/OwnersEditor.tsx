@@ -41,12 +41,12 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const addColleaguesHref = useMemo(() => {
+  const addColleaguesLink = useMemo(() => {
     if (checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags)) {
-      return buildProjectPath(projectId, '/project-settings/members');
+      return { href: buildProjectPath(projectId, '/project-settings/members'), newTab: true };
     }
     if (checkVisible('IDP_PROVIDER', ['better-auth'], flags)) {
-      return '/auth';
+      return { href: '/auth', newTab: false };
     }
     return null;
   }, [flags, projectId]);
@@ -245,13 +245,13 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
               </div>
             </>
           )}
-          {addColleaguesHref && (
+          {addColleaguesLink && (
             <div className='mt-3 border-t pt-2'>
               <div className='flex'>
                 <a
-                  href={addColleaguesHref}
-                  target={addColleaguesHref === '/auth' ? undefined : '_blank'}
-                  rel={addColleaguesHref === '/auth' ? undefined : 'noopener noreferrer'}
+                  href={addColleaguesLink.href}
+                  target={addColleaguesLink.newTab ? '_blank' : undefined}
+                  rel={addColleaguesLink.newTab ? 'noopener noreferrer' : undefined}
                   className='text-muted-foreground hover:text-foreground hover:bg-muted/80 dark:hover:bg-muted/20 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors'
                 >
                   <Plus className='size-4' />
