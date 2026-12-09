@@ -108,7 +108,7 @@ export function CredentialSelectField({
     if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
   };
   const focusAfterInlineCreate = useRef(false);
-  // Shown until the refetched list has it.
+  // Shown until the refetched list offers it, so a later delete in another tab removes the row.
   const [created, setCreated] = useState<Credential | null>(null);
   // The fitting providers can change while a create is pending, so a late create checks the latest fit.
   const allowedIdsRef = useRef(allowedIds);
@@ -152,6 +152,10 @@ export function CredentialSelectField({
       credential.enabled &&
       credential.canUse !== false
   );
+  const createdOffered = created !== null && fitting.some(({ id }) => id === created.id);
+  useEffect(() => {
+    if (createdOffered) setCreated(null);
+  }, [createdOffered]);
   const items = fitting.map(toItem);
   if (created && !items.some(item => item.id === created.id)) items.push(toItem(created));
   // The bound Credential stays shown even when it is no longer offered (e.g. disabled).
@@ -261,7 +265,7 @@ export function CredentialSelectField({
           emptyMessage='No Credentials found'
           disabled={isLoading || isError}
           className='w-full'
-          renderLabel={(option, context) => {
+          renderLabel={(option, context, active) => {
             const item = itemsById.get(option.value);
             const full = credentialsById.get(option.value);
             if (!item) return <span className='min-w-0 flex-1 truncate'>{option.label}</span>;
@@ -290,7 +294,9 @@ export function CredentialSelectField({
                     <span className='text-muted-foreground truncate text-xs'>{details}</span>
                   </span>
                 </span>
-                {full && <CredentialOpenLink credential={full} onOpen={refreshOnReturn} />}
+                {full && (
+                  <CredentialOpenLink credential={full} active={active} onOpen={refreshOnReturn} />
+                )}
               </>
             );
           }}

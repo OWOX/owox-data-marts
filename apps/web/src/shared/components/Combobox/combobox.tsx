@@ -45,7 +45,12 @@ interface ComboboxProps {
   /** Shows a button that clears the value. */
   clearable?: boolean;
   searchPlaceholder?: string;
-  renderLabel?: (option: ComboboxOption, context: 'trigger' | 'item') => React.ReactNode;
+  /** `active` is true for the list item that the pointer or the arrow keys point to. */
+  renderLabel?: (
+    option: ComboboxOption,
+    context: 'trigger' | 'item',
+    active: boolean
+  ) => React.ReactNode;
 }
 
 function filterOptions(value: string, search: string, keywords?: string[]): number {
@@ -130,7 +135,7 @@ export function Combobox({
         className='min-w-0 justify-between'
       >
         {renderLabel ? (
-          renderLabel(option, 'item')
+          renderLabel(option, 'item', option.value === activeValue)
         ) : (
           <span className='min-w-0 flex-1 truncate'>{option.label}</span>
         )}
@@ -169,7 +174,7 @@ export function Combobox({
           {selectedOption ? (
             renderLabel ? (
               <span className='min-w-0 flex-1 text-left'>
-                {renderLabel(selectedOption, 'trigger')}
+                {renderLabel(selectedOption, 'trigger', false)}
               </span>
             ) : (
               <span className='min-w-0 flex-1 truncate text-left'>{selectedOption.label}</span>

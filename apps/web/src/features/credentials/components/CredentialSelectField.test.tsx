@@ -370,6 +370,36 @@ describe('CredentialSelectField', () => {
       expect(onChange).not.toHaveBeenCalledWith('room-1', 'existing');
     });
 
+    const opsLink = () =>
+      within(document.body).getByRole('link', { name: 'Open Ops room in a new tab' });
+    const searchInput = () => document.body.querySelector<HTMLElement>('[cmdk-input]')!;
+
+    it('makes only the link of the active row a tab stop', () => {
+      credentialsState.credentials = roomsOwned();
+      renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
+      openList();
+
+      expect(teamLink()).not.toHaveAttribute('tabindex');
+      expect(opsLink()).toHaveAttribute('tabindex', '-1');
+
+      fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
+
+      expect(teamLink()).toHaveAttribute('tabindex', '-1');
+      expect(opsLink()).not.toHaveAttribute('tabindex');
+    });
+
+    it('moves focus from the link back to the search input on an arrow key', () => {
+      credentialsState.credentials = roomsOwned();
+      renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
+      openList();
+      teamLink().focus();
+
+      fireEvent.keyDown(teamLink(), { key: 'ArrowDown' });
+
+      expect(searchInput()).toHaveFocus();
+      expect(opsLink()).not.toHaveAttribute('tabindex');
+    });
+
     it('reads the Credentials again when the tab comes back after the link was used', () => {
       credentialsState.credentials = roomsOwned();
       renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
@@ -466,6 +496,33 @@ describe('CredentialSelectField', () => {
       expect(
         within(document.body).getByRole('link', { name: 'Open Fresh title in a new tab' })
       ).toBeInTheDocument();
+    });
+    it('drops a created Credential that the list offered and then lost', async () => {
+      credentialsState.credentials = roomsOwned();
+      const props = {
+        allowedDefinitionIds: ['google-chat-webhook'],
+        isNew: true,
+        value: null,
+        summary: null,
+        onChange: vi.fn(),
+      };
+      const { rerender } = render(<CredentialSelectField {...props} />);
+      openList();
+      fireEvent.click(screen.getByRole('option', { name: '+ Create new Credential' }));
+      const created = owned(credential('new-1', 'New room', 'google-chat-webhook'));
+      act(() => {
+        sheet.props?.onCreated?.(created);
+      });
+      await nextFrame();
+
+      credentialsState.credentials = [...roomsOwned(), created];
+      rerender(<CredentialSelectField {...props} />);
+      // Deleted in the other tab.
+      credentialsState.credentials = roomsOwned();
+      rerender(<CredentialSelectField {...props} />);
+      openList();
+
+      expect(within(document.body).queryByRole('option', { name: /New room/ })).toBeNull();
     });
   });
 
