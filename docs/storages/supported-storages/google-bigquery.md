@@ -57,12 +57,13 @@ In the Credential form, choose the **BigQuery Google account** provider and clic
 
 ### Select the Project ID
 
-After you select a Credential, the **Project ID** field lists the projects that this Credential can access. Each row shows the Project ID and, in grey, the project name when it differs.
+After you select a Credential, the **Project ID** field lists the projects that this Credential can access. Each row shows the Project ID and, in parentheses, the project name when it differs.
 
 - Click the field and pick a project. You can search by Project ID or by project name.
 - If the list has one project, the form fills it in and shows **Only project available.**
 - If a Service Account Credential lists no projects, or Google does not answer, the form fills in the `project_id` from the key and shows **From the Service Account key.**
 - To use a project that is not in the list, type its Project ID and select **Use "your-project-id"**.
+- To remove the Project ID, click **×** in the field.
 - The form never replaces a Project ID that you typed or saved. If you select another Credential, the form clears a Project ID that it filled in and fills it in again for the new Credential.
 
 If the list is empty, the form shows **This Credential has no access to any projects. Enter the Project ID.** If Google does not answer and no key project is available, it shows **Couldn't load projects. Enter the Project ID.** In both cases, enter the Project ID yourself:
@@ -86,7 +87,13 @@ The form does this only when the field is empty and the location is in the list.
 
 If **Location** already has another value, the form keeps it. It shows a note, for example **19 of 20 datasets in this project are in EU.**, and a **Use EU** button. Click the button to take the suggested location. The note does not block **Save**.
 
-If the project has no datasets, or no location holds 95% of them, the form suggests nothing. Choose a data location (for example, `US` or `EU`) from the dropdown menu.
+The form suggests nothing in these cases:
+
+- The project has no datasets.
+- No location holds 95% of the datasets.
+- The project has more than 2,000 datasets, or the count takes more than 30 seconds.
+
+Then choose a data location from the dropdown menu. The multi-regions `US` and `EU` are at the top of the list.
 
 ![BigQuery Storage form: the Credential, then the Project ID picked from the list, then the Location filled in with its dataset count](../../res/screens/Storage-3.png)
 
