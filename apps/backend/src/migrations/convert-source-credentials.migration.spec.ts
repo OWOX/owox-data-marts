@@ -58,6 +58,20 @@ describe('ConvertSourceCredentials1793000000000', () => {
     }
   });
 
+  it('leaves the transaction on MySQL to a migration that calls it for one connector', async () => {
+    for (const type of ['mysql', 'mariadb']) {
+      const { runner, query } = runnerFor(type);
+
+      await new ConvertSourceCredentials1793000000000('GitHub').up(runner);
+
+      expect(query.mock.calls.map(([sql]) => sql)).not.toContain('START TRANSACTION');
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO credential '),
+        expect.any(Array)
+      );
+    }
+  });
+
   it('leaves the transaction to the runner on SQLite and outside a runner transaction', async () => {
     const sqlite = runnerFor('better-sqlite3');
     const mysqlOutside = runnerFor('mysql');

@@ -6,6 +6,7 @@ import {
   GoogleAdsCallback,
   GoogleSheetsCallback,
   LinkedInCallback,
+  RedditCallback,
 } from '../pages/oauth';
 
 export const oauthRoutes: RouteObject = {
@@ -38,6 +39,10 @@ export const oauthRoutes: RouteObject = {
     {
       path: 'linkedin-pages/callback',
       element: <LinkedInCallback />,
+    },
+    {
+      path: 'reddit-ads/callback',
+      element: <RedditCallback />,
     },
   ],
 };

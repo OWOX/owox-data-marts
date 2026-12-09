@@ -57,9 +57,13 @@ interface SourceDefinition {
 export class ConvertSourceCredentials1793000000000 implements MigrationInterface {
   public readonly name = 'ConvertSourceCredentials1793000000000';
 
+  /** A later migration converts one connector again, inside the transaction it already holds. */
+  constructor(private readonly connectorName?: string) {}
+
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // DDL of an earlier migration in this run commits the runner's transaction on MySQL; reopen one.
+    // Earlier DDL in this run commits the runner's MySQL transaction; reopen one unless a caller owns it.
     if (
+      this.connectorName === undefined &&
       queryRunner.isTransactionActive &&
       ['mysql', 'mariadb'].includes(queryRunner.connection.options.type)
     ) {
@@ -104,6 +108,7 @@ export class ConvertSourceCredentials1793000000000 implements MigrationInterface
       }
       const name = source?.name;
       if (typeof name !== 'string' || !Array.isArray(source?.configuration)) continue;
+      if (this.connectorName !== undefined && name !== this.connectorName) continue;
       const version = typeof source.version === 'number' ? source.version : undefined;
       const lookup = JSON.stringify([dataMart.projectId, name, version]);
       if (!BUNDLED.has(name) && !customConnectors.has(lookup)) {

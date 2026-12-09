@@ -192,6 +192,7 @@ describe('setupWebStaticAssets', () => {
       '/oauth/tiktok/callback',
       '/oauth/linkedin-ads/callback',
       '/oauth/linkedin-pages/callback',
+      '/oauth/reddit-ads/callback',
     ];
 
     for (const route of connectorCallbackRoutes) {

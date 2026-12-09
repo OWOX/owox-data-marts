@@ -96,14 +96,6 @@ describe('Source credential definitions', () => {
         },
       ],
     });
-    const reddit = generated('source:RedditAds:default');
-    expect(reddit?.auth.type === 'fields' && reddit.auth.fields.map(field => field.key)).toEqual([
-      'ClientId',
-      'ClientSecret',
-      'RedirectUri',
-      'RefreshToken',
-      'AccessToken',
-    ]);
     expect(sourceBindingFor('Shopify', 'source:Shopify:default')).toEqual({
       definitionId: 'source:Shopify:default',
       path: [],
@@ -124,6 +116,20 @@ describe('Source credential definitions', () => {
       connect: false,
     });
     expect(sourceBindingFor('GoogleAds', 'source:Shopify:default')).toBeNull();
+    expect(sourceBindingFor('RedditAds', 'source:RedditAds:oauth2')).toMatchObject({
+      definitionId: 'source:RedditAds:oauth2',
+      path: ['AuthType', 'oauth2'],
+      connect: true,
+    });
+    const reddit = generated('source:RedditAds:oauth2');
+    expect(reddit?.auth.type === 'fields' && reddit.auth.fields.map(field => field.key)).toEqual([
+      'ClientId',
+      'ClientSecret',
+      'RedirectUri',
+      'RefreshToken',
+      'AccessToken',
+    ]);
+    expect(generated('source:RedditAds:default')).toBeUndefined();
   });
 
   it('a variant whose connector rotates its refresh token says so: Microsoft Ads OAuth', () => {
@@ -302,7 +308,7 @@ describe('Source credential definitions', () => {
         "source:XAds:default: ConsumerKey*, ConsumerSecret*, AccessToken*, AccessTokenSecret*",
         "source:TikTokAds:oauth2: AccessToken*, AppId, AppSecret*",
         "source:Shopify:default: ShopDomain#, AccessToken*",
-        "source:RedditAds:default: ClientId#, ClientSecret*, RedirectUri, RefreshToken*, AccessToken*",
+        "source:RedditAds:oauth2: ClientId#, ClientSecret*, RedirectUri, RefreshToken*, AccessToken*",
         "source:OpenExchangeRates:default: AppId*",
         "source:MicrosoftAds:oauth2: RefreshToken*, ClientId, ClientSecret*, DeveloperToken*",
         "source:LinkedInPages:oauth2: ClientId, ClientSecret*, RefreshToken*, AccessToken*",
@@ -325,7 +331,7 @@ describe('Source credential definitions', () => {
         "XAds: source:XAds:default at [] {"ConsumerKey":"ConsumerKey","ConsumerSecret":"ConsumerSecret","AccessToken":"AccessToken","AccessTokenSecret":"AccessTokenSecret"}",
         "TikTokAds: source:TikTokAds:oauth2 at [AuthType.oauth2] {"AccessToken":"AccessToken","AppId":"AppId","AppSecret":"AppSecret"}",
         "Shopify: source:Shopify:default at [] {"ShopDomain":"ShopDomain","AccessToken":"AccessToken"}",
-        "RedditAds: source:RedditAds:default at [] {"ClientId":"ClientId","ClientSecret":"ClientSecret","RedirectUri":"RedirectUri","RefreshToken":"RefreshToken","AccessToken":"AccessToken"}",
+        "RedditAds: source:RedditAds:oauth2 at [AuthType.oauth2] {"ClientId":"ClientId","ClientSecret":"ClientSecret","RedirectUri":"RedirectUri","RefreshToken":"RefreshToken","AccessToken":"AccessToken"}",
         "OpenExchangeRates: source:OpenExchangeRates:default at [] {"AppId":"AppId"}",
         "MicrosoftAds: source:MicrosoftAds:oauth2 at [AuthType.oauth2] {"RefreshToken":"RefreshToken","ClientId":"ClientId","ClientSecret":"ClientSecret","DeveloperToken":"DeveloperToken"}",
         "LinkedInPages: source:LinkedInPages:oauth2 at [AuthType.oauth2] {"ClientId":"ClientId","ClientSecret":"ClientSecret","RefreshToken":"RefreshToken","AccessToken":"AccessToken"}",

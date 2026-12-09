@@ -233,6 +233,16 @@ Some advertisers sign in to Microsoft Advertising with Google. Microsoft Adverti
 
 Requests still use the Microsoft Ads developer token from `OAUTH_MICROSOFT_ADS_DEVELOPER_TOKEN`. Microsoft Advertising may refuse tokens of a Google client that is not your own, so use a client created in your Cloud project. Setup steps: [Microsoft Ads credentials](../../../packages/connectors/src/Sources/MicrosoftAds/CREDENTIALS.md#if-you-sign-in-to-microsoft-advertising-with-google).
 
+## Reddit Ads Source sign-in
+
+The Reddit Ads Credential form shows **Continue with Reddit** when these variables are set. Without them it offers only the values typed by hand.
+
+- **OAUTH_REDDIT_ADS_CLIENT_ID** and **OAUTH_REDDIT_ADS_CLIENT_SECRET**: the Reddit app. Create it in Reddit Ads under **Developer Applications**: [Reddit Ads credentials, Step 1](../../../packages/connectors/src/Sources/RedditAds/CREDENTIALS.md#step-1-create-a-reddit-app).
+- **OAUTH_REDDIT_ADS_REDIRECT_URI**: `https://<your-domain>/oauth/reddit-ads/callback`, registered as the redirect URI of that app.
+- **OAUTH_REDDIT_ADS_SCOPE**: the scope to request. Optional. Default: `adsread`.
+
+Setup steps: [Reddit Ads credentials](../../../packages/connectors/src/Sources/RedditAds/CREDENTIALS.md#oauth).
+
 ## Cloud billing pages
 
 - **CLOUD_BILLING_ENABLED**: Enables Credit consumption, Subscription, Pricing, and the
