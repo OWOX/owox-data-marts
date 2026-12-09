@@ -20,6 +20,8 @@ export class RedditAdsSource extends AbstractSource {
         label: 'Auth Type',
         description: 'Authentication type',
         isRequired: true,
+        errorMessage:
+          'Reddit Ads keys are missing. Select a Credential in the connector configuration.',
         oneOf: [
           {
             label: 'OAuth2',
@@ -324,27 +326,9 @@ export class RedditAdsSource extends AbstractSource {
 
     // Refresh access token before making requests
     const oauthConfig = this._getOAuthConfig();
-    if (
-      !oauthConfig.ClientId?.value ||
-      !oauthConfig.ClientSecret?.value ||
-      !oauthConfig.RefreshToken?.value
-    ) {
-      throw new Error(
-        'Reddit Ads keys are missing. Select a Credential in the connector configuration.'
-      );
-    }
-    const tokenResponse = await this.getRedditAccessToken(
-      oauthConfig.ClientId?.value,
-      oauthConfig.ClientSecret?.value,
-      oauthConfig.RedirectUri?.value,
-      oauthConfig.RefreshToken?.value
-    );
-
     // A Credential can omit the optional AccessToken. The run must keep the new token in the item.
     const accessTokenParam = (oauthConfig.AccessToken ??= {});
-    if (tokenResponse.success && accessTokenParam) {
-      accessTokenParam.value = tokenResponse.accessToken;
-    }
+    accessTokenParam.value = await this._refreshAccessToken(oauthConfig);
 
     const baseUrl = 'https://ads-api.reddit.com/api/v3/';
     const formattedDate = startDate || null;
@@ -406,18 +390,9 @@ export class RedditAdsSource extends AbstractSource {
         // Token-refresh on 401: get a fresh token and retry the same URL once.
         if (error.statusCode === HTTP_STATUS.UNAUTHORIZED && !refreshedThisPage) {
           refreshedThisPage = true;
-          const newTokenResponse = await this.getRedditAccessToken(
-            oauthConfig.ClientId?.value,
-            oauthConfig.ClientSecret?.value,
-            oauthConfig.RedirectUri?.value,
-            oauthConfig.RefreshToken?.value
-          );
-
-          if (newTokenResponse.success && accessTokenParam) {
-            accessTokenParam.value = newTokenResponse.accessToken;
-            options.headers['Authorization'] = 'Bearer ' + accessTokenParam.value;
-            continue;
-          }
+          accessTokenParam.value = await this._refreshAccessToken(oauthConfig);
+          options.headers['Authorization'] = 'Bearer ' + accessTokenParam.value;
+          continue;
         }
         throw error;
       }
@@ -428,6 +403,22 @@ export class RedditAdsSource extends AbstractSource {
       `Successfully fetched ${allData.length} records for ${nodeName}`
     );
     return allData;
+  }
+
+  /** Gets a new access token. A refused refresh fails the run with the reason from Reddit. */
+  async _refreshAccessToken(oauthConfig) {
+    const tokenResponse = await this.getRedditAccessToken(
+      oauthConfig.ClientId?.value,
+      oauthConfig.ClientSecret?.value,
+      oauthConfig.RedirectUri?.value,
+      oauthConfig.RefreshToken?.value
+    );
+    if (!tokenResponse.success) {
+      throw new Error(
+        `Reddit Ads did not refresh the access token (${tokenResponse.message}). Reconnect the Credential.`
+      );
+    }
+    return tokenResponse.accessToken;
   }
 
   /**
@@ -457,8 +448,8 @@ export class RedditAdsSource extends AbstractSource {
       const response = await fetch(url, options);
       const json = await response.json();
 
-      if (json.error) {
-        return { success: false, message: json.error };
+      if (json.error || !json.access_token) {
+        return { success: false, message: json.message || json.error || 'no access token' };
       }
 
       return { success: true, accessToken: json.access_token };

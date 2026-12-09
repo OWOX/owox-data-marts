@@ -138,6 +138,20 @@ describe('fields and oauth definitions', () => {
       ).toBe('alice');
     });
 
+    it('reads the connected account instead of the identity field after Connect', () => {
+      const fields = contract(fieldsDefinition([field('appId', { identity: true })]));
+      const connection = (account: { email: string | null; name: string | null } | null) => ({
+        fields: { appId: 'server-app-id' },
+        connection: { account: account && { id: 't2_1', ...account }, expiresAt: null },
+      });
+
+      expect(credentialIdentity(fields, connection({ email: 'a@x.com', name: 'alice' }))).toBe(
+        'a@x.com'
+      );
+      expect(credentialIdentity(fields, connection({ email: null, name: 'alice' }))).toBe('alice');
+      expect(credentialIdentity(fields, connection(null))).toBe('server-app-id');
+    });
+
     it('reads the account email from oauth metadata', () => {
       expect(
         credentialIdentity(

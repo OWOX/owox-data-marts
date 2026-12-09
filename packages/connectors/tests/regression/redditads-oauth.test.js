@@ -6,6 +6,7 @@
 // - a refused exchange: Reddit's own message in an OauthFlowException;
 // - the signed-in user: read from /me, with a fallback when /me fails;
 // - a run: the token refresh reads the AuthType.oauth2 values and the API gets the new token.
+// - a refused refresh: the run fails with the reason from Reddit.
 import { test, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -215,17 +216,50 @@ test('a refused exchange without error text names the Reddit message instead of 
   );
 });
 
-test('a run without Reddit keys fails before any network call', async () => {
-  const { source } = makeSource({ withAuthType: false });
-  stubFetch(() => jsonResponse({}));
+test('a configuration without Reddit keys fails validation with a message to select a Credential', () => {
+  const { ctx } = makeSource({ withAuthType: false });
+
+  assert.throws(() => ctx.validate(), {
+    message: 'Reddit Ads keys are missing. Select a Credential in the connector configuration.',
+  });
+});
+
+test('a refused token refresh fails the run with the Reddit reason and calls no API', async () => {
+  const { source } = makeSource();
+  stubFetch(url =>
+    url === TOKEN_URL ? jsonResponse({ error: 'invalid_grant' }, 400) : jsonResponse({})
+  );
 
   await assert.rejects(
     source.fetchData({ nodeName: 'ad-account-user', accountId: 'a2_account', fields: ['id'] }),
     {
-      message: 'Reddit Ads keys are missing. Select a Credential in the connector configuration.',
+      message:
+        'Reddit Ads did not refresh the access token (invalid_grant). Reconnect the Credential.',
     }
   );
-  assert.equal(requests.length, 0);
+  assert.equal(requests.filter(r => r.url === ME_URL).length, 0);
+});
+
+test('a refused refresh after a 401 fails the run with the Reddit reason', async () => {
+  const { source } = makeSource();
+  source._delay = () => Promise.resolve();
+  let tokenCalls = 0;
+  stubFetch(url => {
+    if (url !== TOKEN_URL) return jsonResponse({}, 401);
+    tokenCalls++;
+    return tokenCalls === 1
+      ? jsonResponse({ access_token: 'token-1' })
+      : jsonResponse({ message: 'Unauthorized', error: 401 }, 401);
+  });
+
+  await assert.rejects(
+    source.fetchData({ nodeName: 'ad-account-user', accountId: 'a2_account', fields: ['id'] }),
+    {
+      message:
+        'Reddit Ads did not refresh the access token (Unauthorized). Reconnect the Credential.',
+    }
+  );
+  assert.equal(tokenCalls, 2);
 });
 
 test('a 401 refreshes the token once and the same request retries with the new token', async () => {

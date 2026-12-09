@@ -458,7 +458,10 @@ export function credentialIdentity(
   if (isCustomConnectorMetadata(metadata)) return metadata.hosts.join(', ');
   if (contract.auth.type !== 'fields') return null;
   const identity = contract.auth.fields.find(field => field.identity);
-  return identity ? (metadata.fields[identity.key] ?? null) : null;
+  if (!identity) return null;
+  // A Credential from Connect holds the server app keys, so its account names it better.
+  const account = 'connection' in metadata ? metadata.connection?.account : null;
+  return account?.email ?? account?.name ?? metadata.fields[identity.key] ?? null;
 }
 
 export type CredentialAiModelMappings = Record<string, string>;
