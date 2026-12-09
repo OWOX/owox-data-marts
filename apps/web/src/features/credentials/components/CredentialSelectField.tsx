@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RotateCw } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
 import { Combobox, type ComboboxOption } from '../../../shared/components/Combobox/combobox';
 import type { CredentialCreateSurface } from '../track-credential-created';
@@ -287,10 +288,17 @@ export function CredentialSelectField({
       )}
       {keepsBinding && renderStateMark?.(summary)}
       {isError && (
-        <div role='alert' className='flex items-center gap-3 text-sm'>
+        <div role='alert' className='flex items-center gap-1 text-sm'>
           <span className='text-muted-foreground'>Could not load Credentials.</span>
-          <Button type='button' variant='outline' size='sm' onClick={() => void refetch()}>
-            Try again
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon-sm'
+            aria-label='Try again'
+            title='Try again'
+            onClick={() => void refetch()}
+          >
+            <RotateCw aria-hidden='true' />
           </Button>
         </div>
       )}

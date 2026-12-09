@@ -77,18 +77,15 @@ export const GoogleBigQueryFields = ({
                 placeholder='Select or enter a Project ID'
                 emptyMessage='No projects found'
                 className='w-full'
-                renderLabel={(option, context) => {
+                renderLabel={option => {
                   const label = projects.find(p => p.id === option.value)?.label;
                   return (
-                    // The trigger wraps the label in a flex item, so only a block span truncates there.
-                    <span
-                      className={
-                        context === 'trigger' ? 'block truncate' : 'min-w-0 flex-1 truncate'
-                      }
-                    >
-                      {option.value}
+                    <span className='flex min-w-0 flex-1 items-center gap-2'>
+                      <span className='shrink-0'>{option.value}</span>
                       {label && label !== option.value && (
-                        <span className='text-muted-foreground ml-2'>{label}</span>
+                        <span className='text-muted-foreground ml-auto min-w-0 truncate'>
+                          {label}
+                        </span>
                       )}
                     </span>
                   );
