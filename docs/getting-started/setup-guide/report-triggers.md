@@ -24,6 +24,8 @@ Set up a **Report Run** trigger if:
 
 ![Report Trigger Setup](../../res/screens/SQL-Based-DataMart-Trigger.png)
 
+The **Next Run** and **Last Run** columns on the **Triggers** tab show time in the trigger's time zone. Hover over a value to see the exact date, time and zone.
+
 After saving, the Data Mart will automatically refresh based on your schedule.
 
 ## Tips

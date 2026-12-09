@@ -136,6 +136,32 @@ describe('DataMartSchedulesPage', () => {
     expect(getColumnHeaderLabels().slice(0, 2)).toEqual(['Data Mart', 'Trigger Type']);
   });
 
+  it("shows next and last run in the trigger's time zone", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
+    try {
+      vi.mocked(scheduledTriggerService.getProjectScheduledTriggers).mockResolvedValueOnce({
+        triggers: [
+          buildProjectReportTrigger({
+            cronExpression: '0 7 * * 1',
+            timeZone: 'Europe/Paris',
+            nextRunTimestamp: '2026-12-14T06:00:00.000Z',
+            lastRunTimestamp: '2026-12-07T06:00:00.000Z',
+          }),
+        ],
+      });
+
+      renderPage();
+
+      const next = await screen.findByText('This Monday at 7:00 AM');
+      expect(await screen.findByText('Yesterday at 7:00 AM')).toBeInTheDocument();
+      fireEvent.focus(next.closest('[data-slot="tooltip-trigger"]')!);
+      expect((await screen.findByRole('tooltip')).textContent).toBe('Dec 14, 2026, 07:00 AM GMT+1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('truncates the Data Mart title and reveals the full title via tooltip', async () => {
     const longDataMartTitle = 'Marketing Campaign Performance Data Mart With Long Title';
     vi.mocked(scheduledTriggerService.getProjectScheduledTriggers).mockResolvedValueOnce({
@@ -715,6 +741,10 @@ function buildProjectReportTrigger(
     dataMartTitle?: string;
     canEdit?: boolean;
     canDelete?: boolean;
+    cronExpression?: string;
+    timeZone?: string;
+    nextRunTimestamp?: string | null;
+    lastRunTimestamp?: string | null;
   } = {}
 ): ProjectScheduledTriggerResponseApiDto {
   const reportId = overrides.reportId ?? 'report-1';
@@ -722,11 +752,14 @@ function buildProjectReportTrigger(
   const trigger = {
     id: overrides.id ?? 'trigger-1',
     type: ScheduledTriggerType.REPORT_RUN,
-    cronExpression: '0 9 * * *',
-    timeZone: 'UTC',
+    cronExpression: overrides.cronExpression ?? '0 9 * * *',
+    timeZone: overrides.timeZone ?? 'UTC',
     isActive: true,
-    nextRunTimestamp: '2026-06-06T09:00:00.000Z',
-    lastRunTimestamp: null,
+    nextRunTimestamp:
+      overrides.nextRunTimestamp === undefined
+        ? '2026-06-06T09:00:00.000Z'
+        : overrides.nextRunTimestamp,
+    lastRunTimestamp: overrides.lastRunTimestamp ?? null,
     triggerConfig: {
       type: TRIGGER_CONFIG_TYPES.SCHEDULED_REPORT_RUN,
       reportId,
