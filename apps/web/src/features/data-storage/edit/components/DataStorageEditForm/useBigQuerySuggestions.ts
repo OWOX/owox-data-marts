@@ -24,11 +24,13 @@ export function useBigQueryProjects(
   useEffect(() => {
     if (!storageId || !credentialId) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const request = { signal: controller.signal, skipLoadingIndicator: true };
     const done = (result: ProjectsResult) => {
       if (!cancelled) setState({ key, result });
     };
     dataStorageApiService
-      .listStorageNamespaces(storageId, credentialId)
+      .listStorageNamespaces(storageId, credentialId, request)
       .then(projects => {
         done({ projects, loading: false, failed: false, error: null });
       })
@@ -38,6 +40,7 @@ export function useBigQueryProjects(
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [storageId, credentialId, key]);
 
@@ -63,8 +66,10 @@ export function useBigQueryLocationSummary(
   useEffect(() => {
     if (!storageId || !credentialId || !projectId) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const request = { signal: controller.signal, skipLoadingIndicator: true };
     dataStorageApiService
-      .listStorageLocations(storageId, projectId, credentialId)
+      .listStorageLocations(storageId, projectId, credentialId, request)
       .then(summary => {
         if (!cancelled) setState({ key, summary });
       })
@@ -73,6 +78,7 @@ export function useBigQueryLocationSummary(
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [storageId, credentialId, projectId, key]);
 

@@ -201,7 +201,7 @@ describe('GoogleBigQueryFields Project ID', () => {
 
     expect(await screen.findByText('Only project available.')).toBeInTheDocument();
     expect(projectField()).toHaveTextContent('p1');
-    expect(listStorageNamespaces).toHaveBeenCalledWith('s1', 'cred-a');
+    expect(listStorageNamespaces).toHaveBeenCalledWith('s1', 'cred-a', expect.anything());
     expect(screen.getByTestId('dirty')).toHaveTextContent('false');
     expect(onFillStateChange).toHaveBeenLastCalledWith({
       hasFillIn: true,
@@ -289,7 +289,7 @@ describe('GoogleBigQueryFields Project ID', () => {
     await switchToCredentialB();
     await settle(first, [{ id: 'project-a' }]);
 
-    expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b');
+    expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b', expect.anything());
     expect(projectField()).toHaveTextContent('Select or enter a Project ID');
     expect(screen.queryByText('Only project available.')).toBeNull();
   });
@@ -329,7 +329,7 @@ describe('GoogleBigQueryFields Project ID', () => {
       expect(screen.queryByRole('listbox')).toBeNull();
     });
 
-    expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b');
+    expect(listStorageNamespaces).toHaveBeenLastCalledWith('s1', 'cred-b', expect.anything());
     expect(projectField()).toHaveTextContent('typed-1');
     expect(screen.queryByText('Only project available.')).toBeNull();
   });
@@ -447,7 +447,7 @@ describe('GoogleBigQueryFields Location', () => {
 
     expect(await screen.findByText('19 of 20 datasets are in EU.')).toBeInTheDocument();
     expect(locationField()).toHaveTextContent('EU (multiple regions in Europe)');
-    expect(listStorageLocations).toHaveBeenCalledWith('s1', 'p1', 'cred-a');
+    expect(listStorageLocations).toHaveBeenCalledWith('s1', 'p1', 'cred-a', expect.anything());
     expect(screen.getByTestId('dirty')).toHaveTextContent('false');
     expect(onFillStateChange).toHaveBeenLastCalledWith({
       hasFillIn: true,
@@ -538,7 +538,12 @@ describe('GoogleBigQueryFields Location', () => {
     await pickOption(projectField, /^project-b/);
     await settle(second, NO_MAJORITY);
 
-    expect(listStorageLocations).toHaveBeenLastCalledWith('s1', 'project-b', expect.any(String));
+    expect(listStorageLocations).toHaveBeenLastCalledWith(
+      's1',
+      'project-b',
+      expect.any(String),
+      expect.anything()
+    );
     expect(locationField()).toHaveTextContent('Select a location');
     expect(screen.queryByText(/datasets/)).toBeNull();
     expect(screen.getByTestId('dirty')).toHaveTextContent('true');
@@ -581,7 +586,7 @@ describe('GoogleBigQueryFields Location', () => {
     render(<TestForm storageId='s1' credentialId='cred-a' projectId='p1' location='EU' />);
 
     expect(listStorageLocations).toHaveBeenCalledTimes(1);
-    expect(listStorageLocations).toHaveBeenCalledWith('s1', 'p1', 'cred-a');
+    expect(listStorageLocations).toHaveBeenCalledWith('s1', 'p1', 'cred-a', expect.anything());
   });
 
   it('counts datasets again when the Credential changes', async () => {
@@ -589,7 +594,7 @@ describe('GoogleBigQueryFields Location', () => {
 
     await switchToCredentialB();
 
-    expect(listStorageLocations).toHaveBeenLastCalledWith('s1', 'p1', 'cred-b');
+    expect(listStorageLocations).toHaveBeenLastCalledWith('s1', 'p1', 'cred-b', expect.anything());
     expect(locationField()).toHaveTextContent('EU (multiple regions in Europe)');
   });
 

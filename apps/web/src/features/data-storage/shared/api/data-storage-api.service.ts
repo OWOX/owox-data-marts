@@ -183,12 +183,17 @@ export class DataStorageApiService extends ApiService {
 
   async listStorageNamespaces(
     storageId: string,
-    credentialId?: string
+    credentialId?: string,
+    config?: AxiosRequestConfig
   ): Promise<StorageNamespaceNodeDto[]> {
     const response = await this.get<ListStorageResourcesResponseDto>(
       `/${storageId}/resources`,
       { level: 'namespaces', ...(credentialId ? { credentialId } : {}) },
-      { skipErrorToast: true, timeout: STORAGE_RESOURCES_TIMEOUT_MS } as AxiosRequestConfig
+      {
+        ...config,
+        skipErrorToast: true,
+        timeout: STORAGE_RESOURCES_TIMEOUT_MS,
+      } as AxiosRequestConfig
     );
     return response.namespaces ?? [];
   }
@@ -196,7 +201,8 @@ export class DataStorageApiService extends ApiService {
   async listStorageLocations(
     storageId: string,
     projectId: string,
-    credentialId?: string
+    credentialId?: string,
+    config?: AxiosRequestConfig
   ): Promise<StorageLocationSummaryDto> {
     const response = await this.get<ListStorageResourcesResponseDto>(
       `/${storageId}/resources`,
@@ -205,7 +211,11 @@ export class DataStorageApiService extends ApiService {
         namespaceId: projectId,
         ...(credentialId ? { credentialId } : {}),
       },
-      { skipErrorToast: true, timeout: STORAGE_RESOURCES_TIMEOUT_MS } as AxiosRequestConfig
+      {
+        ...config,
+        skipErrorToast: true,
+        timeout: STORAGE_RESOURCES_TIMEOUT_MS,
+      } as AxiosRequestConfig
     );
     return {
       locations: response.locations ?? [],

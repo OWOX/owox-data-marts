@@ -81,6 +81,44 @@ describe('useBigQueryProjects', () => {
 
     expect(result.current.projects).toEqual([{ id: 'project-b' }]);
   });
+
+  it('sends a signal and skips the page loading bar', () => {
+    listStorageNamespaces.mockReturnValueOnce(new Promise(() => undefined));
+    renderHook(() => useBigQueryProjects('s1', 'a'));
+
+    expect(listStorageNamespaces).toHaveBeenCalledWith('s1', 'a', {
+      signal: expect.any(AbortSignal),
+      skipLoadingIndicator: true,
+    });
+  });
+
+  it('aborts the previous request on a Credential change and on unmount', () => {
+    listStorageNamespaces.mockReturnValue(new Promise(() => undefined));
+    const { rerender, unmount } = renderHook(({ cred }) => useBigQueryProjects('s1', cred), {
+      initialProps: { cred: 'a' },
+    });
+    const first = listStorageNamespaces.mock.calls[0][2].signal as AbortSignal;
+    rerender({ cred: 'b' });
+    const second = listStorageNamespaces.mock.calls[1][2].signal as AbortSignal;
+
+    expect(first.aborted).toBe(true);
+    expect(second.aborted).toBe(false);
+    unmount();
+    expect(second.aborted).toBe(true);
+  });
+
+  it('sets no failed state when an aborted request rejects', async () => {
+    const call = deferred<{ id: string }[]>();
+    listStorageNamespaces.mockReturnValueOnce(call.promise);
+    const { result, unmount } = renderHook(() => useBigQueryProjects('s1', 'a'));
+    unmount();
+    await act(async () => {
+      call.reject(new Error('canceled'));
+      await call.promise.catch(() => undefined);
+    });
+
+    expect(result.current.failed).toBe(false);
+  });
 });
 
 describe('useBigQueryLocationSummary', () => {
@@ -98,6 +136,38 @@ describe('useBigQueryLocationSummary', () => {
     });
 
     rerender({ project: 'p2' });
+
+    expect(result.current).toBeNull();
+  });
+
+  it('sends a signal, skips the loading bar and aborts on a project change', () => {
+    listStorageLocations.mockReturnValue(new Promise(() => undefined));
+    const { rerender, unmount } = renderHook(
+      ({ project }) => useBigQueryLocationSummary('s1', 'a', project),
+      { initialProps: { project: 'p1' } }
+    );
+    expect(listStorageLocations).toHaveBeenCalledWith('s1', 'p1', 'a', {
+      signal: expect.any(AbortSignal),
+      skipLoadingIndicator: true,
+    });
+    const first = listStorageLocations.mock.calls[0][3].signal as AbortSignal;
+    rerender({ project: 'p2' });
+    const second = listStorageLocations.mock.calls[1][3].signal as AbortSignal;
+
+    expect(first.aborted).toBe(true);
+    unmount();
+    expect(second.aborted).toBe(true);
+  });
+
+  it('returns no summary when an aborted request rejects', async () => {
+    const call = deferred<{ locations: never[] }>();
+    listStorageLocations.mockReturnValueOnce(call.promise);
+    const { result, unmount } = renderHook(() => useBigQueryLocationSummary('s1', 'a', 'p1'));
+    unmount();
+    await act(async () => {
+      call.reject(new Error('canceled'));
+      await call.promise.catch(() => undefined);
+    });
 
     expect(result.current).toBeNull();
   });
