@@ -59,6 +59,9 @@ export class ListStorageResourcesService {
   ) {}
 
   async run(command: ListStorageResourcesCommand): Promise<ListStorageResourcesDto> {
+    if (command.credentialId && command.isPluginAuth) {
+      throw new ForbiddenException('Plugins cannot use a Credential to list Storage resources.');
+    }
     if (command.credentialId && command.level === StorageResourceLevel.RESOURCES) {
       throw new BadRequestException(
         'credentialId works only with level=namespaces or level=locations.'
@@ -166,9 +169,6 @@ export class ListStorageResourcesService {
     command: ListStorageResourcesCommand,
     storage: DataStorage
   ): Promise<DataStorageCredentials> {
-    if (command.isPluginAuth) {
-      throw new ForbiddenException('Plugins cannot use a Credential to list Storage resources.');
-    }
     const allowed = await this.accessDecisionService.canAccess(
       command.userId,
       command.roles,

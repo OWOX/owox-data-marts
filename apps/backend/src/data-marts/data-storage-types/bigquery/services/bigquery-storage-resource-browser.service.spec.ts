@@ -89,6 +89,17 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
     await expect(browser.listNamespaces(emptyStorage, oauthCredentials)).rejects.toBe(error);
   });
 
+  it('falls back to the saved project when no Credential is passed', async () => {
+    resolve.mockResolvedValue(serviceAccountCredentials);
+    mockProjectsList.mockResolvedValue({ data: { projects: [] } });
+    const storage = {
+      ...emptyStorage,
+      config: { projectId: 'saved-project', location: 'US' },
+    } as unknown as DataStorage;
+
+    expect(await browser.listNamespaces(storage)).toEqual([{ id: 'saved-project' }]);
+  });
+
   it('ignores the saved project when a selected Service Account Credential lists no projects', async () => {
     mockProjectsList.mockResolvedValue({ data: { projects: [] } });
     const storage = {
@@ -178,6 +189,23 @@ describe('BigQueryStorageResourceBrowser (given credentials)', () => {
       expect(mockGetDatasets).toHaveBeenLastCalledWith(
         expect.objectContaining({ autoPaginate: false, pageToken: 'next' })
       );
+    });
+
+    it('gives no suggestion when short pages pass the cap on the last page', async () => {
+      const page = (from: number, n: number, token?: string) => [
+        Array.from({ length: n }, (_, i) => ({
+          id: `d${String(from + i)}`,
+          metadata: { location: 'EU' },
+        })),
+        token ? { pageToken: token } : null,
+      ];
+      mockGetDatasets
+        .mockResolvedValueOnce(page(0, 1990, 'next'))
+        .mockResolvedValueOnce(page(1990, 20));
+
+      const summary = await browser.listLocations(emptyStorage, 'p1', oauthCredentials);
+
+      expect(summary).toEqual({ locations: [{ location: 'EU', datasetCount: 2000 }] });
     });
 
     it('gives no suggestion when the listing stops at the cap', async () => {

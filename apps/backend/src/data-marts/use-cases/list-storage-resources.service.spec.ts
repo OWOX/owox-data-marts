@@ -247,7 +247,7 @@ describe('ListStorageResourcesService', () => {
     });
 
     it('refuses a plugin that lists with a Credential before any lookup', async () => {
-      const { service, access, bindings, browser } = create();
+      const { service, storages, access, bindings, browser } = create();
       const fromPlugin = new ListStorageResourcesCommand(
         'storage',
         'project',
@@ -263,6 +263,7 @@ describe('ListStorageResourcesService', () => {
       await expect(service.run(fromPlugin)).rejects.toThrow(
         new ForbiddenException('Plugins cannot use a Credential to list Storage resources.')
       );
+      expect(storages.getByProjectIdAndId).not.toHaveBeenCalled();
       expect(access.canAccess).not.toHaveBeenCalled();
       expect(bindings.checkStorageBinding).not.toHaveBeenCalled();
       expect(browser.listNamespaces).not.toHaveBeenCalled();

@@ -349,6 +349,8 @@ export class BigQueryStorageResourceBrowser implements IStorageResourceBrowserPr
       pageToken = (nextQuery as { pageToken?: string } | null | undefined)?.pageToken;
       if (pageToken && datasets.length >= GBQ_LIST_RESULT_CAP) incomplete = true;
     } while (pageToken && !incomplete);
+    // Short pages can pass the cap on the last page, with no token left.
+    if (datasets.length > GBQ_LIST_RESULT_CAP) incomplete = true;
     return { datasets: datasets.slice(0, GBQ_LIST_RESULT_CAP), incomplete };
   }
 
