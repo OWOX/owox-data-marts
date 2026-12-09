@@ -21,7 +21,7 @@ import type { ComponentType } from 'react';
 import { useOutletContext } from 'react-router';
 import type { BaseSchemaField } from '../../../../shared/types/data-mart-schema.types.ts';
 import { DataMartSchemaFieldStatus } from '../../../../shared/types/data-mart-schema.types.ts';
-import { TableToolbar } from '../components';
+import { SchemaFieldStatusIcon, TableToolbar } from '../components';
 import { schemaFieldFilter, useColumnVisibility, useTableFilter } from '../hooks';
 import type { DragContextProps, RowComponentProps } from './BaseSchemaTable';
 import type { Props as SortableContextProps } from '@dnd-kit/sortable/dist/components/SortableContext';
@@ -29,6 +29,7 @@ import type { DataMartContextType } from '../../../model/context/types';
 import type { SchemaToolbar } from '../types/schema-toolbar';
 import { SchemaFieldReferenceContext } from '../schema-field-reference';
 import { CollapsibleCardContext } from '../../../../../../shared/components/CollapsibleCard/CollapsibleCardContext';
+import { getPendingConnectorFields } from '../utils/pending-connector-fields';
 
 // Sticky columns configuration
 interface StickyColumnConfig {
@@ -168,6 +169,21 @@ export function SchemaTable<T extends BaseSchemaField>({
   const preparedNavigation = useRef<string | null>(null);
   const scrolledNavigation = useRef<string | null>(null);
   const visibleRows = table.getRowModel().rows;
+  // Read-only rows for the connector fields that the next run adds. They are not schema fields,
+  // so they are not saved, counted, or edited.
+  const pendingFields = useMemo(
+    () =>
+      getPendingConnectorFields(
+        dataMart,
+        // The saved schema too: a field deleted in the editor and not saved is not a new field.
+        [...(dataMart?.schema?.fields ?? []), ...(fieldsForStatusCount ?? fields)].map(
+          field => field.name
+        )
+      ).filter(name => name.toLowerCase().includes(searchValue)),
+    [dataMart, fields, fieldsForStatusCount, searchValue]
+  );
+  const leafColumns = table.getVisibleLeafColumns();
+  const pendingNameIndex = leafColumns.findIndex(column => column.id === 'name');
 
   useEffect(() => {
     if (!reference || preparedNavigation.current === reference.navigationKey) return;
@@ -387,7 +403,7 @@ export function SchemaTable<T extends BaseSchemaField>({
                   );
                 })}
               </DragContext>
-            ) : (
+            ) : pendingFields.length ? null : (
               <TableRow>
                 <TableCell
                   colSpan={columns.length}
@@ -398,6 +414,32 @@ export function SchemaTable<T extends BaseSchemaField>({
                 </TableCell>
               </TableRow>
             )}
+            {pendingFields.map(name => (
+              <TableRow key={`pending-${name}`} className='border-border-on-muted'>
+                {leafColumns.slice(0, pendingNameIndex + 1).map(column => (
+                  <TableCell
+                    key={column.id}
+                    className='bg-background dark:bg-muted text-muted-foreground'
+                    style={getStickyColumnStyle(column.id, {
+                      whiteSpace: 'pre',
+                      paddingTop: 8,
+                      paddingBottom: 8,
+                    })}
+                  >
+                    {column.id === 'status' && <SchemaFieldStatusIcon status='PENDING' />}
+                    {column.id === 'name' && name}
+                  </TableCell>
+                ))}
+                {pendingNameIndex + 1 < leafColumns.length && (
+                  <TableCell
+                    colSpan={leafColumns.length - pendingNameIndex - 1}
+                    className='bg-background dark:bg-muted text-muted-foreground'
+                  >
+                    Run the connector to add this field to the Output Schema
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>

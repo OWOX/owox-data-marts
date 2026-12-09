@@ -349,9 +349,10 @@ describe('ConnectorExecutorService', () => {
       ([, update]) => update.status === DataMartRunStatus.SUCCESS
     );
     expect(successUpdate).toBeGreaterThanOrEqual(0);
-    expect(
+    // The page refetches the Data Mart when it sees SUCCESS, so the schema must be saved first.
+    expect((dataMartService.actualizeSchema as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (dataMartRunRepository.update as jest.Mock).mock.invocationCallOrder[successUpdate]
-    ).toBeLessThan((dataMartService.actualizeSchema as jest.Mock).mock.invocationCallOrder[0]);
+    );
   });
 
   const createSheetsDataMart = (overrides = {}) =>
@@ -823,6 +824,29 @@ describe('ConnectorExecutorService', () => {
         errors: null,
       })
     );
+  });
+
+  it('does not read the storage schema before it marks a run INTERRUPTED', async () => {
+    // A forced shutdown can close the app during the read, and the run then stays RUNNING.
+    // The resumed attempt actualizes the schema at its own end.
+    const {
+      service,
+      dataMartRunRepository,
+      processSpawner,
+      gracefulShutdownService,
+      dataMartService,
+    } = createService();
+    (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+      (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+    });
+
+    await service.executeInBackground(createDataMart(), createRun(), null);
+
+    expect(dataMartRunRepository.update).toHaveBeenCalledWith(
+      { id: 'run-1', status: expect.anything() },
+      expect.objectContaining({ status: DataMartRunStatus.INTERRUPTED })
+    );
+    expect(dataMartService.actualizeSchema).not.toHaveBeenCalled();
   });
 
   it('keeps the logs when a cancel landed before the interrupted write', async () => {

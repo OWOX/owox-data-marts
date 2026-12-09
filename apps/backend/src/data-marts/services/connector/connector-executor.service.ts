@@ -510,11 +510,15 @@ export class ConnectorExecutorService {
         );
       }
 
+      // The schema is actualized before the terminal status write: the web refetches the Data
+      // Mart when it sees the run finish, and must find the new schema there.
       // A segment that reported fields actualizes the schema itself: its columns exist now, and
       // the chain may end without another executor pass (a restart, a cancel, a failed queue).
-      // Only the no-change refresh below waits for the chain's end, so a backfill does not
-      // fetch the storage schema dozens of times for nothing.
-      if (hasSuccessfulFieldsUpdate) {
+      // Otherwise only the chain's last segment actualizes, so a backfill does not fetch the
+      // storage schema dozens of times for nothing. An interrupted run skips it: a forced shutdown
+      // can close the app during the read, before INTERRUPTED is written, and the resumed attempt
+      // actualizes at its own end.
+      if (hasSuccessfulFieldsUpdate || (!chainContinues && !willBeInterrupted)) {
         await this.actualizeSchemaAfterConnectorExecution(dataMart, runId);
       }
 
@@ -585,10 +589,6 @@ export class ConnectorExecutorService {
             'unsuccessfully'
           )
         );
-      }
-
-      if (!hasSuccessfulFieldsUpdate && !chainContinues) {
-        await this.actualizeSchemaAfterConnectorExecution(dataMart, runId);
       }
 
       this.gracefulShutdownService.unregisterActiveProcess(processId);

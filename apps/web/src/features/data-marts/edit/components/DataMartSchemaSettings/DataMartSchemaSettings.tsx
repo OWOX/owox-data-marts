@@ -527,7 +527,7 @@ export function DataMartSchemaSettings({
   const handleActualize = useCallback(() => {
     runGuarded?.(
       async () => {
-        await runSchemaActualization?.();
+        await runSchemaActualization?.({ manual: true });
         // Actualization PERSISTS a new schema — a column the warehouse no longer has is gone from it
         // — so it can break a formula exactly as a save can. Both save paths already invalidate; this
         // one did not, and the cached blendable schema kept answering from before the refresh: a

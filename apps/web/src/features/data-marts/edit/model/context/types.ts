@@ -128,7 +128,8 @@ export interface DataMartContextType extends DataMartState {
     businessOwnerIds: string[],
     technicalOwnerIds: string[]
   ) => Promise<void>;
-  runSchemaActualization?: () => Promise<void>;
+  /** `manual` marks a Refresh schema click: it may run after a successful connector run. */
+  runSchemaActualization?: (options?: { manual?: boolean }) => Promise<void>;
   isSchemaActualizationLoading?: boolean;
   /** Publishes through the Data Mart page flow and returns whether it succeeded. */
   publishDataMartWithEffects?: () => Promise<boolean>;

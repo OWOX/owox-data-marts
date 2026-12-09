@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useOutletContext } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataMartDetails } from './DataMartDetails';
 
@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   statusCode: 'PUBLISHED',
   dataMartLoaded: true,
   trackEvent: vi.fn(),
+  actualizeSchema: vi.fn(),
+  definitionType: 'SQL',
+  runs: [] as { id: string; type: string; status: string }[],
 }));
 
 vi.mock('../../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
@@ -47,7 +50,7 @@ vi.mock('../../data-quality/model/use-data-quality-workspace', () => ({
 }));
 
 vi.mock('../../shared/hooks/useSchemaActualizeTrigger', () => ({
-  useSchemaActualizeTrigger: () => ({ run: vi.fn(), isLoading: false }),
+  useSchemaActualizeTrigger: () => ({ run: mocks.actualizeSchema, isLoading: false }),
 }));
 
 vi.mock('../model', () => ({
@@ -76,7 +79,7 @@ vi.mock('../model', () => ({
           canActualizeSchema: false,
           status: { code: mocks.statusCode, displayName: 'Published', description: '' },
           definition: null,
-          definitionType: 'SQL',
+          definitionType: mocks.definitionType,
           validationErrors: [],
           storage: { id: 'storage-1', type: 'GOOGLE_BIGQUERY' },
         },
@@ -98,7 +101,7 @@ vi.mock('../model', () => ({
     hasActiveRuns: mocks.hasActiveRuns,
     error: null,
     getErrorMessage: vi.fn(),
-    runs: [],
+    runs: mocks.runs,
     getDataMart: vi.fn(),
     isManualRunTriggered: false,
     manualRunId: null,
@@ -127,6 +130,8 @@ describe('DataMartDetails navigation', () => {
     mocks.statusCode = 'PUBLISHED';
     mocks.dataMartLoaded = true;
     mocks.dataMartId = 'data-mart-1';
+    mocks.definitionType = 'SQL';
+    mocks.runs = [];
   });
 
   it('labels the quality route as Data Quality', () => {
@@ -381,6 +386,76 @@ describe('DataMartDetails AI assistant button', () => {
     expect(shownPlacements()).toEqual(['data_mart_header', 'data_mart_header']);
   });
 });
+
+describe('DataMartDetails schema refresh', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.statusCode = 'PUBLISHED';
+    mocks.dataMartLoaded = true;
+    mocks.dataMartId = 'data-mart-1';
+    mocks.definitionType = 'CONNECTOR';
+    mocks.runs = [];
+  });
+
+  it('refreshes the schema of a connector Data Mart after a successful run', async () => {
+    mocks.runs = [{ id: 'run-1', type: 'CONNECTOR', status: 'SUCCESS' }];
+    renderWithSchemaRefreshProbe();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schema' }));
+
+    await waitFor(() => {
+      expect(mocks.actualizeSchema).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not refresh the schema of a connector Data Mart without a successful run', async () => {
+    mocks.runs = [{ id: 'run-1', type: 'CONNECTOR', status: 'FAILED' }];
+    renderWithSchemaRefreshProbe();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schema' }));
+
+    await Promise.resolve();
+    expect(mocks.actualizeSchema).not.toHaveBeenCalled();
+  });
+
+  it('keeps an automatic schema refresh blocked without connected fields', async () => {
+    mocks.runs = [{ id: 'run-1', type: 'CONNECTOR', status: 'SUCCESS' }];
+    renderWithSchemaRefreshProbe();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schema automatically' }));
+
+    await Promise.resolve();
+    expect(mocks.actualizeSchema).not.toHaveBeenCalled();
+  });
+});
+
+function SchemaRefreshProbe() {
+  const { runSchemaActualization } = useOutletContext<{
+    runSchemaActualization: (options?: { manual?: boolean }) => Promise<void>;
+  }>();
+  return (
+    <>
+      <button type='button' onClick={() => void runSchemaActualization({ manual: true })}>
+        Refresh schema
+      </button>
+      <button type='button' onClick={() => void runSchemaActualization()}>
+        Refresh schema automatically
+      </button>
+    </>
+  );
+}
+
+function renderWithSchemaRefreshProbe() {
+  return render(
+    <MemoryRouter initialEntries={['/data-marts/data-mart-1/data-setup']}>
+      <Routes>
+        <Route path='/data-marts/:id' element={<DataMartDetails id='data-mart-1' />}>
+          <Route path='data-setup' element={<SchemaRefreshProbe />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+}
 
 function LocationProbe() {
   const location = useLocation();

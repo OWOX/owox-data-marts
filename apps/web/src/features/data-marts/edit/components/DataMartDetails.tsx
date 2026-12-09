@@ -54,7 +54,6 @@ import {
   isDataQualityActivityState,
   RunActivityIndicator,
 } from '../../shared/components/RunActivityIndicator';
-import { GOOGLE_SHEETS_CONNECTOR_NAME } from '../../../connectors/shared/utils/google-sheets-fields.utils';
 import {
   ReferencingDataMartsNotice,
   trackReferencedDeleteConfirmed,
@@ -122,12 +121,6 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
   const storageId = dataMart?.storage.id;
 
   const isConnector = dataMartDefinitionType === DataMartDefinitionType.CONNECTOR;
-  const isGoogleSheetsConnector = Boolean(
-    isConnector &&
-    dataMartDefinition &&
-    'connector' in dataMartDefinition &&
-    dataMartDefinition.connector.source.name === GOOGLE_SHEETS_CONNECTOR_NAME
-  );
   const isPublished = dataMartStatus.code === DataMartStatus.PUBLISHED;
   // Only a published Data Mart can be referenced from another one's SQL.
   const referencingDataMarts = useReferencingDataMarts(
@@ -141,7 +134,6 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
 
   useRefreshDataMartAfterConnectorRun({
     dataMartId,
-    isGoogleSheetsConnector,
     isManualRunTriggered,
     hasUnsavedSchemaChanges: schemaGuard.isSchemaDirty,
     runs,
@@ -157,13 +149,22 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
   const { run: runActualizeSchemaInternal, isLoading: isSchemaActualizationLoading } =
     useSchemaActualizeTrigger(dataMartId, onActualizeSuccess, storageId);
 
-  // Wrap with canActualizeSchema check before running schema actualization
-  const runSchemaActualization = useCallback(async () => {
-    if (!canActualizeSchema) {
-      return;
-    }
-    await runActualizeSchemaInternal();
-  }, [canActualizeSchema, runActualizeSchemaInternal]);
+  const hasSuccessfulConnectorRun = runs.some(
+    run => run.type === DataMartRunType.CONNECTOR && run.status === DataMartRunStatus.SUCCESS
+  );
+
+  // A connector Data Mart without connected fields may have no table yet, so automatic refreshes
+  // stay blocked. A Refresh schema click also runs after a successful connector run: the saved
+  // schema can lose its fields, for example after a save of a stale schema.
+  const runSchemaActualization = useCallback(
+    async ({ manual = false }: { manual?: boolean } = {}) => {
+      if (!canActualizeSchema && !(manual && hasSuccessfulConnectorRun)) {
+        return;
+      }
+      await runActualizeSchemaInternal();
+    },
+    [canActualizeSchema, hasSuccessfulConnectorRun, runActualizeSchemaInternal]
+  );
 
   const shouldShowInsights = checkVisible('INSIGHTS_ENABLED', 'true', flags);
 
