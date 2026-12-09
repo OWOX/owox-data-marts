@@ -12,6 +12,7 @@ const credentialsState = vi.hoisted(() => ({
   credentials: [] as unknown[],
   isLoading: false,
   isError: false,
+  isLoadingError: false,
   refetch: vi.fn(),
 }));
 const definitionsState = vi.hoisted(() => ({
@@ -24,6 +25,8 @@ const sheet = vi.hoisted(() => ({ props: null as null | CredentialConfigSheetPro
 const inline = vi.hoisted(() => ({ props: null as null | CredentialInlineCreateProps }));
 // The real state mark, plus the summaries the field hands it as the binding it keeps.
 const stateMark = vi.hoisted(() => ({ summaries: [] as unknown[] }));
+
+vi.mock('./CredentialOpenLink', () => ({ CredentialOpenLink: () => null }));
 
 vi.mock('./CredentialStateMark', async importOriginal => {
   const actual = await importOriginal<typeof import('./CredentialStateMark')>();
@@ -149,6 +152,7 @@ describe('ConsumerCredentialField', () => {
     credentialsState.credentials = [];
     credentialsState.isLoading = false;
     credentialsState.isError = false;
+    credentialsState.isLoadingError = false;
     credentialsState.refetch = vi.fn();
     definitionsState.definitions = [
       { id: 'google-service-account', storageTypes: ['GOOGLE_BIGQUERY', 'LEGACY_GOOGLE_BIGQUERY'] },
@@ -493,6 +497,7 @@ describe('ConsumerCredentialField', () => {
 
   it('says the list failed instead of offering a first Credential, and picks one once it loads', () => {
     credentialsState.isError = true;
+    credentialsState.isLoadingError = true;
     const onChange = vi.fn();
     const field = () => (
       <ConsumerCredentialField
@@ -513,6 +518,8 @@ describe('ConsumerCredentialField', () => {
     expect(credentialsState.refetch).toHaveBeenCalled();
 
     credentialsState.isError = false;
+
+    credentialsState.isLoadingError = false;
     credentialsState.credentials = [credential({ id: 'only' })];
     rerender(field());
 
@@ -825,6 +832,7 @@ describe('ConsumerCredentialField for a Destination', () => {
     credentialsState.credentials = [];
     credentialsState.isLoading = false;
     credentialsState.isError = false;
+    credentialsState.isLoadingError = false;
     definitionsState.definitions = [
       {
         id: 'google-service-account',
@@ -906,6 +914,7 @@ describe('ConsumerCredentialField for a Data Mart configuration', () => {
     credentialsState.credentials = [];
     credentialsState.isLoading = false;
     credentialsState.isError = false;
+    credentialsState.isLoadingError = false;
     definitionsState.definitions = [
       { id: 'source:FacebookMarketing:oauth2', connectors: ['FacebookMarketing'] },
       { id: 'source:TikTokAds:oauth2', connectors: ['TikTokAds'] },

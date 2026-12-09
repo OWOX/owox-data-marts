@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@owox/ui/components/button';
+import { useRefreshOnReturn } from '../../../shared/hooks';
 import { Combobox, type ComboboxOption } from '../../../shared/components/Combobox/combobox';
 import type { CredentialCreateSurface } from '../track-credential-created';
 import type {
@@ -14,6 +15,7 @@ import type {
 import { useCredentialDefinitions, useCredentials } from '../useCredentials';
 import { CredentialConfigSheet } from './CredentialConfigSheet';
 import { CredentialInlineCreate } from './CredentialInlineCreate';
+import { CredentialOpenLink } from './CredentialOpenLink';
 import { ProviderIcon } from './ProviderCombobox';
 import { servedConnector } from '../served-connector';
 import { readLastPicked, rememberPicked } from '../last-picked-credential';
@@ -92,10 +94,11 @@ export function CredentialSelectField({
   const { definitions } = definitionsQuery;
   // Fitting Credentials and the create form both need the definitions, so wait for both lists.
   const isLoading = credentialsQuery.isLoading || definitionsQuery.isLoading;
-  const isError = credentialsQuery.isError || definitionsQuery.isError;
+  // A failed refetch keeps its data, so only a failed first load counts as an error.
+  const isError = credentialsQuery.isLoadingError || definitionsQuery.isError;
   const refetch = () =>
     Promise.all([
-      credentialsQuery.isError ? credentialsQuery.refetch() : null,
+      credentialsQuery.isLoadingError ? credentialsQuery.refetch() : null,
       definitionsQuery.isError ? definitionsQuery.refetch() : null,
     ]);
   // Token of the open create Sheet; a call from an earlier or closed Sheet is ignored.
@@ -157,6 +160,9 @@ export function CredentialSelectField({
     items.unshift({ ...summary, ...(definition && definitionFields(definition)) });
   }
   const itemsById = new Map(items.map(item => [item.id, item]));
+  const credentialsById = new Map(credentials.map(credential => [credential.id, credential]));
+  if (created && !credentialsById.has(created.id)) credentialsById.set(created.id, created);
+  const refreshOnReturn = useRefreshOnReturn(() => void credentialsQuery.refetch());
 
   const onlyFittingId = fitting.length === 1 ? fitting[0].id : null;
   // Decided once, on the first loaded list: a Credential that appears later is not picked for the user.
@@ -257,6 +263,7 @@ export function CredentialSelectField({
           className='w-full'
           renderLabel={(option, context) => {
             const item = itemsById.get(option.value);
+            const full = credentialsById.get(option.value);
             if (!item) return <span className='min-w-0 flex-1 truncate'>{option.label}</span>;
             const details = [item.identity, item.providerName].filter(Boolean).join(' · ');
             const icon = (
@@ -275,13 +282,16 @@ export function CredentialSelectField({
                 </span>
               </span>
             ) : (
-              <span className='flex min-w-0 flex-1 items-center gap-2'>
-                {icon}
-                <span className='flex min-w-0 flex-col'>
-                  <span className='truncate'>{item.title}</span>
-                  <span className='text-muted-foreground truncate text-xs'>{details}</span>
+              <>
+                <span className='flex min-w-0 flex-1 items-center gap-2'>
+                  {icon}
+                  <span className='flex min-w-0 flex-col'>
+                    <span className='truncate'>{item.title}</span>
+                    <span className='text-muted-foreground truncate text-xs'>{details}</span>
+                  </span>
                 </span>
-              </span>
+                {full && <CredentialOpenLink credential={full} onOpen={refreshOnReturn} />}
+              </>
             );
           }}
         />

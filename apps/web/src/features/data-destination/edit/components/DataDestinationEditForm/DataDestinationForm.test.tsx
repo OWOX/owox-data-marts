@@ -49,6 +49,10 @@ vi.mock('../../../../credentials/useCredentials', async importOriginal => ({
     refetch: vi.fn(),
   }),
 }));
+vi.mock('../../../../credentials/components/CredentialOpenLink', () => ({
+  CredentialOpenLink: () => null,
+}));
+
 vi.mock('../../../../credentials/components/CredentialConfigSheet', () => ({
   CredentialConfigSheet: () => null,
 }));

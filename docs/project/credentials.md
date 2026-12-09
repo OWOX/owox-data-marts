@@ -15,6 +15,11 @@ open Credential too, so you can also copy it from the browser. The link opens th
 for a member who can maintain it. It does not grant access: for other members, it opens only the
 list.
 
+To open a Credential from a Storage, Destination or Data Mart form, open its **Credential** field
+and point to the Credential in the list. Click the open icon next to it. The Credential opens on
+the **Credentials** page in a new tab, and the form stays as it is. The icon shows only for a
+Credential that you can maintain.
+
 ## Ownership and access
 
 A Credential belongs to the project, not to the member who created it. The creator is recorded for
