@@ -515,8 +515,10 @@ export class ConnectorExecutorService {
       // A segment that reported fields actualizes the schema itself: its columns exist now, and
       // the chain may end without another executor pass (a restart, a cancel, a failed queue).
       // Otherwise only the chain's last segment actualizes, so a backfill does not fetch the
-      // storage schema dozens of times for nothing.
-      if (hasSuccessfulFieldsUpdate || !chainContinues) {
+      // storage schema dozens of times for nothing. An interrupted run skips it: a forced shutdown
+      // can close the app during the read, before INTERRUPTED is written, and the resumed attempt
+      // actualizes at its own end.
+      if (hasSuccessfulFieldsUpdate || (!chainContinues && !willBeInterrupted)) {
         await this.actualizeSchemaAfterConnectorExecution(dataMart, runId);
       }
 
