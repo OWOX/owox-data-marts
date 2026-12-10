@@ -14,7 +14,7 @@ describe('awsRegionOptions', () => {
       expect(o.value).not.toMatch(/^(cn-|us-gov-|us-iso|eusc-)/);
     });
   });
-  it('labels each region "<id> (<place>, <country>)" in a known group', () => {
+  it('labels each region "<id> (<place>, <country>)" or "<id> (<country>)" in a known group', () => {
     const groups = [
       'North America',
       'South America',
@@ -24,9 +24,10 @@ describe('awsRegionOptions', () => {
       'Asia Pacific',
     ];
     awsRegionOptions.forEach(o => {
-      expect(o.label).toMatch(new RegExp(`^${o.value} \\(.+, .+\\)$`));
+      expect(o.label).toMatch(new RegExp(`^${o.value} \\((.+, )?.+\\)$`));
       expect(groups).toContain(o.group);
     });
+    expect(awsRegionOptions.map(o => o.label)).toContain('me-central-1 (United Arab Emirates)');
     expect(awsRegionOptions.map(o => o.value)).toEqual(
       expect.arrayContaining(['us-east-1', 'eu-west-1'])
     );
