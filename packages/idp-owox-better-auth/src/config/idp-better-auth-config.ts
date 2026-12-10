@@ -56,6 +56,9 @@ export async function createBetterAuthConfig(
   const emailAndPasswordConfig: Record<string, unknown> = {
     enabled: true,
     requireEmailVerification: false,
+    // Password sign-up is not a product flow; users get a password only on
+    // the password setup page after they prove the mailbox.
+    disableSignUp: true,
     // Security: on a successful password reset, delete the user's OTHER Better
     // Auth sessions so a stale session can't be used to mint fresh platform
     // tokens after a credential change. The acting reset flow clears its own
