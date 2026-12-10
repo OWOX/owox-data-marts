@@ -49,7 +49,7 @@ export function CredentialOpenLink({
           onKeyDown={event => {
             if (event.key === 'Enter') event.stopPropagation();
             // The list moves the active row on these keys, so focus goes back to the input with it.
-            else if (LIST_KEYS.has(event.key))
+            else if (LIST_KEYS.has(event.key) || (event.ctrlKey && 'jknp'.includes(event.key)))
               event.currentTarget
                 .closest('[cmdk-root]')
                 ?.querySelector<HTMLElement>('[cmdk-input]')

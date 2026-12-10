@@ -400,6 +400,18 @@ describe('CredentialSelectField', () => {
       expect(opsLink()).not.toHaveAttribute('tabindex');
     });
 
+    it('moves focus from the link back to the search input on Ctrl+N', () => {
+      credentialsState.credentials = roomsOwned();
+      renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
+      openList();
+      teamLink().focus();
+
+      fireEvent.keyDown(teamLink(), { key: 'n', ctrlKey: true });
+
+      expect(searchInput()).toHaveFocus();
+      expect(opsLink()).not.toHaveAttribute('tabindex');
+    });
+
     it('reads the Credentials again when the tab comes back after the link was used', () => {
       credentialsState.credentials = roomsOwned();
       renderField({ allowedDefinitionIds: ['google-chat-webhook'] });
