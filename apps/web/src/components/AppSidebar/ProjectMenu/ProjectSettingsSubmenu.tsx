@@ -1,14 +1,4 @@
-import {
-  BriefcaseBusiness,
-  Bell,
-  Gem,
-  KeyRound,
-  Settings,
-  ShieldCheck,
-  Tags,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
+import { KeyRound, Settings } from 'lucide-react';
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -20,57 +10,8 @@ import {
 import type { MouseEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useFlags } from '../../../app/store/hooks';
-import { getCloudBillingOrigin } from '../../../features/cloud-billing/cloud-billing';
-import { checkVisible } from '../../../utils';
+import { getProjectSettingsTabs } from '../../../features/project-settings/project-settings-tabs';
 import { useProjectRoute } from '../../../shared/hooks';
-
-type SettingsSubItem =
-  | {
-      kind: 'internal';
-      title: string;
-      /** Path relative to /project-settings, '' = index. For absolute paths starting with '/' — used as-is. */
-      path: string;
-      icon: LucideIcon;
-      isVisible?: (flags: Record<string, unknown> | null) => boolean;
-    }
-  | {
-      kind: 'separator';
-    };
-
-const settingsItems: SettingsSubItem[] = [
-  { kind: 'internal', title: 'Overview', path: '', icon: Settings },
-  { kind: 'internal', title: 'Members', path: 'members', icon: Users },
-  { kind: 'internal', title: 'Contexts', path: 'contexts', icon: Tags },
-  {
-    kind: 'internal',
-    title: 'Credit consumption',
-    path: 'credit',
-    icon: Gem,
-    isVisible: flags => getCloudBillingOrigin(flags) !== null,
-  },
-  {
-    kind: 'internal',
-    title: 'Subscription',
-    path: 'subscription',
-    icon: BriefcaseBusiness,
-    isVisible: flags => getCloudBillingOrigin(flags) !== null,
-  },
-  {
-    kind: 'internal',
-    title: 'License keys',
-    path: 'license-keys',
-    icon: ShieldCheck,
-    isVisible: flags => checkVisible('LICENSE_ISSUANCE_ENABLED', 'true', flags),
-  },
-  { kind: 'internal', title: 'Notifications', path: 'notifications', icon: Bell },
-  { kind: 'separator' },
-  {
-    kind: 'internal',
-    title: 'My API Keys',
-    path: '/me/api-keys',
-    icon: KeyRound,
-  },
-];
 
 /**
  * Sub-dropdown that mirrors `SwitchProjectMenu`: the parent dropdown shows
@@ -87,10 +28,7 @@ export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps)
   const { scope } = useProjectRoute();
   const navigate = useNavigate();
 
-  const visible = settingsItems.filter(item => {
-    if (item.kind === 'separator') return true;
-    return item.isVisible?.(flags) ?? true;
-  });
+  const tabs = getProjectSettingsTabs(flags);
 
   const handleTriggerClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -109,24 +47,24 @@ export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps)
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
         <DropdownMenuSubContent>
-          {visible.map((item, index) => {
-            if (item.kind === 'separator') {
-              return <DropdownMenuSeparator key={`sep-${String(index)}`} />;
-            }
-            const Icon = item.icon;
-            const { path } = item;
-            const to = path.startsWith('/')
-              ? scope(path)
-              : scope(`/project-settings${path ? `/${path}` : ''}`);
-            return (
-              <DropdownMenuItem asChild key={path || 'overview'}>
-                <NavLink to={to} className='flex items-center gap-2'>
-                  <Icon className='h-4 w-4' />
-                  {item.title}
-                </NavLink>
-              </DropdownMenuItem>
-            );
-          })}
+          {tabs.map(({ name, path, icon: Icon }) => (
+            <DropdownMenuItem asChild key={path}>
+              <NavLink
+                to={scope(path === '.' ? '/project-settings' : `/project-settings/${path}`)}
+                className='flex items-center gap-2'
+              >
+                <Icon className='h-4 w-4' />
+                {name}
+              </NavLink>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <NavLink to={scope('/me/api-keys')} className='flex items-center gap-2'>
+              <KeyRound className='h-4 w-4' />
+              My API Keys
+            </NavLink>
+          </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>

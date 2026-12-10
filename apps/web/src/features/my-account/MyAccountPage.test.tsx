@@ -269,7 +269,7 @@ describe('My profile', () => {
     expect(screen.queryByRole('button', { name: 'Create project' })).not.toBeInTheDocument();
   });
 
-  function enableProjectLinks(licenseKeys = false) {
+  function enableProjectLinks(licenseKeys = false, billing = false) {
     useFlags.mockReturnValue({
       callState: RequestStatus.LOADED,
       flags: {
@@ -277,6 +277,10 @@ describe('My profile', () => {
         CLOUD_ACCOUNT_API_ORIGIN: 'https://ib.example.test',
         CLOUD_PROJECT_API_ORIGIN: 'https://ib.example.test',
         LICENSE_ISSUANCE_ENABLED: licenseKeys ? 'true' : 'false',
+        ...(billing && {
+          CLOUD_BILLING_ENABLED: 'true',
+          CLOUD_BILLING_API_ORIGIN: 'https://ib.example.test',
+        }),
       },
     });
   }
@@ -370,10 +374,13 @@ describe('My profile', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    'lists project settings in the target project when licenses are %s',
-    async licenseKeys => {
-      enableProjectLinks(licenseKeys);
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    'lists project settings in the target project when licenses are %s and billing is %s',
+    async (licenseKeys, billing) => {
+      enableProjectLinks(licenseKeys, billing);
       renderProfile('/ui/me/projects');
 
       fireEvent.keyDown(screen.getByRole('button', { name: 'Project settings for Marketing' }), {
@@ -384,8 +391,6 @@ describe('My profile', () => {
         ['Overview', ''],
         ['Members', '/members'],
         ['Contexts', '/contexts'],
-        ['Credit consumption', '/credit'],
-        ['Subscription', '/subscription'],
         ['Notifications', '/notifications'],
       ]) {
         expect(menu.getByRole('menuitem', { name })).toHaveAttribute(
@@ -400,6 +405,19 @@ describe('My profile', () => {
         );
       } else {
         expect(menu.queryByRole('menuitem', { name: 'License keys' })).not.toBeInTheDocument();
+      }
+      for (const [name, path] of [
+        ['Credit consumption', '/credit'],
+        ['Subscription', '/subscription'],
+      ]) {
+        if (billing) {
+          expect(menu.getByRole('menuitem', { name })).toHaveAttribute(
+            'href',
+            `/ui/project-2/project-settings${path}`
+          );
+        } else {
+          expect(menu.queryByRole('menuitem', { name })).not.toBeInTheDocument();
+        }
       }
     }
   );
