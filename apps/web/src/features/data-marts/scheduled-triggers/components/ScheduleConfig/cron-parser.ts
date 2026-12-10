@@ -36,9 +36,10 @@ const plainNumbersIn = (value: string, min: number, max: number) => {
 export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
   const parsed = parseCronExpression(cronExpression);
 
+  // A new schedule has no cron yet and starts as daily; any other unreadable cron is kept as is.
   if (!parsed) {
     return {
-      type: 'daily' as const,
+      type: cronExpression.trim() ? ('custom' as const) : ('daily' as const),
       time: '09:00',
       weekdays: [1, 2, 3, 4, 5],
       monthDays: [1],

@@ -20,7 +20,6 @@ The last step of the connector setup has a **Schedule updates** section:
 2. Add more schedules if you need them, or turn one off with its switch.
 3. Click **Save** or **Save & Run**.
 
-The section shows the schedules this Data Mart already has, so you can change or remove them the next time you open the connector setup.
 A Data Mart that is not published yet keeps its schedules, and they start once the Data Mart is published.
 
 ### In the Triggers tab
