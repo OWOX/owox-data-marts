@@ -63,6 +63,10 @@ const sheet = vi.hoisted(() => ({
   // What a Source Connect inside the sheet hands its picked spreadsheet to.
   pickSpreadsheet: null as null | ((credentialId: string, spreadsheetId: string) => void),
 }));
+vi.mock('../../../../../credentials/components/CredentialOpenLink', () => ({
+  CredentialOpenLink: () => null,
+}));
+
 vi.mock('../../../../../credentials/components/CredentialConfigSheet', () => ({
   CredentialConfigSheet: (props: CredentialConfigSheetProps) => {
     sheet.props = props;

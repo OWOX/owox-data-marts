@@ -11,3 +11,4 @@ export { useAutoAdvanceTabs } from './useAutoAdvanceTabs';
 export { useRecordSheet } from './useRecordSheet';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
 export type { UnsavedChangesGuard } from './useUnsavedChangesGuard';
+export { useRefreshOnReturn } from './useRefreshOnReturn';
