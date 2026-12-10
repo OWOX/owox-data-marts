@@ -1,6 +1,6 @@
 import { Project, ProjectSchema, Projects, ProjectsSchema } from '@owox/idp-protocol';
 import { ImpersonatedIdTokenFetcher } from '@owox/internal-helpers';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance } from 'axios';
 import ms from 'ms';
 import { IdentityOwoxClientConfig } from '../config/idp-owox-config.js';
 import { INVITE_PROJECT_MEMBER_TIMEOUT_MS } from '../core/constants.js';
@@ -122,7 +122,8 @@ export class IdentityOwoxClient {
    * POST auth-flow/extension/identity
    */
   async exchangeGoogleIdentityToken(req: GoogleIdentityExchangeRequest): Promise<TokenResponse> {
-    const authHeader = await this.getC2cAuthHeader('exchange Google identity token', { req });
+    const context = { projectId: req.biProjectId };
+    const authHeader = await this.getC2cAuthHeader('exchange Google identity token', context);
 
     try {
       const { data } = await this.http.post<TokenResponse>(
@@ -132,7 +133,7 @@ export class IdentityOwoxClient {
       );
       return TokenResponseSchema.parse(data);
     } catch (err) {
-      this.handleAxiosError(err, { req }, 'Failed to exchange Google identity token');
+      this.handleAxiosError(err, context, 'Failed to exchange Google identity token');
     }
   }
 
@@ -227,11 +228,12 @@ export class IdentityOwoxClient {
     req: McpOAuthAuthorizationCodeRequest
   ): Promise<McpOAuthAuthorizationCodeResponse> {
     const parsed = McpOAuthAuthorizationCodeRequestSchema.parse(req);
-    const authHeader = await this.getC2cAuthHeader('create MCP OAuth authorization code', {
+    const context = {
       clientId: parsed.request.clientId,
       projectId: parsed.projectMember.projectId,
       userId: parsed.projectMember.userId,
-    });
+    };
+    const authHeader = await this.getC2cAuthHeader('create MCP OAuth authorization code', context);
 
     try {
       const { data } = await this.http.post<unknown>(
@@ -241,7 +243,7 @@ export class IdentityOwoxClient {
       );
       return McpOAuthAuthorizationCodeResponseSchema.parse(data);
     } catch (err) {
-      this.handleAxiosError(err, { req }, 'Failed to create MCP OAuth authorization code');
+      this.handleAxiosError(err, context, 'Failed to create MCP OAuth authorization code');
     }
   }
 
@@ -276,10 +278,8 @@ export class IdentityOwoxClient {
    */
   async verifyMcpAccessToken(req: McpOAuthTokenVerificationRequest) {
     const parsed = McpOAuthTokenVerificationRequestSchema.parse(req);
-    const authHeader = await this.getC2cAuthHeader('verify MCP access token', {
-      resource: parsed.resource,
-      requiredScopes: parsed.requiredScopes,
-    });
+    const context = { resource: parsed.resource, requiredScopes: parsed.requiredScopes };
+    const authHeader = await this.getC2cAuthHeader('verify MCP access token', context);
 
     try {
       const { data } = await this.http.post<unknown>(
@@ -290,7 +290,7 @@ export class IdentityOwoxClient {
       const result = McpOAuthTokenVerificationResponseSchema.parse(data);
       return result.active && result.payload.roles.length > 0 ? result.payload : null;
     } catch (err) {
-      this.handleAxiosError(err, { req }, 'Failed to verify MCP access token');
+      this.handleAxiosError(err, context, 'Failed to verify MCP access token');
     }
   }
 
@@ -332,13 +332,17 @@ export class IdentityOwoxClient {
    * GET /api/idp/projects
    */
   async getProjects(accessToken: string): Promise<Projects> {
-    const { data } = await this.http.get<Projects>('/api/idp/projects', {
-      headers: {
-        Authorization: accessToken,
-      },
-    });
+    try {
+      const { data } = await this.http.get<Projects>('/api/idp/projects', {
+        headers: {
+          Authorization: accessToken,
+        },
+      });
 
-    return ProjectsSchema.parse(data);
+      return ProjectsSchema.parse(data);
+    } catch (err) {
+      this.handleAxiosError(err, {}, 'Failed to fetch projects');
+    }
   }
 
   /**
@@ -390,7 +394,7 @@ export class IdentityOwoxClient {
       );
       return AuthFlowResponseSchema.parse(data);
     } catch (err) {
-      this.handleAxiosError(err, { request }, 'Failed to complete auth flow');
+      this.handleAxiosError(err, { userId: request.userInfo.uid }, 'Failed to complete auth flow');
     }
   }
 
@@ -494,12 +498,8 @@ export class IdentityOwoxClient {
     role: string,
     actorUserId: string
   ): Promise<OwoxInviteProjectMemberResponse> {
-    const authHeader = await this.getC2cAuthHeader('invite project member', {
-      projectId,
-      email,
-      role,
-      actorUserId,
-    });
+    const context = { projectId, role, actorUserId };
+    const authHeader = await this.getC2cAuthHeader('invite project member', context);
 
     const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/members`;
     const body = { biUserId: actorUserId, inviteeEmail: email, role };
@@ -511,7 +511,7 @@ export class IdentityOwoxClient {
       const { data } = await this.http.post<unknown>(url, body, { headers: authHeader, timeout });
       return OwoxInviteProjectMemberResponseSchema.parse(data);
     } catch (err) {
-      this.handleAxiosError(err, { projectId, email, role }, 'Failed to invite project member');
+      this.handleAxiosError(err, context, 'Failed to invite project member');
     }
   }
 
@@ -835,18 +835,19 @@ export class IdentityOwoxClient {
 
     const status = error.response?.status;
     const rawBody = error.response?.data;
+    const cause = requestSummary(error);
 
     // Handle specific status codes.
     switch (status) {
       case 400:
         throw new IdentityApiException('Bad request', {
-          cause: error,
+          cause,
           context: { ...context, body: rawBody },
           status: 400,
         });
       case 401:
         throw new AuthenticationException('Invalid or expired credentials', {
-          cause: error,
+          cause,
           context,
           status,
           description:
@@ -856,19 +857,19 @@ export class IdentityOwoxClient {
         });
       case 403:
         throw new ForbiddenException('Identity inactive or blocked', {
-          cause: error,
+          cause,
           context,
           status,
         });
       case 404:
         throw new IdpNotFoundException('Upstream resource not found', {
-          cause: error,
+          cause,
           context: { ...context, responseData: rawBody },
           status,
         });
       default:
         throw new IdpFailedException(`${defaultMessage}${status ? `: ${status}` : ''}`, {
-          cause: error,
+          cause,
           context: { ...context, responseData: rawBody },
           status,
         });
@@ -885,7 +886,7 @@ export class IdentityOwoxClient {
       !IdpAuthenticationErrorResponseSchema.safeParse(error.response.data).success
     ) {
       throw new IdpFailedException('Failed to exchange MCP OAuth token: 401', {
-        cause: error,
+        cause: requestSummary(error),
         context,
         status: 401,
       });
@@ -893,4 +894,22 @@ export class IdentityOwoxClient {
 
     this.handleAxiosError(error, context, 'Failed to exchange MCP OAuth token');
   }
+}
+
+// The raw AxiosError holds request headers and bodies, so logs get only this summary.
+function requestSummary(error: AxiosError): Error {
+  const summary = new Error(error.message);
+  summary.name = error.name || 'AxiosError';
+  const timeout = error.config?.timeout;
+  const fields = {
+    name: summary.name,
+    message: error.message || undefined,
+    code: error.code,
+    method: error.config?.method?.toUpperCase(),
+    path: error.config?.url?.split('?')[0],
+    status: error.response?.status,
+    timeoutMs: timeout || undefined,
+  };
+  Object.defineProperty(summary, 'toJSON', { value: () => fields, enumerable: false });
+  return summary;
 }
