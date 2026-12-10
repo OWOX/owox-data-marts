@@ -145,6 +145,33 @@ describe('AwsAthenaFields Region from the Output Bucket', () => {
     expect(screen.getByText('Output Bucket other is in us-east-2.')).toBeInTheDocument();
   });
 
+  it('clears the fill-in when the Output Bucket changes and the new answer has no region', async () => {
+    listStorageLocations.mockResolvedValueOnce(EU).mockResolvedValueOnce({ locations: [] });
+    render(<TestForm />);
+    await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+
+    await type('other');
+
+    expect(regionField()).not.toHaveTextContent('eu-west-1');
+    expect(screen.queryByText(/is in eu-west-1/)).toBeNull();
+  });
+
+  it('clears an untouched fill-in when the Credential changes and the new answer fails', async () => {
+    listStorageLocations.mockResolvedValueOnce(EU).mockRejectedValueOnce(new Error('403'));
+    render(<TestForm />);
+    await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to cred-b' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(regionField()).not.toHaveTextContent('eu-west-1');
+    expect(screen.queryByText(/is in eu-west-1/)).toBeNull();
+  });
+
   it('sends one request for fast typing', async () => {
     render(<TestForm bucket='' />);
     await wait();
