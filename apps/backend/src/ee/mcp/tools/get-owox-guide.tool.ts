@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { McpScope } from '@owox/idp-protocol';
 import { z } from 'zod';
+import type { McpAuthContext } from '../auth/mcp-auth-context';
+import { dashboardGuide } from '../instructions/dashboard-guides';
 import { MCP_GUIDES, MCP_GUIDE_TOPICS, type McpGuideTopic } from '../instructions/mcp-guides';
 import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
 
@@ -35,8 +37,9 @@ export class GetOwoxGuideTool implements McpToolDefinition<GetOwoxGuideInput> {
     return inputSchema.parse(input);
   }
 
-  async handler(input: GetOwoxGuideInput): Promise<McpToolResult> {
+  async handler(input: GetOwoxGuideInput, context: McpAuthContext): Promise<McpToolResult> {
     const { topic } = this.parseInput(input);
-    return { content: [{ type: 'text', text: MCP_GUIDES[topic] }] };
+    const text = topic === 'dashboards' ? dashboardGuide(context.integration) : MCP_GUIDES[topic];
+    return { content: [{ type: 'text', text }] };
   }
 }

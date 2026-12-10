@@ -64,6 +64,7 @@ export class McpSdkServerFactory {
     for (const tool of this.toolRegistry.getTools()) {
       if (tool.chatgpt === (chatgpt ? 'hidden' : 'only')) continue;
       if (tool.isAvailable?.() === false) continue;
+      const listed = (chatgpt && tool.chatgptDefinition) || tool;
       const wrapped = this.instrumentation.wrap(tool.name, async (input, ctx) => {
         this.assertScopes(mcpContext, tool.requiredScopes);
         this.assertRole(mcpContext, tool.requiredRole);
@@ -96,8 +97,8 @@ export class McpSdkServerFactory {
       sdkToolRegistrar.registerTool(
         tool.name,
         {
-          description: tool.description,
-          inputSchema: tool.zodSchema,
+          description: listed.description,
+          inputSchema: listed.zodSchema,
           ...(tool.outputSchema ? { outputSchema: this.outputSchema(tool.outputSchema) } : {}),
           ...(tool.annotations ? { annotations: tool.annotations } : {}),
           ...(tool._meta ? { _meta: tool._meta } : {}),

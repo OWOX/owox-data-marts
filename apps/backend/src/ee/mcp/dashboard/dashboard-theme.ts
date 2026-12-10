@@ -1,6 +1,6 @@
 import { readBoundedBody } from '../../../common/helpers/read-bounded-body.helper';
 import { fetchPublicUrl } from '../../../common/helpers/safe-url.helper';
-import { MAX_FONT_BYTES, MAX_LOGO_BYTES, type DashboardTheme } from './dashboard-theme.schema';
+import { MAX_LOGO_BYTES, type DashboardTheme } from './dashboard-theme.schema';
 
 function logoMime(bytes: Buffer): string | undefined {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
@@ -27,8 +27,7 @@ function logoMime(bytes: Buffer): string | undefined {
     return 'image/svg+xml';
 }
 
-async function embedAsset(src: string, kind: 'logo' | 'font', signal: AbortSignal) {
-  const limit = kind === 'logo' ? MAX_LOGO_BYTES : MAX_FONT_BYTES;
+async function embedLogo(src: string, signal: AbortSignal) {
   let bytes: Buffer | null;
   let declaredMime: string | undefined;
   if (src.startsWith('data:')) {
@@ -36,8 +35,7 @@ async function embedAsset(src: string, kind: 'logo' | 'font', signal: AbortSigna
     declaredMime = src.slice(5, src.indexOf(';'));
     const encoded = src.slice(comma + 1);
     bytes = Buffer.from(encoded, 'base64');
-    if (bytes.toString('base64') !== encoded)
-      throw new Error(`Invalid base64 in dashboard ${kind}.`);
+    if (bytes.toString('base64') !== encoded) throw new Error('Invalid base64 in dashboard logo.');
   } else {
     try {
       const response = await fetchPublicUrl(src, { signal }, { allowedProtocols: ['https:'] });
@@ -45,25 +43,19 @@ async function embedAsset(src: string, kind: 'logo' | 'font', signal: AbortSigna
         await response.body?.cancel();
         throw new Error('Unavailable asset');
       }
-      bytes = await readBoundedBody(response, limit);
+      bytes = await readBoundedBody(response, MAX_LOGO_BYTES);
     } catch {
       throw new Error(
-        `Could not load the dashboard ${kind}. Provide a public HTTPS file or an embedded copy.`
+        'Could not load the dashboard logo. Provide a public HTTPS image or an embedded copy.'
       );
     }
   }
-  if (!bytes || bytes.length > limit) throw new Error(`Dashboard ${kind} exceeds ${limit} bytes.`);
-  const mime =
-    kind === 'logo'
-      ? logoMime(bytes)
-      : bytes.length >= 48 &&
-          bytes.toString('ascii', 0, 4) === 'wOF2' &&
-          bytes.readUInt32BE(8) === bytes.length
-        ? 'font/woff2'
-        : undefined;
+  if (!bytes || bytes.length > MAX_LOGO_BYTES)
+    throw new Error(`Dashboard logo exceeds ${MAX_LOGO_BYTES} bytes.`);
+  const mime = logoMime(bytes);
   if (!mime || (declaredMime && declaredMime !== mime))
     throw new Error(
-      `Unsupported dashboard ${kind} file. Use a static image for a logo or WOFF2 for a font.`
+      'Unsupported dashboard logo file. Use a static PNG, JPEG, GIF, WebP or SVG image.'
     );
   return `data:${mime};base64,${bytes.toString('base64')}`;
 }
@@ -72,22 +64,8 @@ export async function embedDashboardTheme(
   theme: DashboardTheme,
   requestSignal?: AbortSignal
 ): Promise<DashboardTheme> {
+  if (!theme.logo) return theme;
   const timeout = AbortSignal.timeout(8000);
   const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
-  const embedded = { ...theme };
-  if (theme.logo)
-    embedded.logo = { ...theme.logo, src: await embedAsset(theme.logo.src, 'logo', signal) };
-  const fonts = new Map<string, string>();
-  for (const role of ['font_body', 'font_mono'] as const) {
-    const face = theme[role];
-    if (face && typeof face !== 'string') {
-      let src = fonts.get(face.src);
-      if (!src) {
-        src = await embedAsset(face.src, 'font', signal);
-        fonts.set(face.src, src);
-      }
-      embedded[role] = { ...face, src };
-    }
-  }
-  return embedded;
+  return { ...theme, logo: { ...theme.logo, src: await embedLogo(theme.logo.src, signal) } };
 }

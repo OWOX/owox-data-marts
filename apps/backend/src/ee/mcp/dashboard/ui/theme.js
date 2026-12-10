@@ -1,11 +1,11 @@
-/* global atob, CSS, document, FontFace, window */
+/* global CSS, document, window */
 /* global dashboardUi, colorToken, colorValue, fontFamily, isGoogleFontStylesheet, owoxLogo */
 
 const defaultFonts =
   'https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap';
 
-/** Scope styles, font faces and the external stylesheet to one mounted tool result. */
-dashboardUi.applyDashboardTheme = function (theme = {}, header, app, signal) {
+/** Scope styles and the external stylesheet to one mounted tool result. */
+dashboardUi.applyDashboardTheme = function (theme = {}, header, signal) {
   const root = document.documentElement;
   const logo = header.querySelector('#logo');
   const status = header.querySelector('#brand-status');
@@ -15,8 +15,6 @@ dashboardUi.applyDashboardTheme = function (theme = {}, header, app, signal) {
     status.hidden = false;
   };
   const media = window.matchMedia('(prefers-color-scheme: light)');
-  let hostTheme = app.getHostContext?.()?.theme;
-  const faces = [];
   const properties = new Set();
   const set = (property, value) => {
     properties.add(property);
@@ -26,7 +24,7 @@ dashboardUi.applyDashboardTheme = function (theme = {}, header, app, signal) {
   const light = theme.tokens?.light ?? {};
   const keys = new Set([...Object.keys(dark), ...Object.keys(light)]);
   function applyPalette() {
-    const viewer = hostTheme ?? (media.matches ? 'light' : 'dark');
+    const viewer = media.matches ? 'light' : 'dark';
     const mode = theme.follow_viewer ? viewer : (theme.color_scheme ?? 'dark');
     const palette = mode === 'dark' ? dark : theme.follow_viewer ? light : { ...dark, ...light };
     root.dataset.theme = mode;
@@ -38,20 +36,11 @@ dashboardUi.applyDashboardTheme = function (theme = {}, header, app, signal) {
       else root.style.removeProperty(key);
     }
   }
-  const updateHost = context => {
-    if (context.theme === 'light' || context.theme === 'dark') {
-      hostTheme = context.theme;
-      applyPalette();
-    }
-  };
-  app.addEventListener?.('hostcontextchanged', updateHost);
   media.addEventListener('change', applyPalette, { signal });
   signal.addEventListener(
     'abort',
     () => {
-      app.removeEventListener?.('hostcontextchanged', updateHost);
       for (const key of properties) root.style.removeProperty(key);
-      for (const face of faces) document.fonts.delete(face);
       delete root.dataset.theme;
       document.body.classList.remove('grid-bg');
     },
@@ -102,23 +91,11 @@ dashboardUi.applyDashboardTheme = function (theme = {}, header, app, signal) {
     ['--font-mono', theme.font_mono, 'ui-monospace, monospace'],
   ]) {
     if (!font) continue;
-    const family = typeof font === 'string' ? font : font.family;
-    if (typeof family !== 'string' || !fontFamily.test(family))
+    if (typeof font !== 'string' || !fontFamily.test(font))
       throw new Error('Invalid dashboard font family.');
-    if (typeof font !== 'string') {
-      const prefix = 'data:font/woff2;base64,';
-      if (!font.src.startsWith(prefix)) throw new Error('The dashboard font must be embedded.');
-      const bytes = Uint8Array.from(atob(font.src.slice(prefix.length)), char =>
-        char.charCodeAt(0)
-      );
-      const face = new FontFace(family, bytes);
-      face.loaded.catch(() => report(`Could not load ${family}. Using the fallback font.`));
-      faces.push(face);
-      document.fonts.add(face);
-    }
     const generic = /^(?:(?:ui-)?(?:sans-serif|serif|monospace)|system-ui|cursive|fantasy)$/i.test(
-      family
+      font
     );
-    set(property, (generic ? family : '"' + family + '"') + ', ' + fallback);
+    set(property, (generic ? font : '"' + font + '"') + ', ' + fallback);
   }
 };

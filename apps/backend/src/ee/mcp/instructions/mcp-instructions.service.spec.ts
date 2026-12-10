@@ -11,6 +11,14 @@ describe('MCP instructions', () => {
     expect(service.getInstructions()).toBe(MCP_SYSTEM_INSTRUCTIONS);
   });
 
+  it('gives ChatGPT the same instructions without the name of another AI app', () => {
+    const chatgpt = new McpInstructionsService().getInstructions('chatgpt');
+
+    expect(chatgpt).not.toMatch(/claude/i);
+    expect(chatgpt).toContain("To save a private ChatGPT Site, use the host's publisher");
+    expect(MCP_SYSTEM_INSTRUCTIONS).toContain('To save a Claude Artifact or private ChatGPT Site');
+  });
+
   // ChatGPT gives the model only the start of the instructions, and Claude Code the first 4,096
   // characters. The long workflow text belongs in the guides that get_owox_guide returns.
   it('stays short and puts the data question rule in the first 250 characters', () => {
@@ -28,13 +36,12 @@ describe('MCP instructions', () => {
     }
   });
 
-  it('names the dashboard guide, tool and optional export in the opening instructions', () => {
-    const opening = MCP_SYSTEM_INSTRUCTIONS.slice(0, 400);
+  it('names the dashboard guide, the preview tool and the file tool in the opening instructions', () => {
+    const opening = MCP_SYSTEM_INSTRUCTIONS.slice(0, 520);
     expect(opening).toContain('get_owox_guide({topic: "dashboards"})');
     expect(opening).toContain('ask the decision question alone and wait');
     expect(opening).toContain('render_dashboard');
-    expect(opening).toContain('export_to');
-    expect(opening).toContain('connector');
+    expect(opening).toContain('get_dashboard_file');
     expect(MCP_SYSTEM_INSTRUCTIONS).toContain('dashboard_id');
   });
 

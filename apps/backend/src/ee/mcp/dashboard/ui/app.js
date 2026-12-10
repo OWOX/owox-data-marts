@@ -10,10 +10,7 @@ app.addEventListener('toolresult', result => {
     boot.textContent = 'The server declined the dashboard definition.';
     return;
   }
-  if (!Object.hasOwn(result._meta || {}, 'dashboard_config')) {
-    if (!pending && result.structuredContent?.filename) boot.textContent = 'Dashboard file ready.';
-    return;
-  }
+  if (!Object.hasOwn(result._meta || {}, 'dashboard_config')) return;
   const id = result.structuredContent?.dashboard_id;
   if (
     id &&

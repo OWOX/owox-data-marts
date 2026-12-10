@@ -347,6 +347,7 @@ body.grid-bg {
   padding: 0 16px 0 20px;
   background: var(--bg-nested);
   border-bottom: 1px solid var(--border-quiet);
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   min-width: 0;
 }
 .block__title {
@@ -873,7 +874,12 @@ details.log > summary {
   min-height: var(--cell-h);
   padding: 0 20px;
   background: var(--bg-nested);
+  border-radius: calc(var(--radius) - 1px);
   color: var(--text-muted);
+}
+details.about[open] > summary,
+details.log[open] > summary {
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
 }
 details.about > summary::-webkit-details-marker,
 details.log > summary::-webkit-details-marker {
@@ -944,6 +950,7 @@ pre.cfg {
 }
 
 #query-log {
+  padding-right: 20px;
   overflow-wrap: anywhere;
 }
 #boot {

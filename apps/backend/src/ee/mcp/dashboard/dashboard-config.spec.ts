@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { dashboardConfigSchema, validateDashboard, type DashboardConfig } from './dashboard-config';
+import {
+  dashboardConfigSchema,
+  DashboardValidationError,
+  validateDashboard,
+  type DashboardConfig,
+} from './dashboard-config';
 
 const project = { id: 'project-a', title: 'Operations' };
 const input = {
@@ -381,7 +386,7 @@ describe('dashboard v1', () => {
     const theme = {
       logo: { src: 'https://brand.example/logo.svg', alt: 'Atlas', scale: 1.2 },
       font_body: 'Inter',
-      font_mono: { family: 'Atlas Mono', src: 'https://brand.example/mono.woff2' },
+      font_mono: 'Atlas Mono',
       fonts_css: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap',
       tokens: { dark: { '--metric': '#86b4ff' }, light: { '--bg-page': 'rgb(245, 246, 249)' } },
       follow_viewer: true,
@@ -404,7 +409,7 @@ describe('dashboard v1', () => {
     { logo: { file: '/tmp/brand-logo.svg' } },
     { logo: { src: 'https://user:password@brand.example/logo.svg' } },
     { logo: { src: 'data:text/html;base64,SGVsbG8=' } },
-    { font_mono: { family: 'Atlas Mono', src: 'file:///tmp/mono.woff2' } },
+    { font_mono: { family: 'Atlas Mono', src: 'data:font/woff2;base64,AAAA' } },
   ])('rejects invalid brand assets and theme values %#', theme => {
     expect(() => validate({ ...config, theme })).toThrow();
   });
@@ -655,5 +660,73 @@ describe('dashboard v1', () => {
     expect(() => validate(build('queues'))).toThrow(/window/);
     expect(() => validate(build('period', true))).toThrow(/additive/);
     expect(() => validate(build('period', false, true))).toThrow(/additive/);
+  });
+
+  describe('validation report', () => {
+    const issuesOf = (candidate: unknown, projectId = project.id) => {
+      try {
+        validateDashboard(candidate, projectId);
+      } catch (error) {
+        if (error instanceof DashboardValidationError) return error.issues;
+        throw error;
+      }
+      throw new Error('Expected the dashboard to be rejected.');
+    };
+
+    it('reports every semantic problem in one error', () => {
+      const invalid = {
+        ...withInput({
+          aggregations: [...input.aggregations, { field: 'missing', function: 'COUNT' }],
+        }),
+        periods: { default: 'mtd', options: ['ytd'] },
+        pages: [
+          {
+            title: 'Overview',
+            components: [breakdown, { type: 'scorecards', metrics: ['absent'] }],
+          },
+        ],
+      };
+      const issues = issuesOf(invalid);
+      expect(issues).toHaveLength(3);
+      expect(issues).toEqual(
+        expect.arrayContaining([
+          'queries.queues: select the field "missing" used in an aggregation, date bucket or sort.',
+          'The opening period must be one of the period options.',
+          'Unknown metric "absent".',
+        ])
+      );
+    });
+
+    it('reports a wrong query scope and an absent column together', () => {
+      const issues = issuesOf({ ...dated, anchor: { query: 'period', value: 'absent' } });
+      expect(issues).toEqual(
+        expect.arrayContaining([
+          'anchor: expected an existing static query.',
+          'anchor: column "absent" is absent from the query projection.',
+        ])
+      );
+    });
+
+    it('joins the issues into the message', () => {
+      const error = new DashboardValidationError(['first', 'second']);
+      expect(error.message).toBe('first\nsecond');
+      expect(error.name).toBe('DashboardValidationError');
+    });
+
+    it('reports schema problems with their paths', () => {
+      const issues = issuesOf({ version: 2, title: '' });
+      expect(issues.some(issue => issue.startsWith('version:'))).toBe(true);
+    });
+
+    it('does not cascade after an unknown reference', () => {
+      const trend = { type: 'trend', metric: 'missing' };
+      expect(issuesOf(withComponent(trend))).toEqual(['Unknown metric "missing".']);
+    });
+
+    it('rejects another project with the existing message', () => {
+      expect(issuesOf(config, 'other-project')).toEqual([
+        'The dashboard project must match the authenticated OWOX project.',
+      ]);
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { MCP_CONNECTORS_FACADE } from '../../../data-marts/facades/mcp-connectors.facade';
 import { MCP_DATA_MART_MANAGEMENT_FACADE } from '../../../data-marts/facades/mcp-data-mart-management.facade';
 import { MCP_DATA_MART_EXECUTION_FACADE } from '../../../data-marts/facades/mcp-data-mart-execution.facade';
@@ -35,6 +36,7 @@ import { McpToolRegistry } from './mcp-tool.registry';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { AppEditionConfig } from '../../../common/config/app-edition-config.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
+import { DashboardDefinitionService } from '../dashboard/dashboard-definition.service';
 import { CommonModule } from '../../../common/common.module';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { SystemTimeService } from '../../../common/scheduler/services/system-time.service';
@@ -114,6 +116,7 @@ describe('MCP tool providers', () => {
         { provide: MCP_PROJECT_CONTEXT_FACADE, useValue: {} },
         { provide: PROJECT_SETTINGS_FACADE, useValue: {} },
         { provide: SEARCH_FACADE, useValue: {} },
+        { provide: DashboardDefinitionService, useValue: {} },
         {
           provide: PublicOriginService,
           useValue: { getPublicOrigin: () => 'https://app.example.test' },
@@ -158,6 +161,26 @@ describe('MCP tool providers', () => {
         .map(tool => tool.name);
 
       expect(comparing).toEqual([]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('gives ChatGPT tool definitions that do not name Claude', async () => {
+    const moduleRef = await compileToolsModule();
+    try {
+      const naming = moduleRef
+        .get<McpToolDefinition[]>(MCP_TOOL_DEFINITIONS)
+        .filter(tool => tool.chatgpt !== 'hidden')
+        .filter(tool => {
+          const { description, zodSchema } = tool.chatgptDefinition ?? tool;
+          const schema = zodSchema instanceof z.ZodType ? zodSchema : z.object(zodSchema);
+          const json = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+          return /claude/i.test(description + JSON.stringify(json));
+        })
+        .map(tool => tool.name);
+
+      expect(naming).toEqual([]);
     } finally {
       await moduleRef.close();
     }

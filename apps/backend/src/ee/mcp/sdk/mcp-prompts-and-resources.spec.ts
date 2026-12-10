@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { McpConfigService } from '../config/mcp.config';
+import { dashboardGuide } from '../instructions/dashboard-guides';
 import { MCP_GUIDES, MCP_GUIDE_TOPICS } from '../instructions/mcp-guides';
 import { GetOwoxGuideTool } from '../tools/get-owox-guide.tool';
 import { MCP_SERVER_GUIDE_URL } from '../tools/mcp-docs-urls';
@@ -43,7 +44,8 @@ describe('MCP prompts and resources through the SDK', () => {
         );
         for (const topic of dashboardTopics) {
           const guide = await client.callTool({ name: 'get_owox_guide', arguments: { topic } });
-          expect(guide.content).toEqual([{ type: 'text', text: MCP_GUIDES[topic] }]);
+          const text = topic === 'dashboards' ? dashboardGuide(integration) : MCP_GUIDES[topic];
+          expect(guide.content).toEqual([{ type: 'text', text }]);
         }
       } finally {
         await client.close();
