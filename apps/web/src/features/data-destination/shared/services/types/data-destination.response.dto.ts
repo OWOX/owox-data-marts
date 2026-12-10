@@ -8,7 +8,8 @@ import type { DestinationCredentialSummary } from '../../model/types/data-destin
 export interface LookerStudioCredentialsResponse {
   deploymentUrl: string;
   destinationId: string;
-  destinationSecretKey: string;
+  /** Absent for a member without Copy Credentials access to the Destination. */
+  destinationSecretKey?: string;
   type: DataDestinationCredentialsType.LOOKER_STUDIO_CREDENTIALS;
 }
 

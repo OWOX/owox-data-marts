@@ -15,6 +15,7 @@ Before you set up a Data Studio destination:
 - Access to **Data Studio** with a Google Account.
 - A project role that can create **Destinations**. Project Admins and Data Owners can create Destinations; Business Users can create and manage Destinations they own. See [Roles and Permissions](../../project/roles-and-permissions.md).
 - Access to **use** the published Data Mart and the selected Data Studio Destination. To edit the Data Studio report later, you also need report access through Data Mart maintenance access or report ownership. See [Ownership and Sharing](../../project/ownership-and-sharing.md).
+- To copy the JSON Config of a Destination that someone else created, you must be one of its owners or a Project Admin, or the Destination must be **Shared for maintenance**. Access to use the Destination is not enough. A Destination you create is yours, so you can copy its JSON Config.
 
 ## Step 1. Create a Destination entity
 
