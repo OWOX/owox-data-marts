@@ -102,7 +102,7 @@ IDP_OWOX_SENDGRID_VERIFIED_SENDER_NAME=OWOX Data Marts
 | `IDP_OWOX_SERVER_EVENTS_COLLECT_URL`      |    No    |                      –                      | GA4-compatible `g/collect` URL for server-side auth page events. Unset disables them.                         |
 | `IDP_OWOX_SERVER_EVENTS_MEASUREMENT_ID`   | With URL |                      –                      | Measurement id sent as `tid`                                                                                  |
 | `IDP_OWOX_SERVER_EVENTS_VISITOR_COOKIE`   | With URL |                      –                      | Name of the first-party cookie that identifies the visitor; events are sent only with it                      |
-| `IDP_OWOX_SIGNALS_COOKIE_PREFIX`          |    No    |                      –                      | Name prefix of the cookies and query parameters that carry user signals. Unset disables them.                 |
+| `IDP_OWOX_SIGNALS_COOKIE_PREFIX`          |    No    |                      –                      | Signal cookie and query parameter name prefix: 3 to 56 characters ending with `_`. Unset disables them.       |
 | `IDP_OWOX_SIGNALS_COOKIE_DOMAIN`          |  Paired  |                      –                      | Bare domain on which those cookies are set and cleared; set with the prefix                                   |
 
 ## Project membership emails
@@ -187,14 +187,15 @@ A query parameter that holds a valid signal is turned into the cookie,
 readable by scripts and kept for one day, and the page is reloaded without the
 parameter. A link adds cookies only while the signal cookies, those already
 held included, stay within 4096 bytes and 10 in number; what does not fit is
-dropped. Cookies are read after
-a completed sign-in, on a silent sign-in and on every current-user request
-(`/auth/api/user`), at most 10 per request. View-only sessions are skipped.
+dropped. A held cookie that the link names but does not replace is cleared, so
+an empty parameter removes a signal. Cookies are read after a completed
+sign-in and on every current-user request (`/auth/api/user`), at most 10 per
+request. View-only sessions are skipped.
 
 A signal is identified by its name and `value`. Seeing the same one again
 updates its last seen time and, when given, its `context` and `at`; its count
-grows at most once a minute. A user keeps at most 50 signals; a new one
-replaces the least recently seen.
+grows at most once a minute. A user keeps at most 50 signals; after a new one is
+added, the least recently seen beyond 50 are removed.
 
 The cookie is cleared on the configured domain with path `/` once it is read,
 also when it is refused. If storing fails, the cookie is kept. A cookie set on

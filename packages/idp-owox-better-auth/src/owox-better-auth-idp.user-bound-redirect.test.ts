@@ -43,7 +43,6 @@ function createCallbackProvider(params: {
     userSignals: {
       collect: jest.fn(),
       list: jest.fn(),
-      hasPending: jest.fn(() => false),
       adopt: jest.fn(() => false),
     },
     betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },
@@ -110,7 +109,6 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       tokenFacade,
@@ -166,7 +164,6 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       tokenFacade,
@@ -220,7 +217,6 @@ describe('OwoxBetterAuthIdp user-bound project redirects', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       tokenFacade,

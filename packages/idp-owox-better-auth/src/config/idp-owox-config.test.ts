@@ -144,15 +144,18 @@ describe('loadBetterAuthProviderConfigFromEnv', () => {
     expect(config.signals).toBeUndefined();
   });
 
-  it.each(['sig source', 'a'.repeat(57)])('refuses the cookie prefix %p', prefix => {
-    expect(() =>
-      loadBetterAuthProviderConfigFromEnv({
-        ...baseEnv(),
-        IDP_OWOX_SIGNALS_COOKIE_PREFIX: prefix,
-        IDP_OWOX_SIGNALS_COOKIE_DOMAIN: 'example.com',
-      })
-    ).toThrow();
-  });
+  it.each(['sig source', 'a'.repeat(57), 's', 'sig', 'p_', '__', '_ga_'])(
+    'refuses the cookie prefix %p',
+    prefix => {
+      expect(() =>
+        loadBetterAuthProviderConfigFromEnv({
+          ...baseEnv(),
+          IDP_OWOX_SIGNALS_COOKIE_PREFIX: prefix,
+          IDP_OWOX_SIGNALS_COOKIE_DOMAIN: 'example.com',
+        })
+      ).toThrow();
+    }
+  );
 
   it.each(['https://example.com', '.example.com', 'exa mple.com'])(
     'refuses the cookie domain %p',

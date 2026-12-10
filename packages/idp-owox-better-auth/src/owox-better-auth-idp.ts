@@ -754,20 +754,6 @@ export class OwoxBetterAuthIdp implements IdpProvider {
       if (auth.refreshToken && auth.refreshTokenExpiresIn !== undefined) {
         this.tokenFacade.setTokenToCookie(res, req, auth.refreshToken, auth.refreshTokenExpiresIn);
       }
-      if (this.userSignals.hasPending(req)) {
-        try {
-          await this.userSignals.collect(
-            req,
-            res,
-            await this.tokenFacade.parseToken(auth.accessToken)
-          );
-        } catch (error) {
-          this.logger.warn('Silent sign-in signals skipped', {
-            path: req.path,
-            error: castError(error).message,
-          });
-        }
-      }
       // The App root restores the originating tab's saved deep link using the new session.
       const redirectTarget = this.resolveAppRedirect(params);
       this.logger.info('Completed silent sign-in refresh', {

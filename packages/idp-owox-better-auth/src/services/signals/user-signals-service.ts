@@ -134,11 +134,6 @@ export class UserSignalsService {
     private readonly store: DatabaseStore
   ) {}
 
-  /** True when the feature is on and the request carries at least one signal cookie. */
-  hasPending(req: Request): boolean {
-    return !!this.config && this.signalCookies(req, this.config.cookiePrefix).length > 0;
-  }
-
   /**
    * Moves signal query parameters into cookies and redirects to the same page
    * without them. Returns true when it has answered the request.
@@ -154,9 +149,10 @@ export class UserSignalsService {
       if (keys.length === 0) return false;
 
       // Cookies already held count too, so repeated links cannot pile them up.
-      const held = this.signalCookies(req, config.cookiePrefix).filter(
-        cookie => !keys.includes(cookie.name)
-      );
+      // A held cookie named in the link is either replaced or cleared below.
+      const all = this.signalCookies(req, config.cookiePrefix);
+      const heldNames = new Set(all.map(cookie => cookie.name));
+      const held = all.filter(cookie => !keys.includes(cookie.name));
       let budget =
         MAX_ADOPTED_COOKIE_BYTES -
         held.reduce((sum, c) => sum + c.name.length + encodeURIComponent(c.value).length, 0);
@@ -181,6 +177,8 @@ export class UserSignalsService {
           });
           budget -= size;
           room -= 1;
+        } else if (heldNames.has(key)) {
+          res.clearCookie(key, { domain: config.cookieDomain, path: '/' });
         }
       }
       res.redirect(`${url.pathname.replace(/^\/+/, '/')}${url.search}`);

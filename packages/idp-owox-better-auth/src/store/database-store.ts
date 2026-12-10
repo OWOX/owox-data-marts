@@ -126,8 +126,8 @@ export interface DatabaseStore {
   // User Signals
   /**
    * Record a user signal: a repeated value is counted, at most once per
-   * USER_SIGNAL_RECOUNT_MS, and takes the new context and occurrence time when given; a new value is added, replacing the least recently seen
-   * rows once the user has MAX_USER_SIGNALS. Throws only on database errors.
+   * USER_SIGNAL_RECOUNT_MS, and takes the new context and occurrence time when given; a new value is added, and the least recently seen
+   * rows beyond MAX_USER_SIGNALS are removed. Throws only on database errors.
    */
   recordUserSignal(signal: UserSignalInput): Promise<void>;
 

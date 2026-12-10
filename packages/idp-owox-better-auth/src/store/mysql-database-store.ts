@@ -732,17 +732,6 @@ export class MysqlDatabaseStore implements DatabaseStore {
     )) as [{ affectedRows: number }, unknown];
     if (result.affectedRows > 0) return;
 
-    const [rows] = (await pool.execute(`SELECT COUNT(*) AS cnt FROM user_signal WHERE userId = ?`, [
-      signal.userId,
-    ])) as [Array<{ cnt: number | bigint }>, unknown];
-    const excess = Number(rows[0]?.cnt ?? 0) - MAX_USER_SIGNALS + 1;
-    if (excess > 0) {
-      await pool.execute(
-        `DELETE FROM user_signal WHERE userId = ? ORDER BY lastSeenAt ASC LIMIT ${Math.trunc(excess)}`,
-        [signal.userId]
-      );
-    }
-
     await pool.execute(
       `INSERT INTO user_signal (id, userId, name, value, valueHash, context, occurredAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -751,6 +740,15 @@ export class MysqlDatabaseStore implements DatabaseStore {
          context = COALESCE(VALUES(context), context),
          occurredAt = COALESCE(VALUES(occurredAt), occurredAt)`,
       [randomUUID(), signal.userId, signal.name, signal.value, valueHash, context, occurredAt]
+    );
+    // Trimming after the insert keeps concurrent inserts at exactly the newest MAX_USER_SIGNALS.
+    await pool.execute(
+      `DELETE FROM user_signal WHERE userId = ? AND id NOT IN (
+         SELECT id FROM (
+           SELECT id FROM user_signal WHERE userId = ? ORDER BY lastSeenAt DESC LIMIT ${MAX_USER_SIGNALS}
+         ) AS newest
+       )`,
+      [signal.userId, signal.userId]
     );
   }
 

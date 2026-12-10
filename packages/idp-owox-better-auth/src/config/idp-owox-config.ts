@@ -379,8 +379,9 @@ export function loadServerEventsConfigFromEnv(
 const SignalsEnvSchema = z
   .object({
     IDP_OWOX_SIGNALS_COOKIE_PREFIX: optionalEnv(
-      z.string().regex(/^[A-Za-z0-9_-]{1,56}$/, {
-        message: 'IDP_OWOX_SIGNALS_COOKIE_PREFIX must be a cookie name prefix',
+      z.string().regex(/^[A-Za-z0-9-][A-Za-z0-9_-]{1,54}_$/, {
+        message:
+          'IDP_OWOX_SIGNALS_COOKIE_PREFIX must be 3 to 56 cookie name characters ending with _',
       })
     ),
     IDP_OWOX_SIGNALS_COOKIE_DOMAIN: optionalEnv(

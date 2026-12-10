@@ -31,7 +31,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       identityClient,
@@ -44,7 +43,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       tokenFacade: {
@@ -157,7 +155,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       tokenFacade,
@@ -200,7 +197,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       appSignInService: { start },
@@ -275,7 +271,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },
@@ -365,7 +360,6 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
       userSignals: {
         collect: jest.fn(),
         list: jest.fn(),
-        hasPending: jest.fn(() => false),
         adopt: jest.fn(() => false),
       },
       betterAuthProxyHandler: { setupBetterAuthHandler: jest.fn() },

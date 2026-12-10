@@ -167,7 +167,6 @@ describe('UserSignalsService.collect', () => {
     ['a character a cookie name cannot be cleared with', { 'sig_a"b': choice }],
   ])('leaves alone a cookie whose name has %s', async (_label, cookies) => {
     const { service, store, res, mocks } = setup();
-    expect(service.hasPending(req(cookies))).toBe(false);
     await service.collect(req({ ...cookies, sig_choice: choice }), res, payload);
     expect(store.recordUserSignal).toHaveBeenCalledTimes(1);
     expect(mocks.clearCookie.mock.calls.map(([name]) => name)).toEqual(['sig_choice']);
@@ -250,14 +249,6 @@ describe('UserSignalsService.collect', () => {
   });
 });
 
-describe('UserSignalsService.hasPending', () => {
-  it('is true only with a signal cookie and the feature on', () => {
-    expect(setup().service.hasPending(req({ sig_choice: 'x' }))).toBe(true);
-    expect(setup().service.hasPending(req({ unrelated: 'x' }))).toBe(false);
-    expect(setup(false).service.hasPending(req({ sig_choice: 'x' }))).toBe(false);
-  });
-});
-
 describe('UserSignalsService.adopt', () => {
   const pageRequest = (originalUrl: string, method = 'GET') =>
     ({
@@ -325,6 +316,18 @@ describe('UserSignalsService.adopt', () => {
     const link = pageRequest(`/auth/sign-in?sig_choice=${encodeURIComponent(raw)}`);
     service.adopt(withCookies(link, held), res);
     expect(mocks.cookie).not.toHaveBeenCalled();
+  });
+
+  it('clears a held cookie the link names but does not replace', () => {
+    const { service, res, mocks } = setup();
+    const held = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sig_h${i}`, raw]));
+    const query = [
+      ...Object.keys(held).map(name => `${name}=`),
+      ...Array.from({ length: 10 }, (_, i) => `sig_n${i}=${encodeURIComponent(raw)}`),
+    ];
+    service.adopt(withCookies(pageRequest(`/auth/sign-in?${query.join('&')}`), held), res);
+    expect(mocks.clearCookie.mock.calls.map(([name]) => name)).toEqual(Object.keys(held));
+    expect(mocks.cookie.mock.calls.length).toBeLessThanOrEqual(10);
   });
 
   it('keeps the cookies written from one link within 4096 bytes', () => {

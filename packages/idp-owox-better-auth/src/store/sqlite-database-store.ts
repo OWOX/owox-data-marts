@@ -683,18 +683,6 @@ export class SqliteDatabaseStore implements DatabaseStore {
       .run(now, countedBefore, context, occurredAt, signal.userId, signal.name, valueHash);
     if (Number(updated.changes ?? 0) > 0) return;
 
-    const row = db
-      .prepare(`SELECT COUNT(*) AS cnt FROM user_signal WHERE userId = ?`)
-      .get(signal.userId) as { cnt: number } | undefined;
-    const excess = (row?.cnt ?? 0) - MAX_USER_SIGNALS + 1;
-    if (excess > 0) {
-      db.prepare(
-        `DELETE FROM user_signal WHERE id IN (
-           SELECT id FROM user_signal WHERE userId = ? ORDER BY lastSeenAt ASC LIMIT ?
-         )`
-      ).run(signal.userId, excess);
-    }
-
     db.prepare(
       `INSERT INTO user_signal
          (id, userId, name, value, valueHash, context, occurredAt, firstSeenAt, lastSeenAt)
@@ -714,6 +702,11 @@ export class SqliteDatabaseStore implements DatabaseStore {
       now,
       now
     );
+    db.prepare(
+      `DELETE FROM user_signal WHERE userId = ? AND id NOT IN (
+         SELECT id FROM user_signal WHERE userId = ? ORDER BY lastSeenAt DESC LIMIT ?
+       )`
+    ).run(signal.userId, signal.userId, MAX_USER_SIGNALS);
   }
 
   async getUserSignals(userId: string): Promise<UserSignal[]> {

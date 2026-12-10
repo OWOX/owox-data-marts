@@ -48,7 +48,6 @@ function createCallbackProvider(overrides: Record<string, unknown> = {}): {
     userSignals: {
       collect: jest.fn(),
       list: jest.fn(),
-      hasPending: jest.fn(() => false),
       adopt: jest.fn(() => false),
     },
     onboardingService: {
@@ -78,7 +77,6 @@ function createProvider(overrides: Record<string, unknown> = {}): OwoxBetterAuth
     userSignals: {
       collect: jest.fn(),
       list: jest.fn(),
-      hasPending: jest.fn(() => false),
       adopt: jest.fn(() => false),
     },
     pageController: {

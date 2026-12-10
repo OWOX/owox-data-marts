@@ -206,7 +206,7 @@ describe('OwoxBetterAuthIdp user signals', () => {
     expect(res.redirect).toHaveBeenCalled();
   });
 
-  it('records a signal on a silent sign-in', async () => {
+  it('leaves signal cookies to the user request after a silent sign-in', async () => {
     const { provider, store } = createProvider({ signals: SIGNALS });
     const res = createResponse();
 
@@ -221,69 +221,8 @@ describe('OwoxBetterAuthIdp user signals', () => {
     ).handleExistingRefreshToken(createRequest(SIGNAL_COOKIES), res as unknown as Response, 'rt');
 
     expect(handled).toBe(true);
-    expect(store.recordUserSignal).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'user-1' })
-    );
-    expect(res.redirect).toHaveBeenCalled();
-  });
-
-  it('redirects on a silent sign-in when the access token cannot be parsed', async () => {
-    const { provider, store } = createProvider({
-      signals: SIGNALS,
-      tokenFacade: { parseToken: jest.fn().mockRejectedValue(new Error('bad token')) },
-    });
-    const res = createResponse();
-
-    const handled = await (
-      provider as unknown as {
-        handleExistingRefreshToken: (
-          req: Request,
-          res: Response,
-          token: string
-        ) => Promise<boolean>;
-      }
-    ).handleExistingRefreshToken(createRequest(SIGNAL_COOKIES), res as unknown as Response, 'rt');
-
-    expect(handled).toBe(true);
-    expect(res.redirect).toHaveBeenCalledWith('/');
     expect(store.recordUserSignal).not.toHaveBeenCalled();
-  });
-
-  it('does not parse the token on a silent sign-in without signal cookies', async () => {
-    const { provider, tokenFacade } = createProvider({ signals: SIGNALS });
-    const res = createResponse();
-
-    const handled = await (
-      provider as unknown as {
-        handleExistingRefreshToken: (
-          req: Request,
-          res: Response,
-          token: string
-        ) => Promise<boolean>;
-      }
-    ).handleExistingRefreshToken(createRequest(), res as unknown as Response, 'rt');
-
-    expect(handled).toBe(true);
-    expect(tokenFacade.parseToken).not.toHaveBeenCalled();
-    expect(res.redirect).toHaveBeenCalled();
-  });
-
-  it('does not parse the token on a silent sign-in when the feature is off', async () => {
-    const { provider, tokenFacade } = createProvider({});
-    const res = createResponse();
-
-    const handled = await (
-      provider as unknown as {
-        handleExistingRefreshToken: (
-          req: Request,
-          res: Response,
-          token: string
-        ) => Promise<boolean>;
-      }
-    ).handleExistingRefreshToken(createRequest(SIGNAL_COOKIES), res as unknown as Response, 'rt');
-
-    expect(handled).toBe(true);
-    expect(tokenFacade.parseToken).not.toHaveBeenCalled();
+    expect(res.clearCookie).not.toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalled();
   });
 
