@@ -15,6 +15,9 @@ const DEFAULT_PUBLIC_ENV_ROUTE = '/api/flags';
  */
 const DEFAULT_PUBLIC_ENV_WHITELIST = [
   'LICENSED_APP_EDITION',
+  // OWOX Data Marts Cloud and the project that LICENSE_KEY bills, set by the backend from the key.
+  'LICENSE_CLOUD_ORIGIN',
+  'LICENSE_BILLING_PROJECT_ID',
   'LICENSE_ISSUANCE_ENABLED',
   'IDP_PROVIDER',
   'CLOUD_BILLING_ENABLED',

@@ -3,7 +3,7 @@ import { ProjectOperationBlockedException } from './project-operation-blocked.ex
 
 describe('ProjectOperationBlockedException', () => {
   it('keeps "Upgrade your plan" in the credits message', () => {
-    // The web links these words to Credit consumption (UPGRADE_PLAN_WORDS in
+    // The web links these words to Pricing (UPGRADE_PLAN_WORDS in
     // apps/web/src/features/cloud-billing/CreditConsumptionLink.tsx). Change both together.
     const { message } = new ProjectOperationBlockedException([
       ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED,

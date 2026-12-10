@@ -60,6 +60,8 @@ describe('AppEditionConfig', () => {
     expect(service.isEnterpriseEdition()).toBe(false);
     expect(service.getLicenseContext()).toBeNull();
     expect(config.set).toHaveBeenCalledWith('LICENSED_APP_EDITION', AppEdition.COMMUNITY);
+    expect(config.set).toHaveBeenCalledWith('LICENSE_BILLING_PROJECT_ID', '');
+    expect(service.getPricingUrl('project-1')).toBeNull();
     expect(verifyJwtClaimsMock).not.toHaveBeenCalled();
   });
 
@@ -90,7 +92,11 @@ describe('AppEditionConfig', () => {
   });
 
   it('activates CLOUD_BILLED_ENTERPRISE for an INTERNAL binding', async () => {
-    const service = buildConfig({ LICENSE_KEY: 'jwt' });
+    const service = buildConfig({
+      LICENSE_KEY: 'jwt',
+      PUBLIC_ORIGIN: 'https://cloud.example.test',
+      CLOUD_BILLING_ENABLED: 'true',
+    });
     verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims());
 
     await service.actualizeAppEdition();
@@ -100,6 +106,37 @@ describe('AppEditionConfig', () => {
       binding: ProjectBinding.INTERNAL,
       licenseKeyId: 'key-1',
     });
+    expect(config.set).toHaveBeenCalledWith('LICENSE_BILLING_PROJECT_ID', '');
+    expect(service.getPricingUrl('project 1')).toBe(
+      'https://cloud.example.test/ui/project%201/pricing'
+    );
+  });
+
+  it('names this project in the Pricing address of an INTERNAL key with an empty billingProjectId', async () => {
+    const service = buildConfig({
+      LICENSE_KEY: 'jwt',
+      PUBLIC_ORIGIN: 'https://cloud.example.test',
+      CLOUD_BILLING_ENABLED: 'true',
+    });
+    verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims({ billingProjectId: '' }));
+
+    await service.actualizeAppEdition();
+
+    expect(service.getPricingUrl('project-1')).toBe(
+      'https://cloud.example.test/ui/project-1/pricing'
+    );
+  });
+
+  it('gives no Pricing address for an INTERNAL key while the Cloud billing pages are off', async () => {
+    const service = buildConfig({
+      LICENSE_KEY: 'jwt',
+      PUBLIC_ORIGIN: 'https://cloud.example.test',
+    });
+    verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims());
+
+    await service.actualizeAppEdition();
+
+    expect(service.getPricingUrl('project-1')).toBeNull();
   });
 
   it('activates CLOUD_BILLED_ENTERPRISE for a LICENSE binding with billingProjectId', async () => {
@@ -112,7 +149,13 @@ describe('AppEditionConfig', () => {
 
     expect(service.getLicenseContext()).toMatchObject({
       binding: ProjectBinding.LICENSE,
+      billingProjectId: 'project-42',
     });
+    expect(config.set).toHaveBeenCalledWith('LICENSE_CLOUD_ORIGIN', 'https://app.owox.com');
+    expect(config.set).toHaveBeenCalledWith('LICENSE_BILLING_PROJECT_ID', 'project-42');
+    expect(service.getPricingUrl('local-project')).toBe(
+      'https://app.owox.com/ui/project-42/pricing'
+    );
   });
 
   it.each([

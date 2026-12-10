@@ -46,7 +46,16 @@ describe('QueryDataMartTool', () => {
     getPublicOrigin: jest.fn(() => 'https://app.owox.com'),
   } as unknown as jest.Mocked<PublicOriginService>;
   const reports = { hasDataMartReports: jest.fn() };
-  const tool = new QueryDataMartTool(facade as never, cls as never, publicOrigin, reports as never);
+  const appEditionConfig = {
+    getPricingUrl: jest.fn((projectId: string) => `https://app.owox.com/ui/${projectId}/pricing`),
+  };
+  const tool = new QueryDataMartTool(
+    facade as never,
+    cls as never,
+    publicOrigin,
+    reports as never,
+    appEditionConfig as never
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1772,7 +1781,38 @@ describe('QueryDataMartTool', () => {
       const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
 
       expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ error_code: 'insufficient_credits' });
+      expect(result.structuredContent).toEqual({
+        error_code: 'insufficient_credits',
+        message:
+          'This OWOX Data Marts project has reached its credit limit. Upgrade your plan to get more credits: https://app.owox.com/ui/p1/pricing',
+      });
+    });
+
+    it('names no Pricing page without a license key', async () => {
+      appEditionConfig.getPricingUrl.mockReturnValueOnce(null as never);
+      facade.queryDataMart.mockRejectedValue(
+        new ProjectOperationBlockedException([ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED])
+      );
+
+      const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
+
+      expect((result.structuredContent as { message?: string }).message).toBe(
+        'This OWOX Data Marts project has reached its credit limit. Upgrade your plan to get more credits.'
+      );
+    });
+
+    it('maps ProjectOperationBlockedException (LICENSE_REQUIRED) → restricted with its reason', async () => {
+      const blocked = new ProjectOperationBlockedException([ProjectBlockedReason.LICENSE_REQUIRED]);
+      facade.queryDataMart.mockRejectedValue(blocked);
+
+      const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toEqual({
+        error_code: 'restricted',
+        message: blocked.message,
+      });
+      expect(blocked.message).toContain('LICENSE_KEY');
     });
 
     it('prioritizes insufficient_credits over project_inactive when both reasons are present', async () => {
@@ -1952,7 +1992,8 @@ describe('QueryDataMartTool on the real query path', () => {
       facade,
       { update: jest.fn() } as never,
       { getPublicOrigin: () => 'https://app.owox.com' } as never,
-      { hasDataMartReports: jest.fn().mockResolvedValue(false) } as never
+      { hasDataMartReports: jest.fn().mockResolvedValue(false) } as never,
+      { getPricingUrl: () => null } as never
     );
 
     await expect(

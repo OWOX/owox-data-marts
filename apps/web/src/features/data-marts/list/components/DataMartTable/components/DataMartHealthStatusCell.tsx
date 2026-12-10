@@ -26,10 +26,7 @@ import { DataMartStatus } from '../../../../shared/enums/data-mart-status.enum';
 import { cn } from '@owox/ui/lib/utils';
 import { DataMartHealthStatus } from '../../../../shared/types';
 import type { DataMartRunItem } from '../../../../edit/model/types/data-mart-run';
-import {
-  CreditConsumptionText,
-  UPGRADE_PLAN_WORDS,
-} from '../../../../../cloud-billing/CreditConsumptionLink';
+import { RunMessageText } from '../../../../edit/components/DataMartRunHistoryView/RunMessageText';
 import { parseLogEntry } from '../../../../edit/components/DataMartRunHistoryView/utils';
 import { usePrefetchOnHover } from '../../../../../../shared/hooks/usePrefetchOnHover';
 
@@ -238,11 +235,7 @@ export const DataMartHealthStatusCell = ({ row }: DataMartHealthStatusCellProps)
 
           {restrictionMessage && (
             <p className='text-muted-foreground pt-4 text-sm'>
-              <CreditConsumptionText
-                text={restrictionMessage}
-                words={UPGRADE_PLAN_WORDS}
-                source='data_marts_list'
-              />
+              <RunMessageText message={restrictionMessage} restricted source='data_marts_list' />
             </p>
           )}
 

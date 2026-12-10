@@ -16,6 +16,7 @@ export enum ProjectBinding {
 export interface LicenseContext {
   binding: ProjectBinding;
   licenseKeyId: string;
+  billingProjectId?: string;
 }
 
 /** Written by LicenseKeySignerService and read back by every license verifier. */
@@ -29,6 +30,8 @@ export interface LicenseKeyClaims {
 /** Fixed OWOX identity: baked into every issued key and into the JWKS URL used to verify it. */
 export const LICENSE_KEY_ISSUER = 'license@owox-registry.iam.gserviceaccount.com';
 export const LICENSE_KEY_ID_HEADER = 'X-OWOX-License-Key-Id';
+/** Not configurable: the license key travels here as a bearer token, so a redirectable base URL would leak it. */
+export const LICENSE_CLOUD_BASE_URL = 'https://app.owox.com';
 const LEGACY_ENTERPRISE_EDITION = 'ENTERPRISE';
 
 const LEGACY_LICENSE_MESSAGE =
@@ -89,6 +92,20 @@ export class AppEditionConfig {
     return this.licenseContext;
   }
 
+  /** Pricing of the project that the license key bills; null without a key or Cloud billing pages. */
+  public getPricingUrl(projectId: string): string | null {
+    if (!this.licenseContext) return null;
+    const { billingProjectId } = this.licenseContext;
+    if (billingProjectId) {
+      return `${LICENSE_CLOUD_BASE_URL}/ui/${encodeURIComponent(billingProjectId)}/pricing`;
+    }
+    if (this.config.get<string>('CLOUD_BILLING_ENABLED') !== 'true') return null;
+    return new URL(
+      `/ui/${encodeURIComponent(projectId)}/pricing`,
+      this.publicOriginService.getPublicOrigin()
+    ).href;
+  }
+
   private toLicenseContext(jti: string | undefined, claims?: LicenseKeyClaims): LicenseContext {
     if (claims?.licensedAppEdition === LEGACY_ENTERPRISE_EDITION) {
       throw new Error(LEGACY_LICENSE_MESSAGE);
@@ -124,12 +141,14 @@ export class AppEditionConfig {
       throw new Error(`License expired at ${expiresAt.toISOString()}`);
     }
 
-    return { binding, licenseKeyId: jti };
+    return { binding, licenseKeyId: jti, billingProjectId: claims.billingProjectId };
   }
 
   private apply(edition: AppEdition, licenseContext: LicenseContext | null): void {
     this.licenseContext = licenseContext;
     this.activeEdition = edition;
     this.config.set('LICENSED_APP_EDITION', edition);
+    this.config.set('LICENSE_CLOUD_ORIGIN', LICENSE_CLOUD_BASE_URL);
+    this.config.set('LICENSE_BILLING_PROJECT_ID', licenseContext?.billingProjectId ?? '');
   }
 }

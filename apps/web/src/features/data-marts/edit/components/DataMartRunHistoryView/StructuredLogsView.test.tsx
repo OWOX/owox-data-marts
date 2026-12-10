@@ -17,9 +17,8 @@ function makeScrollable(el: HTMLElement, scrollHeight: number, clientHeight: num
 const at = '2026-05-02T12:00:00.000Z';
 
 vi.mock('../../../../cloud-billing/CreditConsumptionLink', () => ({
-  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
-  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
-    <span data-testid='creditLink' data-words={words} data-source={source}>
+  UpgradePlanText: ({ text, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-source={source}>
       {text}
     </span>
   ),
@@ -108,12 +107,11 @@ describe('StructuredLogsView', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('passes "Upgrade your plan" of a restricted run to the credits link', () => {
+  it('passes "Upgrade your plan" of a restricted run to the Pricing link', () => {
     render(<StructuredLogsView logs={[creditsErrorLog]} restricted />);
 
     const message = screen.getByTestId('creditLink');
     expect(message).toHaveTextContent(creditsErrorLog.message);
-    expect(message).toHaveAttribute('data-words', 'Upgrade your plan');
     expect(message).toHaveAttribute('data-source', 'run_history');
   });
 

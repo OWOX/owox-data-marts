@@ -24,9 +24,8 @@ vi.mock('../../../shared', async importOriginal => {
 });
 
 vi.mock('../../../../cloud-billing/CreditConsumptionLink', () => ({
-  UPGRADE_PLAN_WORDS: 'Upgrade your plan',
-  CreditConsumptionText: ({ text, words, source }: Record<string, string>) => (
-    <span data-testid='creditLink' data-words={words} data-source={source}>
+  UpgradePlanText: ({ text, source }: Record<string, string>) => (
+    <span data-testid='creditLink' data-source={source}>
       {text}
     </span>
   ),

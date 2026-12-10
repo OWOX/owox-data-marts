@@ -1275,7 +1275,7 @@ Project selection is fixed at authorization time. See [Switch projects or discon
 
 A failed query costs nothing — OWOX bills a call only after it succeeds. This covers queries that time out, queries you cancel, and queries the credit limit blocks.
 
-If the assistant reports that the project is out of credits, `query_data_mart` has hit its credit limit — upgrade the plan to keep querying (the read-only tools keep working). If it says a field wasn't found, it likely guessed a field name; ask it to check the data mart's fields first with `get_data_mart_details_by_id`, then re-run the query.
+If the assistant reports that the project is out of credits, `query_data_mart` has hit its credit limit — upgrade the plan to keep querying (the read-only tools keep working). The error includes the address of the project's **Plans and pricing** page. If it reports that the query was restricted, the error gives the reason, for example a missing license key on a self-managed deployment. If it says a field wasn't found, it likely guessed a field name; ask it to check the data mart's fields first with `get_data_mart_details_by_id`, then re-run the query.
 
 ### A Google Sheets destination is missing after browser setup
 

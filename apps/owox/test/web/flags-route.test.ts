@@ -95,6 +95,32 @@ describe('registerPublicFlagsRoute', () => {
     }
   });
 
+  it('exposes the license Cloud origin and billing project set by the backend', () => {
+    const original = {
+      LICENSE_BILLING_PROJECT_ID: process.env.LICENSE_BILLING_PROJECT_ID,
+      LICENSE_CLOUD_ORIGIN: process.env.LICENSE_CLOUD_ORIGIN,
+    };
+    process.env.LICENSE_CLOUD_ORIGIN = 'https://app.owox.com';
+    process.env.LICENSE_BILLING_PROJECT_ID = 'cloud-project';
+    try {
+      registerPublicFlagsRoute({
+        get(path: string, handler: (req: Request, res: Response) => void) {
+          routes.push({ handler, path });
+        },
+      } as unknown as Express);
+
+      expect(readFlags()).to.include({
+        LICENSE_BILLING_PROJECT_ID: 'cloud-project',
+        LICENSE_CLOUD_ORIGIN: 'https://app.owox.com',
+      });
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it('computes a flag at request time when the route is given its resolver', () => {
     const original = process.env.DUCKDB_STORAGE_ENABLED;
     delete process.env.DUCKDB_STORAGE_ENABLED;

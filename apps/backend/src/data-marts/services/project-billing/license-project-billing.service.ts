@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { fetchWithBackoff } from '@owox/internal-helpers';
 import {
   AppEditionConfig,
+  LICENSE_CLOUD_BASE_URL,
   LICENSE_KEY_ID_HEADER,
   LicenseContext,
 } from '../../../common/config/app-edition-config.service';
@@ -18,9 +19,6 @@ import {
   RunKind,
   SheetsReportDetails,
 } from './project-billing.service';
-
-/** Not configurable: the license key travels here as a bearer token, so a redirectable base URL would leak it. */
-const LICENSE_CLOUD_BASE_URL = 'https://app.owox.com';
 
 /**
  * Billing for self-managed deployments: Report Runs are authorized and billed through

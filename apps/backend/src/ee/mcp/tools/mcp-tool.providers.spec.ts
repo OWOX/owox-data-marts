@@ -33,6 +33,7 @@ import { McpSdkServerFactory } from '../sdk/mcp-sdk-server.factory';
 import { McpConfigService } from '../config/mcp.config';
 import { McpToolRegistry } from './mcp-tool.registry';
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import { AppEditionConfig } from '../../../common/config/app-edition-config.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import { CommonModule } from '../../../common/common.module';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
@@ -84,7 +85,9 @@ describe('MCP tool providers', () => {
     expect(moduleMetadata(MODULE_METADATA.EXPORTS, IdpModule)).toContain(
       MCP_PROJECT_CONTEXT_FACADE
     );
-    expect(moduleMetadata(MODULE_METADATA.EXPORTS, CommonModule)).toContain(PublicOriginService);
+    expect(moduleMetadata(MODULE_METADATA.EXPORTS, CommonModule)).toEqual(
+      expect.arrayContaining([PublicOriginService, AppEditionConfig])
+    );
     expect(moduleMetadata(MODULE_METADATA.EXPORTS, ProjectSettingsModule)).toContain(
       PROJECT_SETTINGS_FACADE
     );
@@ -115,6 +118,7 @@ describe('MCP tool providers', () => {
           provide: PublicOriginService,
           useValue: { getPublicOrigin: () => 'https://app.example.test' },
         },
+        { provide: AppEditionConfig, useValue: { getPricingUrl: () => null } },
         {
           provide: SystemTimeService,
           useValue: { now: () => new Date('2026-07-01T10:00:00.000Z') },
