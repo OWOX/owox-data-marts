@@ -29,7 +29,7 @@ Before you set up a Data Studio destination:
 
 > **⚠️ Note**: The JSON Config contains a secret key — keep it private. If it's exposed, use [**Rotate Secret Key**](../manage-destinations.md#rotating-a-data-studio-destination-secret-key) on the destination, then update the Data Studio connector with the new JSON Config.
 
-Only the Destination's owners, Project Admins, and members of a Destination that is **Shared for maintenance** can copy the JSON Config. Other members see the Destination without it. See the Destination table in [Ownership and Sharing](../../project/ownership-and-sharing.md#access-by-entity).
+Only the Destination's owners, Project Admins, and members of a Destination that is **Shared for maintenance** can copy the JSON Config. Other members see **Copy JSON Config** disabled, with a note on whom to ask. See the Destination table in [Ownership and Sharing](../../project/ownership-and-sharing.md#access-by-entity).
 
 ![OWOX Data Marts new destination form with "Data Studio" selected as destination type, showing Title and Deployment URL fields and a JSON Config ready to copy](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/8845eaa6-6a31-4bce-cc8c-e29b52d68600/public)
 

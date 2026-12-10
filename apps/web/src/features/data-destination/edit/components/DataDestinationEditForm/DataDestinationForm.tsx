@@ -321,7 +321,7 @@ export function DataDestinationForm({
           )}
 
           {destinationType === DataDestinationType.LOOKER_STUDIO && (
-            <LookerStudioFields form={form} />
+            <LookerStudioFields form={form} isEditMode={isEditMode} />
           )}
 
           {destinationType === DataDestinationType.EMAIL && (

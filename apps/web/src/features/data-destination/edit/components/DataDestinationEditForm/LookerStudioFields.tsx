@@ -1,5 +1,9 @@
 import { type UseFormReturn } from 'react-hook-form';
-import { type DataDestinationFormData, generateLookerStudioJsonConfig } from '../../../shared';
+import {
+  type DataDestinationFormData,
+  generateLookerStudioJsonConfig,
+  JSON_CONFIG_NO_ACCESS_HINT,
+} from '../../../shared';
 import {
   FormControl,
   FormField,
@@ -15,9 +19,11 @@ import LookerStudioJsonConfigDescription from './FormDescriptions/LookerStudioJs
 
 interface LookerStudioFieldsProps {
   form: UseFormReturn<DataDestinationFormData>;
+  /** An existing destination is open, so a missing secret key means no Copy Credentials access. */
+  isEditMode?: boolean;
 }
 
-export function LookerStudioFields({ form }: LookerStudioFieldsProps) {
+export function LookerStudioFields({ form, isEditMode }: LookerStudioFieldsProps) {
   const credentials = form.getValues('credentials');
 
   const lookerStudioCredentials = useMemo(() => {
@@ -56,6 +62,12 @@ export function LookerStudioFields({ form }: LookerStudioFieldsProps) {
             </FormItem>
           )}
         ></FormField>
+      )}
+      {isEditMode && !lookerStudioCredentials.destinationSecretKey && (
+        <FormItem>
+          <FormLabel>JSON Config</FormLabel>
+          <FormDescription>{JSON_CONFIG_NO_ACCESS_HINT}</FormDescription>
+        </FormItem>
       )}
     </>
   );
