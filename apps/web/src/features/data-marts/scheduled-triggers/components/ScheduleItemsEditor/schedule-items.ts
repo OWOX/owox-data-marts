@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from '../../../../../app/api';
 import { scheduledTriggerService } from '../../services';
 import type {
   CreateScheduledTriggerRequestApiDto,
@@ -19,9 +20,10 @@ export function mapTriggerToItem(t: ScheduledTriggerResponseApiDto): ScheduleIte
 
 export async function fetchScheduleItems(
   dataMartId: string,
-  belongs: (trigger: ScheduledTriggerResponseApiDto) => boolean
+  belongs: (trigger: ScheduledTriggerResponseApiDto) => boolean,
+  config?: AxiosRequestConfig
 ): Promise<ScheduleItem[]> {
-  const triggers = await scheduledTriggerService.getScheduledTriggers(dataMartId);
+  const triggers = await scheduledTriggerService.getScheduledTriggers(dataMartId, config);
   return triggers.filter(belongs).map(mapTriggerToItem);
 }
 

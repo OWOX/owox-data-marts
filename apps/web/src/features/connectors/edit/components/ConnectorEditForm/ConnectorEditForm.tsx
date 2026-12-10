@@ -100,7 +100,9 @@ export function ConnectorEditForm({
   useEffect(() => {
     if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
     let cancelled = false;
-    fetchScheduleItems(dataMartId, t => t.type === ScheduledTriggerType.CONNECTOR_RUN)
+    fetchScheduleItems(dataMartId, t => t.type === ScheduledTriggerType.CONNECTOR_RUN, {
+      skipErrorToast: true,
+    })
       .then(items => {
         if (cancelled) return;
         setInitialSchedules(items);

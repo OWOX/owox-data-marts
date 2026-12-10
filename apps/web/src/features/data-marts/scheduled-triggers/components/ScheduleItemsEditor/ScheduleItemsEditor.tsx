@@ -133,7 +133,7 @@ export function ScheduleItemsEditor({
                 {it.nextRun && (
                   <div>
                     <span className='text-foreground/80 font-medium'>Next run: </span>
-                    {waitsForPublish ? (
+                    {waitsForPublish && it.enabled ? (
                       'after publishing'
                     ) : (
                       <TriggerRunTime date={it.nextRun} timeZone={it.savedTimezone ?? it.timezone} />

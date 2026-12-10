@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { ScheduleConfig } from './ScheduleConfig';
 
 describe('ScheduleConfig timezone selection', () => {
@@ -144,5 +145,43 @@ describe('ScheduleConfig type selection', () => {
 
     expect(await within(document.body).findByRole('option', { name: 'Daily' })).toBeInTheDocument();
     expect(within(document.body).queryByRole('option', { name: 'Custom' })).not.toBeInTheDocument();
+  });
+
+  function Controlled({ initial, onCron }: { initial: string; onCron: (cron: string) => void }) {
+    const [cron, setCron] = useState(initial);
+    return (
+      <ScheduleConfig
+        cron={cron}
+        timezone='UTC'
+        onChange={value => {
+          setCron(value.cron);
+          onCron(value.cron);
+        }}
+      />
+    );
+  }
+
+  it('keeps a custom cron custom while it is typed', () => {
+    const onCron = vi.fn();
+    render(<Controlled initial='0 9 * * 1-5' onCron={onCron} />);
+
+    fireEvent.change(screen.getByDisplayValue('0 9 * * 1-5'), { target: { value: '0 9 * * 1' } });
+
+    expect(screen.getByDisplayValue('0 9 * * 1')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Custom');
+    expect(onCron).toHaveBeenLastCalledWith('0 9 * * 1');
+  });
+
+  it('returns to the original custom cron after another type is tried', async () => {
+    const onCron = vi.fn();
+    render(<Controlled initial='0 9 * * 1-5' onCron={onCron} />);
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(await within(document.body).findByRole('option', { name: 'Daily' }));
+    expect(onCron).toHaveBeenLastCalledWith('0 9 * * *');
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(await within(document.body).findByRole('option', { name: 'Custom' }));
+    expect(onCron).toHaveBeenLastCalledWith('0 9 * * 1-5');
   });
 });

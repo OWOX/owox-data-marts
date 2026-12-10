@@ -187,7 +187,7 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
         step === PromoStep.SCHEDULE_DATA &&
         !isPromoShownOnce(step) &&
         (await scheduledTriggerService
-          .getScheduledTriggers(dataMartId)
+          .getScheduledTriggers(dataMartId, { skipErrorToast: true })
           .then(triggers => triggers.some(t => t.type === ScheduledTriggerType.CONNECTOR_RUN))
           .catch(() => false));
       if (isCancelled()) return;

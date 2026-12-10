@@ -90,11 +90,13 @@ interface ScheduleTypeFieldProps {
   value: ScheduleType;
   onChange: (value: ScheduleType) => void;
   onPresetSelect?: (preset: SchedulePreset) => void;
+  offerCustom: boolean;
   disabled?: boolean;
 }
 
 const ScheduleTypeField: FC<ScheduleTypeFieldProps> = ({
   value,
+  offerCustom,
   onChange,
   onPresetSelect,
   disabled,
@@ -156,7 +158,7 @@ const ScheduleTypeField: FC<ScheduleTypeFieldProps> = ({
           <SelectItem value='monthly'>Monthly</SelectItem>
           <SelectItem value='interval'>Interval</SelectItem>
           {/* Only a cron set outside the picker, for example through the API, is custom. */}
-          {value === 'custom' && <SelectItem value='custom'>Custom</SelectItem>}
+          {offerCustom && <SelectItem value='custom'>Custom</SelectItem>}
         </SelectContent>
       </Select>
     </div>
@@ -373,6 +375,8 @@ export function ScheduleConfig({
   const [config, setConfig] = useState<ScheduleConfig>(() => {
     return cronToScheduleConfig(cron, currentTimezone);
   });
+  // A schedule that opened as custom can return to its custom cron after another type is tried.
+  const [offerCustom] = useState(config.type === 'custom');
 
   const [cronExpression, setCronExpression] = useState('');
   const [nextRun, setNextRun] = useState('');
@@ -387,11 +391,22 @@ export function ScheduleConfig({
     setCurrentTimezone(newTimezone);
   }, [propTimezone]);
 
+  // Handle onChange callback
+  const prevCronRef = useRef('');
+  const prevTimezoneRef = useRef('');
+  const prevEnabledRef = useRef(false);
+
+  // The cron this component emitted comes back as a prop; parsing it again would turn a
+  // custom cron being typed into another type and drop the original custom cron.
   useEffect(() => {
-    if (cron) {
-      const newConfig = cronToScheduleConfig(cron, currentTimezone);
-      setConfig(newConfig);
+    if (!cron) return;
+    if (cron === prevCronRef.current) {
+      setConfig(prev =>
+        prev.timezone === currentTimezone ? prev : { ...prev, timezone: currentTimezone }
+      );
+      return;
     }
+    setConfig(cronToScheduleConfig(cron, currentTimezone));
   }, [cron, currentTimezone]);
 
   const handleIntervalTypeChange = useCallback((intervalType: 'minutes' | 'hours') => {
@@ -431,11 +446,6 @@ export function ScheduleConfig({
     setCronExpression(cron);
     setNextRun(getNextRunDescription(config));
   }, [config, isEnabled, currentTimezone, getNextRunDescription]);
-
-  // Handle onChange callback
-  const prevCronRef = useRef('');
-  const prevTimezoneRef = useRef('');
-  const prevEnabledRef = useRef(false);
 
   useEffect(() => {
     const cron = scheduleConfigToCron(config);
@@ -497,6 +507,7 @@ export function ScheduleConfig({
           {/* Schedule Type */}
           <ScheduleTypeField
             value={config.type}
+            offerCustom={offerCustom || config.type === 'custom'}
             onChange={type => {
               setConfig(prev => ({ ...prev, type }));
             }}
