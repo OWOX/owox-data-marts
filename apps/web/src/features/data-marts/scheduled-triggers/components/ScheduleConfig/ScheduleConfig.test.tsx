@@ -129,3 +129,20 @@ describe('ScheduleConfig timezone selection', () => {
     });
   });
 });
+
+describe('ScheduleConfig type selection', () => {
+  it('labels a cron set outside the picker as Custom', () => {
+    render(<ScheduleConfig cron='0 9 * * 1-5' timezone='UTC' />);
+
+    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Custom');
+  });
+
+  it('does not offer Custom for a schedule the picker made', async () => {
+    render(<ScheduleConfig cron='0 9 * * *' timezone='UTC' />);
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+
+    expect(await within(document.body).findByRole('option', { name: 'Daily' })).toBeInTheDocument();
+    expect(within(document.body).queryByRole('option', { name: 'Custom' })).not.toBeInTheDocument();
+  });
+});

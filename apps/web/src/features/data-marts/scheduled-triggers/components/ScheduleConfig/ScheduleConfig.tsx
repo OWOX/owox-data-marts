@@ -155,7 +155,8 @@ const ScheduleTypeField: FC<ScheduleTypeFieldProps> = ({
           <SelectItem value='weekly'>Weekly</SelectItem>
           <SelectItem value='monthly'>Monthly</SelectItem>
           <SelectItem value='interval'>Interval</SelectItem>
-          <SelectItem value='custom'>Custom</SelectItem>
+          {/* Only a cron set outside the picker, for example through the API, is custom. */}
+          {value === 'custom' && <SelectItem value='custom'>Custom</SelectItem>}
         </SelectContent>
       </Select>
     </div>
