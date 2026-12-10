@@ -34,3 +34,14 @@ describe('scheduleConfigToCron', () => {
     expect(scheduleConfigToCron({ ...source, ...back })).toBe(cron);
   });
 });
+
+describe('cronToScheduleConfig', () => {
+  it.each(['0 9 * * 1-5', '0 9,18 * * *', '00 09 * * *', '0 9 1-7 * *', '*/5,10 * * * *'])(
+    'keeps %s as a custom schedule it cannot show without changing it',
+    cron => {
+      const parsed = cronToScheduleConfig(cron);
+      expect(parsed.type).toBe('custom');
+      expect(scheduleConfigToCron(parsed)).toBe(cron);
+    }
+  );
+});

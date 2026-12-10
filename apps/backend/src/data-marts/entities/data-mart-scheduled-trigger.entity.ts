@@ -4,6 +4,7 @@ import { createZodTransformer } from '../../common/zod/zod-transformer';
 import { CreatorAwareEntity } from './creator-aware-entity.interface';
 import { DataMart } from './data-mart.entity';
 import { ScheduledTriggerType } from '../scheduled-trigger-types/enums/scheduled-trigger-type.enum';
+import { DataMartStatus } from '../enums/data-mart-status.enum';
 import {
   ScheduledTriggerConfig,
   ScheduledTriggerConfigSchema,
@@ -30,4 +31,13 @@ export class DataMartScheduledTrigger extends ScheduledTrigger implements Creato
 
   @Column()
   createdById: string;
+
+  /** A draft's trigger is skipped, not run: it moves to the next run without a last run. */
+  onSuccess(lastRunTimestamp: Date) {
+    if (this.dataMart && this.dataMart.status !== DataMartStatus.PUBLISHED) {
+      this.scheduleNextRun(lastRunTimestamp);
+      return;
+    }
+    super.onSuccess(lastRunTimestamp);
+  }
 }

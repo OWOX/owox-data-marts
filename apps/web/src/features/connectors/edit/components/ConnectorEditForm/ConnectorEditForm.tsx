@@ -93,6 +93,9 @@ export function ConnectorEditForm({
   const { canRunAfterSave, canScheduleAfterSave, isDraft } = useRunAfterSave();
   const [schedules, setSchedules] = useState<ScheduleItem[]>(NO_SCHEDULES);
   const [initialSchedules, setInitialSchedules] = useState<ScheduleItem[]>(NO_SCHEDULES);
+  // Until the existing schedules load, the section cannot tell them from none; a new one
+  // added then would duplicate them, so the setup points to the Triggers tab instead.
+  const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   // The sheet shows the Data Mart's connector run schedules, so a repeated setup edits them.
   useEffect(() => {
     if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
@@ -102,6 +105,7 @@ export function ConnectorEditForm({
         if (cancelled) return;
         setInitialSchedules(items);
         setSchedules(items);
+        setSchedulesLoaded(true);
       })
       .catch(() => undefined);
     return () => {
@@ -994,7 +998,7 @@ export function ConnectorEditForm({
                 spreadsheetName
               )}
               conflict={conflict}
-              canSchedule={canScheduleAfterSave}
+              canSchedule={canScheduleAfterSave && schedulesLoaded}
               schedules={schedules}
               onSchedulesChange={setSchedules}
               schedulesWaitForPublish={isDraft}
@@ -1027,7 +1031,7 @@ export function ConnectorEditForm({
             target={target}
             onTargetChange={handleTargetChange}
             conflict={conflict}
-            canSchedule={canScheduleAfterSave}
+            canSchedule={canScheduleAfterSave && schedulesLoaded}
             schedules={schedules}
             onSchedulesChange={setSchedules}
             schedulesWaitForPublish={isDraft}
@@ -1076,9 +1080,7 @@ export function ConnectorEditForm({
               onSubmit(
                 connector,
                 runAfterSave,
-                schedules === initialSchedules
-                  ? undefined
-                  : { initial: initialSchedules, items: schedules }
+                schedulesLoaded ? { initial: initialSchedules, items: schedules } : undefined
               );
             };
             const availableFields = availableSelectedNodeFields;

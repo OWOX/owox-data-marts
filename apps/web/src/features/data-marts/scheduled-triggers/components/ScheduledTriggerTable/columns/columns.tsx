@@ -86,7 +86,7 @@ export const getScheduledTriggerColumns = ({
       const nextRunTimestamp = row.original.nextRun;
       return (
         <div className='text-muted-foreground text-sm'>
-          {waitsForPublish ? (
+          {waitsForPublish && row.original.isActive ? (
             'After publishing'
           ) : nextRunTimestamp ? (
             <TriggerRunTime date={nextRunTimestamp} timeZone={row.original.timeZone} />

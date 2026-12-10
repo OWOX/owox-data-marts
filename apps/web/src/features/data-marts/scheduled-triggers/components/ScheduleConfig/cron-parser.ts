@@ -24,6 +24,15 @@ export function parseCronExpression(cronExpression: string): ParsedCron | null {
   };
 }
 
+// Only plain numbers survive the round trip back to cron; anything else stays custom.
+const isPlainNumber = (value: string) => /^(0|[1-9]\d*)$/.test(value);
+const plainNumbersIn = (value: string, min: number, max: number) => {
+  const numbers = value.split(',').map(Number);
+  return value.split(',').every(isPlainNumber) && numbers.every(n => n >= min && n <= max)
+    ? numbers
+    : [];
+};
+
 export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
   const parsed = parseCronExpression(cronExpression);
 
@@ -50,8 +59,8 @@ export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
     month === '*' &&
     dayOfWeek === '*'
   ) {
-    const intervalValue = Number.parseInt(minute.substring(2));
-    if (!isNaN(intervalValue)) {
+    const intervalValue = Number(minute.substring(2));
+    if (isPlainNumber(minute.substring(2))) {
       return {
         type: 'interval' as const,
         time: '09:00',
@@ -72,8 +81,8 @@ export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
     month === '*' &&
     dayOfWeek === '*'
   ) {
-    const intervalValue = Number.parseInt(hour.substring(2));
-    if (!isNaN(intervalValue) && minute === '0') {
+    const intervalValue = Number(hour.substring(2));
+    if (isPlainNumber(hour.substring(2)) && minute === '0') {
       return {
         type: 'interval' as const,
         time: '09:00',
@@ -88,8 +97,8 @@ export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
   }
 
   // Parse time from minute and hour
-  const minuteNum = Number.parseInt(minute);
-  const hourNum = Number.parseInt(hour);
+  const minuteNum = isPlainNumber(minute) ? Number(minute) : NaN;
+  const hourNum = isPlainNumber(hour) ? Number(hour) : NaN;
   const time =
     !isNaN(minuteNum) && !isNaN(hourNum)
       ? `${hourNum.toString().padStart(2, '0')}:${minuteNum.toString().padStart(2, '0')}`
@@ -111,10 +120,7 @@ export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
 
   // Check for weekly pattern
   if (!isNaN(minuteNum) && !isNaN(hourNum) && day === '*' && month === '*' && dayOfWeek !== '*') {
-    const weekdays = dayOfWeek
-      .split(',')
-      .map(d => Number.parseInt(d.trim()))
-      .filter(d => !isNaN(d) && d >= 0 && d <= 6);
+    const weekdays = plainNumbersIn(dayOfWeek, 0, 6);
     if (weekdays.length > 0) {
       return {
         type: 'weekly' as const,
@@ -131,10 +137,7 @@ export function cronToScheduleConfig(cronExpression: string, timezone = 'UTC') {
 
   // Check for monthly pattern
   if (!isNaN(minuteNum) && !isNaN(hourNum) && day !== '*' && month === '*' && dayOfWeek === '*') {
-    const monthDays = day
-      .split(',')
-      .map(d => Number.parseInt(d.trim()))
-      .filter(d => !isNaN(d) && d >= 1 && d <= 31);
+    const monthDays = plainNumbersIn(day, 1, 31);
     if (monthDays.length > 0) {
       return {
         type: 'monthly' as const,

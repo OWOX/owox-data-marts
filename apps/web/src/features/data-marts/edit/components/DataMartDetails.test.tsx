@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useOutletContext } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataMartDetails } from './DataMartDetails';
@@ -521,5 +521,16 @@ describe('DataMartDetails schedule promo', () => {
         expect.objectContaining({ step: 'SCHEDULE_DATA', alreadyDone: true })
       );
     });
+  });
+
+  it('shows no promo once the user has left before the schedules loaded', async () => {
+    const { unmount } = renderDetails();
+    unmount();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.showPromo).not.toHaveBeenCalled();
   });
 });

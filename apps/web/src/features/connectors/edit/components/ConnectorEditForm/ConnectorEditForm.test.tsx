@@ -6,6 +6,8 @@ import { DataStorageType } from '../../../../data-storage';
 import { DataMartContext } from '../../../../data-marts/edit/model/context/context';
 import { DataMartStatus } from '../../../../data-marts/shared/enums';
 import type { useConnectorTargetConflict } from '../../../shared/model/hooks/useConnectorTargetConflict';
+import { scheduledTriggerService } from '../../../../data-marts/scheduled-triggers/services';
+import { ScheduledTriggerType } from '../../../../data-marts/scheduled-triggers/enums';
 
 interface RecordedProps {
   initialConfiguration?: Record<string, unknown>;
@@ -414,6 +416,58 @@ describe('ConnectorEditForm configuration echo', () => {
       });
 
       expect(onSubmit).toHaveBeenCalledWith(expect.anything(), runAfterSave, undefined);
+    });
+
+    it('passes the loaded connector run schedules on, so the save edits them', async () => {
+      vi.mocked(scheduledTriggerService.getScheduledTriggers).mockResolvedValueOnce([
+        {
+          id: 't-1',
+          type: ScheduledTriggerType.CONNECTOR_RUN,
+          cronExpression: '0 9 * * 1-5',
+          timeZone: 'UTC',
+          isActive: true,
+        },
+      ] as never);
+      const onSubmit = renderInDataMart(
+        { projectId: 'project', location: 'US' },
+        vi.fn(),
+        false,
+        DataMartStatus.PUBLISHED,
+        true
+      );
+      const item = expect.objectContaining({ id: 't-1', cron: '0 9 * * 1-5' });
+
+      await waitFor(() => {
+        act(() => {
+          recordedNavigation.at(-1)?.onFinish(false);
+        });
+        expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), false, {
+          initial: [item],
+          items: [item],
+        });
+      });
+    });
+
+    it('passes no schedules when the existing ones failed to load', async () => {
+      vi.mocked(scheduledTriggerService.getScheduledTriggers).mockRejectedValueOnce(
+        new Error('offline')
+      );
+      const onSubmit = renderInDataMart(
+        { projectId: 'project', location: 'US' },
+        vi.fn(),
+        false,
+        DataMartStatus.PUBLISHED,
+        true
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      act(() => {
+        recordedNavigation.at(-1)?.onFinish(false);
+      });
+
+      expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), false, undefined);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { TargetSetupStep } from './TargetSetupStep.tsx';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
 import type { ConnectorTargetConflictResponseDto } from '../../../../../data-marts/shared/types/api/response/connector-target-conflict.response.dto';
@@ -321,12 +321,14 @@ describe('TargetSetupStep', () => {
       canSchedule,
       waitsForPublish = false,
       onSchedules,
+      initial = [],
     }: {
       canSchedule: boolean;
       waitsForPublish?: boolean;
       onSchedules?: (schedules: ScheduleItem[]) => void;
+      initial?: ScheduleItem[];
     }) {
-      const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+      const [schedules, setSchedules] = useState<ScheduleItem[]>(initial);
       return (
         <MemoryRouter>
           <TargetSetupStep
@@ -337,9 +339,12 @@ describe('TargetSetupStep', () => {
             onTargetChange={vi.fn()}
             canSchedule={canSchedule}
             schedules={schedules}
-            onSchedulesChange={next => {
-              setSchedules(next);
-              onSchedules?.(next);
+            onSchedulesChange={update => {
+              setSchedules(prev => {
+                const next = update(prev);
+                onSchedules?.(next);
+                return next;
+              });
             }}
             schedulesWaitForPublish={waitsForPublish}
           />
@@ -372,6 +377,30 @@ describe('TargetSetupStep', () => {
       expect(onSchedules).toHaveBeenLastCalledWith([
         expect.objectContaining({ id: null, cron: '0 9 * * *', enabled: true }),
       ]);
+    });
+
+    it('leaves an existing schedule it cannot show as is untouched', async () => {
+      const onSchedules = vi.fn();
+      const existing = (id: string, cron: string): ScheduleItem => ({
+        id,
+        cron,
+        timezone: 'UTC',
+        enabled: true,
+      });
+      render(
+        <ScheduleHarness
+          canSchedule
+          onSchedules={onSchedules}
+          initial={[existing('t-1', '0 9 * * 1-5'), existing('t-2', '0 9,18 * * *')]}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByRole('button', { name: 'Delete trigger' })).toHaveLength(2);
+      });
+      for (const [schedules] of onSchedules.mock.calls as [ScheduleItem[]][]) {
+        expect(schedules.map(s => s.cron)).toEqual(['0 9 * * 1-5', '0 9,18 * * *']);
+      }
     });
 
     it('says the schedules of a draft start once it is published', () => {

@@ -42,7 +42,7 @@ interface TargetSetupStepProps {
   /** Whether schedules are created after the save; otherwise the Triggers tab is suggested. */
   canSchedule?: boolean;
   schedules?: ScheduleItem[];
-  onSchedulesChange?: (schedules: ScheduleItem[]) => void;
+  onSchedulesChange?: (update: (schedules: ScheduleItem[]) => ScheduleItem[]) => void;
   /** A draft keeps its schedules until it is published. */
   schedulesWaitForPublish?: boolean;
 }
@@ -989,9 +989,7 @@ export function TargetSetupStep({
           <>
             <ScheduleItemsEditor
               items={schedules}
-              onItemsChange={update => {
-                onSchedulesChange(update(schedules));
-              }}
+              onItemsChange={onSchedulesChange}
               addLabel='+ Add schedule'
               deleteDescription='This action will remove this schedule from the connector.'
               waitsForPublish={schedulesWaitForPublish}
