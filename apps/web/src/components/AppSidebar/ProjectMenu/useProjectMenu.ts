@@ -33,20 +33,8 @@ export function useProjectMenu() {
       return checkVisible(item.visible.flagKey, item.visible.expectedValue, flags);
     });
 
-    const mappedItems = filteredItems.map(item => {
-      if (item.group === 'project' && item.href && id) {
-        try {
-          const updatedHref = item.href.replace('/p/none/', `/p/${id}/`);
-          return { ...item, href: updatedHref } as ProjectMenuItem;
-        } catch {
-          return item;
-        }
-      }
-      return item;
-    });
-
     const groups = new Map<string, ProjectMenuItem[]>();
-    mappedItems.forEach(item => {
+    filteredItems.forEach(item => {
       const group = item.group || 'default';
       if (!groups.has(group)) {
         groups.set(group, []);
@@ -72,7 +60,7 @@ export function useProjectMenu() {
     });
 
     return result;
-  }, [flags, id]);
+  }, [flags]);
 
   return { visibleMenuItems, canSwitchProject };
 }

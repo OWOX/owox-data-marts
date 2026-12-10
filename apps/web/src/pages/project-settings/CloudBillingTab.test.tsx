@@ -6,14 +6,17 @@ import { RequestStatus } from '../../shared/types/request-status';
 import { CloudBillingTab } from './CloudBillingTab';
 
 vi.mock('../../app/store/hooks', () => ({ useFlags: vi.fn() }));
+vi.mock('../../shared/hooks', () => ({
+  useProjectRoute: () => ({ scope: (path: string) => `/project-1${path}` }),
+}));
 
 function renderTab(flags: Record<string, unknown>) {
   vi.mocked(useFlags).mockReturnValue({ flags, callState: RequestStatus.LOADED });
   const renderBilling = vi.fn((origin: string) => <p>Credits from {origin}</p>);
   render(
-    <MemoryRouter initialEntries={['/project-settings/credit']}>
+    <MemoryRouter initialEntries={['/project-1/project-settings/credit']}>
       <Routes>
-        <Route path='project-settings' element={<Outlet />}>
+        <Route path='project-1/project-settings' element={<Outlet />}>
           <Route index element={<p>Project overview</p>} />
           <Route path='credit' element={<CloudBillingTab>{renderBilling}</CloudBillingTab>} />
         </Route>
