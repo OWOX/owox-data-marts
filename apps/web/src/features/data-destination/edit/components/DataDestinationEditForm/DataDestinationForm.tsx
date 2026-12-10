@@ -353,11 +353,9 @@ export function DataDestinationForm({
                     <AccordionTrigger>What is a Destination Owner?</AccordionTrigger>
                     <AccordionContent>
                       <p>
-                        Destination Owner is direct ownership of this Destination. When the
-                        owner&apos;s project role is Data Owner or Project Admin, they may view,
-                        edit, delete, and configure Sharing for this Destination — regardless of
-                        Sharing settings. Assigning Owner to a Business User stores the assignment
-                        but grants no maintenance permissions until the role changes.
+                        Destination Owner is direct ownership of this Destination. An owner may
+                        view, edit, delete, and configure Sharing for this Destination — regardless
+                        of their project role and of Sharing settings.
                       </p>
                     </AccordionContent>
                   </AccordionItem>
