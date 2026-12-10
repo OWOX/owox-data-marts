@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { AuthorizationContext } from '../../idp';
+import { callerIdentity } from '../../idp/utils/caller-identity';
 import { isPluginRuntimeCall } from '../../idp/utils/is-plugin-runtime-call';
 import { UserProjectionsListDto } from '../../idp/dto/domain/user-projections-list.dto';
 import {
@@ -29,6 +30,7 @@ import { UpdateDataDestinationApiDto } from '../dto/presentation/update-data-des
 import { DataDestination } from '../entities/data-destination.entity';
 import { PublicOriginService } from '../../common/config/public-origin.service';
 import { publicCredentialsOfRow } from '../data-destination-types/destination-public-credentials';
+import { AccessDecisionService, EntityType, Action } from '../services/access-decision';
 import { DataDestinationCredentialService } from '../services/data-destination-credential.service';
 import { DataDestinationCredential } from '../entities/data-destination-credential.entity';
 import { DestinationCredentialType } from '../enums/destination-credential-type.enum';
@@ -51,7 +53,8 @@ export class DataDestinationMapper {
   constructor(
     private readonly publicOriginService: PublicOriginService,
     private readonly dataDestinationCredentialService: DataDestinationCredentialService,
-    private readonly cls: ClsService
+    private readonly cls: ClsService,
+    private readonly accessDecisionService: AccessDecisionService
   ) {}
 
   /**
@@ -68,6 +71,29 @@ export class DataDestinationMapper {
    */
   private isPluginRuntimeCall(): boolean {
     return isPluginRuntimeCall(this.cls);
+  }
+
+  /**
+   * Whether the current caller holds Copy Credentials access to this Destination.
+   *
+   * The Destination's secret key is a credential, so it follows the access matrix's
+   * COPY_CREDENTIALS decision rather than visibility: owners, admins and members of
+   * a Destination shared for maintenance. Identity comes from CLS for the same
+   * reason as the plugin flag above; a response built with no recorded caller
+   * carries no secret. The decision runs per Destination and only for a row that
+   * holds a secret; admins short-circuit without queries.
+   */
+  private async canCopyCredentials(dto: DataDestinationDto): Promise<boolean> {
+    const identity = callerIdentity(this.cls);
+    if (!identity?.userId) return false;
+    return this.accessDecisionService.canAccess(
+      identity.userId,
+      identity.roles ?? [],
+      EntityType.DESTINATION,
+      dto.id,
+      Action.COPY_CREDENTIALS,
+      dto.projectId
+    );
   }
 
   private buildCreateCommand(
@@ -229,7 +255,7 @@ export class DataDestinationMapper {
       if (!isPluginCall) {
         credentials = selects
           ? ((row && publicCredentialsOfRow(row)) ?? {})
-          : this.toPublicCredentials(dataDestinationDto, row);
+          : await this.toPublicCredentials(dataDestinationDto, row);
       }
     } else if (!isPluginCall) {
       credentials = reusableCredential?.credentials ?? {};
@@ -338,22 +364,27 @@ export class DataDestinationMapper {
     return credential;
   }
 
-  private toPublicCredentials(
+  private async toPublicCredentials(
     dto: DataDestinationDto,
     credential: DataDestinationCredential | null
-  ): DestinationResponseCredentials {
+  ): Promise<DestinationResponseCredentials> {
     if (!credential) return {};
 
     switch (credential.type) {
-      case DestinationCredentialType.LOOKER_STUDIO:
+      case DestinationCredentialType.LOOKER_STUDIO: {
+        const { destinationSecretKey, ...publicFields } = credential.credentials as Extract<
+          DestinationResponseCredentials,
+          { type: 'looker-studio-credentials' }
+        >;
+        const includeSecret =
+          destinationSecretKey !== undefined && (await this.canCopyCredentials(dto));
         return {
-          ...(credential.credentials as Extract<
-            DestinationResponseCredentials,
-            { type: 'looker-studio-credentials' }
-          >),
+          ...publicFields,
+          ...(includeSecret ? { destinationSecretKey } : {}),
           destinationId: dto.id,
           deploymentUrl: this.publicOriginService.getLookerStudioDeploymentUrl(),
         };
+      }
 
       case DestinationCredentialType.EMAIL:
         return credential.credentials as Extract<

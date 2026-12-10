@@ -10,7 +10,12 @@ import { DestinationCredentialType } from '../enums/destination-credential-type.
  * mapper can be constructed with stub dependencies.
  */
 describe('DataDestinationMapper - destination config normalization', () => {
-  const mapper = new DataDestinationMapper(null as never, null as never, null as never);
+  const mapper = new DataDestinationMapper(
+    null as never,
+    null as never,
+    null as never,
+    null as never
+  );
   const context = { projectId: 'proj-1', userId: 'user-1', roles: [] } as never;
   const dtoWithConfig = (config: unknown) =>
     ({ title: 'Dest', type: DataDestinationType.GOOGLE_SHEETS, config }) as never;
@@ -47,7 +52,12 @@ describe('DataDestinationMapper - destination config normalization', () => {
 });
 
 describe('DataDestinationMapper - MCP connect Google Sheets flow', () => {
-  const mapper = new DataDestinationMapper(null as never, null as never, null as never);
+  const mapper = new DataDestinationMapper(
+    null as never,
+    null as never,
+    null as never,
+    null as never
+  );
   const context = {
     projectId: 'proj-1',
     userId: 'user-1',
@@ -112,7 +122,9 @@ describe('DataDestinationMapper - credentials withheld from a plugin runtime', (
     return new DataDestinationMapper(
       { getLookerStudioDeploymentUrl: () => 'https://owox.example/looker' } as never,
       { getById: async () => LOOKER_CREDENTIAL } as never,
-      cls as never
+      cls as never,
+      // The member cases below play an owner; the COPY_CREDENTIALS decision has its own suite.
+      { canAccess: async () => true } as never
     );
   };
 
@@ -144,16 +156,23 @@ describe('DataDestinationMapper - credentials withheld from a plugin runtime', (
     }
   );
 
-  it('withholds nothing when there is no request context to read', async () => {
+  it('builds the response without the secret when there is no request context to read', async () => {
+    // Every member route records a caller before this mapper runs; a response built
+    // with no recorded identity has nobody to make the COPY_CREDENTIALS decision for,
+    // so it carries no secret.
+    const canAccess = jest.fn();
     const mapper = new DataDestinationMapper(
       { getLookerStudioDeploymentUrl: () => 'https://owox.example/looker' } as never,
       { getById: async () => LOOKER_CREDENTIAL } as never,
-      { isActive: () => false, get: () => undefined } as never
+      { isActive: () => false, get: () => undefined } as never,
+      { canAccess } as never
     );
 
-    await expect(mapper.toApiResponse(destination)).resolves.toMatchObject({
-      credentials: expect.objectContaining({ destinationSecretKey: 'sk_live_do_not_leak' }),
-    });
+    const response = await mapper.toApiResponse(destination);
+
+    expect(JSON.stringify(response)).not.toContain('sk_live_do_not_leak');
+    expect(response.credentials).toMatchObject({ type: 'looker-studio-credentials' });
+    expect(canAccess).not.toHaveBeenCalled();
   });
 });
 
@@ -172,7 +191,8 @@ describe('DataDestinationMapper - a Google Chat Destination inside a report', ()
     new DataDestinationMapper(
       null as never,
       { getById: jest.fn().mockResolvedValue(row) } as never,
-      { isActive: () => true, get: () => ({ authFlow }) } as never
+      { isActive: () => true, get: () => ({ authFlow }) } as never,
+      null as never
     );
 
   it('returns only that a webhook is configured, and no id, for an old webhook row', async () => {
@@ -214,7 +234,12 @@ describe('DataDestinationMapper.toByTypeCommand', () => {
     ['a plugin', 'plugin', true],
   ])('carries the project and whether %s calls', (_who, authFlow, isPluginCall) => {
     const cls = { isActive: () => true, get: () => ({ authFlow }) };
-    const mapper = new DataDestinationMapper(null as never, null as never, cls as never);
+    const mapper = new DataDestinationMapper(
+      null as never,
+      null as never,
+      cls as never,
+      null as never
+    );
 
     expect(mapper.toByTypeCommand(context, DataDestinationType.GOOGLE_SHEETS)).toEqual({
       projectId: 'proj-1',
@@ -233,7 +258,8 @@ describe('DataDestinationMapper - commands carry the Credential fields', () => {
       {
         isActive: () => true,
         get: () => ({ authFlow }),
-      } as never
+      } as never,
+      null as never
     );
 
   it('flags the fields an older page sends and a plugin call on create', () => {
@@ -284,7 +310,8 @@ describe('DataDestinationMapper - the Credential a Destination selects', () => {
     new DataDestinationMapper(
       null as never,
       { getById: jest.fn().mockResolvedValue(row) } as never,
-      { isActive: () => true, get: () => ({ authFlow }) } as never
+      { isActive: () => true, get: () => ({ authFlow }) } as never,
+      null as never
     );
 
   const entity = (
@@ -516,7 +543,8 @@ describe('DataDestinationMapper - the Credential a Destination selects', () => {
     const mapper = new DataDestinationMapper(
       null as never,
       { getById } as never,
-      { isActive: () => true, get: () => ({}) } as never
+      { isActive: () => true, get: () => ({}) } as never,
+      null as never
     );
     const summaries = new Map([['dest-1', { ...visible, credentials: serviceAccount }]]);
 
@@ -541,5 +569,69 @@ describe('DataDestinationMapper - the Credential a Destination selects', () => {
 
     expect(response).not.toHaveProperty('reusableCredential');
     expect(response.credentials).toEqual(emailRow.credentials);
+  });
+});
+
+/**
+ * The secret key is a credential: the access matrix's COPY_CREDENTIALS decision, not
+ * visibility, decides whether a response carries it. The other credential fields stay.
+ */
+describe('DataDestinationMapper - the secret key follows the COPY_CREDENTIALS decision', () => {
+  const lookerRow = {
+    type: DestinationCredentialType.LOOKER_STUDIO,
+    credentials: {
+      type: 'looker-studio-credentials',
+      destinationSecretKey: 'sk_member_gated',
+    },
+  };
+
+  const destination = {
+    id: 'dest-1',
+    title: 'Looker Studio',
+    type: DataDestinationType.LOOKER_STUDIO,
+    projectId: 'proj-1',
+    credentialId: 'cred-1',
+    createdAt: new Date('2026-01-01'),
+    modifiedAt: new Date('2026-01-01'),
+  } as never;
+
+  const mapperFor = (canAccess: jest.Mock) =>
+    new DataDestinationMapper(
+      { getLookerStudioDeploymentUrl: () => 'https://owox.example/looker' } as never,
+      { getById: async () => lookerRow } as never,
+      {
+        isActive: () => true,
+        get: () => ({ userId: 'viewer-1', roles: ['viewer'], projectId: 'proj-1' }),
+      } as never,
+      { canAccess } as never
+    );
+
+  it('answers a member the matrix refuses with everything but the secret', async () => {
+    const canAccess = jest.fn().mockResolvedValue(false);
+
+    const response = await mapperFor(canAccess).toApiResponse(destination);
+
+    expect(JSON.stringify(response)).not.toContain('sk_member_gated');
+    expect(response.credentials).toEqual({
+      type: 'looker-studio-credentials',
+      destinationId: 'dest-1',
+      deploymentUrl: 'https://owox.example/looker',
+    });
+    expect(canAccess).toHaveBeenCalledWith(
+      'viewer-1',
+      ['viewer'],
+      'DESTINATION',
+      'dest-1',
+      'COPY_CREDENTIALS',
+      'proj-1'
+    );
+  });
+
+  it('keeps the secret for a member the matrix allows', async () => {
+    const canAccess = jest.fn().mockResolvedValue(true);
+
+    const response = await mapperFor(canAccess).toApiResponse(destination);
+
+    expect(response.credentials).toMatchObject({ destinationSecretKey: 'sk_member_gated' });
   });
 });
