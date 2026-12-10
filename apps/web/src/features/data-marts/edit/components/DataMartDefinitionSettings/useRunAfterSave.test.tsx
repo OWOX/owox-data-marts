@@ -6,6 +6,7 @@ import { DataStorageType } from '../../../../data-storage/shared/model/types/dat
 import { DataMartStatus } from '../../../shared/enums';
 import { useRunAfterSave } from './useRunAfterSave';
 import { scheduledTriggerService } from '../../../scheduled-triggers/services';
+import { trackEvent } from '../../../../../utils/data-layer';
 
 vi.mock('../../../scheduled-triggers/services', () => ({
   scheduledTriggerService: {
@@ -145,6 +146,10 @@ describe('useRunAfterSave', () => {
     );
     expect(createTrigger.mock.invocationCallOrder[0]).toBeLessThan(
       context.publishDataMart.mock.invocationCallOrder[0]
+    );
+    expect(vi.mocked(trackEvent)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(trackEvent)).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'scheduled_trigger_created', context: 'connector-setup' })
     );
   });
 

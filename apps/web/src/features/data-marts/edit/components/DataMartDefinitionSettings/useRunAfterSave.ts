@@ -63,6 +63,7 @@ export function useRunAfterSave() {
             category: 'ScheduledTrigger',
             action: 'Create',
             label: ScheduledTriggerType.CONNECTOR_RUN,
+            context: 'connector-setup',
           });
         });
     } catch {

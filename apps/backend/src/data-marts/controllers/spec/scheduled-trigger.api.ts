@@ -18,7 +18,7 @@ export function CreateScheduledTriggerSpec() {
     ApiOperation({
       summary: 'Create a scheduled trigger for a DataMart',
       description:
-        'Creates a scheduled report, connector, or Data Quality run for a published DataMart. REPORT_RUN triggers require triggerConfig.reportId and report mutation access. CONNECTOR_RUN and DATA_QUALITY_RUN triggers must not include triggerConfig and require Data Mart trigger management access. DATA_QUALITY_RUN also requires an Output Schema, a definition, and at least one applicable enabled Data Quality check.',
+        'Creates a scheduled report, connector, or Data Quality run for a DataMart. The triggers of a draft DataMart run once it is published. REPORT_RUN triggers require triggerConfig.reportId and report mutation access. CONNECTOR_RUN and DATA_QUALITY_RUN triggers must not include triggerConfig and require Data Mart trigger management access. DATA_QUALITY_RUN also requires an Output Schema, a definition, and at least one applicable enabled Data Quality check.',
     }),
     ApiParam({ name: 'dataMartId', description: 'DataMart ID' }),
     ApiBody({
@@ -65,8 +65,7 @@ export function CreateScheduledTriggerSpec() {
     }),
     ApiResponse({
       status: 400,
-      description:
-        'Invalid request, invalid cron expression, or invalid trigger config',
+      description: 'Invalid request, invalid cron expression, or invalid trigger config',
     }),
     ApiResponse({
       status: 403,
@@ -119,8 +118,7 @@ export function UpdateScheduledTriggerSpec() {
     }),
     ApiResponse({
       status: 400,
-      description:
-        'Invalid request, invalid cron expression, or invalid stored trigger config',
+      description: 'Invalid request, invalid cron expression, or invalid stored trigger config',
     }),
     ApiResponse({
       status: 403,

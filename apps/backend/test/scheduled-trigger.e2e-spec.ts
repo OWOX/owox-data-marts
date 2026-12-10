@@ -4,6 +4,7 @@ import {
   createTestApp,
   closeTestApp,
   setupConnectorDataMart,
+  DataMartBuilder,
   ScheduledTriggerBuilder,
   AUTH_HEADER,
 } from '@owox/test-utils';
@@ -164,6 +165,46 @@ describe('Scheduled Trigger API (e2e)', () => {
       .send(payload);
 
     expect(res.status).toBe(400);
+  });
+
+  it('POST and PUT /api/data-marts/:dataMartId/scheduled-triggers - accept a draft Data Mart', async () => {
+    const draftRes = await agent
+      .post('/api/data-marts')
+      .set(AUTH_HEADER)
+      .send(new DataMartBuilder().withStorageId(storageId).build());
+    expect(draftRes.status).toBe(201);
+    const draftId = draftRes.body.id;
+    const defRes = await agent
+      .put(`/api/data-marts/${draftId}/definition`)
+      .set(AUTH_HEADER)
+      .send({
+        definitionType: 'CONNECTOR',
+        definition: {
+          connector: {
+            source: {
+              name: 'OpenHolidays',
+              configuration: [{ countryIsoCode: 'CH', languageIsoCode: 'EN' }],
+              node: 'publicHolidays',
+              fields: ['id', 'date', 'name'],
+            },
+            storage: { fullyQualifiedName: 'test_dataset.test_holidays_draft' },
+          },
+        },
+      });
+    expect(defRes.status).toBe(200);
+
+    const createRes = await agent
+      .post(`/api/data-marts/${draftId}/scheduled-triggers`)
+      .set(AUTH_HEADER)
+      .send(new ScheduledTriggerBuilder().build());
+    expect(createRes.status).toBe(201);
+
+    const updateRes = await agent
+      .put(`/api/data-marts/${draftId}/scheduled-triggers/${createRes.body.id}`)
+      .set(AUTH_HEADER)
+      .send({ cronExpression: '0 9 * * *', timeZone: 'UTC', isActive: false });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body).toMatchObject({ cronExpression: '0 9 * * *', isActive: false });
   });
 
   // TRIG-09: Cross-DataMart isolation
