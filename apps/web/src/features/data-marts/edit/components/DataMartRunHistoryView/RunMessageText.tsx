@@ -1,8 +1,5 @@
-import {
-  NewTabLink,
-  UpgradePlanText,
-  type LinkSource,
-} from '../../../../cloud-billing/CreditConsumptionLink';
+import { ExternalLink } from 'lucide-react';
+import { UpgradePlanText, type LinkSource } from '../../../../cloud-billing/CreditConsumptionLink';
 
 const OWOX_APP_URL = 'https://app.owox.com';
 
@@ -17,9 +14,19 @@ export function RunMessageText({ message, restricted = false, source }: RunMessa
     const key = `${part}-${String(index)}`;
     if (part === OWOX_APP_URL) {
       return (
-        <NewTabLink key={key} href={part}>
+        <a
+          key={key}
+          href={part}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='underline'
+          onClick={event => {
+            event.stopPropagation();
+          }}
+        >
           {part}
-        </NewTabLink>
+          <ExternalLink className='ml-0.5 inline size-3 align-[-1px]' aria-hidden='true' />
+        </a>
       );
     }
     return restricted ? <UpgradePlanText key={key} text={part} source={source} /> : part;

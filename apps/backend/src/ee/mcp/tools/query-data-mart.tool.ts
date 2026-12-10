@@ -503,10 +503,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
           'This OWOX Data Marts project is inactive. Activate the project to continue.'
         );
       }
-      return toStructuredToolError(
-        'restricted',
-        "The query was restricted. Open the Data Mart's Run History in OWOX to see details."
-      );
+      return toStructuredToolError('restricted', err.message);
     }
 
     if (err instanceof StorageCredentialUnavailableException) {

@@ -89,8 +89,7 @@ describe('UpgradePlanText', () => {
     expect(link).toHaveAttribute('href', LICENSE_PRICING_URL);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(link).toHaveClass('underline');
-    expect(link).not.toHaveClass('text-muted-foreground');
+    expect(link).toHaveClass('text-muted-foreground', 'underline');
     expect(link.closest('p')).toHaveTextContent(CREDITS_ERROR);
   });
 
@@ -117,6 +116,7 @@ describe('UpgradePlanText', () => {
       'href',
       '/ui/cloud-project/pricing'
     );
+    expect(projectSettingsApiService.getCreditsStatus).not.toHaveBeenCalled();
   });
 
   it('sends credits_link_clicked with the source', () => {
@@ -145,7 +145,6 @@ describe('UpgradePlanText', () => {
 
     expect(screen.queryByRole('link')).toBeNull();
     expect(container).toHaveTextContent(CREDITS_ERROR);
-    expect(projectSettingsApiService.getCreditsStatus).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,4 @@
-import type { AnchorHTMLAttributes, ReactNode } from 'react';
-import { ExternalLink } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import { useProjectRoute } from '../../shared/hooks';
 import {
@@ -54,37 +53,20 @@ export function CreditConsumptionText({ text, words, source }: CreditConsumption
   );
 }
 
-export function NewTabLink({ href, onClick, children }: AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return (
-    <a
-      href={href}
-      target='_blank'
-      rel='noopener noreferrer'
-      className='underline'
-      onClick={event => {
-        event.stopPropagation();
-        onClick?.(event);
-      }}
-    >
-      {children}
-      <ExternalLink className='ml-0.5 inline size-3 align-[-1px]' aria-hidden='true' />
-    </a>
-  );
-}
-
 function PricingLink({ source, children }: CreditConsumptionLinkProps) {
   const href = usePricingUrl();
   if (!href) return <>{children}</>;
 
   return (
-    <NewTabLink
+    <ExternalAnchor
       href={href}
-      onClick={() => {
+      onClick={event => {
+        event.stopPropagation();
         trackCreditsLinkClick(source);
       }}
     >
       {children}
-    </NewTabLink>
+    </ExternalAnchor>
   );
 }
 

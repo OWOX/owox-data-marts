@@ -16,8 +16,7 @@ function makeScrollable(el: HTMLElement, scrollHeight: number, clientHeight: num
 
 const at = '2026-05-02T12:00:00.000Z';
 
-vi.mock('../../../../cloud-billing/CreditConsumptionLink', async importOriginal => ({
-  ...(await importOriginal<object>()),
+vi.mock('../../../../cloud-billing/CreditConsumptionLink', () => ({
   UpgradePlanText: ({ text, source }: Record<string, string>) => (
     <span data-testid='creditLink' data-source={source}>
       {text}

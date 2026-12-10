@@ -92,13 +92,14 @@ export class AppEditionConfig {
     return this.licenseContext;
   }
 
-  /** Pricing of the project that the license key bills; null without a key. */
+  /** Pricing of the project that the license key bills; null without a key or Cloud billing pages. */
   public getPricingUrl(projectId: string): string | null {
     if (!this.licenseContext) return null;
     const { billingProjectId } = this.licenseContext;
     if (billingProjectId) {
       return `${LICENSE_CLOUD_BASE_URL}/ui/${encodeURIComponent(billingProjectId)}/pricing`;
     }
+    if (this.config.get<string>('CLOUD_BILLING_ENABLED') !== 'true') return null;
     return new URL(
       `/ui/${encodeURIComponent(projectId)}/pricing`,
       this.publicOriginService.getPublicOrigin()

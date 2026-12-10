@@ -34,8 +34,7 @@ vi.mock('../../../model/hooks', () => ({
   }),
 }));
 
-vi.mock('../../../../../cloud-billing/CreditConsumptionLink', async importOriginal => ({
-  ...(await importOriginal<object>()),
+vi.mock('../../../../../cloud-billing/CreditConsumptionLink', () => ({
   UpgradePlanText: ({ text, source }: Record<string, string>) => (
     <span data-testid='creditLink' data-source={source}>
       {text}

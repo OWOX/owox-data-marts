@@ -95,6 +95,7 @@ describe('AppEditionConfig', () => {
     const service = buildConfig({
       LICENSE_KEY: 'jwt',
       PUBLIC_ORIGIN: 'https://cloud.example.test',
+      CLOUD_BILLING_ENABLED: 'true',
     });
     verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims());
 
@@ -115,6 +116,7 @@ describe('AppEditionConfig', () => {
     const service = buildConfig({
       LICENSE_KEY: 'jwt',
       PUBLIC_ORIGIN: 'https://cloud.example.test',
+      CLOUD_BILLING_ENABLED: 'true',
     });
     verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims({ billingProjectId: '' }));
 
@@ -123,6 +125,18 @@ describe('AppEditionConfig', () => {
     expect(service.getPricingUrl('project-1')).toBe(
       'https://cloud.example.test/ui/project-1/pricing'
     );
+  });
+
+  it('gives no Pricing address for an INTERNAL key while the Cloud billing pages are off', async () => {
+    const service = buildConfig({
+      LICENSE_KEY: 'jwt',
+      PUBLIC_ORIGIN: 'https://cloud.example.test',
+    });
+    verifyJwtClaimsMock.mockResolvedValue(cloudBilledClaims());
+
+    await service.actualizeAppEdition();
+
+    expect(service.getPricingUrl('project-1')).toBeNull();
   });
 
   it('activates CLOUD_BILLED_ENTERPRISE for a LICENSE binding with billingProjectId', async () => {

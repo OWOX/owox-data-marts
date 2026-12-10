@@ -1801,19 +1801,18 @@ describe('QueryDataMartTool', () => {
       );
     });
 
-    it('maps ProjectOperationBlockedException (LICENSE_REQUIRED) → restricted, as run_report words it', async () => {
-      facade.queryDataMart.mockRejectedValue(
-        new ProjectOperationBlockedException([ProjectBlockedReason.LICENSE_REQUIRED])
-      );
+    it('maps ProjectOperationBlockedException (LICENSE_REQUIRED) → restricted with its reason', async () => {
+      const blocked = new ProjectOperationBlockedException([ProjectBlockedReason.LICENSE_REQUIRED]);
+      facade.queryDataMart.mockRejectedValue(blocked);
 
       const result = await tool.handler({ data_mart_id: 'dm1', fields: ['f1'] }, AUTH_CTX as never);
 
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toEqual({
         error_code: 'restricted',
-        message:
-          "The query was restricted. Open the Data Mart's Run History in OWOX to see details.",
+        message: blocked.message,
       });
+      expect(blocked.message).toContain('LICENSE_KEY');
     });
 
     it('prioritizes insufficient_credits over project_inactive when both reasons are present', async () => {
