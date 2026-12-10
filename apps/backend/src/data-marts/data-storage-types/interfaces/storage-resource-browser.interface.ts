@@ -80,7 +80,7 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
    *
    * @param credentials  Optional credentials to use instead of the storage's saved ones.
    */
-  listNamespaces(
+  listNamespaces?(
     storage: DataStorage,
     credentials?: DataStorageCredentials
   ): Promise<StorageResourceNode[]>;
@@ -103,7 +103,7 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
    * @param namespaceId  Top-level container identifier returned by {@link listNamespaces}.
    * @param filter       Optional type filter — omit to return both tables and views.
    */
-  listLeafResources(
+  listLeafResources?(
     storage: DataStorage,
     namespaceId: string,
     filter?: StorageResourceFilter
