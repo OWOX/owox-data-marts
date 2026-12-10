@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { Input } from '@owox/ui/components/input';
+import { AwsRegionCombobox } from './AwsRegionCombobox';
 import { Tabs, TabsList, TabsTrigger } from '@owox/ui/components/tabs';
 import {
   FormField,
@@ -47,11 +48,11 @@ export const RedshiftFields = ({ form }: RedshiftFieldsProps) => {
         name='config.region'
         render={({ field }) => (
           <FormItem>
-            <FormLabel tooltip='Enter the AWS region where your Redshift service is active'>
+            <FormLabel tooltip='Select the AWS region where your Redshift service is active'>
               Region
             </FormLabel>
             <FormControl>
-              <Input {...field} placeholder='Enter a region' />
+              <AwsRegionCombobox value={field.value} onValueChange={field.onChange} />
             </FormControl>
             <FormDescription>
               <RedshiftRegionDescription />

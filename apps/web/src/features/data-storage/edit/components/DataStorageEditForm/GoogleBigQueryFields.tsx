@@ -1,8 +1,7 @@
-import type { ComponentProps } from 'react';
 import { Button } from '@owox/ui/components/button';
 import type { GoogleBigQueryFormData } from '../../../shared';
 import { googleBigQueryLocationOptions } from '../../../shared';
-import { Combobox } from '../../../../../shared/components/Combobox/combobox.tsx';
+import { FieldCombobox, IdWithName, renderLocationLabel } from './FieldCombobox';
 import {
   FormField,
   FormItem,
@@ -23,30 +22,6 @@ interface GoogleBigQueryFieldsProps {
   form: UseFormReturn<GoogleBigQueryFormData>;
   storageId?: string;
   onFillStateChange?: (state: BigQueryFillState) => void;
-}
-
-// FormControl passes the field's ARIA state as DOM attributes; the Combobox takes them as props.
-function FieldCombobox({
-  'aria-invalid': ariaInvalid,
-  'aria-describedby': ariaDescribedBy,
-  ...props
-}: ComponentProps<typeof Combobox> & { 'aria-invalid'?: boolean; 'aria-describedby'?: string }) {
-  return <Combobox {...props} ariaInvalid={ariaInvalid} ariaDescribedBy={ariaDescribedBy} />;
-}
-
-// The id, then its name in parentheses: smaller, muted, and truncated when long.
-function IdWithName({ id, name }: { id: string; name?: string }) {
-  return (
-    <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
-      <span className='shrink-0'>{id}</span>
-      {name && name !== id && (
-        <>
-          {/* A flex row does not draw this space; it keeps the text "id (name)". */}{' '}
-          <span className='text-muted-foreground min-w-0 truncate text-xs'>({name})</span>
-        </>
-      )}
-    </span>
-  );
 }
 
 export const GoogleBigQueryFields = ({
@@ -136,15 +111,7 @@ export const GoogleBigQueryFields = ({
                   onLocationChange();
                   field.onChange(value);
                 }}
-                renderLabel={option => {
-                  // Location labels read "<id> (<place>)".
-                  const prefix = `${option.value} (`;
-                  return option.label.startsWith(prefix) && option.label.endsWith(')') ? (
-                    <IdWithName id={option.value} name={option.label.slice(prefix.length, -1)} />
-                  ) : (
-                    <IdWithName id={option.label} />
-                  );
-                }}
+                renderLabel={renderLocationLabel}
                 placeholder='Select a location'
                 emptyMessage='No locations found'
                 className='w-full'

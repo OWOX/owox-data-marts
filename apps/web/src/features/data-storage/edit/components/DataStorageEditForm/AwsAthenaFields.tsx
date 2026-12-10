@@ -1,4 +1,5 @@
 import { Input } from '@owox/ui/components/input';
+import { AwsRegionCombobox } from './AwsRegionCombobox';
 import { DataStorageType } from '../../../shared';
 import type { DataStorageFormData } from '../../../shared/types/data-storage.schema.ts';
 import {
@@ -29,11 +30,11 @@ export const AwsAthenaFields = ({ form }: AwsAthenaFieldsProps) => {
         name='config.region'
         render={({ field }) => (
           <FormItem>
-            <FormLabel tooltip='Enter the AWS region where your Athena service is active'>
+            <FormLabel tooltip='Select the AWS region where your Athena service is active'>
               Region
             </FormLabel>
             <FormControl>
-              <Input {...field} placeholder='Enter a region' />
+              <AwsRegionCombobox value={field.value} onValueChange={field.onChange} />
             </FormControl>
             <FormDescription>
               <AthenaRegionDescription />
