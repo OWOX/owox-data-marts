@@ -157,7 +157,7 @@ export function ListStorageResourcesSpec() {
       name: 'namespaceId',
       required: false,
       description:
-        'Top-level container ID (GCP project, Snowflake database, …). Required for level=locations and level=resources.',
+        'Top-level container ID (GCP project, Snowflake database, …). Required for level=locations and level=resources. For AWS Athena with level=locations, it is the Output Bucket.',
     }),
     ApiQuery({
       name: 'resourceType',

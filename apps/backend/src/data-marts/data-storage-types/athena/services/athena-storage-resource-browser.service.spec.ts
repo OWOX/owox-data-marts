@@ -22,12 +22,18 @@ describe('AthenaStorageResourceBrowser', () => {
   const storage = { id: 'storage' } as DataStorage;
   const keys = { accessKeyId: 'AKIA', secretAccessKey: 's' };
   let sent: unknown[];
+  let clients: S3Client[];
   let resolver: { resolve: jest.Mock };
   let browser: AthenaStorageResourceBrowser;
 
   beforeEach(() => {
     sent = [];
-    jest.spyOn(S3Client.prototype, 'send').mockImplementation(async (command: unknown) => {
+    clients = [];
+    jest.spyOn(S3Client.prototype, 'send').mockImplementation(async function (
+      this: S3Client,
+      command: unknown
+    ) {
+      clients.push(this);
       sent.push(command);
       return { LocationConstraint: 'eu-west-1' };
     });
@@ -47,6 +53,13 @@ describe('AthenaStorageResourceBrowser', () => {
     expect(sent[0]).toBeInstanceOf(GetBucketLocationCommand);
     expect((sent[0] as GetBucketLocationCommand).input).toEqual({ Bucket: 'results' });
     expect(resolver.resolve).not.toHaveBeenCalled();
+  });
+
+  it('follows the S3 redirect of a bucket in an opt-in Region', async () => {
+    await browser.listLocations(storage, 'results', keys);
+
+    expect(clients).toHaveLength(1);
+    await expect(Promise.resolve(clients[0].config.followRegionRedirects)).resolves.toBe(true);
   });
 
   it('uses the saved key when no Credential is given', async () => {

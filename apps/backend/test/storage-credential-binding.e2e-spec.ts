@@ -820,7 +820,7 @@ describe('Binding a Credential to a Storage (e2e)', () => {
         expect(listNamespaces).not.toHaveBeenCalled();
       });
 
-      it('refuses a Storage type other than BigQuery', async () => {
+      it('refuses a Storage type other than BigQuery or Athena', async () => {
         const storage = await agent
           .post('/api/data-storages')
           .set(AUTH_HEADER)

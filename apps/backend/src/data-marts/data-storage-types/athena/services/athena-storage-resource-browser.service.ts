@@ -37,6 +37,8 @@ export class AthenaStorageResourceBrowser implements IStorageResourceBrowserProv
     // GetBucketLocation works from any Region, so the client Region does not matter.
     const client = new S3Client({
       region: 'us-east-1',
+      // A bucket in an opt-in Region answers with a redirect to its own Region.
+      followRegionRedirects: true,
       credentials: {
         accessKeyId: credentials.accessKeyId,
         secretAccessKey: credentials.secretAccessKey,

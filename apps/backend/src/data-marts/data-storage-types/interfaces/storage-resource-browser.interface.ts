@@ -86,7 +86,9 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
   ): Promise<StorageResourceNode[]>;
 
   /**
-   * Counts the datasets of a namespace per location and suggests the dominant one.
+   * Suggests a location for a namespace.
+   * BigQuery: counts the datasets per location and suggests the dominant one.
+   * Athena: the namespace is the Output Bucket, and the result is the Region of that bucket.
    * Optional: only providers with locations implement it.
    */
   listLocations?(
