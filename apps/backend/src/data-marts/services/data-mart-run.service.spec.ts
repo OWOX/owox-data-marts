@@ -826,6 +826,19 @@ describe('DataMartRunService', () => {
     });
   });
 
+  describe('findLatestConnectorRun', () => {
+    it('reads the newest connector run of any status', async () => {
+      const { service, dataMartRunRepository } = createService();
+
+      await service.findLatestConnectorRun('dm-1');
+
+      expect(dataMartRunRepository.findOne).toHaveBeenCalledWith({
+        where: { dataMartId: 'dm-1', type: DataMartRunType.CONNECTOR },
+        order: { createdAt: 'DESC', id: 'DESC' },
+      });
+    });
+  });
+
   describe('markAsCancelled', () => {
     it('marks an active data mart run as cancelled', async () => {
       const { service, dataMartRunRepository, systemClock } = createService();

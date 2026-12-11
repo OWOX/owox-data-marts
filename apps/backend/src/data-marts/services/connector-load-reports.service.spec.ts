@@ -128,14 +128,17 @@ describe('ConnectorLoadReportsService', () => {
       expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
     });
 
-    it('does not enqueue while a connector run is pending, running or interrupted', async () => {
-      const { reportRunService } = await enqueueFor(
-        { status: DataMartRunStatus.SUCCESS, loaded: true },
-        { active: { id: 'run-2', status: DataMartRunStatus.PENDING } }
-      );
+    it.each([DataMartRunStatus.PENDING, DataMartRunStatus.RUNNING, DataMartRunStatus.INTERRUPTED])(
+      'does not enqueue while a connector run is %s',
+      async status => {
+        const { reportRunService } = await enqueueFor(
+          { status: DataMartRunStatus.SUCCESS, loaded: true },
+          { active: { id: 'run-2', status } }
+        );
 
-      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
-    });
+        expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+      }
+    );
 
     it('does not enqueue a report that has already run', async () => {
       const { reportRunService } = await enqueueFor(

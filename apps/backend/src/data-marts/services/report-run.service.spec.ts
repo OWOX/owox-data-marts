@@ -6,6 +6,8 @@ jest.mock('typeorm-transactional', () => ({
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { DataDestinationType } from '../data-destination-types/enums/data-destination-type.enum';
 import { RunReportCommand } from '../dto/domain/run-report.command';
+import { OptimisticLockVersionMismatchError } from 'typeorm';
+import { ReportRunStatus } from '../enums/report-run-status.enum';
 import { ReportRunService } from './report-run.service';
 import { RunType } from '../../common/scheduler/shared/types';
 
@@ -104,6 +106,62 @@ describe('ReportRunService.enqueueReportRun', () => {
 
     await expect(service.enqueueReportRun(command)).resolves.toBeNull();
 
+    expect(reportRunTriggerService.createTrigger).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReportRunService.enqueueReportRun through createPending', () => {
+  function createService(report: Record<string, unknown>) {
+    const reportService = {
+      getById: jest.fn().mockResolvedValue(report),
+      updateReportWithVersionControl: jest.fn().mockResolvedValue(undefined),
+    };
+    const dataMartRunService = { createAndMarkReportRunAsPending: jest.fn() };
+    const reportRunTriggerService = { createTrigger: jest.fn() };
+    const service = new ReportRunService(
+      reportService as never,
+      dataMartRunService as never,
+      { now: jest.fn().mockReturnValue(new Date('2026-12-11')) } as never,
+      reportRunTriggerService as never
+    );
+    return { service, reportService, dataMartRunService, reportRunTriggerService };
+  }
+
+  const sheetsReport = (overrides: Record<string, unknown> = {}) => ({
+    id: 'report-1',
+    version: 1,
+    lastRunStatus: ReportRunStatus.SUCCESS,
+    dataDestination: { type: DataDestinationType.GOOGLE_SHEETS },
+    ...overrides,
+  });
+
+  const command: RunReportCommand = {
+    reportId: 'report-1',
+    userId: 'user-1',
+    runType: RunType.scheduled,
+  };
+
+  it('returns null without a trigger when the report is already running', async () => {
+    const { service, reportService, reportRunTriggerService } = createService(
+      sheetsReport({ lastRunStatus: ReportRunStatus.RUNNING })
+    );
+
+    await expect(service.enqueueReportRun(command)).resolves.toBeNull();
+
+    expect(reportService.updateReportWithVersionControl).not.toHaveBeenCalled();
+    expect(reportRunTriggerService.createTrigger).not.toHaveBeenCalled();
+  });
+
+  it('returns null without a trigger when another process started the report first', async () => {
+    const { service, reportService, dataMartRunService, reportRunTriggerService } =
+      createService(sheetsReport());
+    reportService.updateReportWithVersionControl.mockRejectedValue(
+      new OptimisticLockVersionMismatchError('Report', 1, 2)
+    );
+
+    await expect(service.enqueueReportRun(command)).resolves.toBeNull();
+
+    expect(dataMartRunService.createAndMarkReportRunAsPending).not.toHaveBeenCalled();
     expect(reportRunTriggerService.createTrigger).not.toHaveBeenCalled();
   });
 });
