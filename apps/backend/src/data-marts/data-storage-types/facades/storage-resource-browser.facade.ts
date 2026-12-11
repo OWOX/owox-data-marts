@@ -10,6 +10,7 @@ import type {
   StorageResourceFilter,
   StorageResourceLeaf,
   StorageResourceNode,
+  StorageWarehouse,
 } from '../interfaces/storage-resource-browser.interface';
 
 /**
@@ -65,5 +66,19 @@ export class StorageResourceBrowserFacade {
       );
     }
     return provider.listLocations(storage, namespaceId, credentials);
+  }
+
+  async listWarehouses(
+    storage: DataStorage,
+    host?: string,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageWarehouse[]> {
+    const provider = await this.resolver.tryResolve(storage.type);
+    if (!provider?.listWarehouses) {
+      throw new BadRequestException(
+        `Warehouse listing is not supported for storage type: ${storage.type}`
+      );
+    }
+    return provider.listWarehouses(storage, host, credentials);
   }
 }

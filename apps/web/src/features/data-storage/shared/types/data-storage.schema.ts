@@ -62,7 +62,7 @@ const redshiftConfigSchema = z.discriminatedUnion('connectionType', [
 ]);
 
 const databricksConfigSchema = z.object({
-  host: z.string().min(1, 'Host is required'),
+  host: z.string().trim().min(1, 'Host is required'),
   httpPath: z.string().min(1, 'HTTP Path is required'),
 });
 

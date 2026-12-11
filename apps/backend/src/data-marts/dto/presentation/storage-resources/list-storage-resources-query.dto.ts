@@ -1,11 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { StorageResourceLevel } from '../../domain/list-storage-resources.command';
 
 export class ListStorageResourcesQueryDto {
   @ApiProperty({
     enum: StorageResourceLevel,
-    description: 'Tree level to load: namespaces | resources | locations',
+    description: 'Tree level to load: namespaces | resources | locations | warehouses',
   })
   @IsEnum(StorageResourceLevel)
   level: StorageResourceLevel;
@@ -34,10 +35,20 @@ export class ListStorageResourcesQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Reusable Credential to list with, before the Storage has a saved config. Only for Google BigQuery and AWS Athena.',
+      'Reusable Credential to list with, before the Storage has a saved config. Only for Google BigQuery, AWS Athena and Databricks.',
   })
   @IsOptional()
   @IsString()
   @IsNotEmpty()
   credentialId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Only for Databricks with level=warehouses and credentialId: the workspace host.',
+    example: 'adb-1234567890123456.7.azuredatabricks.net',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  host?: string;
 }

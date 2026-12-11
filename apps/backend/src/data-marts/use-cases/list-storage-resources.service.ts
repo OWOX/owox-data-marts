@@ -24,6 +24,10 @@ import { StorageCredentialBindingService } from '../data-storage-types/storage-c
 import { ManagedStorageService } from '../owox-storage/managed-storage.service';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { isInvalidGoogleAuthError } from '../data-storage-types/bigquery/services/bigquery-access.validator';
+import {
+  DATABRICKS_WORKSPACE_HOST_MESSAGE,
+  isDatabricksWorkspaceHost,
+} from '../data-storage-types/databricks/schemas/databricks-config.schema';
 import { StorageResourceBrowserFacade } from '../data-storage-types/facades/storage-resource-browser.facade';
 
 /**
@@ -63,8 +67,19 @@ export class ListStorageResourcesService {
     }
     if (command.credentialId && command.level === StorageResourceLevel.RESOURCES) {
       throw new BadRequestException(
-        'credentialId works only with level=namespaces or level=locations.'
+        'credentialId works only with level=namespaces, level=locations or level=warehouses.'
       );
+    }
+    if (command.level === StorageResourceLevel.WAREHOUSES) {
+      if (command.host && !command.credentialId) {
+        throw new BadRequestException('host works only with credentialId.');
+      }
+      if (command.credentialId && !command.host) {
+        throw new BadRequestException('host is required for level=warehouses with credentialId.');
+      }
+      if (command.host && !isDatabricksWorkspaceHost(command.host)) {
+        throw new BadRequestException(DATABRICKS_WORKSPACE_HOST_MESSAGE);
+      }
     }
     const storage = await this.dataStorageService.getByProjectIdAndId(
       command.projectIdContext,
@@ -109,6 +124,12 @@ export class ListStorageResourcesService {
           return credentials
             ? await this.browserFacade.listLocations(storage, command.namespaceId, credentials)
             : await this.browserFacade.listLocations(storage, command.namespaceId);
+        }
+        case StorageResourceLevel.WAREHOUSES: {
+          const warehouses = await (credentials
+            ? this.browserFacade.listWarehouses(storage, command.host, credentials)
+            : this.browserFacade.listWarehouses(storage));
+          return { warehouses };
         }
         case StorageResourceLevel.RESOURCES: {
           if (!command.namespaceId) {
@@ -184,10 +205,11 @@ export class ListStorageResourcesService {
     if (!allowed) throw new ForbiddenException('You do not have permission to edit this Storage.');
     if (
       storage.type !== DataStorageType.GOOGLE_BIGQUERY &&
-      storage.type !== DataStorageType.AWS_ATHENA
+      storage.type !== DataStorageType.AWS_ATHENA &&
+      storage.type !== DataStorageType.DATABRICKS
     ) {
       throw new BadRequestException(
-        'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
+        'Only a Google BigQuery, AWS Athena or Databricks Storage can list resources with credentialId.'
       );
     }
     if (await this.managedStorages.findByStorageId(storage.id)) {

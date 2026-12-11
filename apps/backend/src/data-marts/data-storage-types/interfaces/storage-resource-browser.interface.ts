@@ -52,6 +52,12 @@ export interface StorageLocationSummary {
   suggestedLocation?: string;
 }
 
+export interface StorageWarehouse {
+  id: string;
+  name: string;
+  httpPath: string;
+}
+
 /**
  * Resource filter accepted by {@link IStorageResourceBrowserProvider.listLeafResources}.
  *
@@ -110,4 +116,16 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
     namespaceId: string,
     filter?: StorageResourceFilter
   ): Promise<StorageResourceLeaf[]>;
+
+  /**
+   * Lists the SQL warehouses of a workspace (Databricks).
+   *
+   * @param host         Workspace host to list from; the saved `config.host` when omitted.
+   * @param credentials  Optional credentials to use instead of the storage's saved ones.
+   */
+  listWarehouses?(
+    storage: DataStorage,
+    host?: string,
+    credentials?: DataStorageCredentials
+  ): Promise<StorageWarehouse[]>;
 }

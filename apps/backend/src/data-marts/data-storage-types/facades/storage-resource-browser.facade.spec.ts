@@ -19,4 +19,13 @@ describe('StorageResourceBrowserFacade', () => {
       new BadRequestException(message)
     );
   });
+
+  it('listWarehouses refuses a type without a warehouse browser', async () => {
+    const bigQuery = { type: DataStorageType.GOOGLE_BIGQUERY } as DataStorage;
+    await expect(facade.listWarehouses(bigQuery)).rejects.toThrow(
+      new BadRequestException(
+        'Warehouse listing is not supported for storage type: GOOGLE_BIGQUERY'
+      )
+    );
+  });
 });

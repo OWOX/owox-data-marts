@@ -17,6 +17,7 @@ import {
   StorageResourceLevel,
 } from '../dto/domain/list-storage-resources.command';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import { DATABRICKS_WORKSPACE_HOST_MESSAGE } from '../data-storage-types/databricks/schemas/databricks-config.schema';
 import { Action, EntityType } from '../services/access-decision';
 import { ListStorageResourcesService } from './list-storage-resources.service';
 
@@ -48,6 +49,9 @@ describe('ListStorageResourcesService', () => {
         locations: [{ location: 'EU', datasetCount: 3 }],
         suggestedLocation: 'EU',
       }),
+      listWarehouses: jest
+        .fn()
+        .mockResolvedValue([{ id: 'w1', name: 'Main', httpPath: '/sql/1.0/warehouses/w1' }]),
       listLeafResources: jest.fn().mockResolvedValue([
         {
           id: 'orders',
@@ -316,7 +320,9 @@ describe('ListStorageResourcesService', () => {
           namespaceId: 'gcp-project',
         })
       ).rejects.toThrow(
-        new BadRequestException('credentialId works only with level=namespaces or level=locations.')
+        new BadRequestException(
+          'credentialId works only with level=namespaces, level=locations or level=warehouses.'
+        )
       );
       expect(browser.listLeafResources).not.toHaveBeenCalled();
     });
@@ -330,10 +336,106 @@ describe('ListStorageResourcesService', () => {
 
       await expect(service.run(withCredential)).rejects.toThrow(
         new BadRequestException(
-          'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
+          'Only a Google BigQuery, AWS Athena or Databricks Storage can list resources with credentialId.'
         )
       );
       expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    describe('level=warehouses', () => {
+      const HOST = 'adb-1.2.azuredatabricks.net';
+      const forWarehouses = (credentialId?: string, host?: string) =>
+        new ListStorageResourcesCommand(
+          'storage',
+          'project',
+          'user',
+          ['editor'],
+          StorageResourceLevel.WAREHOUSES,
+          undefined,
+          undefined,
+          credentialId,
+          false,
+          host
+        );
+      const databricks = { ...storage, type: DataStorageType.DATABRICKS };
+
+      it('lists warehouses with a Credential and a host', async () => {
+        const { service, storages, browser, resolved } = create();
+        storages.getByProjectIdAndId.mockResolvedValue(databricks);
+
+        await expect(service.run(forWarehouses('cred-1', HOST))).resolves.toEqual({
+          warehouses: [{ id: 'w1', name: 'Main', httpPath: '/sql/1.0/warehouses/w1' }],
+        });
+        expect(browser.listWarehouses).toHaveBeenCalledWith(databricks, HOST, resolved);
+      });
+
+      it('lets a Databricks Storage use credentialId', async () => {
+        const { service, storages, bindings } = create();
+        storages.getByProjectIdAndId.mockResolvedValue(databricks);
+
+        await service.run(forWarehouses('cred-1', HOST));
+
+        expect(bindings.checkStorageBinding).toHaveBeenCalledWith(
+          expect.objectContaining({ type: DataStorageType.DATABRICKS })
+        );
+      });
+
+      it.each([
+        [
+          'refuses host without credentialId',
+          forWarehouses(undefined, HOST),
+          'host works only with credentialId.',
+        ],
+        [
+          'requires host with credentialId',
+          forWarehouses('cred-1'),
+          'host is required for level=warehouses with credentialId.',
+        ],
+        [
+          'refuses a host outside the Databricks domains',
+          forWarehouses('cred-1', 'evil.example.com'),
+          DATABRICKS_WORKSPACE_HOST_MESSAGE,
+        ],
+      ])('%s', async (_name, cmd, message) => {
+        const { service, storages, bindings, resolver, browser } = create();
+
+        await expect(service.run(cmd)).rejects.toThrow(new BadRequestException(message));
+        expect(storages.getByProjectIdAndId).not.toHaveBeenCalled();
+        expect(bindings.checkStorageBinding).not.toHaveBeenCalled();
+        expect(resolver.resolveCredential).not.toHaveBeenCalled();
+        expect(browser.listWarehouses).not.toHaveBeenCalled();
+      });
+
+      it('lists warehouses with the saved key and USE on the Storage', async () => {
+        const { service, storages, access, browser } = create();
+        storages.getByProjectIdAndId.mockResolvedValue(databricks);
+
+        await service.run(forWarehouses());
+
+        expect(access.canAccess).toHaveBeenCalledWith(
+          'user',
+          ['editor'],
+          EntityType.STORAGE,
+          'storage',
+          Action.USE,
+          'project'
+        );
+        expect(browser.listWarehouses).toHaveBeenCalledWith(databricks);
+      });
+
+      it('answers 502 with the Databricks text for a Databricks error', async () => {
+        const { service, storages, browser } = create();
+        storages.getByProjectIdAndId.mockResolvedValue(databricks);
+        browser.listWarehouses.mockRejectedValue(
+          new Error('Databricks answered 401: Invalid access token.')
+        );
+
+        const error = await service.run(forWarehouses('cred-1', HOST)).catch(e => e);
+
+        expect(error).toBeInstanceOf(BadGatewayException);
+        expect(error.message).toContain('Databricks answered 401');
+        expect(JSON.stringify(error.getResponse())).not.toContain('STORAGE_CREDENTIAL_REJECTED');
+      });
     });
 
     it('lists locations of an Athena Storage with a selected Credential', async () => {

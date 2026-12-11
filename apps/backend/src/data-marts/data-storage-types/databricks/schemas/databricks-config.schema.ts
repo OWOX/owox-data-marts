@@ -26,13 +26,15 @@ export function isDatabricksWorkspaceHost(host: string): boolean {
   );
 }
 
+export const DATABRICKS_WORKSPACE_HOST_MESSAGE =
+  'Enter the host of a Databricks workspace, like adb-1234567890123456.7.azuredatabricks.net.';
+
 /**
  * The config a token is checked against or saved with: the token goes to `host`, so a member who
  * may only use a Credential must not point it elsewhere. Runs keep the plain schema.
  */
 export const DatabricksWorkspaceConfigSchema = DatabricksConfigSchema.extend({
   host: DatabricksConfigSchema.shape.host.refine(isDatabricksWorkspaceHost, {
-    message:
-      'Enter the host of a Databricks workspace, like adb-1234567890123456.7.azuredatabricks.net.',
+    message: DATABRICKS_WORKSPACE_HOST_MESSAGE,
   }),
 });

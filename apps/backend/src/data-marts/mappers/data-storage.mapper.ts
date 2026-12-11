@@ -180,7 +180,8 @@ export class DataStorageMapper {
       query.namespaceId,
       query.resourceType,
       query.credentialId,
-      context.authFlow === 'plugin'
+      context.authFlow === 'plugin',
+      query.host
     );
   }
 
