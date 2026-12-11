@@ -48,6 +48,8 @@ because the token is sent to this host.
 
 ### Step 2: Get SQL Warehouse HTTP Path
 
+When you select the Credential and enter the Host, the form lists the SQL warehouses of the workspace. Select one, or enter the HTTP Path.
+
 The HTTP path identifies which SQL warehouse will be used for query execution.
 
 **To find it:**
