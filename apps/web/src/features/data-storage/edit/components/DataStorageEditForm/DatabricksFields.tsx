@@ -11,7 +11,7 @@ import {
   FormDescription,
 } from '@owox/ui/components/form';
 import type { UseFormReturn } from 'react-hook-form';
-import { FieldCombobox, IdWithName } from './FieldCombobox';
+import { FieldCombobox } from './FieldCombobox';
 import { useDatabricksWarehouses } from './useDatabricksWarehouses';
 import DatabricksHostDescription from './FormDescriptions/DatabricksHostDescription.tsx';
 import DatabricksHttpPathDescription from './FormDescriptions/DatabricksHttpPathDescription.tsx';
@@ -72,7 +72,19 @@ export const DatabricksFields = ({ form, storageId }: DatabricksFieldsProps) => 
                 searchPlaceholder='Search or enter an HTTP Path'
                 emptyMessage={loading ? 'Loading SQL warehouses...' : 'No SQL warehouses found'}
                 className='w-full'
-                renderLabel={option => <IdWithName id={option.label} name={option.value} />}
+                renderLabel={option => (
+                  <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
+                    <span className='min-w-0 truncate'>{option.label}</span>
+                    {option.label !== option.value && (
+                      <>
+                        {/* A flex row does not draw this space; it keeps the text "name (path)". */}{' '}
+                        <span className='text-muted-foreground shrink-0 text-xs'>
+                          ({option.value})
+                        </span>
+                      </>
+                    )}
+                  </span>
+                )}
               />
             </FormControl>
             <FormDescription>
