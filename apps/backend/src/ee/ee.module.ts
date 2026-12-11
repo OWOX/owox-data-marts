@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { CommonModule } from '../common/common.module';
 import { DataMartsModule } from '../data-marts/data-marts.module';
 import { IdpModule } from '../idp/idp.module';
@@ -8,6 +9,8 @@ import { IdpMcpAuthAdapter } from './mcp/auth/idp-mcp-auth.adapter';
 import { MCP_AUTH_PORT } from './mcp/auth/mcp-auth.port';
 import { McpAuthMiddleware } from './mcp/auth/mcp-auth.middleware';
 import { McpConfigService } from './mcp/config/mcp.config';
+import { DashboardDefinitionService } from './mcp/dashboard/dashboard-definition.service';
+import { McpDashboardDefinition } from './mcp/dashboard/entities/mcp-dashboard-definition.entity';
 import { McpMetadataController } from './mcp/controllers/mcp-metadata.controller';
 import { McpBusExtrasModule } from './mcp/observability/mcp-bus-extras.module';
 import { McpCallInstrumentation } from './mcp/observability/mcp-call-instrumentation';
@@ -28,6 +31,7 @@ import { McpToolRegistry } from './mcp/tools/mcp-tool.registry';
     McpResourceModule,
     ProjectSettingsModule,
     McpBusExtrasModule,
+    TypeOrmModule.forFeature([McpDashboardDefinition]),
   ],
   controllers: [McpMetadataController],
   providers: [
@@ -45,6 +49,7 @@ import { McpToolRegistry } from './mcp/tools/mcp-tool.registry';
     McpSdkServerFactory,
     McpInstructionsService,
     McpHttpEntryService,
+    DashboardDefinitionService,
   ],
   exports: [McpConfigService],
 })

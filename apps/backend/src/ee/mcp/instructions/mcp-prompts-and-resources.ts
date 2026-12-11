@@ -1,6 +1,7 @@
 import type { McpScope, Role } from '@owox/idp-protocol';
+import type { McpClientIntegration } from '../../../idp/facades/mcp-client.facade';
 import { MCP_SERVER_GUIDE_URL } from '../tools/mcp-docs-urls';
-import { MCP_GUIDES, MCP_GUIDE_TOPICS, type McpGuideTopic } from './mcp-guides';
+import { MCP_GUIDE_TOPICS, mcpGuide, type McpGuideTopic } from './mcp-guides';
 
 // claude.ai lists these under "Add from OWOX Data Marts". Claude Code shows prompts as slash
 // commands and resources as @ mentions. A prompt carries its guide, so the model gets the rules
@@ -26,10 +27,14 @@ export interface McpTextResource {
 }
 
 // Tool descriptions tell the model to call get_owox_guide first, so the prompt says that it has the guide.
-const withGuide = (task: string, topic: McpGuideTopic): string =>
-  `${task} The guide for this task follows, so do not call get_owox_guide({topic: "${topic}"}).\n\n${MCP_GUIDES[topic]}`;
+const withGuide = (
+  task: string,
+  topic: McpGuideTopic,
+  integration?: McpClientIntegration
+): string =>
+  `${task} The guide for this task follows, so do not call get_owox_guide({topic: "${topic}"}).\n\n${mcpGuide(topic, integration)}`;
 
-export const MCP_PROMPTS: McpPrompt[] = [
+export const mcpPrompts = (integration?: McpClientIntegration): McpPrompt[] => [
   {
     name: 'explore_data',
     title: 'Explore my data',
@@ -75,7 +80,8 @@ export const MCP_PROMPTS: McpPrompt[] = [
       'Design a dashboard for a business question using published Data Marts in this project.',
     text: withGuide(
       'Help me build a dashboard for this OWOX project. Read the project metadata. Ask me the decision question first and wait for my reply.',
-      'dashboards'
+      'dashboards',
+      integration
     ),
   },
 ];
@@ -93,13 +99,13 @@ const GUIDE_TITLES: Record<McpGuideTopic, string> = {
   dashboard_example: 'Dashboard definition example',
 };
 
-export const MCP_RESOURCES: McpTextResource[] = [
+export const mcpResources = (integration?: McpClientIntegration): McpTextResource[] => [
   ...MCP_GUIDE_TOPICS.map(topic => ({
     name: `guide_${topic}`,
     uri: `owox://guides/${topic}`,
     title: GUIDE_TITLES[topic],
     mimeType: 'text/markdown',
-    text: MCP_GUIDES[topic],
+    text: mcpGuide(topic, integration),
   })),
   {
     name: 'mcp_documentation',

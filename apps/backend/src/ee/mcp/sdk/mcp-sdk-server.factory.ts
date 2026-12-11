@@ -12,7 +12,7 @@ import type { ZodRawShape } from 'zod';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { McpConfigService } from '../config/mcp.config';
 import { registerDashboardResource } from '../dashboard/dashboard-resource';
-import { MCP_PROMPTS, MCP_RESOURCES } from '../instructions/mcp-prompts-and-resources';
+import { mcpPrompts, mcpResources } from '../instructions/mcp-prompts-and-resources';
 import { McpCallInstrumentation } from '../observability/mcp-call-instrumentation';
 import type { McpToolResult } from '../tools/mcp-tool.definition';
 import { McpToolRegistry } from '../tools/mcp-tool.registry';
@@ -64,6 +64,7 @@ export class McpSdkServerFactory {
     for (const tool of this.toolRegistry.getTools()) {
       if (tool.chatgpt === (chatgpt ? 'hidden' : 'only')) continue;
       if (tool.isAvailable?.() === false) continue;
+      const listed = (chatgpt && tool.chatgptDefinition) || tool;
       const wrapped = this.instrumentation.wrap(tool.name, async (input, ctx) => {
         this.assertScopes(mcpContext, tool.requiredScopes);
         this.assertRole(mcpContext, tool.requiredRole);
@@ -96,8 +97,8 @@ export class McpSdkServerFactory {
       sdkToolRegistrar.registerTool(
         tool.name,
         {
-          description: tool.description,
-          inputSchema: tool.zodSchema,
+          description: listed.description,
+          inputSchema: listed.zodSchema,
           ...(tool.outputSchema ? { outputSchema: this.outputSchema(tool.outputSchema) } : {}),
           ...(tool.annotations ? { annotations: tool.annotations } : {}),
           ...(tool._meta ? { _meta: tool._meta } : {}),
@@ -116,7 +117,7 @@ export class McpSdkServerFactory {
   }
 
   private registerPromptsAndResources(server: McpServer, mcpContext: McpAuthContext): void {
-    for (const prompt of MCP_PROMPTS) {
+    for (const prompt of mcpPrompts(mcpContext.integration)) {
       const scopes = prompt.requiredScopes ?? [];
       if (!scopes.every(scope => mcpContext.scopes.includes(scope))) continue;
       if (prompt.requiredRole && !satisfiesRole(mcpContext.roles, prompt.requiredRole)) continue;
@@ -129,7 +130,7 @@ export class McpSdkServerFactory {
         }
       );
     }
-    for (const { name, uri, title, mimeType, text } of MCP_RESOURCES) {
+    for (const { name, uri, title, mimeType, text } of mcpResources(mcpContext.integration)) {
       server.registerResource(name, uri, { title, mimeType }, (_uri, ctx) => {
         this.instrumentation.recordRead('resources/read', uri, ctx);
         return { contents: [{ uri, mimeType, text }] };

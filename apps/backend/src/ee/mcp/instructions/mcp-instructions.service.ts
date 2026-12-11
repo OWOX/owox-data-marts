@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { MCP_SYSTEM_INSTRUCTIONS } from './mcp-system-instructions';
+import type { McpClientIntegration } from '../../../idp/facades/mcp-client.facade';
+import { mcpSystemInstructions } from './mcp-system-instructions';
 
 @Injectable()
 export class McpInstructionsService {
-  getInstructions(): string {
-    return MCP_SYSTEM_INSTRUCTIONS;
+  getInstructions(integration?: McpClientIntegration): string {
+    return mcpSystemInstructions(integration);
   }
 }

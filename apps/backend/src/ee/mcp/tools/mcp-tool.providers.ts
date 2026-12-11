@@ -50,6 +50,7 @@ import { ListReportRunSchedulesTool } from './list-report-run-schedules.tool';
 import { MCP_TOOL_DEFINITIONS, type McpToolDefinition } from './mcp-tool.definition';
 import { GetProjectContextTool } from './project-context.tool';
 import { QueryDataMartTool } from './query-data-mart.tool';
+import { GetDashboardFileTool } from './get-dashboard-file.tool';
 import { RenderDashboardTool } from './render-dashboard.tool';
 import { RunReportTool } from './run-report.tool';
 import { SearchDataMartsTool } from './search-data-marts.tool';
@@ -206,6 +207,7 @@ export const MCP_TOOL_PROVIDER_CLASSES: Array<Type<McpToolDefinition>> = [
   DeleteReportRunScheduleTool,
   QueryDataMartTool,
   RenderDashboardTool,
+  GetDashboardFileTool,
   AddReportTool,
   UpdateReportTool,
   DeleteReportTool,

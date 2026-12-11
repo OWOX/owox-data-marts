@@ -10,11 +10,15 @@ export enum DbType {
   mysql = 'mysql',
 }
 
-/** Tables whose bound values hold secrets; `credential` also matches every credential table. */
+/**
+ * Tables whose bound values hold secrets or stored user content; `credential` also matches every
+ * credential table.
+ */
 const REDACTED_PARAMETER_TABLES = [
   'plugin_action_execution',
   'plugin_action_schedule',
   'credential',
+  'mcp_dashboard_definition',
 ];
 
 /**

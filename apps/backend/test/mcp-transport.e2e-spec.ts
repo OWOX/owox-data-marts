@@ -1,7 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { INestApplication } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
@@ -23,7 +22,7 @@ import { DataMartTableReferenceService } from '../src/data-marts/services/data-m
 import { SourceDataLastUpdatedService } from '../src/data-marts/services/source-data-last-updated.service';
 import { MCP_AUTH_PORT } from '../src/ee/mcp/auth/mcp-auth.port';
 import type { McpAuthPort } from '../src/ee/mcp/auth/mcp-auth.port';
-import { MCP_GUIDES } from '../src/ee/mcp/instructions/mcp-guides';
+import { dashboardGuide } from '../src/ee/mcp/instructions/dashboard-guides';
 import type { QueryDataMartInput } from '../src/ee/mcp/tools/query-data-mart.input';
 
 /**
@@ -173,17 +172,45 @@ describe('MCP transport (e2e)', () => {
         const uri = 'ui://owox/dashboard-v1.html';
         const before = await runs.countBy({ dataMartId });
         const { tools } = await client.listTools();
-        expect(tools.find(tool => tool.name === 'render_dashboard')).toMatchObject({
+        const render = tools.find(tool => tool.name === 'render_dashboard');
+        expect(render).toMatchObject({
           _meta: { ui: { resourceUri: uri, visibility: ['model'] } },
-          annotations: { readOnlyHint: true },
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true,
+          },
+        });
+        expect(Object.keys(render?.inputSchema.properties ?? {}).sort()).toEqual([
+          'config',
+          'dashboard_id',
+        ]);
+        const fileTool = tools.find(tool => tool.name === 'get_dashboard_file');
+        expect(fileTool).toMatchObject({
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
           inputSchema: {
-            required: ['config'],
+            required: ['dashboard_id', 'export_to', 'connector'],
             properties: {
-              export_to: { enum: ['claude_artifact', 'chatgpt_site'] },
+              export_to: {
+                enum:
+                  integration === 'chatgpt'
+                    ? ['chatgpt_site']
+                    : ['claude_artifact', 'chatgpt_site'],
+              },
               connector: { type: 'string' },
             },
           },
         });
+        expect(fileTool?._meta).toBeUndefined();
+        expect(/claude/i.test(JSON.stringify([render, fileTool, client.getInstructions()]))).toBe(
+          integration !== 'chatgpt'
+        );
         expect(tools.find(tool => tool.name === 'query_data_mart')).toMatchObject({
           _meta: { ui: { visibility: ['model', 'app'] } },
           annotations: { readOnlyHint: false },
@@ -193,7 +220,7 @@ describe('MCP transport (e2e)', () => {
           arguments: { topic: 'dashboards' },
         });
         expect(guide.isError).toBeFalsy();
-        expect(guide.content).toEqual([{ type: 'text', text: MCP_GUIDES.dashboards }]);
+        expect(guide.content).toEqual([{ type: 'text', text: dashboardGuide(integration) }]);
         const { resources } = await client.listResources();
         expect(resources.map(resource => resource.uri)).toContain(uri);
         if (integration === 'chatgpt')
@@ -257,9 +284,9 @@ describe('MCP transport (e2e)', () => {
           },
           pages: [{ title: 'Revenue', components: [{ type: 'scorecards', metrics: ['amount'] }] }],
         };
-        const render = (definition: typeof config) =>
+        const renderConfig = (definition: typeof config) =>
           client.callTool({ name: 'render_dashboard', arguments: { config: definition } });
-        const result = await render(config);
+        const result = await renderConfig(config);
         expect(result.isError).toBeFalsy();
         expect(result._meta?.dashboard_config).toEqual(config);
         const { dashboard_id: dashboardId } = z
@@ -267,66 +294,47 @@ describe('MCP transport (e2e)', () => {
           .parse(result.structuredContent);
         const target = integration === 'claude' ? 'claude_artifact' : 'chatgpt_site';
         const args = {
-          config,
           dashboard_id: dashboardId,
           export_to: target,
           connector: 'OWOX development',
         };
-        const exported = await client.callTool({ name: 'render_dashboard', arguments: args });
+        const exported = await client.callTool({ name: 'get_dashboard_file', arguments: args });
         expect(exported.isError).toBeFalsy();
-        expect(exported._meta?.dashboard_config).toBeUndefined();
-        const download = z
-          .object({ part_count: z.int().positive(), sha256: z.string() })
-          .parse(exported.structuredContent);
-        let encoded = '';
-        for (let part = 1; part <= download.part_count; part++) {
-          const piece = await client.callTool({
-            name: 'render_dashboard',
-            arguments: { ...args, part },
-          });
-          const { data } = z
-            .object({
-              part: z.literal(part),
-              encoding: z.literal('gzip+base64'),
-              sha256: z.literal(download.sha256),
-              data: z.string().min(1),
-            })
-            .parse(piece.structuredContent);
-          expect(piece._meta?.dashboard_config).toBeUndefined();
-          encoded += data;
-        }
-        const file = gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8');
+        expect(exported.structuredContent).toBeUndefined();
+        expect(exported._meta).toBeUndefined();
+        const [{ text: receipt }, { text: file }] = z
+          .array(z.object({ text: z.string() }))
+          .length(2)
+          .parse(exported.content);
+        const metadata = z
+          .object({ sha256: z.string(), size_bytes: z.int().positive() })
+          .loose()
+          .parse(JSON.parse(receipt.split('\n').at(-1) ?? ''));
+        expect(metadata).not.toHaveProperty('part_count');
         expect(file.includes(sdk)).toBe(false);
-        expect(createHash('sha256').update(file).digest('hex')).toBe(download.sha256);
+        expect(createHash('sha256').update(file).digest('hex')).toBe(metadata.sha256);
+        expect(Buffer.byteLength(file)).toBe(metadata.size_bytes);
         expect(file).toContain('Revenue');
         expect(file).toContain('query_data_mart');
         expect(file).not.toContain(token);
-        expect(exported.content).toContainEqual(
-          expect.objectContaining({
-            type: 'resource',
-            resource: expect.objectContaining({ text: file }),
-          })
-        );
-        const mismatch = await client.callTool({
+        const again = await renderConfig(config);
+        expect(again.structuredContent).toMatchObject({ dashboard_id: dashboardId });
+        const changed = await renderConfig({ ...config, title: 'Different dashboard' });
+        expect(changed.isError).toBeFalsy();
+        expect(changed.structuredContent).not.toMatchObject({ dashboard_id: dashboardId });
+        const earlier = await client.callTool({
           name: 'render_dashboard',
-          arguments: {
-            ...args,
-            config: { ...config, title: 'Different dashboard' },
-          },
+          arguments: { dashboard_id: dashboardId },
         });
-        expect(mismatch.isError).toBe(true);
-        const direct = await client.callTool({
+        expect(earlier._meta?.dashboard_config).toEqual(config);
+        const rejected = await client.callTool({
           name: 'render_dashboard',
-          arguments: { config, export_to: target, connector: args.connector },
+          arguments: { config, export_to: target },
         });
-        expect(direct.structuredContent).toMatchObject({
-          dashboard_id: dashboardId,
-          sha256: download.sha256,
-        });
-        expect(direct._meta?.dashboard_config).toEqual(result._meta?.dashboard_config);
+        expect(rejected.isError).toBe(true);
         expect(tools.map(tool => tool.name)).not.toContain('export_dashboard');
         expect(
-          (await render({ ...config, project: { ...config.project, id: 'other' } })).isError
+          (await renderConfig({ ...config, project: { ...config.project, id: 'other' } })).isError
         ).toBe(true);
         const denied = await client.callTool({
           name: 'query_data_mart',
@@ -339,6 +347,38 @@ describe('MCP transport (e2e)', () => {
       }
     }
   );
+
+  it('gets the file of an earlier preview with dashboard_id only', async () => {
+    const client = await connectClient('legacy', 'e2e-claude-dashboard');
+    try {
+      const config = {
+        version: 1,
+        title: 'Notes',
+        project: { id: '0', title: 'Local project' },
+        queries: { orders: { data_mart_id: dataMartId, input: { fields: ['revenue'] } } },
+        metrics: {},
+        pages: [{ title: 'Notes', components: [{ type: 'notes', items: ['Hello'] }] }],
+      };
+      const preview = await client.callTool({ name: 'render_dashboard', arguments: { config } });
+      const { dashboard_id } = z
+        .object({ dashboard_id: z.string().regex(/^[a-f0-9]{64}$/) })
+        .parse(preview.structuredContent);
+      const saved = await client.callTool({
+        name: 'get_dashboard_file',
+        arguments: { dashboard_id, export_to: 'claude_artifact', connector: 'OWOX development' },
+      });
+      expect(saved.isError).toBeFalsy();
+      expect(saved.structuredContent).toBeUndefined();
+      expect(saved._meta?.dashboard_config).toBeUndefined();
+      const [{ text }] = z.array(z.object({ text: z.string() })).parse(saved.content);
+      expect(JSON.parse(text.split('\n').at(-1) ?? '')).toMatchObject({
+        dashboard_id,
+        filename: 'dashboard.html',
+      });
+    } finally {
+      await client.close();
+    }
+  });
 
   it('serves protocol 2026-07-28 via server/discover and negotiates the modern era', async () => {
     const client = new Client(

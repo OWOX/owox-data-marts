@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { MCP_CONNECTORS_FACADE } from '../../../data-marts/facades/mcp-connectors.facade';
 import { MCP_DATA_MART_MANAGEMENT_FACADE } from '../../../data-marts/facades/mcp-data-mart-management.facade';
 import { MCP_DATA_MART_EXECUTION_FACADE } from '../../../data-marts/facades/mcp-data-mart-execution.facade';
@@ -35,6 +36,7 @@ import { McpToolRegistry } from './mcp-tool.registry';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { AppEditionConfig } from '../../../common/config/app-edition-config.service';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
+import { DashboardDefinitionService } from '../dashboard/dashboard-definition.service';
 import { CommonModule } from '../../../common/common.module';
 import { ClsContextService } from '../../../common/logger/cls-context.service';
 import { SystemTimeService } from '../../../common/scheduler/services/system-time.service';
@@ -52,7 +54,7 @@ import { EeModule } from '../../ee.module';
 import { MCP_TOOL_DEFINITIONS, type McpToolDefinition } from './mcp-tool.definition';
 import { MCP_TOOL_DEFINITIONS_PROVIDER, MCP_TOOL_PROVIDER_CLASSES } from './mcp-tool.providers';
 import { MCP_GUIDE_TOPICS } from '../instructions/mcp-guides';
-import { MCP_PROMPTS } from '../instructions/mcp-prompts-and-resources';
+import { mcpPrompts } from '../instructions/mcp-prompts-and-resources';
 
 const MAX_TOOL_DESCRIPTION_LENGTH = 4000;
 
@@ -114,6 +116,7 @@ describe('MCP tool providers', () => {
         { provide: MCP_PROJECT_CONTEXT_FACADE, useValue: {} },
         { provide: PROJECT_SETTINGS_FACADE, useValue: {} },
         { provide: SEARCH_FACADE, useValue: {} },
+        { provide: DashboardDefinitionService, useValue: {} },
         {
           provide: PublicOriginService,
           useValue: { getPublicOrigin: () => 'https://app.example.test' },
@@ -163,6 +166,26 @@ describe('MCP tool providers', () => {
     }
   });
 
+  it('gives ChatGPT tool definitions that do not name Claude', async () => {
+    const moduleRef = await compileToolsModule();
+    try {
+      const naming = moduleRef
+        .get<McpToolDefinition[]>(MCP_TOOL_DEFINITIONS)
+        .filter(tool => tool.chatgpt !== 'hidden')
+        .filter(tool => {
+          const { description, zodSchema } = tool.chatgptDefinition ?? tool;
+          const schema = zodSchema instanceof z.ZodType ? zodSchema : z.object(zodSchema);
+          const json = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+          return /claude/i.test(description + JSON.stringify(json));
+        })
+        .map(tool => tool.name);
+
+      expect(naming).toEqual([]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
   it('resolves tools through Nest and exposes Context/project setup through the MCP SDK', async () => {
     const membersFacade = {
       listProjectMembers: jest.fn().mockResolvedValue([
@@ -193,7 +216,7 @@ describe('MCP tool providers', () => {
       expect([...MCP_GUIDE_TOPICS]).toEqual(expect.arrayContaining(pointedTopics));
       expect(pointedTopics).toEqual(expect.arrayContaining([...MCP_GUIDE_TOPICS]));
       // A prompt that names a missing tool sends the model to a call that fails.
-      const promptTools = MCP_PROMPTS.flatMap(prompt =>
+      const promptTools = mcpPrompts().flatMap(prompt =>
         [...prompt.text.matchAll(/\b[Cc]all ([a-z]+(?:_[a-z]+)+)/g)].map(match => match[1])
       );
       expect(promptTools).toContain('summarize_data_catalog');

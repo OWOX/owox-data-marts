@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { McpConfigService } from '../config/mcp.config';
-import { MCP_GUIDES, MCP_GUIDE_TOPICS } from '../instructions/mcp-guides';
+import { MCP_GUIDES, MCP_GUIDE_TOPICS, mcpGuide } from '../instructions/mcp-guides';
 import { GetOwoxGuideTool } from '../tools/get-owox-guide.tool';
 import { MCP_SERVER_GUIDE_URL } from '../tools/mcp-docs-urls';
 import { McpToolRegistry } from '../tools/mcp-tool.registry';
@@ -43,7 +43,7 @@ describe('MCP prompts and resources through the SDK', () => {
         );
         for (const topic of dashboardTopics) {
           const guide = await client.callTool({ name: 'get_owox_guide', arguments: { topic } });
-          expect(guide.content).toEqual([{ type: 'text', text: MCP_GUIDES[topic] }]);
+          expect(guide.content).toEqual([{ type: 'text', text: mcpGuide(topic, integration) }]);
         }
       } finally {
         await client.close();
@@ -83,7 +83,7 @@ describe('MCP prompts and resources through the SDK', () => {
         const prompt = await client.getPrompt({ name });
         expect(prompt.messages[0].content).toEqual({
           type: 'text',
-          text: expect.stringContaining(MCP_GUIDES[topic]),
+          text: expect.stringContaining(mcpGuide(topic, 'claude')),
         });
         // The tool descriptions ask for the guide, so the prompt must say that it is already here.
         expect(prompt.messages[0].content).toMatchObject({
@@ -98,7 +98,7 @@ describe('MCP prompts and resources through the SDK', () => {
         expect(resources.map(resource => resource.uri)).toContain(uri);
         const guide = await client.readResource({ uri });
         expect(guide.contents).toEqual([
-          { uri, mimeType: 'text/markdown', text: MCP_GUIDES[topic] },
+          { uri, mimeType: 'text/markdown', text: mcpGuide(topic, 'claude') },
         ]);
       }
       const read = await client.readResource({ uri: 'owox://guides/credentials' });

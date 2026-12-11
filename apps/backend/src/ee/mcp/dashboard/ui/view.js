@@ -47,12 +47,7 @@ function showDashboard(config, app, publicOrigin) {
     }
     session = new AbortController();
     surface.append(document.getElementById('layout').content.cloneNode(true));
-    dashboardUi.applyDashboardTheme(
-      config.theme,
-      surface.querySelector('header'),
-      app,
-      session.signal
-    );
+    dashboardUi.applyDashboardTheme(config.theme, surface.querySelector('header'), session.signal);
     dashboardUi.mountDashboard(
       surface.firstElementChild,
       structuredClone(config),

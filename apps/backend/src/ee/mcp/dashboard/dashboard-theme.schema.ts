@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { colorToken, colorValue, fontFamily, isGoogleFontStylesheet } from './dashboard-rules';
 
-export const MAX_LOGO_BYTES = 300_000;
-export const MAX_FONT_BYTES = 512_000;
+export const MAX_LOGO_BYTES = 50_000;
 const color = z.string().max(80).regex(colorValue, 'Use a hex, rgb() or rgba() color.');
 const palette = z.record(z.string().regex(colorToken), color);
 const family = z
-  .string()
+  .string('Provide a font family name. OWOX does not accept font files.')
   .min(1)
   .max(80)
   .refine(value => fontFamily.test(value), 'Provide one font family name.');
@@ -33,13 +32,6 @@ function assetSource(mime: string, maxBytes: number) {
   ]);
 }
 
-const font = z.union([
-  family,
-  z.strictObject({
-    family,
-    src: assetSource('font/woff2', MAX_FONT_BYTES),
-  }),
-]);
 export const dashboardThemeSchema = z.strictObject({
   logo: z
     .union([
@@ -51,8 +43,8 @@ export const dashboardThemeSchema = z.strictObject({
       }),
     ])
     .optional(),
-  font_body: font.optional(),
-  font_mono: font.optional(),
+  font_body: family.optional(),
+  font_mono: family.optional(),
   fonts_css: z
     .string()
     .max(2048)

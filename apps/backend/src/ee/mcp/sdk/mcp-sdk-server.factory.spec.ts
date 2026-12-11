@@ -216,6 +216,32 @@ describe('McpSdkServerFactory', () => {
     expect(mockRegisterTool.mock.calls.map(([name]) => name)).toEqual(names);
   });
 
+  it('lists the ChatGPT definition of a tool only for the ChatGPT client', async () => {
+    const tool: McpToolDefinition = {
+      name: 'save',
+      description: 'for every client',
+      zodSchema: {},
+      chatgptDefinition: { description: 'for ChatGPT', zodSchema: {} },
+      requiredScopes: ['mcp:read'],
+      handler: jest.fn(),
+    };
+    const McpSdkServerFactory = await loadFactory();
+    const factory = new McpSdkServerFactory(
+      new McpConfigService({ get: jest.fn() } as never),
+      new McpToolRegistry([tool]),
+      passthroughInstrumentation
+    );
+
+    factory.create({ ...context, integration: 'chatgpt' });
+    factory.create({ ...context, integration: 'claude' });
+
+    const [chatgpt, claude] = mockRegisterTool.mock.calls.map(([, definition]) => definition);
+    expect(chatgpt.description).toBe('for ChatGPT');
+    expect(chatgpt.inputSchema).toBe(tool.chatgptDefinition?.zodSchema);
+    expect(claude.description).toBe('for every client');
+    expect(claude.inputSchema).toBe(tool.zodSchema);
+  });
+
   it('leaves out a tool that is not available on this deployment', async () => {
     const tool = (name: string, isAvailable?: () => boolean) =>
       ({

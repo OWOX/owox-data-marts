@@ -1,3 +1,4 @@
+import { dashboardGuide } from './dashboard-guides';
 import { MCP_GUIDES, MCP_GUIDE_TOPICS } from './mcp-guides';
 import { validateDashboard } from '../dashboard/dashboard-config';
 import { hasUniqueCountFieldCandidate } from '../tools/query-data-mart.input';
@@ -21,6 +22,7 @@ describe('MCP guides', () => {
       'column_metadata[].name',
       'MCP Query Run',
       'render_dashboard',
+      'get_dashboard_file',
       'runs up to four queries at a time',
       'config.theme',
       'font_mono',
@@ -114,16 +116,17 @@ describe('MCP guides', () => {
   it('saves the selected preview through each native host and identifies when queries run', () => {
     const guide = MCP_GUIDES.dashboards;
     expect(guide).toContain('render_dashboard({config})');
-    expect(guide).toContain('render_dashboard({config, export_to, connector})');
-    expect(guide).toContain('render_dashboard({config, export_to, connector, dashboard_id})');
-    expect(guide).toContain('fingerprint');
-    expect(guide).toContain('embedded MCP resource');
-    expect(guide).toContain('content[].resource.text');
+    expect(guide).toContain('get_dashboard_file({dashboard_id, export_to, connector})');
+    expect(guide).not.toMatch(/render_dashboard\(\{[^}]*(export_to|part)/);
+    expect(guide).toContain('The result has two text blocks.');
+    expect(guide).toContain(
+      'A stored dashboard never changes. To change a dashboard, send the changed config. OWOX returns a new dashboard_id. Use the new ID in later calls.'
+    );
+    expect(guide).toContain('Only the author can open, change or export a stored dashboard.');
+    expect(guide).not.toMatch(/embedded MCP resource|resource\.text|embed_file|from_file/);
     expect(guide).toContain('size_bytes');
-    expect(guide).toContain('part=1');
-    expect(guide).toContain('part_count');
-    expect(guide).toContain('gzip+base64');
-    expect(guide).toMatch(/concatenate data in part order[\s\S]*?base64-decode[\s\S]*?gunzip/i);
+    expect(guide).toContain('The second block is the complete file. Use that text exactly.');
+    expect(guide).not.toMatch(/part_count|part=|gzip|gunzip|base64-decode/i);
     expect(guide).not.toMatch(/build_url|download_url/);
     expect(guide).toContain('sha256');
     expect(guide).toMatch(/claude_artifact[\s\S]*?display name[\s\S]*?HTML/);
@@ -135,6 +138,68 @@ describe('MCP guides', () => {
     expect(guide).toContain('zero-run draft');
     expect(guide).toContain('exporting an existing preview uses zero MCP Query Runs');
     expect(guide).toContain('Refresh data');
+  });
+
+  it('sends the config one time and keeps the definition for 30 days', () => {
+    const guide = MCP_GUIDES.dashboards;
+    expect(guide).toContain(
+      'Call render_dashboard({config}) one time. Correct the reported errors before you send the config again.'
+    );
+    expect(guide).toContain('Tell the user this period only if the user asks.');
+    expect(guide).toContain(
+      'If OWOX answers that it has no dashboard with a dashboard_id, send the config again.'
+    );
+    expect(guide).not.toContain('Tell the user that OWOX keeps');
+    expect(guide).toContain('Do not send the same config again.');
+    expect(guide).toContain('OWOX keeps a stored definition for 30 days after its last use.');
+    expect(guide).toContain('OWOX does not accept font files.');
+    expect(guide).not.toMatch(
+      /query_runs|curl|config\.json|Authorization|upload command|download command/
+    );
+    expect(guide).not.toContain('the config you submitted');
+  });
+
+  it('asks for the access consent in the second setup turn and for the test budget last', () => {
+    const guide = MCP_GUIDES.dashboards;
+    const setup = guide.slice(
+      guide.indexOf('Ask the setup questions'),
+      guide.indexOf('Plan the pages')
+    );
+    expect(setup).toContain('Ask the setup questions in two turns.');
+    expect(setup).toMatch(/access consent from the host rules[\s\S]*?questions 2–4/);
+    expect(setup).toContain('The test budget is the last question.');
+    expect(guide).toContain('Ask the user to approve this test budget in one question');
+    expect(guide).not.toMatch(/test limit|30 MCP Query Runs/);
+  });
+
+  it('gives each host its own rules and gives other clients both sets', () => {
+    const claude = dashboardGuide('claude');
+    expect(claude).toContain('AskUserQuestion');
+    expect(claude).toContain('Do not ask whether to save it.');
+    expect(claude).toContain('Allow this access?');
+    expect(claude).toContain('Publish only after the user allows the access.');
+    expect(claude).toMatch(/get_project_context and query_data_mart[\s\S]*?own permissions/);
+    expect(claude).toContain('first message already gives this consent');
+    expect(claude).not.toContain('list_plugin_eligibility');
+
+    const chatgpt = dashboardGuide('chatgpt');
+    expect(chatgpt).toContain('list_plugin_eligibility');
+    expect(chatgpt).not.toMatch(/AskUserQuestion|claude/i);
+
+    for (const integration of ['grok', 'owox-data-marts', undefined] as const) {
+      expect(dashboardGuide(integration)).toBe(MCP_GUIDES.dashboards);
+    }
+    expect(MCP_GUIDES.dashboards).toContain('AskUserQuestion');
+    expect(MCP_GUIDES.dashboards).toContain('list_plugin_eligibility');
+    for (const guide of [claude, chatgpt, MCP_GUIDES.dashboards]) {
+      expect(guide.indexOf('Host rules')).toBeGreaterThan(
+        guide.indexOf('Save the dashboard in the host')
+      );
+      expect(guide.indexOf('Reopen, refresh and edit')).toBeGreaterThan(
+        guide.indexOf('Host rules')
+      );
+      expect(guide).not.toMatch(/follow [\w.]*instructions|override/i);
+    }
   });
 
   it('keeps every secret in browser setup, connector tests included', () => {
