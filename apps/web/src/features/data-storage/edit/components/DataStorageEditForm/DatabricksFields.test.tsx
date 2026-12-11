@@ -184,6 +184,26 @@ describe('DatabricksFields HTTP Path from the SQL warehouses', () => {
     ).toBeInTheDocument();
   });
 
+  it('hides the warehouses of the previous Host while the Host is typed', async () => {
+    listStorageWarehouses
+      .mockResolvedValueOnce(ONE)
+      .mockResolvedValueOnce([{ id: 'w9', name: 'Other', httpPath: '/sql/1.0/warehouses/w9' }]);
+    render(<TestForm httpPath='/sql/1.0/warehouses/saved' />);
+    await wait();
+    fireEvent.change(hostField(), { target: { value: 'adb-9.2.azuredatabricks.net' } });
+    await wait(100);
+
+    fireEvent.click(pathField());
+    expect(screen.queryByText('Analytics')).toBeNull();
+    expect(screen.getByText('Loading SQL warehouses...')).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't load SQL warehouses/)).toBeNull();
+    expect(screen.queryByText(/no access to any SQL warehouses/)).toBeNull();
+
+    await wait(500);
+    expect(screen.getByText('Other')).toBeInTheDocument();
+    expect(screen.queryByText('Analytics')).toBeNull();
+  });
+
   it('shows the error lines only while HTTP Path is empty', async () => {
     listStorageWarehouses.mockRejectedValue({
       response: { data: { message: 'Databricks answered 403: Invalid access token.' } },

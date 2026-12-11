@@ -59,8 +59,9 @@ export function useDatabricksWarehouses(
     };
   }, [storageId, credentialId, host, canLoad, key]);
 
+  // While the Host is typed, the answer for the old Host is not used.
   const result: WarehousesResult =
-    canLoad && state?.key === key
+    canLoad && typedHost === host && state?.key === key
       ? state.result
       : { warehouses: null, loading: canLoad, failed: false, error: null };
 
