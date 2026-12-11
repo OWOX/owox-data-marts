@@ -14,7 +14,11 @@ export type {
   GoogleSheetsServiceAccountCredentialsPublic,
 } from '../../data-destination-types/destination-public-credentials';
 
-/** The key of a Destination as clients read it, never a secret; empty for a plugin or a missing key. */
+/**
+ * The key of a Destination as clients read it; empty for a plugin or a missing key.
+ * It carries one secret: a Data Studio Destination's secret key, and only for a caller
+ * who can see the Destination.
+ */
 export type DestinationResponseCredentials =
   | Extract<
       DataDestinationCredentials,
@@ -40,7 +44,7 @@ export class DataDestinationResponseApiDto {
     type: 'object',
     additionalProperties: true,
     description:
-      'Credentials without sensitive fields; empty for a plugin or when the Destination has no key. Google Sheets and Google Chat webhook Destinations show only the account or that a webhook is configured.',
+      'Credentials as the caller may read them; empty for a plugin or when the Destination has no key. Google Sheets and Google Chat webhook Destinations show only the account or that a webhook is configured. A Data Studio Destination includes its secret key only for a caller who can see the Destination.',
   })
   credentials!: DestinationResponseCredentials;
 
