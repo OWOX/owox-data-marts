@@ -1,5 +1,5 @@
 import { GetBucketLocationCommand, S3Client } from '@aws-sdk/client-s3';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataStorage } from '../../../entities/data-storage.entity';
 import { isAthenaCredentials } from '../../data-storage-credentials.guards';
 import type { DataStorageCredentials } from '../../data-storage-credentials.type';
@@ -53,6 +53,16 @@ export class AthenaStorageResourceBrowser implements IStorageResourceBrowserProv
         'S3 GetBucketLocation'
       );
       return { locations: [], suggestedLocation: bucketRegion(LocationConstraint) };
+    } catch (error) {
+      // An S3 denial can name the IAM user and the account of a key the member cannot see.
+      if (
+        (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 403
+      ) {
+        throw new ForbiddenException(
+          'The storage credentials do not have permission to list resources.'
+        );
+      }
+      throw error;
     } finally {
       client.destroy();
     }

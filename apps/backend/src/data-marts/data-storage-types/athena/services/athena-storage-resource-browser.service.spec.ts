@@ -1,5 +1,5 @@
 import { GetBucketLocationCommand, S3Client } from '@aws-sdk/client-s3';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { DataStorage } from '../../../entities/data-storage.entity';
 import {
   AthenaStorageResourceBrowser,
@@ -81,6 +81,25 @@ describe('AthenaStorageResourceBrowser', () => {
     const destroy = jest.spyOn(S3Client.prototype, 'destroy');
     await expect(browser.listLocations(storage, 'results', keys)).rejects.toThrow('AccessDenied');
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the AWS identity of the key when S3 denies access', async () => {
+    jest
+      .spyOn(S3Client.prototype, 'send')
+      .mockRejectedValue(
+        Object.assign(
+          new Error(
+            'User: arn:aws:iam::123456789012:user/alice is not authorized to perform: s3:GetBucketLocation'
+          ),
+          { name: 'AccessDenied', $metadata: { httpStatusCode: 403 } }
+        )
+      );
+
+    const error = await browser.listLocations(storage, 'results', keys).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(
+      'The storage credentials do not have permission to list resources.'
+    );
   });
 
   it('gives up after 30 seconds and still destroys its client', async () => {
