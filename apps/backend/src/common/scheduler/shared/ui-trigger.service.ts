@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Repository } from 'typeorm';
+import { AuthorizationContext } from '../../../idp';
 import { TriggerStatus } from './entities/trigger-status';
 import { UiTrigger } from './entities/ui-trigger.entity';
 
@@ -25,6 +26,12 @@ export abstract class UiTriggerService<UiResponseType> {
   // True when the trigger's ID is never listed to other users; each trigger type must choose.
   protected abstract readonly ownerOnly: boolean;
 
+  // True when the caller may see the data behind the trigger's parent entity.
+  protected abstract canRead(
+    trigger: UiTrigger<UiResponseType>,
+    context: AuthorizationContext
+  ): Promise<boolean>;
+
   protected constructor(
     protected readonly triggerRepository: Repository<UiTrigger<UiResponseType>>
   ) {
@@ -34,13 +41,9 @@ export abstract class UiTriggerService<UiResponseType> {
   /**
    * Get trigger status by ID, scoped to the authenticated project.
    */
-  async getTriggerStatus(
-    triggerId: string,
-    projectId: string,
-    userId: string
-  ): Promise<TriggerStatus> {
+  async getTriggerStatus(triggerId: string, context: AuthorizationContext): Promise<TriggerStatus> {
     this.logger.debug(`Checking trigger status for trigger ${triggerId}`);
-    const trigger = await this.getVisibleTrigger(triggerId, projectId, userId);
+    const trigger = await this.getVisibleTrigger(triggerId, context);
     return trigger.status;
   }
 
@@ -49,26 +52,27 @@ export abstract class UiTriggerService<UiResponseType> {
    */
   async getTriggerResponse(
     triggerId: string,
-    projectId: string,
-    userId: string
+    context: AuthorizationContext
   ): Promise<UiResponseType> {
     this.logger.debug(`Getting trigger response for trigger ${triggerId}`);
-    const trigger = await this.getVisibleTrigger(triggerId, projectId, userId);
+    const trigger = await this.getVisibleTrigger(triggerId, context);
+    // Other readers follow the run; only the creator consumes the result.
+    const isCreator = context.userId === trigger.userId;
 
     if (trigger.status === TriggerStatus.SUCCESS) {
       const response = trigger.uiResponse;
-      await this.triggerRepository.remove(trigger);
+      if (isCreator) await this.triggerRepository.remove(trigger);
       return response;
     }
 
     if (trigger.status === TriggerStatus.ERROR) {
       const response = trigger.uiResponse;
-      await this.triggerRepository.remove(trigger);
+      if (isCreator) await this.triggerRepository.remove(trigger);
       throw new BadRequestException(response);
     }
 
     if (trigger.status === TriggerStatus.CANCELLED) {
-      await this.triggerRepository.remove(trigger);
+      if (isCreator) await this.triggerRepository.remove(trigger);
       throw new BadRequestException('Request was cancelled by user');
     }
 
@@ -78,11 +82,14 @@ export abstract class UiTriggerService<UiResponseType> {
   /**
    * Abort trigger run, scoped to the authenticated project and user.
    */
-  async abortTriggerRun(triggerId: string, userId: string, projectId: string): Promise<void> {
+  async abortTriggerRun(triggerId: string, context: AuthorizationContext): Promise<void> {
     this.logger.debug(`Aborting trigger run for trigger ${triggerId}`);
-    const trigger = await this.getTriggerById(triggerId, projectId);
+    const trigger = await this.getTriggerById(triggerId, context.projectId);
 
-    if (trigger.userId !== userId) {
+    if (trigger.userId !== context.userId) {
+      if (this.ownerOnly || !(await this.canRead(trigger, context))) {
+        throw new NotFoundException(`Trigger with id ${triggerId} not found`);
+      }
       throw new ForbiddenException('You are not allowed to cancel this trigger');
     }
 
@@ -110,11 +117,13 @@ export abstract class UiTriggerService<UiResponseType> {
 
   private async getVisibleTrigger(
     id: string,
-    projectId: string,
-    userId: string
+    context: AuthorizationContext
   ): Promise<UiTrigger<UiResponseType>> {
-    const trigger = await this.getTriggerById(id, projectId);
-    if (this.ownerOnly && trigger.userId !== userId) {
+    const trigger = await this.getTriggerById(id, context.projectId);
+    if (
+      (this.ownerOnly && trigger.userId !== context.userId) ||
+      !(await this.canRead(trigger, context))
+    ) {
       throw new NotFoundException(`Trigger with id ${id} not found`);
     }
     return trigger;

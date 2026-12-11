@@ -64,6 +64,15 @@ function buildServices() {
   const reportOwnerRepo = createMockRepository();
   const reportRepo = createMockRepository();
 
+  // Only the ids these tests use belong to the project.
+  const inProject = (ids: string[]) =>
+    jest.fn(async ({ where }: { where: { id: { value: string[] } } }) =>
+      where.id.value.filter(id => ids.includes(id)).map(id => ({ id }))
+    );
+  dataMartRepo.find = inProject([DM_ID]);
+  dataStorageRepo.find = inProject([STORAGE_ID]);
+  dataDestRepo.find = inProject([DEST_ID]);
+
   const contextMapper = new ContextMapper();
   const userProjectionsFetcherService = {
     fetchRelevantUserProjections: jest.fn(),

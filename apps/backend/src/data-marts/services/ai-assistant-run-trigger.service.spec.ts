@@ -7,7 +7,12 @@ describe('AiAssistantRunTriggerService', () => {
       save: jest.fn(),
     };
 
-    const service = new AiAssistantRunTriggerService(repository as never);
+    const service = new AiAssistantRunTriggerService(
+      repository as never,
+      {
+        canAccess: jest.fn().mockResolvedValue(true),
+      } as never
+    );
 
     return {
       service,

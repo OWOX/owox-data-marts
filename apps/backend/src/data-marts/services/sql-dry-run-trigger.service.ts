@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { SqlDryRunTrigger } from '../entities/sql-dry-run-trigger.entity';
 import { SqlDryRunResponseApiDto } from '../dto/presentation/sql-dry-run-response-api.dto';
@@ -16,9 +19,24 @@ export class SqlDryRunTriggerService extends UiTriggerService<SqlDryRunResponseA
 
   constructor(
     @InjectRepository(SqlDryRunTrigger)
-    triggerRepository: Repository<SqlDryRunTrigger>
+    triggerRepository: Repository<SqlDryRunTrigger>,
+    private readonly accessDecisionService: AccessDecisionService
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<SqlDryRunResponseApiDto>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as SqlDryRunTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   /**

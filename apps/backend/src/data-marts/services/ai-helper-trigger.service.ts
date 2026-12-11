@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { DataMartMetadataScope } from '../ai-insights/ai-insights-types';
 import { AiHelperTrigger, AiHelperUiResponse } from '../entities/ai-helper-trigger.entity';
@@ -19,9 +22,24 @@ export class AiHelperTriggerService extends UiTriggerService<AiHelperUiResponse>
 
   constructor(
     @InjectRepository(AiHelperTrigger)
-    triggerRepository: Repository<AiHelperTrigger>
+    triggerRepository: Repository<AiHelperTrigger>,
+    private readonly accessDecisionService: AccessDecisionService
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<AiHelperUiResponse>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as AiHelperTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   /**

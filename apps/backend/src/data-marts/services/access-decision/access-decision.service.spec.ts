@@ -12,12 +12,27 @@ describe('AccessDecisionService', () => {
   const createService = () => {
     const dataMartRepository = {
       findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => ['entity-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
     };
     const dataStorageRepository = {
       findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => ['entity-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
     };
     const dataDestinationRepository = {
       findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => ['entity-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
     };
     const dataMartTechnicalOwnerRepository = {
       count: jest.fn(),
@@ -36,6 +51,11 @@ describe('AccessDecisionService', () => {
     };
     const reportRepository = {
       findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => ['entity-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
     };
 
     const contextAccessService = {

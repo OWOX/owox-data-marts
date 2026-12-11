@@ -401,6 +401,36 @@ describe('Permissions Model Sub-Entity Access Control (e2e)', () => {
     });
   });
 
+  describe('Trigger controllers — an insight run result needs access to the Data Mart', () => {
+    it('GET …/run-triggers/:triggerId/status → 404 for a member who cannot see the Data Mart, 200 once it is shared', async () => {
+      const insightId = crypto.randomUUID();
+      const created = await agent
+        .post(`/api/data-marts/${dataMartId}/insights/${insightId}/run-triggers`)
+        .set(AUTH_HEADER);
+      expect([200, 201]).toContain(created.status);
+      const statusUrl = `/api/data-marts/${dataMartId}/insights/${insightId}/run-triggers/${created.body.triggerId}/status`;
+
+      await agent
+        .put(`/api/data-marts/${dataMartId}/availability`)
+        .set(AUTH_HEADER)
+        .send({ availableForReporting: false, availableForMaintenance: false });
+      try {
+        const hidden = await agent.get(statusUrl).set(EDITOR_AUTH_HEADER);
+        expect(hidden.status).toBe(404);
+        const asCreator = await agent.get(statusUrl).set(AUTH_HEADER);
+        expect(asCreator.status).toBe(200);
+      } finally {
+        await agent
+          .put(`/api/data-marts/${dataMartId}/availability`)
+          .set(AUTH_HEADER)
+          .send({ availableForReporting: true, availableForMaintenance: true });
+      }
+
+      const visible = await agent.get(statusUrl).set(EDITOR_AUTH_HEADER);
+      expect(visible.status).toBe(200);
+    });
+  });
+
   // ═══════════════════════════════════════════════════════════════
   // DESTINATION CREDENTIAL — ownership check
   // ═══════════════════════════════════════════════════════════════

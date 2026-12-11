@@ -9,15 +9,35 @@ import { Action } from './access-decision.types';
 
 describe('AccessDecisionService — inherited entity access (DM Trigger, Report)', () => {
   const createService = () => {
-    const dataMartRepository = { findOne: jest.fn() };
-    const dataStorageRepository = { findOne: jest.fn() };
-    const dataDestinationRepository = { findOne: jest.fn() };
+    const dataMartRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value.filter((id: string) => ['dm-1'].includes(id)).map((id: string) => ({ id }))
+      ),
+    };
+    const dataStorageRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value.filter((id: string) => ['dm-1'].includes(id)).map((id: string) => ({ id }))
+      ),
+    };
+    const dataDestinationRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value.filter((id: string) => ['dm-1'].includes(id)).map((id: string) => ({ id }))
+      ),
+    };
     const dataMartTechnicalOwnerRepository = { count: jest.fn() };
     const dataMartBusinessOwnerRepository = { count: jest.fn() };
     const storageOwnerRepository = { count: jest.fn() };
     const destinationOwnerRepository = { count: jest.fn() };
     const reportOwnerRepository = { count: jest.fn() };
-    const reportRepository = { findOne: jest.fn() };
+    const reportRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value.filter((id: string) => ['dm-1'].includes(id)).map((id: string) => ({ id }))
+      ),
+    };
     const contextAccessService = {
       getRoleScope: jest.fn().mockResolvedValue(RoleScope.ENTIRE_PROJECT),
       hasContextOverlap: jest.fn().mockResolvedValue(true),
