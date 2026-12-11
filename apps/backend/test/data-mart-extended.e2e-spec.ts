@@ -60,21 +60,15 @@ describe('DataMart Extended Operations (e2e)', () => {
     });
   });
 
-  // DMART-03: Batch health status with non-existent IDs -- returns items with null runs
-  it('POST /api/data-marts/health-status - returns null runs for non-existent IDs', async () => {
+  // DMART-03: Batch health status with non-existent IDs -- leaves them out
+  it('POST /api/data-marts/health-status - leaves out non-existent IDs', async () => {
     const res = await agent
       .post('/api/data-marts/health-status')
       .set(AUTH_HEADER)
       .send({ ids: [NONEXISTENT_UUID] });
 
     expect(res.status).toBe(200);
-    expect(res.body.items).toHaveLength(1);
-    expect(res.body.items[0]).toMatchObject({
-      dataMartId: NONEXISTENT_UUID,
-      connector: null,
-      report: null,
-      insight: null,
-    });
+    expect(res.body).toEqual({ items: [] });
   });
 
   // DMART-04: Batch health status with empty array -- no @ArrayMinSize validator, returns 200

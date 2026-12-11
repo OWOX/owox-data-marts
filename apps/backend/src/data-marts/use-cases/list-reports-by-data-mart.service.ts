@@ -42,6 +42,7 @@ export class ListReportsByDataMartService {
       where: {
         dataMart: {
           id: command.dataMartId,
+          projectId: command.projectId,
         },
       },
       relations: ['dataMart', 'dataDestination', 'owners'],

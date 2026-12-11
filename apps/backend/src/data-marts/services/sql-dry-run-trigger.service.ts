@@ -12,6 +12,8 @@ import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-st
  */
 @Injectable()
 export class SqlDryRunTriggerService extends UiTriggerService<SqlDryRunResponseApiDto> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(SqlDryRunTrigger)
     triggerRepository: Repository<SqlDryRunTrigger>

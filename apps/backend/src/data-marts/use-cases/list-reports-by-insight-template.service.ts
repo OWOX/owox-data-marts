@@ -8,6 +8,7 @@ import { ListReportsByInsightTemplateCommand } from '../dto/domain/list-reports-
 import { EmailConfigType } from '../data-destination-types/ee/email/schemas/email-config.schema';
 import { TemplateSourceTypeEnum } from '../enums/template-source-type.enum';
 import { UserProjectionsFetcherService } from '../services/user-projections-fetcher.service';
+import { AccessDecisionService, EntityType, Action } from '../services/access-decision';
 import { ReportAccessService } from '../services/report-access.service';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
 import { resolveOwnerUsers } from '../utils/resolve-owner-users';
@@ -19,11 +20,24 @@ export class ListReportsByInsightTemplateService {
     private readonly reportRepository: Repository<Report>,
     private readonly mapper: ReportMapper,
     private readonly userProjectionsFetcherService: UserProjectionsFetcherService,
+    private readonly accessDecisionService: AccessDecisionService,
     private readonly reportAccessService: ReportAccessService,
     private readonly credentialsResolver: DataDestinationCredentialsResolver
   ) {}
 
   async run(command: ListReportsByInsightTemplateCommand): Promise<ReportDto[]> {
+    const canSeeDm = await this.accessDecisionService.canAccess(
+      command.userId,
+      command.roles,
+      EntityType.DATA_MART,
+      command.dataMartId,
+      Action.SEE,
+      command.projectId
+    );
+    if (!canSeeDm) {
+      return [];
+    }
+
     const reports = await this.reportRepository
       .createQueryBuilder('report')
       .leftJoinAndSelect('report.dataMart', 'dataMart')

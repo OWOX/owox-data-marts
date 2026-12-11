@@ -10,6 +10,8 @@ import { InsightArtifactSqlPreviewRequestedEvent } from '../events/insight-artif
 
 @Injectable()
 export class InsightArtifactSqlPreviewTriggerService extends UiTriggerService<InsightArtifactSqlPreviewTriggerResponseApiDto> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(InsightArtifactSqlPreviewTrigger)
     triggerRepository: Repository<InsightArtifactSqlPreviewTrigger>,

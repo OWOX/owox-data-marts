@@ -15,6 +15,8 @@ import { AiHelperTrigger, AiHelperUiResponse } from '../entities/ai-helper-trigg
  */
 @Injectable()
 export class AiHelperTriggerService extends UiTriggerService<AiHelperUiResponse> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(AiHelperTrigger)
     triggerRepository: Repository<AiHelperTrigger>
