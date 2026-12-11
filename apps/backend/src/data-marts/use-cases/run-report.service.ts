@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Transactional } from 'typeorm-transactional';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { TypeResolver } from '../../common/resolver/type-resolver';
 import { GracefulShutdownService } from '../../common/scheduler/services/graceful-shutdown.service';
@@ -42,8 +41,7 @@ import {
   ProjectBillingService,
   RunKind,
 } from '../services/project-billing/project-billing.service';
-import { ReportRunService } from '../services/report-run.service';
-import { ReportRunTriggerService } from '../services/report-run-trigger.service';
+import { EnqueuedReportRun, ReportRunService } from '../services/report-run.service';
 import {
   ReportExecutionPolicy,
   ReportExecutionPolicyResolver,
@@ -63,10 +61,6 @@ import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data
 const ERROR_NAMES = {
   ABORT: 'AbortError',
 } as const;
-
-export interface EnqueuedReportRun {
-  dataMartRunId: string;
-}
 
 /**
  * Use case for executing scheduled and manual report runs.
@@ -132,7 +126,6 @@ export class RunReportService {
     private readonly reportRunService: ReportRunService,
     private readonly projectBillingService: ProjectBillingService,
     private readonly reportExecutionPolicyResolver: ReportExecutionPolicyResolver,
-    private readonly reportRunTriggerService: ReportRunTriggerService,
     private readonly reportAccessService: ReportAccessService,
     private readonly blendedReportDataService: BlendedReportDataService,
     private readonly reportSqlComposerService: ReportSqlComposerService,
@@ -146,7 +139,7 @@ export class RunReportService {
    *
    * Auth gating runs OUTSIDE the transactional boundary so a 403 doesn't open and
    * roll back a database transaction. The actual createPending + createTrigger work
-   * stays atomic via `enqueueReportRun`.
+   * stays atomic via `ReportRunService.enqueueReportRun`.
    *
    * @param command - Report run command with reportId, userId, runType
    * @param signal - Unused, kept for backward compatibility with scheduled processors
@@ -164,31 +157,7 @@ export class RunReportService {
       );
     }
 
-    return this.enqueueReportRun(command);
-  }
-
-  @Transactional()
-  private async enqueueReportRun(command: RunReportCommand): Promise<EnqueuedReportRun | null> {
-    this.logger.log(`Creating report run trigger for report ${command.reportId}`);
-
-    const reportRun = await this.reportRunService.createPending(command);
-    if (!reportRun) {
-      this.logger.log(
-        `Report ${command.reportId} is already running or pending, skipping execution`
-      );
-      return null;
-    }
-
-    const dataMartRunId = reportRun.getDataMartRun().id;
-    await this.reportRunTriggerService.createTrigger({
-      reportId: command.reportId,
-      createdById: command.userId,
-      projectId: reportRun.getDataMart().projectId,
-      dataMartRunId,
-      runType: command.runType,
-    });
-
-    return { dataMartRunId };
+    return this.reportRunService.enqueueReportRun(command);
   }
 
   /**

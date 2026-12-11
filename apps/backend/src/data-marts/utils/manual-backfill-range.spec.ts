@@ -304,6 +304,12 @@ describe('manual-backfill-range', () => {
       expect(readBackfillChainMeta(null)).toBeUndefined();
     });
 
+    it('keeps whether an earlier segment loaded data', () => {
+      const meta = { ...planBackfillChain(payload, 'chain-1')!.meta, anyLoaded: true };
+
+      expect(readBackfillChainMeta({ payload, backfill: meta })?.anyLoaded).toBe(true);
+    });
+
     describe('nextBackfillChainStep', () => {
       const meta: BackfillChainMeta = planBackfillChain(payload, 'chain-1')!.meta;
 

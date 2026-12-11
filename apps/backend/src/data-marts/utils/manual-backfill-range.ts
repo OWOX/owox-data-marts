@@ -240,6 +240,8 @@ const backfillChainMetaSchema = z.object({
   segmentDays: z.number().int().min(1).optional(),
   /** Set on a chain whose parts are calendar months; a chain without it steps by `segmentDays`. */
   windowing: z.literal(CALENDAR_MONTH_WINDOWING).optional(),
+  /** Set once a segment of the chain loaded data; absent means none did yet. */
+  anyLoaded: z.boolean().optional(),
 });
 
 export type BackfillChainMeta = z.infer<typeof backfillChainMetaSchema>;

@@ -1,9 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository, OptimisticLockVersionMismatchError } from 'typeorm';
+import { In, IsNull, Not, Repository, OptimisticLockVersionMismatchError } from 'typeorm';
 import { Transactional } from 'typeorm-transactional';
 import { DataDestinationConfig } from '../data-destination-types/data-destination-config.type';
-import { DataDestinationType } from '../data-destination-types/enums/data-destination-type.enum';
+import {
+  DataDestinationType,
+  isPullBasedDataDestinationType,
+} from '../data-destination-types/enums/data-destination-type.enum';
 import { LookerStudioConnectorCredentialsType } from '../data-destination-types/looker-studio-connector/schemas/looker-studio-connector-credentials.schema';
 import { Report } from '../entities/report.entity';
 import { ReportRunStatus } from '../enums/report-run-status.enum';
@@ -373,6 +376,15 @@ export class ReportService {
       .groupBy('dm.id')
       .getRawMany<{ dataMartId: string; count: string | number }>();
     return new Map(rows.map(row => [row.dataMartId, Number(row.count)]));
+  }
+
+  /** The Data Mart's reports that run after each connector load and that the server can deliver. */
+  async findRunAfterConnectorRunReports(dataMartId: string): Promise<Report[]> {
+    const reports = await this.repository.find({
+      where: { dataMart: { id: dataMartId }, runAfterConnectorRunById: Not(IsNull()) },
+      relations: ['dataDestination'],
+    });
+    return reports.filter(report => !isPullBasedDataDestinationType(report.dataDestination.type));
   }
 
   async deleteAllByDataMartIdAndProjectId(dataMartId: string, projectId: string): Promise<void> {

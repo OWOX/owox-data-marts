@@ -88,13 +88,10 @@ describe('RunReportService', () => {
       }),
     };
     const reportRunService = {
-      createPending: jest.fn(),
+      enqueueReportRun: jest.fn(),
       loadByDataMartRunId: jest.fn(),
       markAsStarted: jest.fn().mockResolvedValue(undefined),
       finish: jest.fn().mockResolvedValue(undefined),
-    };
-    const reportRunTriggerService = {
-      createTrigger: jest.fn().mockResolvedValue(undefined),
     };
     const reportAccessService = {
       checkOperateAccess: jest.fn().mockResolvedValue(undefined),
@@ -131,7 +128,6 @@ describe('RunReportService', () => {
       reportRunService as never,
       projectBilling as never,
       new ReportExecutionPolicyResolver(),
-      reportRunTriggerService as never,
       reportAccessService as never,
       blendedReportDataService as never,
       reportSqlComposerService as never,
@@ -150,7 +146,6 @@ describe('RunReportService', () => {
       dataMartService,
       sourceDataLastUpdatedService,
       reportRunService,
-      reportRunTriggerService,
       reportAccessService,
       gracefulShutdownService,
       reportSqlComposerService,
@@ -686,21 +681,19 @@ describe('RunReportService', () => {
   );
 
   describe('manual runs', () => {
-    it('uses checkOperateAccess (not checkMutateAccess) for manual runs', async () => {
-      const { service, reportAccessService, reportRunService, reportRunTriggerService } =
-        createService();
-      reportRunService.createPending.mockResolvedValue({
-        getDataMart: () => ({ projectId: 'proj-1' }),
-        getDataMartRun: () => ({ id: 'dmr-1' }),
-      });
+    const manualCommand = {
+      reportId: 'report-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      runType: RunType.manual as const,
+      projectId: 'proj-1',
+    };
 
-      await service.run({
-        reportId: 'report-1',
-        userId: 'user-1',
-        roles: ['viewer'],
-        runType: RunType.manual,
-        projectId: 'proj-1',
-      });
+    it('uses checkOperateAccess (not checkMutateAccess) for manual runs', async () => {
+      const { service, reportAccessService, reportRunService } = createService();
+      reportRunService.enqueueReportRun.mockResolvedValue({ dataMartRunId: 'dmr-1' });
+
+      await service.run(manualCommand);
 
       expect(reportAccessService.checkOperateAccess).toHaveBeenCalledWith(
         'user-1',
@@ -709,41 +702,24 @@ describe('RunReportService', () => {
         'proj-1'
       );
       expect(reportAccessService.checkMutateAccess).not.toHaveBeenCalled();
-      expect(reportRunTriggerService.createTrigger).toHaveBeenCalled();
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledWith(manualCommand);
     });
 
-    it('returns the enqueued run info', async () => {
+    it('returns what the enqueue returns', async () => {
       const { service, reportRunService } = createService();
-      reportRunService.createPending.mockResolvedValue({
-        getDataMart: () => ({ projectId: 'proj-1' }),
-        getDataMartRun: () => ({ id: 'dmr-1' }),
-      });
+      reportRunService.enqueueReportRun.mockResolvedValueOnce({ dataMartRunId: 'dmr-1' });
+      reportRunService.enqueueReportRun.mockResolvedValueOnce(null);
 
-      await expect(
-        service.run({
-          reportId: 'report-1',
-          userId: 'user-1',
-          roles: ['viewer'],
-          runType: RunType.manual,
-          projectId: 'proj-1',
-        })
-      ).resolves.toEqual({ dataMartRunId: 'dmr-1' });
+      await expect(service.run(manualCommand)).resolves.toEqual({ dataMartRunId: 'dmr-1' });
+      await expect(service.run(manualCommand)).resolves.toBeNull();
     });
 
-    it('returns null when the report is already running or pending', async () => {
-      const { service, reportRunService, reportRunTriggerService } = createService();
-      reportRunService.createPending.mockResolvedValue(null);
+    it('refuses during shutdown before enqueueing', async () => {
+      const { service, reportRunService, gracefulShutdownService } = createService();
+      gracefulShutdownService.isInShutdownMode.mockReturnValue(true);
 
-      await expect(
-        service.run({
-          reportId: 'report-1',
-          userId: 'user-1',
-          roles: ['viewer'],
-          runType: RunType.manual,
-          projectId: 'proj-1',
-        })
-      ).resolves.toBeNull();
-      expect(reportRunTriggerService.createTrigger).not.toHaveBeenCalled();
+      await expect(service.run(manualCommand)).rejects.toThrow('shutting down');
+      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
     });
   });
 

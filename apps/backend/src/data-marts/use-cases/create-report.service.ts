@@ -1,6 +1,7 @@
 import { Repository } from 'typeorm';
-import { Transactional } from 'typeorm-transactional';
-import { Injectable } from '@nestjs/common';
+import { runOnTransactionCommit, Transactional } from 'typeorm-transactional';
+import { Injectable, Logger } from '@nestjs/common';
+import { castError } from '@owox/internal-helpers';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OwoxEventDispatcher } from '../../common/event-dispatcher/owox-event-dispatcher';
 import { Report } from '../entities/report.entity';
@@ -29,9 +30,12 @@ import { SearchableEntityType } from '../../common/search/search.facade';
 import { LookerStudioReportService } from '../services/looker-studio-report.service';
 import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
+import { ConnectorLoadReportsService } from '../services/connector-load-reports.service';
 
 @Injectable()
 export class CreateReportService {
+  private readonly logger = new Logger(CreateReportService.name);
+
   constructor(
     @InjectRepository(Report)
     private readonly reportRepository: Repository<Report>,
@@ -49,6 +53,7 @@ export class CreateReportService {
     private readonly reportAccessService: ReportAccessService,
     private readonly lookerStudioReportService: LookerStudioReportService,
     private readonly credentialsResolver: DataDestinationCredentialsResolver,
+    private readonly connectorLoadReports: ConnectorLoadReportsService,
     private readonly advancedSearchIndexSync?: AdvancedSearchIndexSyncService
   ) {}
 
@@ -185,6 +190,20 @@ export class CreateReportService {
         command.userId
       );
       await this.eventDispatcher.publishOnCommit(reportCreatedEvent);
+    }
+
+    if (command.runAfterConnectorRun) {
+      runOnTransactionCommit(async () => {
+        try {
+          await this.connectorLoadReports.enqueueIfAlreadyLoaded(newReport, command.userId);
+        } catch (error) {
+          const failure = castError(error);
+          this.logger.error(
+            `Failed to enqueue report ${newReport.id} after its creation: ${failure.message}`,
+            failure.stack
+          );
+        }
+      });
     }
 
     await this.advancedSearchIndexSync?.scheduleReindex(

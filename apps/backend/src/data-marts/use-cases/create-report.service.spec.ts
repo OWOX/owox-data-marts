@@ -1,6 +1,8 @@
+const commitCallbacks: Array<() => unknown> = [];
 jest.mock('typeorm-transactional', () => ({
   Transactional: () => (_target: unknown, _key: string, descriptor: PropertyDescriptor) =>
     descriptor,
+  runOnTransactionCommit: jest.fn((fn: () => unknown) => commitCallbacks.push(fn)),
 }));
 
 jest.mock('../services/user-projections-fetcher.service', () => ({
@@ -23,7 +25,7 @@ jest.mock('../utils/resolve-owner-users', () => ({
   resolveOwnerUsers: jest.fn().mockReturnValue([]),
 }));
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { CreateReportService } from './create-report.service';
 import { CreateReportCommand } from '../dto/domain/create-report.command';
@@ -114,6 +116,9 @@ describe('CreateReportService', () => {
       }),
     };
     const advancedSearchIndexSync = { scheduleReindex: jest.fn().mockResolvedValue(undefined) };
+    const connectorLoadReports = {
+      enqueueIfAlreadyLoaded: jest.fn().mockResolvedValue(undefined),
+    };
 
     const service = new CreateReportService(
       reportRepository as never,
@@ -130,6 +135,7 @@ describe('CreateReportService', () => {
       reportAccessService as never,
       lookerStudioReportService as never,
       { summarize: jest.fn().mockResolvedValue(new Map()) } as never,
+      connectorLoadReports as never,
       advancedSearchIndexSync as never
     );
 
@@ -142,11 +148,13 @@ describe('CreateReportService', () => {
       reportAccessService,
       advancedSearchIndexSync,
       lookerStudioReportService,
+      connectorLoadReports,
     };
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    commitCallbacks.length = 0;
   });
 
   it.each([false, true])(
@@ -447,6 +455,58 @@ describe('CreateReportService', () => {
 
       await expect(service.run(command(true, userId))).rejects.toThrow(BusinessViolationException);
       expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    const commit = () => Promise.all(commitCallbacks.map(callback => callback()));
+
+    it('true enqueues the report as the caller once the transaction commits', async () => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(true));
+
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
+      await commit();
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).toHaveBeenCalledTimes(1);
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).toHaveBeenCalledWith(
+        savedReport,
+        'user-1'
+      );
+    });
+
+    it('a create that rolls back enqueues nothing', async () => {
+      const { service, connectorLoadReports, reportAccessService } = setup(
+        'CONNECTOR',
+        'GOOGLE_SHEETS'
+      );
+      reportAccessService.computeCapabilitiesForReport.mockRejectedValue(new Error('rollback'));
+
+      await expect(service.run(command(true))).rejects.toThrow('rollback');
+
+      // A rolled-back transaction never fires its commit callbacks.
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
+    });
+
+    it('a failing enqueue keeps the created report and is logged', async () => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+      connectorLoadReports.enqueueIfAlreadyLoaded.mockRejectedValue(new Error('enqueue failed'));
+      const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await expect(service.run(command(true))).resolves.toEqual(
+        expect.objectContaining({ id: 'report-1' })
+      );
+      await expect(commit()).resolves.toBeDefined();
+
+      expect(logError).toHaveBeenCalled();
+      logError.mockRestore();
+    });
+
+    it.each([false, undefined])('%s does not enqueue', async flag => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(flag));
+      await commit();
+
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
     });
   });
 });

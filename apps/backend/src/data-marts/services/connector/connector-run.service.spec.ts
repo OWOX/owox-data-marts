@@ -480,6 +480,33 @@ describe('ConnectorRunService', () => {
       );
     });
 
+    it.each([
+      ['the stalled segment loaded', { loaded: true }, true],
+      [
+        'an earlier segment loaded',
+        {
+          loaded: false,
+          additionalParams: {
+            ...segmentRun().additionalParams,
+            backfill: chainMeta({ anyLoaded: true }),
+          },
+        },
+        true,
+      ],
+      ['nothing loaded', { loaded: false }, undefined],
+    ])('carries anyLoaded into the queued segment when %s', async (_name, overrides, expected) => {
+      const { service, dataMartRunRepository } = createService();
+      stubSweep(dataMartRunRepository, [segmentRun(overrides)]);
+
+      await service.repairBackfillChains();
+
+      expect(dataMartRunRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.arrayContaining(['loaded']) })
+      );
+      const saved = (dataMartRunRepository.save as jest.Mock).mock.calls[0][0];
+      expect(saved.additionalParams.backfill.anyLoaded).toBe(expected);
+    });
+
     it('looks for later runs of the data mart from just before the segment finished', async () => {
       const { service, dataMartRunRepository } = createService();
       stubSweep(dataMartRunRepository, [segmentRun()]);

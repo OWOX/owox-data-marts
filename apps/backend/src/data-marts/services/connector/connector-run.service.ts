@@ -251,6 +251,7 @@ export class ConnectorRunService {
         'createdById',
         'finishedAt',
         'additionalParams',
+        'loaded',
       ],
     });
 
@@ -276,6 +277,7 @@ export class ConnectorRunService {
           getMaxManualBackfillDays()
         );
         if (step.action !== 'continue') continue;
+        if (run.loaded) step.meta.anyLoaded = true;
 
         // A successor of any status, or a newer backfill the user started in the gap, means
         // this chain is not stalled: queueing now would resurrect a stopped chain or fork it.

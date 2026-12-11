@@ -330,6 +330,14 @@ export class DataMartRunService {
     });
   }
 
+  /** The data mart's most recently created connector run of any status, or null. */
+  public async findLatestConnectorRun(dataMartId: string): Promise<DataMartRun | null> {
+    return this.dataMartRunRepository.findOne({
+      where: { dataMartId, type: DataMartRunType.CONNECTOR },
+      order: { createdAt: 'DESC', id: 'DESC' },
+    });
+  }
+
   public async markAsCancelled(dataMartRun: DataMartRun): Promise<boolean> {
     const result = await this.dataMartRunRepository.update(
       {

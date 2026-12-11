@@ -91,6 +91,7 @@ import { ConnectorRunEvent } from '../../events/connector-run.event';
 import { ProjectBillingService, RunKind } from '../project-billing/project-billing.service';
 import { OwoxStorageUsageService } from '../../owox-storage/owox-storage-usage.service';
 import { OwoxStorageReadinessService } from '../../owox-storage/owox-storage-readiness.service';
+import { ConnectorLoadReportsService } from '../connector-load-reports.service';
 import { ConnectorDefinitionService } from './connector-definition.service';
 import { ConnectorRunTriggerService } from './connector-run-trigger.service';
 import { buildSegmentMarker, createNextSegmentRun, SegmentChainEnd } from './backfill-segment';
@@ -189,7 +190,8 @@ export class ConnectorExecutorService {
     private readonly credentialService: CredentialService,
     private readonly sourceCredentialInjector: SourceCredentialInjectorService,
     private readonly owoxStorageUsageService: OwoxStorageUsageService,
-    private readonly owoxStorageReadiness: OwoxStorageReadinessService
+    private readonly owoxStorageReadiness: OwoxStorageReadinessService,
+    private readonly connectorLoadReports: ConnectorLoadReportsService
   ) {}
 
   async executeInBackground(
@@ -441,6 +443,10 @@ export class ConnectorExecutorService {
             )
           : undefined;
       const chainContinues = chainStep?.action === 'continue';
+      // A resumed attempt reloads the row, so `run.loaded` carries what earlier attempts loaded.
+      const loaded = hasAnySuccessfulConfiguration || run.loaded === true;
+      // Carried to the next segment, which is created inside the terminal write below.
+      if (chainStep?.action === 'continue' && loaded) chainStep.meta.anyLoaded = true;
 
       // The terminal marker says how the segment ended and whether the chain goes on. An
       // interrupted segment is resumed by the sweep and a cancelled one was stopped on
@@ -544,55 +550,78 @@ export class ConnectorExecutorService {
         chainStep?.action === 'continue'
           ? { run, dataMart, meta: chainStep.meta, window: chainStep.window }
           : undefined,
-        hasAnySuccessfulConfiguration || run.loaded === true
+        loaded
       );
 
-      // Consumption is registered on ANY successful configuration, deliberately split from
-      // the success webhook below: the customer received those rows whether or not a
-      // sibling account failed, and "some data arrived" is not the same claim as "the run
-      // succeeded". They were one condition until this branch tightened the flag, which
-      // silently stopped billing every partial run.
-      // INTERRUPTED is excluded on purpose: the recovery sweep resumes that run, and the
-      // resumed attempt registers consumption itself, so billing here would charge twice
-      // for one import. This state did not exist before this branch — INTERRUPTED used to
-      // require that NOTHING had succeeded, so it could never overlap with a billable run.
-      //
-      // A backfill segment is an ordinary run under this rule: each segment is its own run, so
-      // the plain run id is the consumption id, and a segment counts once any of its
-      // configurations loaded data.
-      if (
-        hasAnySuccessfulConfiguration &&
-        persistedStatus !== null &&
-        persistedStatus !== DataMartRunStatus.INTERRUPTED
-      ) {
-        await this.projectBillingService.registerConnectorRunConsumption(dataMart, runId);
-      }
-
-      if (persistedStatus === DataMartRunStatus.SUCCESS) {
-        await this.eventDispatcher.publishExternal(
-          new ConnectorRunEvent(
-            dataMart.id,
-            runId,
-            dataMart.projectId,
-            run.createdById ?? 'system',
-            run.runType,
-            'successfully'
-          )
-        );
-      } else if (persistedStatus !== null && !wasCancelled && !willBeInterrupted) {
-        await this.eventDispatcher.publishExternal(
-          new ConnectorRunEvent(
-            dataMart.id,
-            runId,
-            dataMart.projectId,
-            run.createdById ?? 'system',
-            run.runType,
-            'unsuccessfully'
-          )
+      // A chain delivers once, at its end, if any segment loaded. A cancel or restriction leaves
+      // `chainStep` unset, so a stopped chain delivers nothing.
+      try {
+        const landed =
+          persistedStatus === DataMartRunStatus.SUCCESS ||
+          persistedStatus === DataMartRunStatus.FAILED;
+        if (
+          landed &&
+          (chainMeta ? chainStep?.action === 'end' && (chainMeta.anyLoaded || loaded) : loaded)
+        ) {
+          await this.connectorLoadReports.enqueueAfterLoad(dataMart.id);
+        }
+      } catch (error) {
+        const failure = castError(error);
+        this.logger.error(
+          `Failed to enqueue reports after connector run ${runId}: ${failure.message}`,
+          failure.stack,
+          { dataMartId: dataMart.id, projectId: dataMart.projectId, runId }
         );
       }
 
-      this.gracefulShutdownService.unregisterActiveProcess(processId);
+      try {
+        // Consumption is registered on ANY successful configuration, deliberately split from
+        // the success webhook below: the customer received those rows whether or not a
+        // sibling account failed, and "some data arrived" is not the same claim as "the run
+        // succeeded". They were one condition until this branch tightened the flag, which
+        // silently stopped billing every partial run.
+        // INTERRUPTED is excluded on purpose: the recovery sweep resumes that run, and the
+        // resumed attempt registers consumption itself, so billing here would charge twice
+        // for one import. This state did not exist before this branch — INTERRUPTED used to
+        // require that NOTHING had succeeded, so it could never overlap with a billable run.
+        //
+        // A backfill segment is an ordinary run under this rule: each segment is its own run, so
+        // the plain run id is the consumption id, and a segment counts once any of its
+        // configurations loaded data.
+        if (
+          hasAnySuccessfulConfiguration &&
+          persistedStatus !== null &&
+          persistedStatus !== DataMartRunStatus.INTERRUPTED
+        ) {
+          await this.projectBillingService.registerConnectorRunConsumption(dataMart, runId);
+        }
+
+        if (persistedStatus === DataMartRunStatus.SUCCESS) {
+          await this.eventDispatcher.publishExternal(
+            new ConnectorRunEvent(
+              dataMart.id,
+              runId,
+              dataMart.projectId,
+              run.createdById ?? 'system',
+              run.runType,
+              'successfully'
+            )
+          );
+        } else if (persistedStatus !== null && !wasCancelled && !willBeInterrupted) {
+          await this.eventDispatcher.publishExternal(
+            new ConnectorRunEvent(
+              dataMart.id,
+              runId,
+              dataMart.projectId,
+              run.createdById ?? 'system',
+              run.runType,
+              'unsuccessfully'
+            )
+          );
+        }
+      } finally {
+        this.gracefulShutdownService.unregisterActiveProcess(processId);
+      }
     }
   }
 
