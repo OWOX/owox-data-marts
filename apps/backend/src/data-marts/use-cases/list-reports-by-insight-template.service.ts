@@ -40,6 +40,7 @@ export class ListReportsByInsightTemplateService {
 
     const reports = await this.reportRepository
       .createQueryBuilder('report')
+      .leftJoinAndSelect('report.owners', 'owners')
       .leftJoinAndSelect('report.dataMart', 'dataMart')
       .leftJoinAndSelect('dataMart.storage', 'storage')
       .leftJoinAndSelect('report.dataDestination', 'dataDestination')
@@ -60,8 +61,12 @@ export class ListReportsByInsightTemplateService {
       )
       .getMany();
 
-    const userProjectionsList =
-      await this.userProjectionsFetcherService.fetchRelevantUserProjections(reports);
+    const userProjectionsList = await this.userProjectionsFetcherService.fetchUserProjectionsList(
+      reports.flatMap(report => [
+        ...(report.createdById ? [report.createdById] : []),
+        ...report.ownerIds,
+      ])
+    );
     const destinationSummaries = await this.credentialsResolver.summarize(
       command.projectId,
       command.userId,

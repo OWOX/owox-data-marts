@@ -30,7 +30,15 @@ describe('AccessDecisionService – Context Gate (Stage 4)', () => {
    */
   function setup() {
     // Minimal repository stubs (never actually called – we spy over the methods)
-    const repo = () => ({ findOne: jest.fn(), count: jest.fn() });
+    const repo = () => ({
+      findOne: jest.fn(),
+      count: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => [ENTITY_ID, 'storage-1', 'dest-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
+    });
 
     contextAccessService = {
       getRoleScope: jest.fn(),
