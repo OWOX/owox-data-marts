@@ -175,7 +175,7 @@ describe('render_dashboard', () => {
     expect(tool.annotations).toEqual({
       title: 'Render an OWOX dashboard',
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: true,
       openWorldHint: true,
     });

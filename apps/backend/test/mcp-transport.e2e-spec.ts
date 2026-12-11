@@ -177,7 +177,7 @@ describe('MCP transport (e2e)', () => {
           _meta: { ui: { resourceUri: uri, visibility: ['model'] } },
           annotations: {
             readOnlyHint: false,
-            destructiveHint: false,
+            destructiveHint: true,
             idempotentHint: true,
             openWorldHint: true,
           },
