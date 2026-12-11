@@ -46,9 +46,16 @@ export interface StorageResourceLeafDto {
  */
 export type StorageResourceFilter = 'TABLE' | 'VIEW' | 'TABLE_PATTERN';
 
+export interface StorageWarehouseDto {
+  id: string;
+  name: string;
+  httpPath: string;
+}
+
 export interface ListStorageResourcesResponseDto {
   namespaces?: StorageNamespaceNodeDto[];
   resources?: StorageResourceLeafDto[];
   locations?: StorageLocationCountDto[];
   suggestedLocation?: string;
+  warehouses?: StorageWarehouseDto[];
 }

@@ -1,0 +1,94 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useWatch, type UseFormReturn } from 'react-hook-form';
+import { useDebounce } from '../../../../../hooks/useDebounce';
+import { dataStorageApiService } from '../../../shared/api';
+import type { StorageWarehouseDto } from '../../../shared/api/types';
+import type { DataStorageFormData } from '../../../shared/types/data-storage.schema.ts';
+
+// A fill-in is not the member's change, so it does not make the form dirty.
+const FILL_IN = { shouldDirty: false, shouldValidate: true } as const;
+const HOST_SHAPE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+
+interface ErrorWithResponse {
+  response?: { data?: { message?: string } };
+}
+
+interface WarehousesResult {
+  warehouses: StorageWarehouseDto[] | null;
+  loading: boolean;
+  failed: boolean;
+  error: string | null;
+}
+
+export function useDatabricksWarehouses(
+  form: UseFormReturn<DataStorageFormData>,
+  storageId: string | undefined
+) {
+  const { control, getValues, setValue } = form;
+  const credentialId = useWatch({ control, name: 'reusableCredentialId' }) || null;
+  const typedHost = (useWatch({ control, name: 'config.host' }) || '').trim();
+  const host = useDebounce(typedHost, 500);
+  const canLoad = Boolean(storageId && credentialId && HOST_SHAPE.test(host));
+
+  const key = `${storageId ?? ''}:${credentialId ?? ''}:${host}`;
+  // The key is stored with the result, so an answer for another input is never used.
+  const [state, setState] = useState<{ key: string; result: WarehousesResult } | null>(null);
+
+  useEffect(() => {
+    if (!storageId || !credentialId || !canLoad) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const done = (result: WarehousesResult) => {
+      if (!cancelled) setState({ key, result });
+    };
+    dataStorageApiService
+      .listStorageWarehouses(storageId, host, credentialId, {
+        signal: controller.signal,
+        skipLoadingIndicator: true,
+      })
+      .then(warehouses => {
+        done({ warehouses, loading: false, failed: false, error: null });
+      })
+      .catch((err: unknown) => {
+        const message = (err as ErrorWithResponse | null)?.response?.data?.message;
+        done({ warehouses: null, loading: false, failed: true, error: message ?? null });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [storageId, credentialId, host, canLoad, key]);
+
+  const result: WarehousesResult =
+    canLoad && state?.key === key
+      ? state.result
+      : { warehouses: null, loading: canLoad, failed: false, error: null };
+
+  // The value the form wrote itself; a member change or a saved value is never here.
+  const fill = useRef<string | undefined>(undefined);
+
+  // A fill-in belongs to the old Credential or Host, so clear it.
+  const previous = useRef({ credentialId, host });
+  useEffect(() => {
+    if (previous.current.credentialId === credentialId && previous.current.host === host) return;
+    previous.current = { credentialId, host };
+    if (fill.current && getValues('config.httpPath') === fill.current) {
+      setValue('config.httpPath', '', { shouldDirty: false });
+    }
+    fill.current = undefined;
+  }, [credentialId, host, getValues, setValue]);
+
+  const only = result.warehouses?.length === 1 ? result.warehouses[0].httpPath : '';
+  useEffect(() => {
+    if (!only || getValues('config.httpPath')) return;
+    fill.current = only;
+    setValue('config.httpPath', only, FILL_IN);
+  }, [only, getValues, setValue]);
+
+  return {
+    ...result,
+    onHttpPathChange: useCallback(() => {
+      fill.current = undefined;
+    }, []),
+  };
+}

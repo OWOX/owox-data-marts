@@ -13,6 +13,7 @@ import type {
   StorageNamespaceNodeDto,
   StorageResourceFilter,
   StorageResourceLeafDto,
+  StorageWarehouseDto,
   UpdateDataStorageRequestDto,
 } from './types';
 
@@ -196,6 +197,24 @@ export class DataStorageApiService extends ApiService {
       } as AxiosRequestConfig
     );
     return response.namespaces ?? [];
+  }
+
+  async listStorageWarehouses(
+    storageId: string,
+    host: string,
+    credentialId: string,
+    config?: AxiosRequestConfig
+  ): Promise<StorageWarehouseDto[]> {
+    const response = await this.get<ListStorageResourcesResponseDto>(
+      `/${storageId}/resources`,
+      { level: 'warehouses', host, credentialId },
+      {
+        ...config,
+        skipErrorToast: true,
+        timeout: STORAGE_RESOURCES_TIMEOUT_MS,
+      } as AxiosRequestConfig
+    );
+    return response.warehouses ?? [];
   }
 
   async listStorageLocations(

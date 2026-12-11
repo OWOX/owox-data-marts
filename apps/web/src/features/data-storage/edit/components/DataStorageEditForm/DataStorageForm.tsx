@@ -506,7 +506,9 @@ export function DataStorageForm({
           )}
           {selectedType === DataStorageType.SNOWFLAKE && <SnowflakeFields form={form} />}
           {selectedType === DataStorageType.AWS_REDSHIFT && <RedshiftFields form={form} />}
-          {selectedType === DataStorageType.DATABRICKS && <DatabricksFields form={form} />}
+          {selectedType === DataStorageType.DATABRICKS && (
+            <DatabricksFields form={form} storageId={storageId} />
+          )}
           {selectedType === DataStorageType.DUCKDB && (
             <DuckDbFields
               databasePath={
