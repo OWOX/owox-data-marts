@@ -29,6 +29,8 @@ export function useDatabricksWarehouses(
   const typedHost = (useWatch({ control, name: 'config.host' }) || '').trim();
   const host = useDebounce(typedHost, 500);
   const canLoad = Boolean(storageId && credentialId && HOST_SHAPE.test(host));
+  // Follows the typed Host, so the loading line starts and stops at once, not after the debounce.
+  const pending = Boolean(storageId && credentialId && HOST_SHAPE.test(typedHost));
 
   const key = `${storageId ?? ''}:${credentialId ?? ''}:${host}`;
   // The key is stored with the result, so an answer for another input is never used.
@@ -65,7 +67,7 @@ export function useDatabricksWarehouses(
   const result: WarehousesResult =
     canLoad && typedHost === host && state?.key === key
       ? state.result
-      : { warehouses: null, loading: canLoad, failed: false, error: null };
+      : { warehouses: null, loading: pending, failed: false, error: null };
 
   // The value the form wrote itself; a member change or a saved value is never here.
   const fill = useRef<string | undefined>(undefined);

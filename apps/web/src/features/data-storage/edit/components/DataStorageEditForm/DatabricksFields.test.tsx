@@ -270,6 +270,29 @@ describe('DatabricksFields HTTP Path from the SQL warehouses', () => {
     expect(screen.queryByText('Analytics')).toBeNull();
   });
 
+  it('shows the loading line at once when a valid Host is pasted into an empty field', async () => {
+    render(<TestForm host='' />);
+    await wait();
+    fireEvent.change(hostField(), { target: { value: HOST } });
+    await wait(100);
+
+    fireEvent.click(pathField());
+    expect(screen.getByText('Loading SQL warehouses...')).toBeInTheDocument();
+    expect(screen.queryByText(/No SQL warehouses found/)).toBeNull();
+  });
+
+  it('does not show the loading line when the Host is cleared or not a host name', async () => {
+    render(<TestForm />);
+    await wait();
+    for (const value of ['', 'https://x']) {
+      fireEvent.change(hostField(), { target: { value } });
+      await wait(100);
+
+      fireEvent.click(pathField());
+      expect(screen.queryByText('Loading SQL warehouses...')).toBeNull();
+    }
+  });
+
   it('shows the error lines only while HTTP Path is empty', async () => {
     listStorageWarehouses.mockRejectedValue({
       response: { data: { message: 'Databricks answered 403: Invalid access token.' } },
