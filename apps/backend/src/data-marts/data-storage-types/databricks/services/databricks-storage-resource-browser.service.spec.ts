@@ -119,6 +119,31 @@ describe('DatabricksStorageResourceBrowser', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('does not pass on the text of a fetch error that quotes the token', async () => {
+    fetchMock.mockRejectedValue(
+      new TypeError('Headers.append: "Bearer tok\n" is an invalid header value.')
+    );
+
+    const error = await browser
+      .listWarehouses({} as DataStorage, HOST, credentials)
+      .catch((e: unknown) => e as Error);
+
+    expect(error.message).not.toContain('tok');
+    expect(error.message).toBe('Databricks did not answer.');
+  });
+
+  it('names the cause of a network error', async () => {
+    fetchMock.mockRejectedValue(
+      new TypeError('fetch failed', {
+        cause: new Error('getaddrinfo ENOTFOUND adb-1.2.azuredatabricks.net'),
+      })
+    );
+
+    await expect(browser.listWarehouses({} as DataStorage, HOST, credentials)).rejects.toThrow(
+      new Error('Databricks did not answer: getaddrinfo ENOTFOUND adb-1.2.azuredatabricks.net')
+    );
+  });
+
   it('throws a plain error with the Databricks message', async () => {
     fetchMock.mockResolvedValue({
       ok: false,

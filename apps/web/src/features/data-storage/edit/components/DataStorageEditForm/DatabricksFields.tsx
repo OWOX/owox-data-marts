@@ -72,13 +72,7 @@ export const DatabricksFields = ({ form, storageId }: DatabricksFieldsProps) => 
                 searchPlaceholder='Search or enter an HTTP Path'
                 emptyMessage={loading ? 'Loading SQL warehouses...' : 'No SQL warehouses found'}
                 className='w-full'
-                renderLabel={option =>
-                  option.label !== option.value ? (
-                    <IdWithName id={option.label} name={option.value} />
-                  ) : (
-                    <IdWithName id={option.value} />
-                  )
-                }
+                renderLabel={option => <IdWithName id={option.label} name={option.value} />}
               />
             </FormControl>
             <FormDescription>

@@ -67,15 +67,26 @@ export class DatabricksStorageResourceBrowser implements IStorageResourceBrowser
   ): Promise<WarehousesPage> {
     const url = new URL(`https://${host}/api/2.0/sql/warehouses`);
     if (pageToken) url.searchParams.set('page_token', pageToken);
-    const response = await raceWithTimeout(
-      fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
-        // The token must not follow a redirect to another host.
-        redirect: 'error',
-      }),
-      PAGE_TIMEOUT_MS,
-      'Databricks SQL warehouses'
-    );
+    let response: Response;
+    try {
+      response = await raceWithTimeout(
+        fetch(url.toString(), {
+          headers: { Authorization: `Bearer ${token}` },
+          // The token must not follow a redirect to another host.
+          redirect: 'error',
+        }),
+        PAGE_TIMEOUT_MS,
+        'Databricks SQL warehouses'
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Timed out after')) throw error;
+      // A fetch error can quote the Authorization header, so its text is never passed on.
+      throw new Error(
+        `Databricks did not answer${
+          error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '.'
+        }`
+      );
+    }
     if (!response.ok) {
       const body = (await response.json().catch(() => undefined)) as
         | { message?: string }

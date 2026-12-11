@@ -145,13 +145,14 @@ export function ValidateDataStorageAccessSpec() {
 export function ListStorageResourcesSpec() {
   return applyDecorators(
     ApiOperation({
-      summary: 'List storage resources (namespaces, locations / leaf resources) for a storage',
+      summary:
+        'List storage resources (namespaces, locations / leaf resources, warehouses) for a storage',
     }),
     ApiParam({ name: 'id', description: 'Data Storage ID' }),
     ApiQuery({
       name: 'level',
       enum: StorageResourceLevel,
-      description: 'Tree level to load: namespaces | locations | resources',
+      description: 'Tree level to load: namespaces | locations | resources | warehouses',
     }),
     ApiQuery({
       name: 'namespaceId',
