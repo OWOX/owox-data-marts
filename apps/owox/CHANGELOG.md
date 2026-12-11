@@ -2,7 +2,7 @@
 
 ## 0.48.0
 
-### Minor Changes
+### Minor Changes 0.48.0
 
 - f115798: **Fields you add to a connector show in the Output Schema right away**
 
@@ -93,7 +93,7 @@
 
   <!-- markdownlint-disable-file MD041 MD036 -->
 
-### Patch Changes
+### Patch Changes 0.48.0
 
 - @owox/internal-helpers@0.48.0
 - @owox/idp-protocol@0.48.0
