@@ -8,12 +8,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@owox/ui/components/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
 import {
   type DataDestination,
   DataDestinationType,
   generateLookerStudioJsonConfig,
-  JSON_CONFIG_NO_ACCESS_HINT,
 } from '../../../shared';
 import toast from 'react-hot-toast';
 import { isLookerStudioCredentials } from '../../../shared/model/types/looker-studio-credentials.ts';
@@ -94,26 +92,6 @@ export const DataDestinationActionsCell: FC<DataDestinationActionsCellProps> = (
                   <KeyRound className='text-foreground h-4 w-4' aria-hidden='true' />
                   <span>Rotate Secret Key</span>
                 </DropdownMenuItem>
-              </>
-            )}
-
-            {isLookerStudio && !hasSecretKey && (
-              <>
-                <DropdownMenuSeparator />
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    {/* A disabled item swallows pointer events; the span is the hover target. */}
-                    <span className='inline-flex w-full'>
-                      <DropdownMenuItem disabled>
-                        <Copy className='text-foreground h-4 w-4' aria-hidden='true' />
-                        <span>Copy JSON Config</span>
-                      </DropdownMenuItem>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side='left' className='max-w-xs'>
-                    {JSON_CONFIG_NO_ACCESS_HINT}
-                  </TooltipContent>
-                </Tooltip>
               </>
             )}
 

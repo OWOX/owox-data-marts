@@ -123,7 +123,7 @@ describe('DataDestinationMapper - credentials withheld from a plugin runtime', (
       { getLookerStudioDeploymentUrl: () => 'https://owox.example/looker' } as never,
       { getById: async () => LOOKER_CREDENTIAL } as never,
       cls as never,
-      // The member cases below play an owner; the COPY_CREDENTIALS decision has its own suite.
+      // The member cases below play a member who sees the Destination; the decision has its own suite.
       { canAccess: async () => true } as never
     );
   };
@@ -158,7 +158,7 @@ describe('DataDestinationMapper - credentials withheld from a plugin runtime', (
 
   it('builds the response without the secret when there is no request context to read', async () => {
     // Every member route records a caller before this mapper runs; a response built
-    // with no recorded identity has nobody to make the COPY_CREDENTIALS decision for,
+    // with no recorded identity has nobody to make the access decision for,
     // so it carries no secret.
     const canAccess = jest.fn();
     const mapper = new DataDestinationMapper(
@@ -573,10 +573,11 @@ describe('DataDestinationMapper - the Credential a Destination selects', () => {
 });
 
 /**
- * The secret key is a credential: the access matrix's COPY_CREDENTIALS decision, not
- * visibility, decides whether a response carries it. The other credential fields stay.
+ * A response carries the secret key only to a caller who can see the Destination: a Report
+ * embeds its Destination, and seeing the Report's Data Mart is not seeing the Destination.
+ * The other credential fields stay.
  */
-describe('DataDestinationMapper - the secret key follows the COPY_CREDENTIALS decision', () => {
+describe('DataDestinationMapper - the secret key follows the SEE decision on the Destination', () => {
   const lookerRow = {
     type: DestinationCredentialType.LOOKER_STUDIO,
     credentials: {
@@ -622,7 +623,7 @@ describe('DataDestinationMapper - the secret key follows the COPY_CREDENTIALS de
       ['viewer'],
       'DESTINATION',
       'dest-1',
-      'COPY_CREDENTIALS',
+      'SEE',
       'proj-1'
     );
   });

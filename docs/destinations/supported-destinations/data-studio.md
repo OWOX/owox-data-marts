@@ -15,7 +15,6 @@ Before you set up a Data Studio destination:
 - Access to **Data Studio** with a Google Account.
 - A project role that can create **Destinations**. Project Admins and Data Owners can create Destinations; Business Users can create and manage Destinations they own. See [Roles and Permissions](../../project/roles-and-permissions.md).
 - Access to **use** the published Data Mart and the selected Data Studio Destination. To edit the Data Studio report later, you also need report access through Data Mart maintenance access or report ownership. See [Ownership and Sharing](../../project/ownership-and-sharing.md).
-- To copy the JSON Config of a Destination that someone else created, you must be one of its owners or a Project Admin, or the Destination must be **Shared for maintenance**. Access to use the Destination is not enough. A Destination you create is yours, so you can copy its JSON Config.
 
 ## Step 1. Create a Destination entity
 
@@ -30,7 +29,7 @@ Before you set up a Data Studio destination:
 
 > **⚠️ Note**: The JSON Config contains a secret key — keep it private. If it's exposed, use [**Rotate Secret Key**](../manage-destinations.md#rotating-a-data-studio-destination-secret-key) on the destination, then update the Data Studio connector with the new JSON Config.
 
-Only the Destination's owners, Project Admins, and members of a Destination that is **Shared for maintenance** can copy the JSON Config. Other members see **Copy JSON Config** disabled, with a note on whom to ask. See the Destination table in [Ownership and Sharing](../../project/ownership-and-sharing.md#access-by-entity). A JSON Config that someone copied earlier keeps working: to stop that access, use [**Rotate Secret Key**](../manage-destinations.md#rotating-a-data-studio-destination-secret-key).
+Every member who can see the Destination can copy its JSON Config. A Report does not give its Destination's JSON Config to a member who cannot see that Destination. A JSON Config that someone copied earlier keeps working after they lose access: to stop it, use [**Rotate Secret Key**](../manage-destinations.md#rotating-a-data-studio-destination-secret-key).
 
 ![OWOX Data Marts new destination form with "Data Studio" selected as destination type, showing Title and Deployment URL fields and a JSON Config ready to copy](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/8845eaa6-6a31-4bce-cc8c-e29b52d68600/public)
 

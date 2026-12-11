@@ -74,16 +74,16 @@ export class DataDestinationMapper {
   }
 
   /**
-   * Whether the current caller holds Copy Credentials access to this Destination.
+   * Whether the current caller can see this Destination.
    *
-   * The Destination's secret key is a credential, so it follows the access matrix's
-   * COPY_CREDENTIALS decision rather than visibility: owners, admins and members of
-   * a Destination shared for maintenance. Identity comes from CLS for the same
-   * reason as the plugin flag above; a response built with no recorded caller
-   * carries no secret. The decision runs per Destination and only for a row that
+   * Every member who can see a Data Studio Destination gets its secret key. A Report
+   * embeds its Destination and is visible through its Data Mart, so the response that
+   * carries the key does not prove the caller sees the Destination. Identity comes from
+   * CLS for the same reason as the plugin flag above; a response built with no recorded
+   * caller carries no secret. The decision runs per Destination and only for a row that
    * holds a secret; admins short-circuit without queries.
    */
-  private async canCopyCredentials(dto: DataDestinationDto): Promise<boolean> {
+  private async canSeeDestination(dto: DataDestinationDto): Promise<boolean> {
     const identity = callerIdentity(this.cls);
     if (!identity?.userId) return false;
     return this.accessDecisionService.canAccess(
@@ -91,7 +91,7 @@ export class DataDestinationMapper {
       identity.roles ?? [],
       EntityType.DESTINATION,
       dto.id,
-      Action.COPY_CREDENTIALS,
+      Action.SEE,
       dto.projectId
     );
   }
@@ -377,7 +377,7 @@ export class DataDestinationMapper {
           { type: 'looker-studio-credentials' }
         >;
         const includeSecret =
-          destinationSecretKey !== undefined && (await this.canCopyCredentials(dto));
+          destinationSecretKey !== undefined && (await this.canSeeDestination(dto));
         return {
           ...publicFields,
           ...(includeSecret ? { destinationSecretKey } : {}),

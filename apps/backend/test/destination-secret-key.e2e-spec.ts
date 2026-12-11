@@ -9,10 +9,9 @@ import {
 } from '@owox/test-utils';
 import type { IdpProvider, Payload } from '@owox/idp-protocol';
 
-// Copy Credentials on a Destination, as docs/project/ownership-and-sharing.md describes it:
-// owners, admins and members of a Destination shared for maintenance read its secret key;
-// a member who can only see or use the Destination gets every other field. A Report
-// applies the same rule to the Destination it shows.
+// The secret key of a Data Studio Destination goes to every member who can see the
+// Destination. A Report shows its Destination to everyone who sees the Report's Data Mart,
+// so a Report carries the key only for a member who also sees the Destination.
 const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
 
 const PAYLOADS: Record<'admin' | 'viewer', Payload> = {
@@ -36,8 +35,8 @@ function resolvePayload(token: string): Payload {
   return token.startsWith('viewer') ? PAYLOADS.viewer : PAYLOADS.admin;
 }
 
-// Tests are order-dependent: they walk one Destination through the sharing states.
-describe('Destination Copy Credentials access (e2e)', () => {
+// Tests are order-dependent: they walk one Destination from Shared for use to Not shared.
+describe('Data Studio Destination secret key (e2e)', () => {
   let app: INestApplication;
   let agent: supertest.Agent;
   let dataMartId: string;
@@ -92,41 +91,33 @@ describe('Destination Copy Credentials access (e2e)', () => {
     await closeTestApp(app);
   });
 
-  it('Shared for use: the list shows a non-owner the Destination without the secret key', async () => {
+  it('Shared for use: the list shows a non-owner the secret key', async () => {
     const res = await agent.get('/api/data-destinations').set(VIEWER_AUTH_HEADER);
 
     expect(res.status).toBe(200);
     const found = res.body.find((item: { id: string }) => item.id === destinationId);
     expect(found).toBeDefined();
-    expect(found.credentials).toMatchObject({ type: 'looker-studio-credentials' });
-    expect(found.credentials.destinationSecretKey).toBeUndefined();
+    expect(found.credentials.destinationSecretKey).toEqual(expect.any(String));
   });
 
-  it('Shared for use: the Destination itself shows a non-owner no secret key', async () => {
+  it('Shared for use: the Destination itself shows a non-owner the secret key', async () => {
     const res = await agent.get(`/api/data-destinations/${destinationId}`).set(VIEWER_AUTH_HEADER);
 
     expect(res.status).toBe(200);
     expect(res.body.credentials).toMatchObject({
       type: 'looker-studio-credentials',
       destinationId,
+      destinationSecretKey: expect.any(String),
     });
-    expect(res.body.credentials.destinationSecretKey).toBeUndefined();
   });
 
-  it('Shared for use: an admin reads the secret key', async () => {
-    const res = await agent.get(`/api/data-destinations/${destinationId}`).set(AUTH_HEADER);
+  it('Shared for use: a Report shows a non-owner the secret key', async () => {
+    const res = await agent.get(`/api/reports/${reportId}`).set(VIEWER_AUTH_HEADER);
 
     expect(res.status).toBe(200);
-    expect(res.body.credentials.destinationSecretKey).toEqual(expect.any(String));
-  });
-
-  it('Shared for maintenance: a non-owner reads the secret key', async () => {
-    await setAvailability(true, true);
-
-    const res = await agent.get(`/api/data-destinations/${destinationId}`).set(VIEWER_AUTH_HEADER);
-
-    expect(res.status).toBe(200);
-    expect(res.body.credentials.destinationSecretKey).toEqual(expect.any(String));
+    expect(res.body.dataDestinationAccess.credentials.destinationSecretKey).toEqual(
+      expect.any(String)
+    );
   });
 
   it('Not shared: a non-owner cannot open the Destination', async () => {

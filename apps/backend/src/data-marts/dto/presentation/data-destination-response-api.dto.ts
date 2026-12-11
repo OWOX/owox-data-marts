@@ -17,7 +17,7 @@ export type {
 /**
  * The key of a Destination as clients read it; empty for a plugin or a missing key.
  * It carries one secret: a Data Studio Destination's secret key, and only for a caller
- * with Copy Credentials access.
+ * who can see the Destination.
  */
 export type DestinationResponseCredentials =
   | Extract<
@@ -44,7 +44,7 @@ export class DataDestinationResponseApiDto {
     type: 'object',
     additionalProperties: true,
     description:
-      'Credentials as the caller may read them; empty for a plugin or when the Destination has no key. Google Sheets and Google Chat webhook Destinations show only the account or that a webhook is configured. A Data Studio Destination includes its secret key only for a caller with Copy Credentials access.',
+      'Credentials as the caller may read them; empty for a plugin or when the Destination has no key. Google Sheets and Google Chat webhook Destinations show only the account or that a webhook is configured. A Data Studio Destination includes its secret key only for a caller who can see the Destination.',
   })
   credentials!: DestinationResponseCredentials;
 
