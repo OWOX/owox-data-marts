@@ -1459,6 +1459,15 @@ describe('McpReportsFacadeImpl.updateReport', () => {
     return built;
   }
 
+  it('leaves runAfterConnectorRun unset so an MCP update keeps the stored flag', async () => {
+    const { facade, updateReportService } = buildUpdateFacade();
+
+    await facade.updateReport({ ...updateRequest, name: 'New name' });
+
+    const command = updateReportService.run.mock.calls[0][0];
+    expect(command.runAfterConnectorRun).toBeUndefined();
+  });
+
   it('renames the report while preserving every other setting', async () => {
     const { facade, getReportService, updateReportService } = buildUpdateFacade();
 

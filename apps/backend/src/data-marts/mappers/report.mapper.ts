@@ -75,7 +75,8 @@ export class ReportMapper {
       this.parseConfig(AggregationConfigSchema, dto.aggregationConfig, 'aggregationConfig') ?? null,
       this.parseConfig(DateTruncConfigSchema, dto.dateTruncConfig, 'dateTruncConfig') ?? null,
       dto.uniqueCountConfig ?? null,
-      dto.autoAggregationOptOut
+      dto.autoAggregationOptOut,
+      dto.runAfterConnectorRun
     );
   }
 
@@ -119,7 +120,8 @@ export class ReportMapper {
       entity.aggregationConfig ?? null,
       entity.dateTruncConfig ?? null,
       entity.uniqueCountConfig ?? null,
-      entity.autoAggregationOptOut ?? null
+      entity.autoAggregationOptOut ?? null,
+      !!entity.runAfterConnectorRunById
     );
   }
 
@@ -143,6 +145,7 @@ export class ReportMapper {
       dateTruncConfig: dto.dateTruncConfig ?? null,
       uniqueCountConfig: dto.uniqueCountConfig ?? null,
       autoAggregationOptOut: dto.autoAggregationOptOut ?? null,
+      runAfterConnectorRun: dto.runAfterConnectorRun,
       lastRunAt: dto.lastRunAt,
       lastRunStatus: dto.lastRunStatus,
       lastRunError: dto.lastRunError,
@@ -257,7 +260,8 @@ export class ReportMapper {
       this.parseConfig(AggregationConfigSchema, dto.aggregationConfig, 'aggregationConfig') ?? null,
       this.parseConfig(DateTruncConfigSchema, dto.dateTruncConfig, 'dateTruncConfig') ?? null,
       dto.uniqueCountConfig ?? null,
-      dto.autoAggregationOptOut
+      dto.autoAggregationOptOut,
+      dto.runAfterConnectorRun
     );
   }
 

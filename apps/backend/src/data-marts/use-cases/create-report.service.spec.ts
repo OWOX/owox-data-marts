@@ -24,6 +24,7 @@ jest.mock('../utils/resolve-owner-users', () => ({
 }));
 
 import { BadRequestException } from '@nestjs/common';
+import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { CreateReportService } from './create-report.service';
 import { CreateReportCommand } from '../dto/domain/create-report.command';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
@@ -134,6 +135,8 @@ describe('CreateReportService', () => {
 
     return {
       service,
+      dataMartService,
+      dataDestinationService,
       reportRepository,
       outputControlsValidator,
       reportAccessService,
@@ -379,6 +382,71 @@ describe('CreateReportService', () => {
       canRun: true,
       canManageTriggers: true,
       canEditConfig: true,
+    });
+  });
+
+  describe('runAfterConnectorRun', () => {
+    const command = (flag: boolean | undefined, userId = 'user-1') =>
+      new CreateReportCommand(
+        'proj-1',
+        userId,
+        'Test',
+        'dm-1',
+        'dest-1',
+        {} as never,
+        undefined,
+        [],
+        undefined,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        undefined,
+        flag
+      );
+
+    const setup = (definitionType: string, destinationType: string) => {
+      const ctx = createService();
+      ctx.dataMartService.getByIdAndProjectId.mockResolvedValue({ ...dataMart, definitionType });
+      ctx.dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        ...dataDestination,
+        type: destinationType,
+      });
+      return ctx;
+    };
+
+    it('true stores the caller', async () => {
+      const { service, reportRepository } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(true));
+
+      expect(reportRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-1' })
+      );
+    });
+
+    it.each([false, undefined])('%s stores no id', async flag => {
+      const { service, reportRepository } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(flag));
+
+      expect(reportRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: null })
+      );
+    });
+
+    it.each([
+      ['LOOKER_STUDIO destination', 'CONNECTOR', 'LOOKER_STUDIO', 'user-1'],
+      ['EXCEL destination', 'CONNECTOR', 'EXCEL', 'user-1'],
+      ['non-connector Data Mart', 'SQL', 'GOOGLE_SHEETS', 'user-1'],
+      ['missing caller id', 'CONNECTOR', 'GOOGLE_SHEETS', ''],
+    ])('true with %s is a business violation', async (_name, definitionType, type, userId) => {
+      const { service, reportRepository } = setup(definitionType, type);
+
+      await expect(service.run(command(true, userId))).rejects.toThrow(BusinessViolationException);
+      expect(reportRepository.save).not.toHaveBeenCalled();
     });
   });
 });

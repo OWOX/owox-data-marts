@@ -33,6 +33,7 @@ import {
 } from '../dto/schemas/auto-aggregation-opt-out.schema';
 import { AdvancedSearchIndexSyncService } from '../services/advanced-search-index-sync.service';
 import { SearchableEntityType } from '../../common/search/search.facade';
+import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
 
 @Injectable()
@@ -198,6 +199,19 @@ export class UpdateReportService {
     const autoAggregationOptOutChanged =
       JSON.stringify(previousAutoAggregationOptOut) !== JSON.stringify(nextAutoAggregationOptOut);
 
+    const wasRunAfterConnectorRun = !!report.runAfterConnectorRunById;
+    const nextRunAfterConnectorRun =
+      command.runAfterConnectorRun === undefined
+        ? wasRunAfterConnectorRun
+        : command.runAfterConnectorRun;
+    if (nextRunAfterConnectorRun) {
+      assertRunAfterConnectorRunAllowed(
+        dataDestination.type,
+        report.dataMart.definitionType,
+        command.userId
+      );
+    }
+
     report.title = command.title;
     report.dataDestination = dataDestination;
     report.destinationConfig = command.destinationConfig;
@@ -209,6 +223,20 @@ export class UpdateReportService {
     report.dateTruncConfig = nextDateTruncConfig;
     report.uniqueCountConfig = nextUniqueCountConfig;
     report.autoAggregationOptOut = nextAutoAggregationOptOut;
+
+    if (!nextRunAfterConnectorRun) {
+      report.runAfterConnectorRunById = null;
+    } else if (!wasRunAfterConnectorRun || destinationIsChanging) {
+      if (!wasRunAfterConnectorRun) {
+        await this.reportAccessService.checkOperateAccessForReport(
+          command.userId,
+          command.roles,
+          report,
+          command.projectId
+        );
+      }
+      report.runAfterConnectorRunById = command.userId;
+    }
 
     const updatedReport = await this.reportRepository.save(report);
     await this.advancedSearchIndexSync?.scheduleReindex(

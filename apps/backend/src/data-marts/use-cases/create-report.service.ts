@@ -27,6 +27,7 @@ import { selectedAutoAggregationOptOut } from '../dto/schemas/auto-aggregation-o
 import { AdvancedSearchIndexSyncService } from '../services/advanced-search-index-sync.service';
 import { SearchableEntityType } from '../../common/search/search.facade';
 import { LookerStudioReportService } from '../services/looker-studio-report.service';
+import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
 
 @Injectable()
@@ -100,6 +101,14 @@ export class CreateReportService {
       command.projectId
     );
 
+    if (command.runAfterConnectorRun) {
+      assertRunAfterConnectorRunAllowed(
+        dataDestination.type,
+        dataMart.definitionType,
+        command.userId
+      );
+    }
+
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
@@ -139,6 +148,7 @@ export class CreateReportService {
         command.autoAggregationOptOut,
         command.columnConfig
       ),
+      runAfterConnectorRunById: command.runAfterConnectorRun ? command.userId : null,
     });
     const restoredReport = await this.lookerStudioReportService.restoreIfDeleted(report);
     const newReport = restoredReport ?? (await this.reportRepository.save(report));

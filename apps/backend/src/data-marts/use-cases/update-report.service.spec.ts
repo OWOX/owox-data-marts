@@ -24,6 +24,7 @@ jest.mock('../utils/resolve-owner-users', () => ({
 }));
 
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { UpdateReportService } from './update-report.service';
 import { UpdateReportCommand } from '../dto/domain/update-report.command';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
@@ -100,6 +101,7 @@ describe('UpdateReportService', () => {
       canBeOwner: jest.fn().mockResolvedValue(true),
       canOperate: jest.fn().mockResolvedValue(true),
       canMutate: jest.fn().mockResolvedValue(true),
+      checkOperateAccessForReport: jest.fn().mockResolvedValue(undefined),
       computeCapabilitiesForReport: jest.fn().mockResolvedValue({
         canRun: true,
         canManageTriggers: true,
@@ -136,6 +138,7 @@ describe('UpdateReportService', () => {
 
     return {
       service,
+      dataDestinationService,
       advancedSearchIndexSync,
       reportAccessService,
       accessDecisionService,
@@ -739,6 +742,211 @@ describe('UpdateReportService', () => {
       canRun: true,
       canManageTriggers: true,
       canEditConfig: true,
+    });
+  });
+
+  describe('runAfterConnectorRun', () => {
+    const connectorReport = (storedBy: string | null, destinationType = 'GOOGLE_SHEETS') => ({
+      ...makeReport(),
+      dataMart: { ...makeReport().dataMart, definitionType: 'CONNECTOR' },
+      dataDestination: { id: 'dest-1', type: destinationType },
+      runAfterConnectorRunById: storedBy,
+    });
+
+    const flagCommand = (
+      flag: boolean | undefined,
+      userId = 'user-1',
+      dataDestinationId = 'dest-1'
+    ) =>
+      new UpdateReportCommand(
+        'report-1',
+        'proj-1',
+        userId,
+        ['editor'],
+        'New Title',
+        dataDestinationId,
+        {} as never,
+        undefined,
+        undefined,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        undefined,
+        flag
+      );
+
+    const setup = (stored: ReturnType<typeof connectorReport>) => {
+      const ctx = createService();
+      ctx.reportRepository.findOne.mockResolvedValue(stored);
+      ctx.reportRepository.save.mockResolvedValue(stored);
+      return ctx;
+    };
+
+    it('off to on sets the caller and checks operate access on the loaded report', async () => {
+      const stored = connectorReport(null);
+      const { service, reportRepository, reportAccessService } = setup(stored);
+
+      await service.run(flagCommand(true));
+
+      expect(reportAccessService.checkOperateAccessForReport).toHaveBeenCalledWith(
+        'user-1',
+        ['editor'],
+        stored,
+        'proj-1'
+      );
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-1' })
+      );
+    });
+
+    it('off to on with a destination change checks the new destination, not the stored one', async () => {
+      const stored = connectorReport(null);
+      const { service, dataDestinationService, reportAccessService } = setup(stored);
+      const next = { id: 'dest-2', type: 'GOOGLE_SHEETS' };
+      dataDestinationService.getByIdAndProjectId.mockResolvedValue(next);
+
+      await service.run(flagCommand(true, 'user-1', 'dest-2'));
+
+      const checked = reportAccessService.checkOperateAccessForReport.mock.calls[0][2];
+      expect(checked.dataDestination).toBe(next);
+    });
+
+    it('denied operate access fails with 403 and saves nothing', async () => {
+      const { service, reportRepository, reportAccessService } = setup(connectorReport(null));
+      reportAccessService.checkOperateAccessForReport.mockRejectedValue(
+        new ForbiddenException('no')
+      );
+
+      await expect(service.run(flagCommand(true))).rejects.toThrow(ForbiddenException);
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('on to on by another user keeps the stored id and skips the operate check', async () => {
+      const { service, reportRepository, reportAccessService } = setup(connectorReport('user-0'));
+
+      await service.run(flagCommand(true, 'user-2'));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-0' })
+      );
+      expect(reportAccessService.checkOperateAccessForReport).not.toHaveBeenCalled();
+    });
+
+    it('omitted flag leaves the stored id unchanged', async () => {
+      const { service, reportRepository } = setup(connectorReport('user-0'));
+
+      await service.run(flagCommand(undefined, 'user-2'));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-0' })
+      );
+    });
+
+    it('omitted flag on an unflagged report stays off', async () => {
+      const { service, reportRepository } = setup(connectorReport(null));
+
+      await service.run(flagCommand(undefined));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: null })
+      );
+    });
+
+    it('false clears the stored id', async () => {
+      const { service, reportRepository } = setup(connectorReport('user-0'));
+
+      await service.run(flagCommand(false, 'user-2'));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: null })
+      );
+    });
+
+    it('off then on by another user sets the new id', async () => {
+      const stored = connectorReport('user-0');
+      const { service, reportRepository } = setup(stored);
+
+      await service.run(flagCommand(false, 'user-2'));
+      await service.run(flagCommand(true, 'user-3'));
+
+      expect(reportRepository.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-3' })
+      );
+    });
+
+    it('flag omitted with a destination change on a flagged report makes the caller the owner', async () => {
+      const { service, dataDestinationService, reportRepository, reportAccessService } = setup(
+        connectorReport('user-0')
+      );
+      dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'GOOGLE_SHEETS',
+      });
+
+      await service.run(flagCommand(undefined, 'user-2', 'dest-2'));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-2' })
+      );
+      expect(reportAccessService.checkOperateAccessForReport).not.toHaveBeenCalled();
+    });
+
+    it('a destination change without the caller having USE on it is refused before the flag moves', async () => {
+      const stored = connectorReport('user-0');
+      const { service, dataDestinationService, accessDecisionService, reportRepository } =
+        setup(stored);
+      dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'GOOGLE_SHEETS',
+      });
+      accessDecisionService.canAccess.mockResolvedValue(false);
+
+      await expect(service.run(flagCommand(undefined, 'user-2', 'dest-2'))).rejects.toThrow(
+        ForbiddenException
+      );
+      expect(reportRepository.save).not.toHaveBeenCalled();
+      expect(stored.runAfterConnectorRunById).toBe('user-0');
+    });
+
+    it('moving a flagged report to a pull-based destination is a business violation', async () => {
+      const { service, dataDestinationService, reportRepository } = setup(
+        connectorReport('user-0')
+      );
+      dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'LOOKER_STUDIO',
+      });
+
+      await expect(service.run(flagCommand(undefined, 'user-0', 'dest-2'))).rejects.toThrow(
+        BusinessViolationException
+      );
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it.each(['LOOKER_STUDIO', 'EXCEL'])(
+      'true on a %s destination is a business violation',
+      async type => {
+        const { service } = setup(connectorReport(null, type));
+
+        await expect(service.run(flagCommand(true))).rejects.toThrow(BusinessViolationException);
+      }
+    );
+
+    it('true on a non-connector Data Mart is a business violation', async () => {
+      const stored = connectorReport(null);
+      stored.dataMart.definitionType = 'SQL';
+      const { service } = setup(stored);
+
+      await expect(service.run(flagCommand(true))).rejects.toThrow(BusinessViolationException);
+    });
+
+    it('true without a caller id is a business violation', async () => {
+      const { service } = setup(connectorReport(null));
+
+      await expect(service.run(flagCommand(true, ''))).rejects.toThrow(BusinessViolationException);
     });
   });
 });

@@ -1,5 +1,6 @@
 import {
   ArrayMaxSize,
+  IsBoolean,
   IsArray,
   IsNotEmpty,
   IsOptional,
@@ -149,4 +150,9 @@ export class CreateReportRequestApiDto {
     message: `autoAggregationOptOut must be null or an array of at most ${AUTO_AGGREGATION_OPT_OUT_MAX_COLUMNS} column names`,
   })
   autoAggregationOptOut?: AutoAggregationOptOut;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  runAfterConnectorRun?: boolean;
 }
