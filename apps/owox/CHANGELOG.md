@@ -1,5 +1,107 @@
 # owox
 
+## 0.48.0
+
+### Minor Changes
+
+- f115798: **Fields you add to a connector show in the Output Schema right away**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- b47e30b: **In most warehouses, reports on SQL Data Marts no longer refresh a view before each read**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 129de66: **Custom connectors continue long substream and list nodes where an interrupted run stopped**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- aeeca7c: **Build reusable dashboards from OWOX Data Marts through MCP**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- b6f3ade: **Connector runs continue after a restart: the run stays Running in Run History and resumes by itself**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0891449: **Easier to unblock runs when a project uses all its credits**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- bae41d3: **Slow server responses no longer sign you out while you work**
+- 345dddb: **Safer local start: without sign-in, the app accepts connections only from this computer**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 689194c: **Fewer failed plugin runs: a plugin shows the provider permissions its Credential needs**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 85523a0: **Plugin pages show the same rounded corners as the rest of the app**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 49a5aa4: **In new OWOX Cloud projects, teammates from your company domain can create Data Marts right away**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- c6d5f83: **A trigger's Next Run now shows the same time as its schedule**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 6fa7ee2: **Restricted runs are easier to unblock: the credit limit error opens your plans**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 72f1a9f: **See which notification recipients turned off emails, without opening each notification**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 6d496d5: **Fresh data without a trip to the Triggers tab: schedule connector imports while you set up the connector**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- f115798: **Connector Data Marts show their Output Schema right after a successful run**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- c8eb0b5: **Credential setup from an AI chat says when its link expired, not that it could not be verified**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 37418fa: **Setting up a Google BigQuery Storage is faster: pick the project from your Credential and get the location suggested**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- df4c5d7: **Connecting Reddit Ads is easier: sign in with Reddit instead of creating an app and requesting a refresh token**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 2a77713: **Changing a Credential is quicker: open it from the Data Mart, Storage or Destination that uses it**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- d718bd8: **Setting up AWS Athena and AWS Redshift Storages is easier: pick the Region from a list, and Athena fills it in from the Output Bucket**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 675196b: **Setting up a Databricks Storage is easier: pick the HTTP Path from the list of SQL warehouses**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 11cb028: **Health status, report lists, SQL check and AI results show only what you have access to**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes
+
+- @owox/internal-helpers@0.48.0
+- @owox/idp-protocol@0.48.0
+- @owox/idp-better-auth@0.48.0
+- @owox/idp-owox-better-auth@0.48.0
+- @owox/backend@0.48.0
+- @owox/web@0.48.0
+
 ## 0.47.0
 
 ### Minor Changes 0.47.0
