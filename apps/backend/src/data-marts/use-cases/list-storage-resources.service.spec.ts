@@ -376,17 +376,19 @@ describe('ListStorageResourcesService', () => {
         ...storage,
         type: DataStorageType.AWS_ATHENA,
       });
-      browser.listLocations.mockRejectedValue({
-        name: 'NoSuchBucket',
-        message: 'The specified bucket does not exist',
-        $metadata: { httpStatusCode: 404 },
-      });
+      browser.listLocations.mockRejectedValue(
+        Object.assign(new Error('The specified bucket does not exist'), {
+          name: 'NoSuchBucket',
+          $metadata: { httpStatusCode: 404 },
+        })
+      );
 
       const error = await service
         .run({ ...withCredential, level: StorageResourceLevel.LOCATIONS, namespaceId: 'typo' })
         .catch(e => e);
       expect(error).toBeInstanceOf(BadGatewayException);
       expect(error.message).not.toContain('Google');
+      expect(error.message).toContain('The specified bucket does not exist');
     });
 
     it('passes a Credential state error through as it is', async () => {
