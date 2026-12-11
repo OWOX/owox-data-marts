@@ -807,11 +807,16 @@ describe('UpdateReportService', () => {
       const { service, dataDestinationService, reportAccessService } = setup(stored);
       const next = { id: 'dest-2', type: 'GOOGLE_SHEETS' };
       dataDestinationService.getByIdAndProjectId.mockResolvedValue(next);
+      let checkedDestination: unknown;
+      reportAccessService.checkOperateAccessForReport.mockImplementation(
+        async (_u: string, _r: string[], report: { dataDestination: unknown }) => {
+          checkedDestination = report.dataDestination;
+        }
+      );
 
       await service.run(flagCommand(true, 'user-1', 'dest-2'));
 
-      const checked = reportAccessService.checkOperateAccessForReport.mock.calls[0][2];
-      expect(checked.dataDestination).toBe(next);
+      expect(checkedDestination).toBe(next);
     });
 
     it('denied operate access fails with 403 and saves nothing', async () => {

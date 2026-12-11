@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsBoolean,
+  ValidateIf,
   IsNotEmpty,
   IsString,
   IsObject,
@@ -146,8 +147,8 @@ export class UpdateReportRequestApiDto {
   })
   autoAggregationOptOut?: AutoAggregationOptOut;
 
-  @ApiProperty({ required: false })
-  @IsOptional()
+  @ApiProperty({ type: Boolean, required: false })
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   runAfterConnectorRun?: boolean;
 }
