@@ -9,6 +9,7 @@ import type {
   IStorageResourceBrowserProvider,
   StorageLocationSummary,
 } from '../../interfaces/storage-resource-browser.interface';
+import { raceWithTimeout } from '../../../../common/utils/promise.util';
 import { athenaOutputLocation } from '../utils/athena-output-location.util';
 
 // S3 reports the classic us-east-1 as an empty constraint and the old eu-west-1 as `EU`.
@@ -45,9 +46,15 @@ export class AthenaStorageResourceBrowser implements IStorageResourceBrowserProv
         sessionToken: credentials.sessionToken,
       },
     });
-    const { LocationConstraint } = await client.send(
-      new GetBucketLocationCommand({ Bucket: bucket })
-    );
-    return { locations: [], suggestedLocation: bucketRegion(LocationConstraint) };
+    try {
+      const { LocationConstraint } = await raceWithTimeout(
+        client.send(new GetBucketLocationCommand({ Bucket: bucket })),
+        30_000,
+        'S3 GetBucketLocation'
+      );
+      return { locations: [], suggestedLocation: bucketRegion(LocationConstraint) };
+    } finally {
+      client.destroy();
+    }
   }
 }

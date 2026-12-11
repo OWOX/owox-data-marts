@@ -70,6 +70,35 @@ describe('AthenaStorageResourceBrowser', () => {
     expect(resolver.resolve).toHaveBeenCalledWith(storage);
   });
 
+  it('destroys its client after an answer', async () => {
+    const destroy = jest.spyOn(S3Client.prototype, 'destroy');
+    await browser.listLocations(storage, 'results', keys);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('destroys its client after a failure', async () => {
+    jest.spyOn(S3Client.prototype, 'send').mockRejectedValue(new Error('AccessDenied'));
+    const destroy = jest.spyOn(S3Client.prototype, 'destroy');
+    await expect(browser.listLocations(storage, 'results', keys)).rejects.toThrow('AccessDenied');
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after 30 seconds and still destroys its client', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(S3Client.prototype, 'send').mockReturnValue(new Promise(() => undefined) as never);
+      const destroy = jest.spyOn(S3Client.prototype, 'destroy');
+      const result = expect(browser.listLocations(storage, 'results', keys)).rejects.toThrow(
+        'Timed out after 30000ms: S3 GetBucketLocation'
+      );
+      await jest.advanceTimersByTimeAsync(30_000);
+      await result;
+      expect(destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('refuses credentials that are not AWS keys', async () => {
     resolver.resolve.mockResolvedValue({});
 
