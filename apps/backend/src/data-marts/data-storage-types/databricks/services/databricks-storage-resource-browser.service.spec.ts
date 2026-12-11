@@ -163,6 +163,65 @@ describe('DatabricksStorageResourceBrowser', () => {
     expect(error).not.toHaveProperty('response');
   });
 
+  describe('deadline', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const untilAbort = (signal: AbortSignal) =>
+      new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      });
+
+    it('aborts the fetch and rejects after 90 s', async () => {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+        untilAbort(init.signal as AbortSignal)
+      );
+
+      const result = browser
+        .listWarehouses({} as DataStorage, HOST, credentials)
+        .catch((e: unknown) => e as Error);
+      await jest.advanceTimersByTimeAsync(90_000);
+
+      expect((await result).message).toMatch(/^Timed out after 90000ms/);
+      expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+    });
+
+    it('gives the same signal to every page', async () => {
+      fetchMock
+        .mockResolvedValueOnce(page([warehouse('a')], 'p2'))
+        .mockResolvedValueOnce(page([warehouse('b')]));
+
+      await browser.listWarehouses({} as DataStorage, HOST, credentials);
+
+      const [first, second] = fetchMock.mock.calls.map(c => (c[1] as RequestInit).signal);
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+    });
+
+    it('rejects when the body read hangs past the deadline', async () => {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => untilAbort(init.signal as AbortSignal),
+        })
+      );
+
+      const result = browser
+        .listWarehouses({} as DataStorage, HOST, credentials)
+        .catch((e: unknown) => e as Error);
+      await jest.advanceTimersByTimeAsync(90_000);
+
+      expect((await result).message).toMatch(/^Timed out after 90000ms/);
+    });
+  });
+
   it('refuses credentials that are not a Databricks token', async () => {
     await expect(
       browser.listWarehouses({} as DataStorage, HOST, { accessKeyId: 'x' } as never)

@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { raceWithTimeout } from '../../../../common/utils/promise.util';
 import { DataStorage } from '../../../entities/data-storage.entity';
 import { isDatabricksCredentials } from '../../data-storage-credentials.guards';
 import type { DataStorageCredentials } from '../../data-storage-credentials.type';
@@ -15,7 +14,8 @@ import {
 } from '../schemas/databricks-config.schema';
 
 const MAX_PAGES = 20;
-const PAGE_TIMEOUT_MS = 30_000;
+// One deadline for the whole listing, below the 120 s the web client waits.
+const LIST_TIMEOUT_MS = 90_000;
 
 interface WarehousesPage {
   warehouses?: { id: string; name: string; state?: string; odbc_params?: { path?: string } }[];
@@ -44,16 +44,35 @@ export class DatabricksStorageResourceBrowser implements IStorageResourceBrowser
     }
 
     const warehouses: StorageWarehouse[] = [];
-    let pageToken: string | undefined;
-    for (let i = 0; i < MAX_PAGES; i++) {
-      const page = await this.fetchPage(workspaceHost, credentials.token, pageToken);
-      for (const w of page.warehouses ?? []) {
-        const httpPath = w.odbc_params?.path;
-        if (!httpPath || w.state === 'DELETING' || w.state === 'DELETED') continue;
-        warehouses.push({ id: w.id, name: w.name, httpPath });
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, LIST_TIMEOUT_MS);
+    try {
+      let pageToken: string | undefined;
+      for (let i = 0; i < MAX_PAGES; i++) {
+        const page = await this.fetchPage(
+          workspaceHost,
+          credentials.token,
+          controller.signal,
+          pageToken
+        );
+        for (const w of page.warehouses ?? []) {
+          const httpPath = w.odbc_params?.path;
+          if (!httpPath || w.state === 'DELETING' || w.state === 'DELETED') continue;
+          warehouses.push({ id: w.id, name: w.name, httpPath });
+        }
+        pageToken = page.next_page_token || undefined;
+        if (!pageToken) break;
       }
-      pageToken = page.next_page_token || undefined;
-      if (!pageToken) break;
+    } catch (error) {
+      // The message keeps the shape ListStorageResourcesService maps to 503.
+      if (controller.signal.aborted) {
+        throw new Error(`Timed out after ${String(LIST_TIMEOUT_MS)}ms: Databricks SQL warehouses`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
     return warehouses.sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -63,23 +82,20 @@ export class DatabricksStorageResourceBrowser implements IStorageResourceBrowser
   private async fetchPage(
     host: string,
     token: string,
+    signal: AbortSignal,
     pageToken?: string
   ): Promise<WarehousesPage> {
     const url = new URL(`https://${host}/api/2.0/sql/warehouses`);
     if (pageToken) url.searchParams.set('page_token', pageToken);
     let response: Response;
     try {
-      response = await raceWithTimeout(
-        fetch(url.toString(), {
-          headers: { Authorization: `Bearer ${token}` },
-          // The token must not follow a redirect to another host.
-          redirect: 'error',
-        }),
-        PAGE_TIMEOUT_MS,
-        'Databricks SQL warehouses'
-      );
+      response = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${token}` },
+        // The token must not follow a redirect to another host.
+        redirect: 'error',
+        signal,
+      });
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('Timed out after')) throw error;
       // A fetch error can quote the Authorization header, so its text is never passed on.
       throw new Error(
         `Databricks did not answer${
