@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { BuilderEntryPoint } from '../../../features/connector-builder/create/ConnectorBuilderPage';
 import { testPrefillFrom } from '../../../features/connector-builder/shared/model/testLink';
+import { manifestLinkFrom } from '../../../features/connector-builder/shared/model/manifestLink';
 import { ConnectorBuilderRoute } from './ConnectorBuilderRoute';
 
 /** The last path segment that opens the builder on a connector that does not exist yet. */
 export const NEW_CONNECTOR_SEGMENT = 'new';
+/** The last path segment of an install link: it opens a new connector from the manifest at `?url=`. */
+export const INSTALL_CONNECTOR_SEGMENT = 'install';
 
 const ENTRY_POINTS: readonly BuilderEntryPoint[] = ['connectors_list', 'data_mart_wizard'];
 
@@ -28,14 +31,22 @@ export default function ConnectorBuilderRoutePage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const testPrefill = useMemo(() => testPrefillFrom(searchParams), [searchParams]);
+  // State, not a memo: the first save drops `?url=`, and the banner must stay after it.
+  const [manifestLink] = useState(() =>
+    id === INSTALL_CONNECTOR_SEGMENT ? manifestLinkFrom(searchParams) : undefined
+  );
+  // Path-relative so the project scope prefix is preserved; replace keeps Back working.
+  const openConnector = (connectorId: string) =>
+    void navigate(`../${connectorId}`, { replace: true, relative: 'path' });
   return (
     <ConnectorBuilderRoute
-      id={id === NEW_CONNECTOR_SEGMENT ? undefined : id}
+      id={id === NEW_CONNECTOR_SEGMENT || id === INSTALL_CONNECTOR_SEGMENT ? undefined : id}
       entryPoint={entryPointOf(location.state)}
       testPrefill={testPrefill}
+      manifestLink={manifestLink}
       onBack={() => void navigate(-1)}
-      // Path-relative so the project scope prefix is preserved; replace keeps Back working.
-      onCreated={created => void navigate(`../${created}`, { replace: true, relative: 'path' })}
+      onCreated={openConnector}
+      onOpenConnector={openConnector}
     />
   );
 }
