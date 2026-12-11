@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { castError } from '@owox/internal-helpers';
-import { LessThan, Repository } from 'typeorm';
+import { LessThan, Not, Repository } from 'typeorm';
 import { PublicOriginService } from '../../../common/config/public-origin.service';
 import {
   DashboardValidationError,
@@ -17,6 +17,8 @@ import type { DashboardTheme } from './dashboard-theme.schema';
 import { McpDashboardDefinition } from './entities/mcp-dashboard-definition.entity';
 
 export const DEFINITION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_DEFINITION_CHARACTERS = 200_000;
+export const MAX_DEFINITIONS_PER_AUTHOR = 100;
 
 export class DashboardNotFoundError extends Error {
   constructor() {
@@ -53,6 +55,10 @@ export class DashboardDefinitionService {
     const config = validateDashboard(input, actor.projectId);
     if (config.theme) config.theme = await this.embedTheme(config.theme, signal);
     const canonical = stringifySortedJson(config);
+    if (canonical.length > MAX_DEFINITION_CHARACTERS)
+      throw new DashboardValidationError([
+        `The dashboard definition has ${canonical.length} characters. The limit is ${MAX_DEFINITION_CHARACTERS} characters.`,
+      ]);
     const id = sha256(`${actor.projectId}\n${actor.userId}\n${canonical}`);
     const now = new Date();
     await this.definitions
@@ -68,6 +74,7 @@ export class DashboardDefinitionService {
       })
       .orUpdate(['lastUsedAt'], ['id'])
       .execute();
+    await this.removeSurplus(id, actor);
     return { id, config: JSON.parse(canonical) as DashboardConfig };
   }
 
@@ -77,7 +84,8 @@ export class DashboardDefinitionService {
       projectId: actor.projectId,
       createdById: actor.userId,
     });
-    if (!row) throw new DashboardNotFoundError();
+    if (!row || row.lastUsedAt.getTime() < Date.now() - DEFINITION_RETENTION_MS)
+      throw new DashboardNotFoundError();
     await this.definitions.update({ id }, { lastUsedAt: new Date() });
     return { id, config: JSON.parse(row.config) as DashboardConfig };
   }
@@ -96,6 +104,17 @@ export class DashboardDefinitionService {
     await this.definitions.delete({
       lastUsedAt: LessThan(new Date(Date.now() - DEFINITION_RETENTION_MS)),
     });
+  }
+
+  private async removeSurplus(keptId: string, actor: DashboardOwner): Promise<void> {
+    const surplus = await this.definitions.find({
+      select: { id: true },
+      where: { projectId: actor.projectId, createdById: actor.userId, id: Not(keptId) },
+      order: { lastUsedAt: 'DESC' },
+      skip: MAX_DEFINITIONS_PER_AUTHOR - 1,
+      take: MAX_DEFINITIONS_PER_AUTHOR,
+    });
+    if (surplus.length) await this.definitions.delete(surplus.map(row => row.id));
   }
 
   private async embedTheme(theme: DashboardTheme, signal?: AbortSignal): Promise<DashboardTheme> {

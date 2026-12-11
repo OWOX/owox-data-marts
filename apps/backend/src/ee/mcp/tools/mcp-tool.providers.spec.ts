@@ -54,7 +54,7 @@ import { EeModule } from '../../ee.module';
 import { MCP_TOOL_DEFINITIONS, type McpToolDefinition } from './mcp-tool.definition';
 import { MCP_TOOL_DEFINITIONS_PROVIDER, MCP_TOOL_PROVIDER_CLASSES } from './mcp-tool.providers';
 import { MCP_GUIDE_TOPICS } from '../instructions/mcp-guides';
-import { MCP_PROMPTS } from '../instructions/mcp-prompts-and-resources';
+import { mcpPrompts } from '../instructions/mcp-prompts-and-resources';
 
 const MAX_TOOL_DESCRIPTION_LENGTH = 4000;
 
@@ -216,7 +216,7 @@ describe('MCP tool providers', () => {
       expect([...MCP_GUIDE_TOPICS]).toEqual(expect.arrayContaining(pointedTopics));
       expect(pointedTopics).toEqual(expect.arrayContaining([...MCP_GUIDE_TOPICS]));
       // A prompt that names a missing tool sends the model to a call that fails.
-      const promptTools = MCP_PROMPTS.flatMap(prompt =>
+      const promptTools = mcpPrompts().flatMap(prompt =>
         [...prompt.text.matchAll(/\b[Cc]all ([a-z]+(?:_[a-z]+)+)/g)].map(match => match[1])
       );
       expect(promptTools).toContain('summarize_data_catalog');

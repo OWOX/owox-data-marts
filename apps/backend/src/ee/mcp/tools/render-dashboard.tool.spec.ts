@@ -171,10 +171,10 @@ describe('render_dashboard', () => {
     );
   });
 
-  it('declares an idempotent write tool with a preview resource', () => {
+  it('declares an idempotent read-only tool with a preview resource', () => {
     expect(tool.annotations).toEqual({
       title: 'Render an OWOX dashboard',
-      readOnlyHint: false,
+      readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: true,

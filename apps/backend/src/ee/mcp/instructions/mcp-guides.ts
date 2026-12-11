@@ -3,10 +3,12 @@
 // Rules that prevent data loss, leaked secrets or wrong numbers stay in the tool descriptions too,
 // because a model can skip get_owox_guide.
 
+import type { McpClientIntegration } from '../../../idp/facades/mcp-client.facade';
 import {
   DASHBOARD_EXAMPLE_GUIDE,
   DASHBOARD_GUIDE,
   DASHBOARD_REFERENCE_GUIDE,
+  dashboardGuide,
 } from './dashboard-guides';
 
 export const MCP_GUIDE_TOPICS = [
@@ -140,3 +142,7 @@ Google Sheets Destination setup:
   dashboard_reference: DASHBOARD_REFERENCE_GUIDE,
   dashboard_example: DASHBOARD_EXAMPLE_GUIDE,
 };
+
+export function mcpGuide(topic: McpGuideTopic, integration?: McpClientIntegration): string {
+  return topic === 'dashboards' ? dashboardGuide(integration) : MCP_GUIDES[topic];
+}

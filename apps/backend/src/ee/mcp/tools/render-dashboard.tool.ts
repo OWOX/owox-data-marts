@@ -35,7 +35,7 @@ export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
   readonly requiredScopes: McpScope[] = ['mcp:read'];
   readonly annotations = {
     title: 'Render an OWOX dashboard',
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
     openWorldHint: true,

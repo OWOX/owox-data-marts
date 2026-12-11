@@ -6,6 +6,8 @@ import {
   DashboardDefinitionService,
   DashboardNotFoundError,
   DEFINITION_RETENTION_MS,
+  MAX_DEFINITION_CHARACTERS,
+  MAX_DEFINITIONS_PER_AUTHOR,
 } from './dashboard-definition.service';
 import { McpDashboardDefinition } from './entities/mcp-dashboard-definition.entity';
 
@@ -134,6 +136,45 @@ describe('DashboardDefinitionService', () => {
     await service.removeExpired();
 
     expect((await service.load(id, actor)).id).toBe(id);
+  });
+
+  it('treats a definition unused for 30 days as absent before the cleanup runs', async () => {
+    const { id } = await service.register(config, actor);
+    jest.setSystemTime(Date.now() + DEFINITION_RETENTION_MS + 1);
+
+    await expect(service.load(id, actor)).rejects.toBeInstanceOf(DashboardNotFoundError);
+    expect((await service.register(config, actor)).id).toBe(id);
+    expect((await service.load(id, actor)).id).toBe(id);
+  });
+
+  it('rejects a definition over the size limit', async () => {
+    const items = Array.from({ length: 60 }, () => 'x'.repeat(4000));
+    const large = {
+      ...config,
+      pages: [{ title: 'Overview', components: [{ type: 'notes', items }] }],
+    };
+
+    await expect(service.register(large, actor)).rejects.toThrow(
+      `The limit is ${MAX_DEFINITION_CHARACTERS} characters.`
+    );
+    expect(await rows().count()).toBe(0);
+  });
+
+  it('keeps only the definitions that an author used last', async () => {
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_DEFINITIONS_PER_AUTHOR; index++) {
+      jest.setSystemTime(Date.now() + 1000);
+      ids.push((await service.register({ ...config, title: `Orders ${index}` }, actor)).id);
+    }
+    const colleague = await service.register(config, { ...actor, userId: 'colleague' });
+
+    expect(await rows().countBy({ createdById: actor.userId })).toBe(MAX_DEFINITIONS_PER_AUTHOR);
+    await expect(service.load(ids[0], actor)).rejects.toBeInstanceOf(DashboardNotFoundError);
+    expect((await service.load(ids[1], actor)).id).toBe(ids[1]);
+    expect((await service.load(ids.at(-1)!, actor)).id).toBe(ids.at(-1));
+    expect((await service.load(colleague.id, { ...actor, userId: 'colleague' })).id).toBe(
+      colleague.id
+    );
   });
 
   it('shares definitions between two service instances on one database', async () => {

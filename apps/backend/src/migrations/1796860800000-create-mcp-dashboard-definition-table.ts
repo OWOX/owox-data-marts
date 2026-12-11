@@ -21,7 +21,13 @@ export class CreateMcpDashboardDefinitionTable1796860800000 implements Migration
           { name: 'createdAt', type: 'datetime' },
           { name: 'lastUsedAt', type: 'datetime' },
         ],
-        indices: [{ name: 'idx_mcp_dashboard_definition_last_used', columnNames: ['lastUsedAt'] }],
+        indices: [
+          { name: 'idx_mcp_dashboard_definition_last_used', columnNames: ['lastUsedAt'] },
+          {
+            name: 'idx_mcp_dashboard_definition_author',
+            columnNames: ['projectId', 'createdById', 'lastUsedAt'],
+          },
+        ],
       })
     );
   }

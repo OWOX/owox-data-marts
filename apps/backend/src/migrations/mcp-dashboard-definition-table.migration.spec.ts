@@ -29,7 +29,8 @@ describe('CreateMcpDashboardDefinitionTable migration', () => {
       ['id', 'projectId', 'createdById', 'config', 'createdAt', 'lastUsedAt'].sort()
     );
     expect(definition?.primaryColumns.map(column => column.name)).toEqual(['id']);
-    expect(definition?.indices.map(index => index.name)).toEqual([
+    expect(definition?.indices.map(index => index.name).sort()).toEqual([
+      'idx_mcp_dashboard_definition_author',
       'idx_mcp_dashboard_definition_last_used',
     ]);
   });
@@ -54,6 +55,6 @@ describe('CreateMcpDashboardDefinitionTable migration', () => {
     await migration.up(runner);
 
     const definition = await runner.getTable('mcp_dashboard_definition');
-    expect(definition?.indices).toHaveLength(1);
+    expect(definition?.indices).toHaveLength(2);
   });
 });

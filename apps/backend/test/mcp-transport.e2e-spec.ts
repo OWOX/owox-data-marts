@@ -176,7 +176,7 @@ describe('MCP transport (e2e)', () => {
         expect(render).toMatchObject({
           _meta: { ui: { resourceUri: uri, visibility: ['model'] } },
           annotations: {
-            readOnlyHint: false,
+            readOnlyHint: true,
             destructiveHint: false,
             idempotentHint: true,
             openWorldHint: true,

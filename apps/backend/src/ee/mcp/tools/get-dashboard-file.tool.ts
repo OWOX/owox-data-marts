@@ -33,7 +33,7 @@ const chatgptFileInput = fileInput.extend({
 });
 
 const describeTool = (saved: string) =>
-  `Read the file of a stored OWOX dashboard for the publisher of the host. Use it after render_dashboard returns dashboard_id, when the user asks to save the dashboard as ${saved}. The result gives the receipt and the complete file as text. Only the author of the dashboard can read it. This tool changes nothing and runs no queries.`;
+  `Read the file of a stored OWOX dashboard for the publisher of the host. Use it after render_dashboard returns dashboard_id, when the user asks to save the dashboard as ${saved}. The result gives the receipt and the complete file as text. Only the author of the dashboard can read it. This tool changes no project data and runs no queries.`;
 
 const EXPORT_INSTRUCTIONS: Record<DashboardExportTarget, string> = {
   claude_artifact:

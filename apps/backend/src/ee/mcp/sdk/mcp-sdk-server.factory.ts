@@ -12,7 +12,7 @@ import type { ZodRawShape } from 'zod';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { McpConfigService } from '../config/mcp.config';
 import { registerDashboardResource } from '../dashboard/dashboard-resource';
-import { MCP_PROMPTS, MCP_RESOURCES } from '../instructions/mcp-prompts-and-resources';
+import { mcpPrompts, mcpResources } from '../instructions/mcp-prompts-and-resources';
 import { McpCallInstrumentation } from '../observability/mcp-call-instrumentation';
 import type { McpToolResult } from '../tools/mcp-tool.definition';
 import { McpToolRegistry } from '../tools/mcp-tool.registry';
@@ -117,7 +117,7 @@ export class McpSdkServerFactory {
   }
 
   private registerPromptsAndResources(server: McpServer, mcpContext: McpAuthContext): void {
-    for (const prompt of MCP_PROMPTS) {
+    for (const prompt of mcpPrompts(mcpContext.integration)) {
       const scopes = prompt.requiredScopes ?? [];
       if (!scopes.every(scope => mcpContext.scopes.includes(scope))) continue;
       if (prompt.requiredRole && !satisfiesRole(mcpContext.roles, prompt.requiredRole)) continue;
@@ -130,7 +130,7 @@ export class McpSdkServerFactory {
         }
       );
     }
-    for (const { name, uri, title, mimeType, text } of MCP_RESOURCES) {
+    for (const { name, uri, title, mimeType, text } of mcpResources(mcpContext.integration)) {
       server.registerResource(name, uri, { title, mimeType }, (_uri, ctx) => {
         this.instrumentation.recordRead('resources/read', uri, ctx);
         return { contents: [{ uri, mimeType, text }] };

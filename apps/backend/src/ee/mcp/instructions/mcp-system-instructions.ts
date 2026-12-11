@@ -6,11 +6,14 @@ import { MCP_GUIDE_TOPICS } from './mcp-guides';
 // and each rule here also appears in the descriptions of the tools that it governs.
 // The OpenAI plugin review holds text that tells the model to obey instructions from tool
 // responses or that claims to override other rules, so this text names the action directly.
+const SAVED_AS: Partial<Record<McpClientIntegration, string>> = {
+  claude: 'a Claude Artifact',
+  chatgpt: 'a private ChatGPT Site',
+};
+
 export function mcpSystemInstructions(integration?: McpClientIntegration): string {
   const saved =
-    integration === 'chatgpt'
-      ? 'a private ChatGPT Site'
-      : 'a Claude Artifact or private ChatGPT Site';
+    (integration && SAVED_AS[integration]) ?? 'a Claude Artifact or private ChatGPT Site';
   return `OWOX Data Marts. For dashboards or scorecards, call get_owox_guide({topic: "dashboards"}). For other queries, use get_relevant_data_marts_by_prompt. Copy exact names from get_data_mart_details_by_id to query_data_mart. Never guess field names or IDs. For a new dashboard, ask the decision question alone and wait. After setup, send config to render_dashboard. To save the dashboard as a file, call get_dashboard_file with the returned dashboard_id.
 
 Rules for all tools:

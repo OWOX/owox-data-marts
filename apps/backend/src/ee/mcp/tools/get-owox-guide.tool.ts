@@ -2,8 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { McpScope } from '@owox/idp-protocol';
 import { z } from 'zod';
 import type { McpAuthContext } from '../auth/mcp-auth-context';
-import { dashboardGuide } from '../instructions/dashboard-guides';
-import { MCP_GUIDES, MCP_GUIDE_TOPICS, type McpGuideTopic } from '../instructions/mcp-guides';
+import { MCP_GUIDE_TOPICS, mcpGuide, type McpGuideTopic } from '../instructions/mcp-guides';
 import type { McpToolDefinition, McpToolResult } from './mcp-tool.definition';
 
 // ChatGPT keeps the tool list from the time the app was added, so add topics but never rename them.
@@ -39,7 +38,6 @@ export class GetOwoxGuideTool implements McpToolDefinition<GetOwoxGuideInput> {
 
   async handler(input: GetOwoxGuideInput, context: McpAuthContext): Promise<McpToolResult> {
     const { topic } = this.parseInput(input);
-    const text = topic === 'dashboards' ? dashboardGuide(context.integration) : MCP_GUIDES[topic];
-    return { content: [{ type: 'text', text }] };
+    return { content: [{ type: 'text', text: mcpGuide(topic, context.integration) }] };
   }
 }

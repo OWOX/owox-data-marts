@@ -19,6 +19,13 @@ describe('MCP instructions', () => {
     expect(MCP_SYSTEM_INSTRUCTIONS).toContain('To save a Claude Artifact or private ChatGPT Site');
   });
 
+  it('gives Claude the instructions without the name of another AI app', () => {
+    const claude = new McpInstructionsService().getInstructions('claude');
+
+    expect(claude).not.toMatch(/chatgpt/i);
+    expect(claude).toContain("To save a Claude Artifact, use the host's publisher");
+  });
+
   // ChatGPT gives the model only the start of the instructions, and Claude Code the first 4,096
   // characters. The long workflow text belongs in the guides that get_owox_guide returns.
   it('stays short and puts the data question rule in the first 250 characters', () => {
