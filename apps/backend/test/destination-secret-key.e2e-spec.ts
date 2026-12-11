@@ -4,10 +4,14 @@ import {
   createTestApp,
   closeTestApp,
   AUTH_HEADER,
+  DataDestinationBuilder,
   ReportBuilder,
   setupReportPrerequisites,
 } from '@owox/test-utils';
 import type { IdpProvider, Payload } from '@owox/idp-protocol';
+import { DataDestinationType } from '../src/data-marts/data-destination-types/enums/data-destination-type.enum';
+import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
+import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
 
 // The secret key of a Data Studio Destination goes to every member who can see the
 // Destination. A Report shows its Destination to everyone who sees the Report's Data Mart,
@@ -61,6 +65,22 @@ describe('Data Studio Destination secret key (e2e)', () => {
     const idpProvider = expressApp.get('idp') as IdpProvider;
     jest.spyOn(idpProvider, 'introspectToken').mockImplementation(async t => resolvePayload(t));
     jest.spyOn(idpProvider, 'parseToken').mockImplementation(async t => resolvePayload(t));
+
+    // Only a project member can own a Destination; the Business User creates one below.
+    jest
+      .spyOn(app.get(IdpProjectionsFacade), 'getProjectMembers')
+      .mockResolvedValue([
+        new ProjectMemberDto('0', 'admin@localhost', 'Admin', undefined, 'admin', true, false),
+        new ProjectMemberDto(
+          '2',
+          'viewer@localhost',
+          'Business User',
+          undefined,
+          'viewer',
+          true,
+          false
+        ),
+      ]);
 
     // Admin builds the chain: published Data Mart -> Data Studio Destination -> Report.
     const prereqs = await setupReportPrerequisites(agent);
@@ -163,6 +183,36 @@ describe('Data Studio Destination secret key (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.dataDestinationAccess.credentials.destinationSecretKey).toEqual(
       expect.any(String)
+    );
+  });
+
+  it('Owner: a Business User reads the secret key of their own Destination, shared or not', async () => {
+    const created = await agent
+      .post('/api/data-destinations')
+      .set(VIEWER_AUTH_HEADER)
+      .send(
+        new DataDestinationBuilder()
+          .withTitle('Business User Data Studio')
+          .withType(DataDestinationType.LOOKER_STUDIO)
+          .withCredentials({ type: 'looker-studio-credentials' })
+          .build()
+      );
+    expect(created.status).toBe(201);
+    expect(created.body.credentials.destinationSecretKey).toEqual(expect.any(String));
+
+    // Not shared leaves the owner path as the only way to see it.
+    await agent
+      .put(`/api/data-destinations/${created.body.id}/availability`)
+      .set(AUTH_HEADER)
+      .send({ availableForUse: false, availableForMaintenance: false })
+      .expect(204);
+
+    const res = await agent
+      .get(`/api/data-destinations/${created.body.id}`)
+      .set(VIEWER_AUTH_HEADER);
+    expect(res.status).toBe(200);
+    expect(res.body.credentials.destinationSecretKey).toEqual(
+      created.body.credentials.destinationSecretKey
     );
   });
 });
