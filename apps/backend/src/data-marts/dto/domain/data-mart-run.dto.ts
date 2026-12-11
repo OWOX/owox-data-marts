@@ -32,6 +32,7 @@ export class DataMartRunDto {
     public readonly createdByUser: UserProjectionDto | null,
     public readonly additionalParams: Record<string, unknown> | null,
     public readonly qualitySummary: DataQualitySummaryDto | null = null,
-    public readonly dataQuality: DataQualityRunDetailsDto | null = null
+    public readonly dataQuality: DataQualityRunDetailsDto | null = null,
+    public readonly loaded: boolean = false
   ) {}
 }

@@ -769,6 +769,22 @@ describe('DataMartMapper', () => {
       expect(response.createdByUser).toEqual(createdByUser);
     });
 
+    it('exposes the loaded marker in the run response', async () => {
+      const entity = {
+        id: 'run-loaded',
+        status: 'FAILED',
+        type: DataMartRunType.CONNECTOR,
+        runType: 'manual',
+        dataMartId: 'dm-1',
+        loaded: true,
+        createdAt: new Date('2026-05-28T10:00:00Z'),
+      } as unknown as DataMartRunEntity;
+
+      const response = await mapper.toRunResponse(mapper.toDataMartRunDto(entity));
+
+      expect(response.loaded).toBe(true);
+    });
+
     it('exposes only the httpData subtree for HTTP_DATA runs; totals null when absent', async () => {
       const entity = {
         id: 'run-1',

@@ -872,7 +872,8 @@ export class DataMartMapper {
             lastRunAt: entity.finishedAt ?? entity.startedAt ?? entity.createdAt,
           }
         : null,
-      dataQuality
+      dataQuality,
+      entity.loaded ?? false
     );
   }
 
@@ -1030,6 +1031,7 @@ export class DataMartMapper {
       additionalParams: this.maskAdditionalParams(run),
       totals: this.extractTotals(run),
       qualitySummary: run.qualitySummary,
+      loaded: run.loaded,
     };
   }
 

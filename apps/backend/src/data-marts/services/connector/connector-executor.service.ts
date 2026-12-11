@@ -543,7 +543,8 @@ export class ConnectorExecutorService {
         flushedSnapshot,
         chainStep?.action === 'continue'
           ? { run, dataMart, meta: chainStep.meta, window: chainStep.window }
-          : undefined
+          : undefined,
+        hasAnySuccessfulConfiguration || run.loaded === true
       );
 
       // Consumption is registered on ANY successful configuration, deliberately split from
@@ -1472,7 +1473,8 @@ export class ConnectorExecutorService {
     willBeInterrupted: boolean = false,
     flushedSnapshot: RunLogSnapshot | null = null,
     // Set to also create the next segment run of a backfill chain, in the same transaction.
-    nextSegment?: NextSegmentRun
+    nextSegment?: NextSegmentRun,
+    loaded: boolean = false
     // Returns the status actually persisted, or null when a concurrently committed
     // terminal status won. Callers need the status itself, not just "did it write":
     // billing must skip an INTERRUPTED run because the recovery sweep will run it
@@ -1513,7 +1515,14 @@ export class ConnectorExecutorService {
     // SUCCESS/FAILED and the retry sweep can resurrect it.
     let landed: boolean;
     try {
-      landed = await this.writeRunOutcome(runId, status, logsToSave, errorsToSave, nextSegment);
+      landed = await this.writeRunOutcome(
+        runId,
+        status,
+        logsToSave,
+        errorsToSave,
+        loaded,
+        nextSegment
+      );
     } catch (error) {
       if (!nextSegment) throw error;
       // The whole transaction rolled back: neither this run's terminal status nor the next
@@ -1538,7 +1547,7 @@ export class ConnectorExecutorService {
           warning: queueWarning,
         }),
       ]);
-      landed = await this.writeRunOutcome(runId, status, logsToSave, errorsToSave);
+      landed = await this.writeRunOutcome(runId, status, logsToSave, errorsToSave, loaded);
     }
 
     if (landed) {
@@ -1583,11 +1592,18 @@ export class ConnectorExecutorService {
     status: DataMartRunStatus,
     logs: string[] | null,
     errors: string[] | null,
+    loaded: boolean = false,
     nextSegment?: NextSegmentRun
   ): Promise<boolean> {
     const result = await this.dataMartRunRepository.update(
       { id: runId, status: In(NON_TERMINAL_DATA_MART_RUN_STATUSES) },
-      { status, finishedAt: this.systemTimeService.now(), logs, errors }
+      {
+        status,
+        finishedAt: this.systemTimeService.now(),
+        logs,
+        errors,
+        ...(loaded ? { loaded: true } : {}),
+      }
     );
     if (!result.affected) return false;
     if (!nextSegment) return true;

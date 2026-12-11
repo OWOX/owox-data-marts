@@ -1795,6 +1795,127 @@ describe('ConnectorExecutorService', () => {
       expect(eventDispatcher.publishExternal).not.toHaveBeenCalled();
     });
 
+    describe('loaded marker', () => {
+      const terminalWrite = (dataMartRunRepository: Repository<DataMartRun>) =>
+        (dataMartRunRepository.update as jest.Mock).mock.calls
+          .map(call => call[1])
+          .find(update => update?.status !== undefined && update.status !== 'RUNNING');
+
+      const succeedFirstFailSecond = (
+        processSpawner: { spawnConnector: unknown },
+        emitSuccessMessage: () => void,
+        emitErrorMessage: () => void
+      ) => {
+        let spawnCount = 0;
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          spawnCount += 1;
+          if (spawnCount === 1) emitSuccessMessage();
+          else emitErrorMessage();
+        });
+      };
+
+      it('writes loaded=true when any configuration succeeded', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          emitSuccessMessage,
+          emitErrorMessage,
+        } = createService();
+        succeedFirstFailSecond(processSpawner, emitSuccessMessage, emitErrorMessage);
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.FAILED,
+          loaded: true,
+        });
+      });
+
+      it('does not write loaded when every configuration failed', async () => {
+        const { service, dataMartRunRepository, processSpawner, emitErrorMessage } =
+          createService();
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          emitErrorMessage();
+        });
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        const write = terminalWrite(dataMartRunRepository);
+        expect(write.status).toBe(DataMartRunStatus.FAILED);
+        expect(write).not.toHaveProperty('loaded');
+      });
+
+      it('writes loaded=true on an INTERRUPTED write after a success', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          gracefulShutdownService,
+          emitSuccessMessage,
+        } = createService();
+        let spawnCount = 0;
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          spawnCount += 1;
+          if (spawnCount === 1) {
+            emitSuccessMessage();
+            return;
+          }
+          (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+        });
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.INTERRUPTED,
+          loaded: true,
+        });
+      });
+
+      it('keeps loaded=true when a resumed run of an interrupted partial load fails', async () => {
+        const { service, dataMartRunRepository, processSpawner, emitErrorMessage } =
+          createService();
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          emitErrorMessage();
+        });
+
+        await service.executeInBackground(
+          createMultiConfigDataMart(),
+          createRun({ loaded: true }),
+          null
+        );
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.FAILED,
+          loaded: true,
+        });
+      });
+
+      it('never writes loaded when a cancel landed first', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          emitSuccessMessage,
+          emitErrorMessage,
+        } = createService();
+        succeedFirstFailSecond(processSpawner, emitSuccessMessage, emitErrorMessage);
+        (dataMartRunRepository.update as jest.Mock).mockImplementation(
+          async (_criteria: unknown, values: { finishedAt?: unknown }) => ({
+            affected: values?.finishedAt ? 0 : 1,
+          })
+        );
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        const loadedWrites = (dataMartRunRepository.update as jest.Mock).mock.calls.filter(
+          ([, values]) => values && 'loaded' in values
+        );
+        expect(loadedWrites.length).toBeGreaterThan(0);
+        expect(loadedWrites.every(([criteria]) => criteria?.status)).toBe(true);
+      });
+    });
+
     it('does not report SUCCESS for a run that executed no configurations', async () => {
       // Guards the vacuous case: "every configuration succeeded" must not be
       // satisfied by there being none. The definition schema requires at least
