@@ -19,6 +19,9 @@ interface CreateInsightTemplateRunTriggerParams {
 
 @Injectable()
 export class InsightTemplateRunTriggerService extends UiTriggerService<InsightTemplateRunResponseApiDto> {
+  // Members who can see the Data Mart follow a colleague's run on the insight page.
+  protected override readonly ownerOnly = false;
+
   constructor(
     @InjectRepository(InsightTemplateRunTrigger)
     triggerRepository: Repository<InsightTemplateRunTrigger>,

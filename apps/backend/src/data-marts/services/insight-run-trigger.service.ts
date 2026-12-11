@@ -8,6 +8,9 @@ import { InsightRunTrigger } from '../entities/insight-run-trigger.entity';
 
 @Injectable()
 export class InsightRunTriggerService extends UiTriggerService<InsightRunResponseApiDto> {
+  // Members who can see the Data Mart follow a colleague's run on the insight page.
+  protected override readonly ownerOnly = false;
+
   constructor(
     @InjectRepository(InsightRunTrigger)
     triggerRepository: Repository<InsightRunTrigger>

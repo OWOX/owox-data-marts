@@ -22,8 +22,8 @@ import { UiTrigger } from './entities/ui-trigger.entity';
 export abstract class UiTriggerService<UiResponseType> {
   protected readonly logger: Logger;
 
-  // Set it when the trigger's ID is never listed to other users.
-  protected readonly ownerOnly: boolean = false;
+  // True when the trigger's ID is never listed to other users; each trigger type must choose.
+  protected abstract readonly ownerOnly: boolean;
 
   protected constructor(
     protected readonly triggerRepository: Repository<UiTrigger<UiResponseType>>

@@ -12,6 +12,8 @@ interface TestResponse {
  * Concrete subclass to exercise the abstract base service.
  */
 class TestUiTriggerService extends UiTriggerService<TestResponse> {
+  protected override readonly ownerOnly: boolean = false;
+
   constructor(repository: Repository<UiTrigger<TestResponse>>) {
     super(repository);
   }
