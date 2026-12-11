@@ -10,10 +10,13 @@ const FILL_IN = { shouldDirty: false, shouldValidate: true } as const;
 
 export function useAthenaRegionFillIn(
   form: UseFormReturn<DataStorageFormData>,
-  storageId: string | undefined
+  storageId: string | undefined,
+  // The Storage still uses its saved key: the lookup then needs no Credential.
+  usesSavedKey = false
 ) {
   const { control, getValues, setValue } = form;
-  const credentialId = useWatch({ control, name: 'reusableCredentialId' }) || null;
+  const pickedCredentialId = useWatch({ control, name: 'reusableCredentialId' }) || null;
+  const credentialId = pickedCredentialId ?? (usesSavedKey ? 'saved-key' : null);
   const typedBucket = (useWatch({ control, name: 'config.outputBucket' }) || '').trim();
   const region = useWatch({ control, name: 'config.region' }) || '';
   const bucket = useDebounce(typedBucket, 500);
@@ -26,7 +29,7 @@ export function useAthenaRegionFillIn(
     let cancelled = false;
     const controller = new AbortController();
     dataStorageApiService
-      .listStorageLocations(storageId, bucket, credentialId, {
+      .listStorageLocations(storageId, bucket, pickedCredentialId ?? undefined, {
         signal: controller.signal,
         skipLoadingIndicator: true,
       })
@@ -42,7 +45,7 @@ export function useAthenaRegionFillIn(
       cancelled = true;
       controller.abort();
     };
-  }, [storageId, credentialId, bucket, key]);
+  }, [storageId, credentialId, pickedCredentialId, bucket, key]);
 
   // An old answer is never used, and the hint waits for the typed bucket to settle.
   const suggested = answer?.key === key && typedBucket === bucket ? answer.region : '';
@@ -51,17 +54,21 @@ export function useAthenaRegionFillIn(
   const fill = useRef<string | undefined>(undefined);
 
   // A fill-in belongs to the old Credential or bucket, so clear it and fill in again.
-  const previous = useRef({ credentialId, bucket });
+  // It goes at once, not after the debounce: a save must not send the old bucket's Region.
+  const previous = useRef({ credentialId, typedBucket });
   useEffect(() => {
-    if (previous.current.credentialId === credentialId && previous.current.bucket === bucket) {
+    if (
+      previous.current.credentialId === credentialId &&
+      previous.current.typedBucket === typedBucket
+    ) {
       return;
     }
-    previous.current = { credentialId, bucket };
+    previous.current = { credentialId, typedBucket };
     if (fill.current && getValues('config.region') === fill.current) {
       setValue('config.region', '', { shouldDirty: false });
     }
     fill.current = undefined;
-  }, [credentialId, bucket, getValues, setValue]);
+  }, [credentialId, typedBucket, getValues, setValue]);
 
   useEffect(() => {
     if (!suggested) return;

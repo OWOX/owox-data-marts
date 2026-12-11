@@ -495,7 +495,14 @@ export function DataStorageForm({
             />
           )}
           {selectedType === DataStorageType.AWS_ATHENA && (
-            <AwsAthenaFields form={form} storageId={storageId} />
+            <AwsAthenaFields
+              form={form}
+              storageId={storageId}
+              usesSavedKey={
+                initialCredential?.access === 'pending' ||
+                initialCredential?.access === 'restricted'
+              }
+            />
           )}
           {selectedType === DataStorageType.SNOWFLAKE && <SnowflakeFields form={form} />}
           {selectedType === DataStorageType.AWS_REDSHIFT && <RedshiftFields form={form} />}

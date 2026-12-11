@@ -20,10 +20,15 @@ import { useAthenaRegionFillIn } from './useAthenaRegionFillIn';
 interface AwsAthenaFieldsProps {
   form: UseFormReturn<DataStorageFormData>;
   storageId?: string;
+  usesSavedKey?: boolean;
 }
 
-export const AwsAthenaFields = ({ form, storageId }: AwsAthenaFieldsProps) => {
-  const { regionHint, regionNote, onRegionChange } = useAthenaRegionFillIn(form, storageId);
+export const AwsAthenaFields = ({ form, storageId, usesSavedKey }: AwsAthenaFieldsProps) => {
+  const { regionHint, regionNote, onRegionChange } = useAthenaRegionFillIn(
+    form,
+    storageId,
+    usesSavedKey
+  );
   if (form.watch('type') !== DataStorageType.AWS_ATHENA) {
     return null;
   }

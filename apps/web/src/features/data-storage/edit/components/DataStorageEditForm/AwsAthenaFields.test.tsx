@@ -15,15 +15,18 @@ vi.mock('../../../shared/api', () => ({
 }));
 
 const EU = { locations: [], suggestedLocation: 'eu-west-1' };
+const submitted = vi.fn();
 
 function TestForm({
   region = '',
   bucket = 'results',
   credentialId = 'cred-a',
+  savedKeyAccess,
 }: {
   region?: string;
   bucket?: string;
   credentialId?: string;
+  savedKeyAccess?: 'pending' | 'restricted';
 }) {
   const form = useForm<AwsAthenaFormData>({
     resolver: zodResolver(awsAthenaSchema),
@@ -37,11 +40,18 @@ function TestForm({
   });
   return (
     <Form {...form}>
-      <form>
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          submitted(form.getValues());
+        }}
+      >
         <AwsAthenaFields
           form={form as unknown as UseFormReturn<DataStorageFormData>}
           storageId='s1'
+          usesSavedKey={savedKeyAccess !== undefined}
         />
+        <button type='submit'>Save</button>
         <button
           type='button'
           onClick={() => {
@@ -116,18 +126,23 @@ describe('AwsAthenaFields Region from the Output Bucket', () => {
   });
 
   it('keeps a Region the user changed after a fill-in when the answer comes again', async () => {
+    listStorageLocations
+      .mockResolvedValueOnce(EU)
+      .mockResolvedValueOnce({ locations: [], suggestedLocation: 'us-east-2' });
     render(<TestForm />);
     await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+    // The member picks the very value the form filled in.
     fireEvent.click(regionField());
-    fireEvent.click(screen.getByRole('option', { name: /us-east-1/ }));
+    fireEvent.click(screen.getByRole('option', { name: /eu-west-1/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Switch to cred-b', hidden: true }));
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(listStorageLocations).toHaveBeenCalledTimes(2);
 
-    expect(regionField()).toHaveTextContent('us-east-1');
-    expect(screen.getByRole('button', { name: 'Use eu-west-1', hidden: true })).toBeInTheDocument();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+    expect(screen.getByRole('button', { name: 'Use us-east-2', hidden: true })).toBeInTheDocument();
   });
 
   it('clears the fill-in when the Output Bucket changes and fills in the new region', async () => {
@@ -201,5 +216,53 @@ describe('AwsAthenaFields Region from the Output Bucket', () => {
     await wait();
 
     expect(listStorageLocations).not.toHaveBeenCalled();
+  });
+
+  it('clears the filled-in Region at once when the Output Bucket changes', async () => {
+    render(<TestForm />);
+    await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+
+    fireEvent.change(bucketField(), { target: { value: 'other' } });
+    await wait(0);
+
+    expect(regionField()).not.toHaveTextContent('eu-west-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(submitted).toHaveBeenCalledTimes(1);
+    expect(submitted.mock.calls[0]?.[0].config.region).toBe('');
+  });
+
+  it.each(['pending', 'restricted'] as const)(
+    'asks without a Credential for a Storage on its own key (%s)',
+    async access => {
+      render(<TestForm credentialId='' savedKeyAccess={access} />);
+      await wait();
+
+      expect(listStorageLocations).toHaveBeenCalledWith(
+        's1',
+        'results',
+        undefined,
+        expect.objectContaining({ skipLoadingIndicator: true })
+      );
+      expect(regionField()).toHaveTextContent('eu-west-1');
+    }
+  );
+
+  it('asks with the picked Credential after the saved key was used', async () => {
+    render(<TestForm credentialId='' savedKeyAccess='pending' />);
+    await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to cred-b', hidden: true }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(listStorageLocations).toHaveBeenLastCalledWith(
+      's1',
+      'results',
+      'cred-b',
+      expect.anything()
+    );
   });
 });
