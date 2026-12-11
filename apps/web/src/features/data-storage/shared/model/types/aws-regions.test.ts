@@ -38,4 +38,8 @@ describe('normalizeRegion', () => {
   it('trims and lowercases a typed region', () => {
     expect(normalizeRegion(' EU-WEST-1 ')).toBe('eu-west-1');
   });
+
+  it('removes spaces inside a typed region', () => {
+    expect(normalizeRegion(' EU-West -1 ')).toBe('eu-west-1');
+  });
 });

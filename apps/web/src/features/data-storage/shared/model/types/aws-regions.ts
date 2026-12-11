@@ -65,5 +65,5 @@ export const awsRegionOptions: LocationOption[] = [
 ];
 
 export function normalizeRegion(value: string): string {
-  return value.trim().toLowerCase();
+  return value.replace(/\s+/g, '').toLowerCase();
 }
