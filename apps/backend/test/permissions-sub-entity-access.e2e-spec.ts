@@ -384,6 +384,23 @@ describe('Permissions Model Sub-Entity Access Control (e2e)', () => {
     });
   });
 
+  describe('Trigger controllers — a sql-dry-run trigger is visible only to its creator', () => {
+    it('GET /api/data-marts/:id/sql-dry-run-triggers/:triggerId/status → 404 for another editor, 200 for the creator', async () => {
+      const created = await agent
+        .post(`/api/data-marts/${dataMartId}/sql-dry-run-triggers`)
+        .set(AUTH_HEADER)
+        .send({ sql: 'SELECT 1' });
+      expect([200, 201]).toContain(created.status);
+      const statusUrl = `/api/data-marts/${dataMartId}/sql-dry-run-triggers/${created.body.triggerId}/status`;
+
+      const asEditor = await agent.get(statusUrl).set(EDITOR_AUTH_HEADER);
+      expect(asEditor.status).toBe(404);
+
+      const asCreator = await agent.get(statusUrl).set(AUTH_HEADER);
+      expect(asCreator.status).toBe(200);
+    });
+  });
+
   // ═══════════════════════════════════════════════════════════════
   // DESTINATION CREDENTIAL — ownership check
   // ═══════════════════════════════════════════════════════════════

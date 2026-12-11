@@ -8,6 +8,8 @@ import { AiAssistantRunTrigger } from '../entities/ai-assistant-run-trigger.enti
 
 @Injectable()
 export class AiAssistantRunTriggerService extends UiTriggerService<AiRunTriggerResponseApiDto> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(AiAssistantRunTrigger)
     triggerRepository: Repository<AiAssistantRunTrigger>

@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import * as supertest from 'supertest';
+import { DataSource } from 'typeorm';
 import {
   createTestApp,
   closeTestApp,
@@ -7,12 +8,18 @@ import {
   ReportBuilder,
   AUTH_HEADER,
 } from '@owox/test-utils';
+import { DataDestinationType } from '../src/data-marts/data-destination-types/enums/data-destination-type.enum';
+import { RunType } from '../src/common/scheduler/shared/types';
+import { DataMartRun } from '../src/data-marts/entities/data-mart-run.entity';
+import { DataMartRunStatus } from '../src/data-marts/enums/data-mart-run-status.enum';
+import { DataMartRunType } from '../src/data-marts/enums/data-mart-run-type.enum';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
 import type { IdpProvider, Payload } from '@owox/idp-protocol';
 
 const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
 const EDITOR_AUTH_HEADER = { 'x-owox-authorization': 'editor-token' };
+const OTHER_PROJECT_ADMIN_AUTH_HEADER = { 'x-owox-authorization': 'other-admin-token' };
 
 const ADMIN_PAYLOAD: Payload = {
   userId: '0',
@@ -36,9 +43,18 @@ const VIEWER_PAYLOAD: Payload = {
   projectId: '0',
 };
 
+const OTHER_PROJECT_ADMIN_PAYLOAD: Payload = {
+  userId: '9',
+  email: 'other-admin@localhost',
+  roles: ['admin'],
+  fullName: 'Other Admin',
+  projectId: '1',
+};
+
 function resolvePayload(token: string): Payload {
   if (token.startsWith('viewer')) return VIEWER_PAYLOAD;
   if (token.startsWith('editor')) return EDITOR_PAYLOAD;
+  if (token.startsWith('other-admin')) return OTHER_PROJECT_ADMIN_PAYLOAD;
   return ADMIN_PAYLOAD;
 }
 
@@ -163,6 +179,37 @@ describe('Permissions Model DataMart Entity-Level Access Control (e2e)', () => {
         .build();
       const res = await agent.post('/api/reports').set(VIEWER_AUTH_HEADER).send(payload);
       expect(res.status).toBe(403);
+    });
+
+    it('POST /api/data-marts/health-status → no item for a non-owner BU or TU; admin gets the run', async () => {
+      await app.get(DataSource).getRepository(DataMartRun).save({
+        dataMartId,
+        type: DataMartRunType.CONNECTOR,
+        status: DataMartRunStatus.SUCCESS,
+        runType: RunType.manual,
+        definitionRun: null,
+      });
+
+      const viewer = await agent
+        .post('/api/data-marts/health-status')
+        .set(VIEWER_AUTH_HEADER)
+        .send({ ids: [dataMartId] });
+      expect(viewer.status).toBe(200);
+      expect(viewer.body).toEqual({ items: [] });
+
+      const editor = await agent
+        .post('/api/data-marts/health-status')
+        .set(EDITOR_AUTH_HEADER)
+        .send({ ids: [dataMartId] });
+      expect(editor.body).toEqual({ items: [] });
+
+      const admin = await agent
+        .post('/api/data-marts/health-status')
+        .set(AUTH_HEADER)
+        .send({ ids: [dataMartId] });
+      expect(admin.body.items).toHaveLength(1);
+      expect(admin.body.items[0].dataMartId).toBe(dataMartId);
+      expect(admin.body.items[0].connector).not.toBeNull();
     });
 
     it('GET /api/data-marts/:id → 200 for admin (always full access)', async () => {
@@ -360,12 +407,98 @@ describe('Permissions Model DataMart Entity-Level Access Control (e2e)', () => {
       expect(res.status).toBe(200);
     });
 
+    it('POST /api/data-marts/health-status → the run for a BU who is a Technical Owner', async () => {
+      await app.get(DataSource).getRepository(DataMartRun).save({
+        dataMartId,
+        type: DataMartRunType.CONNECTOR,
+        status: DataMartRunStatus.SUCCESS,
+        runType: RunType.manual,
+        definitionRun: null,
+      });
+
+      const viewer = await agent
+        .post('/api/data-marts/health-status')
+        .set(VIEWER_AUTH_HEADER)
+        .send({ ids: [dataMartId] });
+      expect(viewer.body.items).toHaveLength(1);
+      expect(viewer.body.items[0].dataMartId).toBe(dataMartId);
+      expect(viewer.body.items[0].connector).not.toBeNull();
+    });
+
     it('PUT /api/data-marts/:id/title → 403 for BU with Tech Owner (no maintenance)', async () => {
       const res = await agent
         .put(`/api/data-marts/${dataMartId}/title`)
         .set(VIEWER_AUTH_HEADER)
         .send({ title: 'BU Tech Owner Should Fail' });
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe('Reports of an Email Data Mart that is not shared', () => {
+    const INSIGHT_TEMPLATE_ID = '00000000-0000-4000-8000-000000000001';
+    let emailDataMartId: string;
+    let emailDestinationId: string;
+
+    beforeAll(async () => {
+      const prereqs = await setupReportPrerequisites(agent, DataDestinationType.EMAIL);
+      emailDataMartId = prereqs.dataMartId;
+      emailDestinationId = prereqs.dataDestinationId;
+
+      const created = await agent
+        .post('/api/reports')
+        .set(AUTH_HEADER)
+        .send(
+          new ReportBuilder()
+            .withDataMartId(emailDataMartId)
+            .withDataDestinationId(emailDestinationId)
+            .withDestinationConfig({
+              type: 'email-config',
+              subject: 'Weekly',
+              reportCondition: 'ALWAYS',
+              templateSource: {
+                type: 'INSIGHT_TEMPLATE',
+                config: { insightTemplateId: INSIGHT_TEMPLATE_ID },
+              },
+            })
+            .build()
+        );
+      expect(created.status).toBe(201);
+
+      const res = await agent
+        .put(`/api/data-marts/${emailDataMartId}/availability`)
+        .set(AUTH_HEADER)
+        .send({ availableForReporting: false, availableForMaintenance: false });
+      expect(res.status).toBe(204);
+    });
+
+    it('GET /api/reports/data-mart/:id/insight-template/:tid → [] for a non-owner BU', async () => {
+      const res = await agent
+        .get(`/api/reports/data-mart/${emailDataMartId}/insight-template/${INSIGHT_TEMPLATE_ID}`)
+        .set(VIEWER_AUTH_HEADER);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([]);
+    });
+
+    it('GET /api/reports/data-mart/:id/insight-template/:tid → the report for admin', async () => {
+      const res = await agent
+        .get(`/api/reports/data-mart/${emailDataMartId}/insight-template/${INSIGHT_TEMPLATE_ID}`)
+        .set(AUTH_HEADER);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+    });
+
+    it('GET /api/reports/data-mart/:id → [] for an admin of another project', async () => {
+      const res = await agent
+        .get(`/api/reports/data-mart/${emailDataMartId}`)
+        .set(OTHER_PROJECT_ADMIN_AUTH_HEADER);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([]);
+    });
+
+    it('GET /api/reports/data-mart/:id → the report for the admin of its project', async () => {
+      const res = await agent.get(`/api/reports/data-mart/${emailDataMartId}`).set(AUTH_HEADER);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
     });
   });
 });

@@ -12,9 +12,15 @@ interface TestResponse {
  * Concrete subclass to exercise the abstract base service.
  */
 class TestUiTriggerService extends UiTriggerService<TestResponse> {
+  protected override readonly ownerOnly: boolean = false;
+
   constructor(repository: Repository<UiTrigger<TestResponse>>) {
     super(repository);
   }
+}
+
+class OwnerOnlyTestUiTriggerService extends TestUiTriggerService {
+  protected override readonly ownerOnly = true;
 }
 
 describe('UiTriggerService tenant scoping', () => {
@@ -22,7 +28,11 @@ describe('UiTriggerService tenant scoping', () => {
   const OTHER_PROJECT = 'proj-2';
   const USER = 'user-1';
 
-  const createService = (overrides: Partial<UiTrigger<TestResponse>> = {}) => {
+  const createService = (
+    overrides: Partial<UiTrigger<TestResponse>> = {},
+    factory: (repo: Repository<UiTrigger<TestResponse>>) => UiTriggerService<TestResponse> = repo =>
+      new TestUiTriggerService(repo)
+  ) => {
     const stored = {
       id: 'trigger-1',
       projectId: PROJECT,
@@ -45,7 +55,7 @@ describe('UiTriggerService tenant scoping', () => {
       save: jest.fn().mockResolvedValue(undefined),
     } as unknown as Repository<UiTrigger<TestResponse>>;
 
-    const service = new TestUiTriggerService(repository);
+    const service = factory(repository);
     return { service, repository, stored };
   };
 
@@ -53,7 +63,7 @@ describe('UiTriggerService tenant scoping', () => {
     it('returns the status for a trigger in the authenticated project', async () => {
       const { service } = createService({ status: TriggerStatus.PROCESSING });
 
-      await expect(service.getTriggerStatus('trigger-1', PROJECT)).resolves.toBe(
+      await expect(service.getTriggerStatus('trigger-1', PROJECT, USER)).resolves.toBe(
         TriggerStatus.PROCESSING
       );
     });
@@ -61,7 +71,7 @@ describe('UiTriggerService tenant scoping', () => {
     it('rejects a trigger from another project as not found', async () => {
       const { service } = createService();
 
-      await expect(service.getTriggerStatus('trigger-1', OTHER_PROJECT)).rejects.toThrow(
+      await expect(service.getTriggerStatus('trigger-1', OTHER_PROJECT, USER)).rejects.toThrow(
         NotFoundException
       );
     });
@@ -70,7 +80,7 @@ describe('UiTriggerService tenant scoping', () => {
       const { service, repository } = createService();
 
       await expect(
-        service.getTriggerStatus('trigger-1', undefined as unknown as string)
+        service.getTriggerStatus('trigger-1', undefined as unknown as string, USER)
       ).rejects.toThrow(NotFoundException);
       // An undefined projectId must never reach the repository, where TypeORM
       // would drop it from the where clause and disable the tenant filter.
@@ -82,7 +92,7 @@ describe('UiTriggerService tenant scoping', () => {
     it('returns and removes the response for a trigger in the authenticated project', async () => {
       const { service, repository, stored } = createService({ status: TriggerStatus.SUCCESS });
 
-      await expect(service.getTriggerResponse('trigger-1', PROJECT)).resolves.toEqual({
+      await expect(service.getTriggerResponse('trigger-1', PROJECT, USER)).resolves.toEqual({
         value: 'ok',
       });
       expect(repository.remove).toHaveBeenCalledWith(stored);
@@ -91,10 +101,41 @@ describe('UiTriggerService tenant scoping', () => {
     it('does not return or remove a trigger from another project', async () => {
       const { service, repository } = createService({ status: TriggerStatus.SUCCESS });
 
-      await expect(service.getTriggerResponse('trigger-1', OTHER_PROJECT)).rejects.toThrow(
+      await expect(service.getTriggerResponse('trigger-1', OTHER_PROJECT, USER)).rejects.toThrow(
         NotFoundException
       );
       expect(repository.remove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('owner-only triggers', () => {
+    const ownerOnly = () => createService({}, repo => new OwnerOnlyTestUiTriggerService(repo));
+
+    it('hides the status and the response from another user and keeps the trigger', async () => {
+      const { service, repository } = ownerOnly();
+      await expect(service.getTriggerStatus('trigger-1', PROJECT, 'user-2')).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+      await expect(
+        service.getTriggerResponse('trigger-1', PROJECT, 'user-2')
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(repository.remove).not.toHaveBeenCalled();
+      await expect(service.getTriggerStatus('trigger-1', PROJECT, USER)).resolves.toBe(
+        TriggerStatus.SUCCESS
+      );
+      await expect(service.getTriggerResponse('trigger-1', PROJECT, USER)).resolves.toEqual({
+        value: 'ok',
+      });
+    });
+  });
+
+  it('gives another user the status and the response when the service is not owner-only', async () => {
+    const { service } = createService();
+    await expect(service.getTriggerStatus('trigger-1', PROJECT, 'user-2')).resolves.toBe(
+      TriggerStatus.SUCCESS
+    );
+    await expect(service.getTriggerResponse('trigger-1', PROJECT, 'user-2')).resolves.toEqual({
+      value: 'ok',
     });
   });
 

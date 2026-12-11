@@ -8,6 +8,8 @@ import { SchemaActualizeResponseApiDto } from '../dto/presentation/schema-actual
 
 @Injectable()
 export class SchemaActualizeTriggerService extends UiTriggerService<SchemaActualizeResponseApiDto> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(SchemaActualizeTrigger)
     triggerRepository: Repository<SchemaActualizeTrigger>

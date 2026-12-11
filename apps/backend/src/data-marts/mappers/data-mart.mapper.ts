@@ -260,7 +260,12 @@ export class DataMartMapper {
     context: AuthorizationContext,
     dto: BatchDataMartHealthStatusRequestApiDto
   ): BatchDataMartHealthStatusCommand {
-    return new BatchDataMartHealthStatusCommand(context.projectId, dto.ids);
+    return new BatchDataMartHealthStatusCommand(
+      context.projectId,
+      dto.ids,
+      context.userId,
+      context.roles ?? []
+    );
   }
 
   toRefreshDataLastUpdatedCommand(

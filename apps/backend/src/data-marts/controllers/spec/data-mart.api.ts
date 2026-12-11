@@ -121,7 +121,11 @@ export function RefreshDataMartDataLastUpdatedSpec() {
 
 export function BatchDataMartHealthStatusSpec() {
   return applyDecorators(
-    ApiOperation({ summary: 'Batch get DataMart health status' }),
+    ApiOperation({
+      summary: 'Batch get DataMart health status',
+      description:
+        'Returns an item only for each Data Mart the caller can see. Other IDs are left out. Items follow the order of the request, and each ID appears once.',
+    }),
     ApiBody({ type: BatchDataMartHealthStatusRequestApiDto }),
     ApiOkResponse({ type: BatchDataMartHealthStatusResponseApiDto })
   );

@@ -8,6 +8,8 @@ import { PublishDataStorageDraftsResponseApiDto } from '../dto/presentation/publ
 
 @Injectable()
 export class PublishDraftsTriggerService extends UiTriggerService<PublishDataStorageDraftsResponseApiDto> {
+  protected override readonly ownerOnly = true;
+
   constructor(
     @InjectRepository(PublishDraftsTrigger)
     triggerRepository: Repository<PublishDraftsTrigger>
