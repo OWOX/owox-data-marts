@@ -14,9 +14,12 @@ import { NodeEditorBoundary } from './components/node/NodeEditorBoundary';
 import { ResultsDock } from './components/ResultsDock';
 import { CodeModeEditor } from './components/CodeModeEditor';
 import { useManifestImport } from './components/useManifestImport';
+import { useLinkedManifest } from './components/useLinkedManifest';
 import { ConfirmationDialog } from '../../../shared/components/ConfirmationDialog';
+import { CardSkeleton } from '../../../shared/components/CardSkeleton';
 import { trackCustomConnectorEvent } from '../shared/model/analytics';
 import type { BuilderTestPrefill } from '../shared/model/testLink';
+import type { ManifestLink } from '../shared/model/manifestLink';
 
 /** Where the author came to the builder from, for analytics. */
 export type BuilderEntryPoint = 'connectors_list' | 'data_mart_wizard';
@@ -90,6 +93,8 @@ function BuilderShell({
   onCreated,
   onDirtyChange,
   promo,
+  manifestLink,
+  onOpenConnector,
 }: {
   id?: string;
   entryPoint?: BuilderEntryPoint;
@@ -100,6 +105,8 @@ function BuilderShell({
   onDirtyChange?: (dirty: boolean) => void;
   /** Shown above the form in Builder mode, once the loaded connector matches `id`. */
   promo?: ReactNode;
+  manifestLink?: ManifestLink | 'invalid';
+  onOpenConnector?: (id: string) => void;
 }) {
   const { state, manifest, addNode, cloneNode, initNew, loadConnector, setCodeInvalid } =
     useBuilder();
@@ -113,7 +120,6 @@ function BuilderShell({
   const announcedCreate = useRef(false);
   const trackedOpen = useRef(false);
   const trackedCreate = useRef(false);
-  const manifestImport = useManifestImport();
   const showedPrefilledNode = useRef(false);
 
   const switchMode = (next: 'builder' | 'code') => {
@@ -138,6 +144,11 @@ function BuilderShell({
     if (id) void loadConnector(id);
     else initNew();
   }, [id, initNew, loadConnector]);
+
+  // Declared after the load effect, so initNew cannot clear the linked manifest.
+  const linkedManifest = useLinkedManifest({ link: manifestLink, id, onOpenConnector });
+  // An imported file replaces the linked manifest, so the banner no longer names its source.
+  const manifestImport = useManifestImport(linkedManifest.dropBanner);
 
   // A test link from an AI assistant opens on its node once the connector has loaded.
   useEffect(() => {
@@ -255,11 +266,13 @@ function BuilderShell({
         }}
         onBack={onBack}
         onDeleted={onDeleted}
+        loading={linkedManifest.loading}
       />
 
       {/* Body: left config column + work area (form region above results dock) */}
       <div className='flex min-h-0 flex-1'>
-        {mode === 'builder' && (
+        {/* While a linked manifest loads, nothing here can change the manifest it replaces. */}
+        {mode === 'builder' && !linkedManifest.loading && (
           <div className='flex w-[236px] shrink-0 flex-col border-r'>
             {/* Builder / Code switch sits above the configuration tree */}
             <BuilderModeTabs mode={mode} onSetMode={requestMode} />
@@ -278,15 +291,21 @@ function BuilderShell({
         <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
           {mode === 'builder' ? (
             <div className='min-h-0 flex-1 overflow-y-auto' data-testid='builder-scroll-pane'>
-              {(!id || state.id === id) && promo}
-              <BuilderCenter
-                // Remounted when the whole manifest is replaced: inputs that read it only on
-                // mount would otherwise keep, and on the next keystroke write back, what was
-                // discarded.
-                key={state.manifestRevision}
-                selection={selection}
-                onSelect={setSelection}
-              />
+              {(!id || state.id === id) && (linkedManifest.banner ?? promo)}
+              {linkedManifest.loading ? (
+                <div className='px-6 py-[18px]'>
+                  <CardSkeleton />
+                </div>
+              ) : (
+                <BuilderCenter
+                  // Remounted when the whole manifest is replaced: inputs that read it only on
+                  // mount would otherwise keep, and on the next keystroke write back, what was
+                  // discarded.
+                  key={state.manifestRevision}
+                  selection={selection}
+                  onSelect={setSelection}
+                />
+              )}
             </div>
           ) : (
             <div className='flex min-h-0 flex-1 flex-col'>
@@ -327,6 +346,7 @@ function BuilderShell({
       </div>
 
       {manifestImport.elements}
+      {linkedManifest.elements}
 
       <ConfirmationDialog
         open={confirmDropCode}
@@ -362,6 +382,8 @@ export function ConnectorBuilderPage({
   onCreated,
   onDirtyChange,
   promo,
+  manifestLink,
+  onOpenConnector,
 }: {
   id?: string;
   entryPoint?: BuilderEntryPoint;
@@ -371,6 +393,8 @@ export function ConnectorBuilderPage({
   onCreated?: (id: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
   promo?: ReactNode;
+  manifestLink?: ManifestLink | 'invalid';
+  onOpenConnector?: (id: string) => void;
 }) {
   return (
     <BuilderProvider>
@@ -383,6 +407,8 @@ export function ConnectorBuilderPage({
         onCreated={onCreated}
         onDirtyChange={onDirtyChange}
         promo={promo}
+        manifestLink={manifestLink}
+        onOpenConnector={onOpenConnector}
       />
     </BuilderProvider>
   );

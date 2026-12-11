@@ -35,6 +35,7 @@ export function BuilderTopBar({
   onBack,
   onDeleted,
   onToggleAi,
+  loading = false,
 }: {
   onToggleTest: () => void;
   onImportJson: () => void;
@@ -42,6 +43,8 @@ export function BuilderTopBar({
   /** Where to go once the connector is deleted. Without it the builder goes back. */
   onDeleted?: () => void;
   onToggleAi?: () => void;
+  /** A linked manifest is loading. The actions that change the manifest wait for it. */
+  loading?: boolean;
 }) {
   const {
     manifest,
@@ -142,7 +145,7 @@ export function BuilderTopBar({
           onClick={() => {
             write('save');
           }}
-          disabled={state.saving || state.codeInvalid || !state.dirty}
+          disabled={loading || state.saving || state.codeInvalid || !state.dirty}
           className='text-muted-foreground h-8'
         >
           {state.saving ? 'Saving…' : 'Save draft'}
@@ -157,7 +160,9 @@ export function BuilderTopBar({
           // everything typed since, and says "Published". No explanation is needed on the
           // buttons: an unparseable buffer only exists in Code mode, where the parse error
           // is on screen above the editor.
-          disabled={state.saving || state.publishing || state.codeInvalid || nothingToPublish}
+          disabled={
+            loading || state.saving || state.publishing || state.codeInvalid || nothingToPublish
+          }
           className='h-8 rounded-full'
         >
           {state.publishing ? 'Publishing…' : 'Publish'}
@@ -176,7 +181,11 @@ export function BuilderTopBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align='end'>
-            <DropdownMenuItem data-testid='builderImportJson' onClick={onImportJson}>
+            <DropdownMenuItem
+              data-testid='builderImportJson'
+              disabled={loading}
+              onClick={onImportJson}
+            >
               <Upload className='h-4 w-4' />
               <span>Import JSON…</span>
             </DropdownMenuItem>

@@ -9,6 +9,7 @@ import {
   type BuilderEntryPoint,
 } from '../../../features/connector-builder/create/ConnectorBuilderPage';
 import type { BuilderTestPrefill } from '../../../features/connector-builder/shared/model/testLink';
+import type { ManifestLink } from '../../../features/connector-builder/shared/model/manifestLink';
 import { useUnsavedChangesGuard } from '../../../shared/hooks';
 import { useBuilder } from '../../../features/connector-builder/shared/model/hooks/useBuilder';
 import { McpPromoCard, buildMcpPrompt, useIsMcpPromoAvailable } from '../../../features/mcp-promo';
@@ -22,6 +23,8 @@ interface ConnectorBuilderRouteProps {
   onBack?: () => void;
   onDeleted?: () => void;
   onCreated?: (id: string) => void;
+  manifestLink?: ManifestLink | 'invalid';
+  onOpenConnector?: (id: string) => void;
 }
 
 /**
@@ -103,6 +106,8 @@ function GuardedBuilder({
   onBack,
   onDeleted,
   onCreated,
+  manifestLink,
+  onOpenConnector,
 }: ConnectorBuilderRouteProps) {
   // A ref rather than state: nothing here re-renders on dirtiness, and the guard has to
   // read the flag at the instant a navigation is requested (see useUnsavedChangesGuard).
@@ -134,6 +139,8 @@ function GuardedBuilder({
         onDeleted={handleDeleted}
         onCreated={onCreated}
         onDirtyChange={handleDirtyChange}
+        manifestLink={manifestLink}
+        onOpenConnector={onOpenConnector}
         promo={
           testPrefill ? undefined : (
             <BuilderMcpPromo connectorId={id} shownRefs={promoShownRefs.current} />
