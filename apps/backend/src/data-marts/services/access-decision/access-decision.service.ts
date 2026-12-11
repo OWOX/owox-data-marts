@@ -101,12 +101,10 @@ export class AccessDecisionService {
     entityType: EntityType,
     entityId: string,
     action: Action,
-    projectId?: string
+    projectId: string
   ): Promise<boolean> {
-    if (projectId) {
-      const inProject = await this.findIdsInProject(entityType, [entityId], projectId);
-      if (!inProject.has(entityId)) return false;
-    }
+    const inProject = await this.findIdsInProject(entityType, [entityId], projectId);
+    if (!inProject.has(entityId)) return false;
     return this.decide(userId, roles, entityType, entityId, action, projectId);
   }
 
@@ -199,17 +197,13 @@ export class AccessDecisionService {
     entityType: EntityType,
     entityIds: readonly string[],
     action: Action,
-    projectId?: string
+    projectId: string
   ): Promise<Map<string, boolean>> {
     const uniqueIds = Array.from(new Set(entityIds));
-    const inProject = projectId
-      ? await this.findIdsInProject(entityType, uniqueIds, projectId)
-      : undefined;
+    const inProject = await this.findIdsInProject(entityType, uniqueIds, projectId);
     const results = await Promise.all(
       uniqueIds.map(id =>
-        inProject && !inProject.has(id)
-          ? false
-          : this.decide(userId, roles, entityType, id, action, projectId)
+        !inProject.has(id) ? false : this.decide(userId, roles, entityType, id, action, projectId)
       )
     );
     return new Map(uniqueIds.map((id, index) => [id, results[index]]));
@@ -221,7 +215,8 @@ export class AccessDecisionService {
     ids: readonly string[],
     projectId: string
   ): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
+    // An empty projectId would let TypeORM drop the filter, so it fails closed.
+    if (ids.length === 0 || !projectId) return new Set();
     const id = In([...ids]);
     let rows: { id: string }[];
     switch (entityType) {

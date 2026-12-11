@@ -99,11 +99,20 @@ describe('AccessDecisionService — project scope', () => {
     ).resolves.toBe(true);
   });
 
-  it('skips the project check without a projectId', async () => {
-    const { service, repos } = create([]);
+  it('refuses without a projectId', async () => {
+    const { service, repos } = create(['dm-1']);
     await expect(
-      service.canAccess(USER, ['admin'], EntityType.DATA_MART, 'dm-1', Action.SEE)
-    ).resolves.toBe(true);
+      service.canAccess(USER, ['admin'], EntityType.DATA_MART, 'dm-1', Action.SEE, '')
+    ).resolves.toBe(false);
+    await expect(
+      service.canAccessMany(USER, ['admin'], EntityType.DATA_MART, ['dm-1'], Action.SEE, '')
+    ).resolves.toEqual(new Map([['dm-1', false]]));
+    await expect(
+      service.canAccessDmTrigger(USER, ['admin'], 't-1', 'dm-1', Action.SEE, '')
+    ).resolves.toBe(false);
+    await expect(
+      service.canAccessReport(USER, ['admin'], 'r-1', 'dm-1', Action.SEE, '')
+    ).resolves.toBe(false);
     expect(repos.dataMart.find).not.toHaveBeenCalled();
   });
 

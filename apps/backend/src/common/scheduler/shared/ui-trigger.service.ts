@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Repository } from 'typeorm';
-import { AuthorizationContext } from '../../../idp/types/auth.types';
+import { AuthorizationContext } from '../../../idp';
 import { TriggerStatus } from './entities/trigger-status';
 import { UiTrigger } from './entities/ui-trigger.entity';
 
@@ -87,7 +87,9 @@ export abstract class UiTriggerService<UiResponseType> {
     const trigger = await this.getTriggerById(triggerId, context.projectId);
 
     if (trigger.userId !== context.userId) {
-      if (this.ownerOnly) throw new NotFoundException(`Trigger with id ${triggerId} not found`);
+      if (this.ownerOnly || !(await this.canRead(trigger, context))) {
+        throw new NotFoundException(`Trigger with id ${triggerId} not found`);
+      }
       throw new ForbiddenException('You are not allowed to cancel this trigger');
     }
 

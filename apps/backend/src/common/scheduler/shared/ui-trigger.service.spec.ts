@@ -183,6 +183,19 @@ describe('UiTriggerService tenant scoping', () => {
       expect(repository.remove).not.toHaveBeenCalled();
     });
 
+    it('answers 404 to another user who cannot read the trigger', async () => {
+      const { service, repository } = createService({
+        status: TriggerStatus.IDLE,
+        userId: 'someone-else',
+      });
+      (service as TestUiTriggerService).canReadMock.mockResolvedValue(false);
+
+      await expect(service.abortTriggerRun('trigger-1', ctx(USER))).rejects.toThrow(
+        NotFoundException
+      );
+      expect(repository.remove).not.toHaveBeenCalled();
+    });
+
     it('rejects aborting a processing trigger that cannot transition', async () => {
       const { service } = createService({ status: TriggerStatus.CANCELLED });
 
