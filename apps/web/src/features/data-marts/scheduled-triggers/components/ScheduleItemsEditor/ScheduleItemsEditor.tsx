@@ -127,7 +127,10 @@ export function ScheduleItemsEditor({
                     {waitsForPublish && it.enabled ? (
                       'after publishing'
                     ) : (
-                      <TriggerRunTime date={it.nextRun} timeZone={it.savedTimezone ?? it.timezone} />
+                      <TriggerRunTime
+                        date={it.nextRun}
+                        timeZone={it.savedTimezone ?? it.timezone}
+                      />
                     )}
                   </div>
                 )}
