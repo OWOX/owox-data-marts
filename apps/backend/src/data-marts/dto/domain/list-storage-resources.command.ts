@@ -2,6 +2,7 @@ export enum StorageResourceLevel {
   NAMESPACES = 'namespaces',
   RESOURCES = 'resources',
   LOCATIONS = 'locations',
+  WAREHOUSES = 'warehouses',
 }
 
 export class ListStorageResourcesCommand {
@@ -15,8 +16,10 @@ export class ListStorageResourcesCommand {
     public readonly namespaceId?: string,
     /** Optional type filter. Only meaningful for level=resources. */
     public readonly resourceType?: 'TABLE' | 'VIEW' | 'TABLE_PATTERN',
-    /** Credential to browse with before the Storage has a saved config. BigQuery only. */
+    /** Credential to browse with before the Storage has a saved config. BigQuery, Athena and Databricks. */
     public readonly credentialId?: string,
-    public readonly isPluginAuth = false
+    public readonly isPluginAuth = false,
+    /** Databricks workspace host. Only for level=warehouses with credentialId. */
+    public readonly host?: string
   ) {}
 }

@@ -68,6 +68,20 @@ export class StorageResourceLeafDto {
   locationMismatch?: boolean;
 }
 
+export class StorageWarehouseDto {
+  @ApiProperty({ description: 'Warehouse ID', example: 'abc123def456' })
+  id: string;
+
+  @ApiProperty({ description: 'Warehouse name', example: 'Starter Warehouse' })
+  name: string;
+
+  @ApiProperty({
+    description: 'HTTP path to connect with',
+    example: '/sql/1.0/warehouses/abc123def456',
+  })
+  httpPath: string;
+}
+
 export class ListStorageResourcesResponseDto {
   @ApiPropertyOptional({ type: [StorageNamespaceNodeDto] })
   namespaces?: StorageNamespaceNodeDto[];
@@ -86,4 +100,10 @@ export class ListStorageResourcesResponseDto {
     example: 'EU',
   })
   suggestedLocation?: string;
+
+  @ApiPropertyOptional({
+    type: [StorageWarehouseDto],
+    description: 'SQL warehouses. Only for level=warehouses.',
+  })
+  warehouses?: StorageWarehouseDto[];
 }

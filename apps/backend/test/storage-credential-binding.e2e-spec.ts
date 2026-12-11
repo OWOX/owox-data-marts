@@ -835,7 +835,7 @@ describe('Binding a Credential to a Storage (e2e)', () => {
 
         expect(res.status).toBe(400);
         expect(res.body.message).toBe(
-          'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
+          'Only a Google BigQuery, AWS Athena or Databricks Storage can list resources with credentialId.'
         );
       });
 
@@ -850,7 +850,7 @@ describe('Binding a Credential to a Storage (e2e)', () => {
 
         expect(res.status).toBe(400);
         expect(res.body.message).toBe(
-          'credentialId works only with level=namespaces or level=locations.'
+          'credentialId works only with level=namespaces, level=locations or level=warehouses.'
         );
       });
 
