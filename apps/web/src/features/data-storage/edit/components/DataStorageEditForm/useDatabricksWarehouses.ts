@@ -69,15 +69,17 @@ export function useDatabricksWarehouses(
   const fill = useRef<string | undefined>(undefined);
 
   // A fill-in belongs to the old Credential or Host, so clear it.
-  const previous = useRef({ credentialId, host });
+  // It watches the typed Host, not the debounced one, so the old path is gone at once.
+  const previous = useRef({ credentialId, typedHost });
   useEffect(() => {
-    if (previous.current.credentialId === credentialId && previous.current.host === host) return;
-    previous.current = { credentialId, host };
+    if (previous.current.credentialId === credentialId && previous.current.typedHost === typedHost)
+      return;
+    previous.current = { credentialId, typedHost };
     if (fill.current && getValues('config.httpPath') === fill.current) {
       setValue('config.httpPath', '', { shouldDirty: false });
     }
     fill.current = undefined;
-  }, [credentialId, host, getValues, setValue]);
+  }, [credentialId, typedHost, getValues, setValue]);
 
   const only = result.warehouses?.length === 1 ? result.warehouses[0].httpPath : '';
   useEffect(() => {

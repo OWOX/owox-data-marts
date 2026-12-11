@@ -23,10 +23,12 @@ function TestForm({
   host = HOST,
   httpPath = '',
   credentialId = 'cred-1',
+  onSubmit = () => undefined,
 }: {
   host?: string;
   httpPath?: string;
   credentialId?: string;
+  onSubmit?: (data: DatabricksFormData) => void;
 }) {
   const form = useForm<DatabricksFormData>({
     resolver: zodResolver(databricksSchema),
@@ -40,7 +42,11 @@ function TestForm({
   });
   return (
     <Form {...form}>
-      <form>
+      <form
+        onSubmit={event => {
+          void form.handleSubmit(onSubmit)(event);
+        }}
+      >
         <DatabricksFields
           form={form as unknown as UseFormReturn<DataStorageFormData>}
           storageId='storage-1'
@@ -53,6 +59,15 @@ function TestForm({
         >
           Switch to cred-2
         </button>
+        <button
+          type='button'
+          onClick={() => {
+            form.setValue('reusableCredentialId', 'cred-1');
+          }}
+        >
+          Switch to cred-1
+        </button>
+        <button type='submit'>Save</button>
         <output data-testid='dirty'>{String(form.formState.isDirty)}</output>
         <output data-testid='path'>{form.watch('config.httpPath')}</output>
       </form>
@@ -159,6 +174,23 @@ describe('DatabricksFields HTTP Path from the SQL warehouses', () => {
     await changeHost('adb-9.2.azuredatabricks.net');
 
     expect(screen.getByTestId('path')).toBeEmptyDOMElement();
+  });
+
+  it('clears the filled-in path at once when the Host is typed, and does not save it', async () => {
+    const onSubmit = vi.fn();
+    render(<TestForm onSubmit={onSubmit} />);
+    await wait();
+    expect(screen.getByTestId('path')).toHaveTextContent(PATH);
+
+    fireEvent.change(hostField(), { target: { value: 'adb-9.2.azuredatabricks.net' } });
+    await wait(100);
+    expect(screen.getByTestId('path')).toBeEmptyDOMElement();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('ignores an answer for an old Host', async () => {
