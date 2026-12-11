@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/too
 import { useFlags } from '../../../../app/store/hooks/useFlags';
 import { checkVisible } from '../../../../utils/check-visible';
 import { getRoleDisplayName } from '../../../idp/utils/role-display-name';
+import { buildProjectPath } from '../../../../utils/path';
 
 interface OwnersEditorProps {
   ownerUsers: UserProjectionDto[];
@@ -40,12 +41,12 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const addColleaguesHref = useMemo(() => {
+  const addColleaguesLink = useMemo(() => {
     if (checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags)) {
-      return `https://platform.owox.com/ui/p/${projectId}/settings/members`;
+      return { href: buildProjectPath(projectId, '/project-settings/members'), newTab: true };
     }
     if (checkVisible('IDP_PROVIDER', ['better-auth'], flags)) {
-      return '/auth';
+      return { href: '/auth', newTab: false };
     }
     return null;
   }, [flags, projectId]);
@@ -244,13 +245,13 @@ export function OwnersEditor({ ownerUsers, onSave, projectId }: OwnersEditorProp
               </div>
             </>
           )}
-          {addColleaguesHref && (
+          {addColleaguesLink && (
             <div className='mt-3 border-t pt-2'>
               <div className='flex'>
                 <a
-                  href={addColleaguesHref}
-                  target={addColleaguesHref.startsWith('http') ? '_blank' : undefined}
-                  rel={addColleaguesHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  href={addColleaguesLink.href}
+                  target={addColleaguesLink.newTab ? '_blank' : undefined}
+                  rel={addColleaguesLink.newTab ? 'noopener noreferrer' : undefined}
                   className='text-muted-foreground hover:text-foreground hover:bg-muted/80 dark:hover:bg-muted/20 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors'
                 >
                   <Plus className='size-4' />

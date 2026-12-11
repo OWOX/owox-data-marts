@@ -3,9 +3,7 @@ import { getCloudBillingOrigin } from '../cloud-billing/cloud-billing';
 import { checkVisible } from '../../utils/check-visible';
 
 export function getProjectSettingsTabs(flags: Record<string, unknown> | null) {
-  const showBilling =
-    getCloudBillingOrigin(flags) !== null ||
-    checkVisible('IDP_PROVIDER', 'owox-better-auth', flags);
+  const showBilling = getCloudBillingOrigin(flags) !== null;
   const showLicenseKeys = checkVisible('LICENSE_ISSUANCE_ENABLED', 'true', flags);
 
   return [

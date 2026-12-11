@@ -1,14 +1,4 @@
-import {
-  BriefcaseBusiness,
-  Bell,
-  Gem,
-  KeyRound,
-  Settings,
-  ShieldCheck,
-  Tags,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
+import { KeyRound, Settings } from 'lucide-react';
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -20,69 +10,8 @@ import {
 import type { MouseEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useFlags } from '../../../app/store/hooks';
-import { getCloudBillingOrigin } from '../../../features/cloud-billing/cloud-billing';
-import { useProjectId } from '../../../shared/hooks';
-import { checkVisible } from '../../../utils';
+import { getProjectSettingsTabs } from '../../../features/project-settings/project-settings-tabs';
 import { useProjectRoute } from '../../../shared/hooks';
-
-type SettingsSubItem =
-  | {
-      kind: 'internal';
-      title: string;
-      /** Path relative to /project-settings, '' = index. For absolute paths starting with '/' — used as-is. */
-      path: string;
-      icon: LucideIcon;
-      isVisible?: (flags: Record<string, unknown> | null) => boolean;
-    }
-  | {
-      kind: 'external';
-      title: string;
-      nativePath: string;
-      /** Builds full external URL given the current projectId. */
-      buildHref: (projectId: string) => string;
-      icon: LucideIcon;
-    }
-  | {
-      kind: 'separator';
-    };
-
-const PLATFORM_BASE_URL =
-  import.meta.env.VITE_OWOX_PLATFORM_URL?.replace(/\/$/, '') ?? 'https://platform.owox.com';
-
-const settingsItems: SettingsSubItem[] = [
-  { kind: 'internal', title: 'Overview', path: '', icon: Settings },
-  { kind: 'internal', title: 'Members', path: 'members', icon: Users },
-  { kind: 'internal', title: 'Contexts', path: 'contexts', icon: Tags },
-  {
-    kind: 'external',
-    title: 'Credit consumption',
-    nativePath: 'credit',
-    buildHref: id => `${PLATFORM_BASE_URL}/ui/p/${id}/settings/consumption`,
-    icon: Gem,
-  },
-  {
-    kind: 'external',
-    title: 'Subscription',
-    nativePath: 'subscription',
-    buildHref: id => `${PLATFORM_BASE_URL}/ui/p/${id}/settings/subscription`,
-    icon: BriefcaseBusiness,
-  },
-  {
-    kind: 'internal',
-    title: 'License keys',
-    path: 'license-keys',
-    icon: ShieldCheck,
-    isVisible: flags => checkVisible('LICENSE_ISSUANCE_ENABLED', 'true', flags),
-  },
-  { kind: 'internal', title: 'Notifications', path: 'notifications', icon: Bell },
-  { kind: 'separator' },
-  {
-    kind: 'internal',
-    title: 'My API Keys',
-    path: '/me/api-keys',
-    icon: KeyRound,
-  },
-];
 
 /**
  * Sub-dropdown that mirrors `SwitchProjectMenu`: the parent dropdown shows
@@ -97,16 +26,9 @@ interface ProjectSettingsSubmenuProps {
 export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps) {
   const { flags } = useFlags();
   const { scope } = useProjectRoute();
-  const projectId = useProjectId();
   const navigate = useNavigate();
-  const isOwoxIdpProvider = checkVisible('IDP_PROVIDER', ['owox-better-auth'], flags);
-  const cloudBillingOrigin = getCloudBillingOrigin(flags);
 
-  const visible = settingsItems.filter(item => {
-    if (item.kind === 'separator') return true;
-    if (item.kind === 'external') return cloudBillingOrigin !== null || isOwoxIdpProvider;
-    return item.isVisible?.(flags) ?? true;
-  });
+  const tabs = getProjectSettingsTabs(flags);
 
   const handleTriggerClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -125,40 +47,24 @@ export function ProjectSettingsSubmenu({ onClose }: ProjectSettingsSubmenuProps)
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
         <DropdownMenuSubContent>
-          {visible.map((item, index) => {
-            if (item.kind === 'separator') {
-              return <DropdownMenuSeparator key={`sep-${String(index)}`} />;
-            }
-            const Icon = item.icon;
-            if (item.kind === 'external' && !cloudBillingOrigin) {
-              if (!projectId) return null;
-              return (
-                <DropdownMenuItem asChild key={item.title}>
-                  <a
-                    href={item.buildHref(projectId)}
-                    target='_blank'
-                    rel='noopener noreferrer'
-                    className='flex items-center gap-2'
-                  >
-                    <Icon className='h-4 w-4' />
-                    {item.title}
-                  </a>
-                </DropdownMenuItem>
-              );
-            }
-            const path = item.kind === 'external' ? item.nativePath : item.path;
-            const to = path.startsWith('/')
-              ? scope(path)
-              : scope(`/project-settings${path ? `/${path}` : ''}`);
-            return (
-              <DropdownMenuItem asChild key={path || 'overview'}>
-                <NavLink to={to} className='flex items-center gap-2'>
-                  <Icon className='h-4 w-4' />
-                  {item.title}
-                </NavLink>
-              </DropdownMenuItem>
-            );
-          })}
+          {tabs.map(({ name, path, icon: Icon }) => (
+            <DropdownMenuItem asChild key={path}>
+              <NavLink
+                to={scope(path === '.' ? '/project-settings' : `/project-settings/${path}`)}
+                className='flex items-center gap-2'
+              >
+                <Icon className='h-4 w-4' />
+                {name}
+              </NavLink>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <NavLink to={scope('/me/api-keys')} className='flex items-center gap-2'>
+              <KeyRound className='h-4 w-4' />
+              My API Keys
+            </NavLink>
+          </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
