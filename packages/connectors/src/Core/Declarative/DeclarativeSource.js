@@ -192,7 +192,16 @@ export class DeclarativeSource extends AbstractSource {
     return node.incremental.endLagDays ?? 0;
   }
 
-  async fetchData({ nodeName, fields, accountId, startDate, endDate, onBatch, batch }) {
+  async fetchData({
+    nodeName,
+    fields,
+    accountId,
+    startDate,
+    endDate,
+    onBatch,
+    batch,
+    destinationParameters,
+  }) {
     const node = this.model.nodes[nodeName];
     if (!node) throw new Error(`DeclarativeSource: unknown node "${nodeName}"`);
     this._refuseKeyParameterMisuse(nodeName);
@@ -283,6 +292,7 @@ export class DeclarativeSource extends AbstractSource {
         endDate,
         onBatch,
         batch,
+        destinationParameters,
       });
     }
     const rawRecords = await retriever.run(scope);
@@ -295,12 +305,12 @@ export class DeclarativeSource extends AbstractSource {
     retriever,
     scope,
     node,
-    { nodeName, fields, accountId, startDate, endDate, onBatch, batch }
+    { nodeName, fields, accountId, startDate, endDate, onBatch, batch, destinationParameters }
   ) {
     // Same values as AbstractStorage.RESUME_BATCH; the engine passes the storage's own value.
     batch = { rows: 2500, ms: 120000, ...batch };
     const account = accountId == null ? '' : ` (account ${accountId})`;
-    const fingerprint = this._nodeFingerprint(node, fields, scope);
+    const fingerprint = this._nodeFingerprint(node, fields, scope, destinationParameters);
     const scopeKey = [nodeName, accountId, startDate, endDate, fingerprint].join('|');
     if (!this._sliceCheckpoint) {
       this._sliceCheckpoint = readSliceCheckpoint(
@@ -376,12 +386,14 @@ export class DeclarativeSource extends AbstractSource {
     return [];
   }
 
-  /** Changes with an edit of the node or manifest, its fields, a parameter value or the destination table. */
-  _nodeFingerprint(node, fields, scope) {
+  /** Changes with an edit of the node or manifest, its fields, a parameter value or the destination. */
+  _nodeFingerprint(node, fields, scope, destinationParameters = []) {
     const parameters = { ...this._dataScope(scope).parameters };
     // A rotated refresh token is the same grant, and the next attempt gets the rotated one.
     delete parameters[GENERATED_REFRESH_TOKEN_CONFIG_FIELD];
-    const destination = this.context.getParameter('DestinationTableName')?.value ?? null;
+    const destination = ['DestinationTableName', ...destinationParameters].map(
+      name => this.context.getParameter(name)?.value ?? null
+    );
     const manifest = { ...this.model, nodes: undefined };
     return sliceCheckpointHash(
       JSON.stringify([node, fields ?? null, parameters, destination, manifest])

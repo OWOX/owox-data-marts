@@ -919,3 +919,19 @@ test('a storage sets the batch a resumable node writes and checkpoints', () => {
     assert.equal(JSON.stringify(storage.RESUME_BATCH), '{"rows":25000,"ms":600000}');
   }
 });
+
+test('a storage names its destination only with parameters it declares', () => {
+  assert.deepEqual(AbstractStorage.DESTINATION_PARAMETERS, []);
+  for (const storage of [
+    GoogleBigQueryStorage,
+    AwsAthenaStorage,
+    DatabricksStorage,
+    SnowflakeStorage,
+    AwsRedshiftStorage,
+  ]) {
+    assert.ok(storage.DESTINATION_PARAMETERS.length > 0, storage.name);
+    for (const name of storage.DESTINATION_PARAMETERS) {
+      assert.ok(name in storage.parameters, `${storage.name}: ${name}`);
+    }
+  }
+});

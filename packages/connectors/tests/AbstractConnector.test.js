@@ -3421,12 +3421,14 @@ describe('AbstractConnector', () => {
       return ctx;
     };
     const BATCH = { rows: 7, ms: 9 };
+    const DESTINATION = ['DestinationDatasetID'];
 
     it('hands a range node onBatch and the storage batch, and keeps the cursor for the run end', async () => {
       const cap = captureEvents();
       try {
         const StorageClass = createMockStorageClass();
         StorageClass.RESUME_BATCH = BATCH;
+        StorageClass.DESTINATION_PARAMETERS = DESTINATION;
         const requests = [];
         const cursorsAtBatch = [];
         const source = createMockSource({
@@ -3443,6 +3445,7 @@ describe('AbstractConnector', () => {
         assert.strictEqual(requests.length, 1);
         assert.strictEqual(typeof requests[0].onBatch, 'function');
         assert.deepStrictEqual(requests[0].batch, BATCH);
+        assert.deepStrictEqual(requests[0].destinationParameters, DESTINATION);
         assert.deepStrictEqual(
           StorageClass.instances[0].savedData.map(row => row.id),
           [1, 2]
@@ -3491,6 +3494,7 @@ describe('AbstractConnector', () => {
       try {
         const StorageClass = createMockStorageClass();
         StorageClass.RESUME_BATCH = BATCH;
+        StorageClass.DESTINATION_PARAMETERS = DESTINATION;
         const requests = [];
         const source = createMockSource({
           fetchData: async req => {
@@ -3500,6 +3504,7 @@ describe('AbstractConnector', () => {
         });
         await new AbstractConnector(createTestContext(), source, StorageClass).run();
         assert.deepStrictEqual(requests[0].batch, BATCH);
+        assert.deepStrictEqual(requests[0].destinationParameters, DESTINATION);
       } finally {
         restore();
       }

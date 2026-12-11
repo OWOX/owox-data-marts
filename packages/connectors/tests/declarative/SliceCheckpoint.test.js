@@ -86,6 +86,7 @@ describe('DeclarativeSource slice checkpoint', () => {
     top,
     moreNodes,
     destination,
+    dataset,
   } = {}) {
     const context = new AbstractContext({
       source: {
@@ -97,6 +98,7 @@ describe('DeclarativeSource slice checkpoint', () => {
       env: { datamartId: 'dm', runId },
     });
     if (destination) context.storageConfig.DestinationTableName = { value: destination };
+    if (dataset) context.storageConfig.DestinationDatasetID = { value: dataset };
     const events = [];
     context.emit = e => events.push(JSON.parse(JSON.stringify(e.toJSON())));
     const source = new DeclarativeSource(
@@ -115,6 +117,7 @@ describe('DeclarativeSource slice checkpoint', () => {
         startDate: null,
         endDate: null,
         batch,
+        destinationParameters: ['DestinationDatasetID'],
         onBatch: noBatch
           ? undefined
           : onBatch ||
@@ -751,16 +754,18 @@ describe('DeclarativeSource slice checkpoint', () => {
 
   for (const [what, change] of [
     ['the destination table', { destination: 'other_table' }],
+    ['only the destination dataset', { dataset: 'east' }],
     ['a manifest field outside the nodes', { top: { baseUrl: 'https://api2.example.com' } }],
   ]) {
     it(`reads the node again when ${what} changed between attempts`, async () => {
-      const first = attempt({ destination: 'stats' });
+      const first = attempt({ destination: 'stats', dataset: 'west' });
       await first.run();
       urls = [];
 
       const second = attempt({
         state: { sliceCheckpoint: first.checkpoints().at(-1) },
         destination: 'stats',
+        dataset: 'west',
         ...change,
       });
       await second.run();

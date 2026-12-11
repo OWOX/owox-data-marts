@@ -995,6 +995,7 @@ export class AbstractConnector {
           // and a page that fails must not cost the pages before it.
           onBatch: batch => this._writeBatch(writer, batch, fields),
           batch: writer.storage.constructor.RESUME_BATCH,
+          destinationParameters: writer.storage.constructor.DESTINATION_PARAMETERS,
         });
         await this._writeBatch(writer, data, fields);
       }, nodeName);
@@ -1112,6 +1113,7 @@ export class AbstractConnector {
           // The window is still claimed only at the end of the pass, not per batch.
           onBatch: batch => this._writeBatch(writer, batch, node.fields),
           batch: writer.storage.constructor.RESUME_BATCH,
+          destinationParameters: writer.storage.constructor.DESTINATION_PARAMETERS,
         });
         await this._writeBatch(writer, data, node.fields);
       }, node.name);

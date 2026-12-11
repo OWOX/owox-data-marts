@@ -77,6 +77,11 @@ function normalizeBigQueryType(type) {
 }
 
 var GoogleBigQueryStorage = class GoogleBigQueryStorage extends AbstractStorage {
+  static DESTINATION_PARAMETERS = [
+    'DestinationProjectID',
+    'DestinationDatasetID',
+    'DestinationDatasetName',
+  ];
   static parameters = {
     DestinationLocation: {
       isRequired: 'US',
