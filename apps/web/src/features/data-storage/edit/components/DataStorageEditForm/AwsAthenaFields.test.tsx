@@ -21,12 +21,12 @@ function TestForm({
   region = '',
   bucket = 'results',
   credentialId = 'cred-a',
-  savedKeyAccess,
+  usesSavedKey,
 }: {
   region?: string;
   bucket?: string;
   credentialId?: string;
-  savedKeyAccess?: 'pending' | 'restricted';
+  usesSavedKey?: boolean;
 }) {
   const form = useForm<AwsAthenaFormData>({
     resolver: zodResolver(awsAthenaSchema),
@@ -49,7 +49,7 @@ function TestForm({
         <AwsAthenaFields
           form={form as unknown as UseFormReturn<DataStorageFormData>}
           storageId='s1'
-          usesSavedKey={savedKeyAccess !== undefined}
+          usesSavedKey={usesSavedKey}
         />
         <button type='submit'>Save</button>
         <button
@@ -232,24 +232,36 @@ describe('AwsAthenaFields Region from the Output Bucket', () => {
     expect(submitted.mock.calls[0]?.[0].config.region).toBe('');
   });
 
-  it.each(['pending', 'restricted'] as const)(
-    'asks without a Credential for a Storage on its own key (%s)',
-    async access => {
-      render(<TestForm credentialId='' savedKeyAccess={access} />);
-      await wait();
+  it('asks without a Credential for a Storage on its own key', async () => {
+    render(<TestForm credentialId='' usesSavedKey />);
+    await wait();
 
-      expect(listStorageLocations).toHaveBeenCalledWith(
-        's1',
-        'results',
-        undefined,
-        expect.objectContaining({ skipLoadingIndicator: true })
-      );
-      expect(regionField()).toHaveTextContent('eu-west-1');
-    }
-  );
+    expect(listStorageLocations).toHaveBeenCalledWith(
+      's1',
+      'results',
+      undefined,
+      expect.objectContaining({ skipLoadingIndicator: true })
+    );
+    expect(regionField()).toHaveTextContent('eu-west-1');
+  });
+
+  it('leaves the fill-in alone when only the folder of the Output Bucket changes', async () => {
+    render(<TestForm />);
+    await wait();
+    expect(regionField()).toHaveTextContent('eu-west-1');
+    expect(listStorageLocations).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(bucketField(), { target: { value: 'results/owox/' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(submitted.mock.calls[0]?.[0].config.region).toBe('eu-west-1');
+
+    await wait();
+    expect(listStorageLocations).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Output Bucket results is in eu-west-1.')).toBeInTheDocument();
+  });
 
   it('asks with the picked Credential after the saved key was used', async () => {
-    render(<TestForm credentialId='' savedKeyAccess='pending' />);
+    render(<TestForm credentialId='' usesSavedKey />);
     await wait();
     expect(regionField()).toHaveTextContent('eu-west-1');
 

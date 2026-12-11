@@ -17,7 +17,10 @@ export function useAthenaRegionFillIn(
   const { control, getValues, setValue } = form;
   const pickedCredentialId = useWatch({ control, name: 'reusableCredentialId' }) || null;
   const credentialId = pickedCredentialId ?? (usesSavedKey ? 'saved-key' : null);
-  const typedBucket = (useWatch({ control, name: 'config.outputBucket' }) || '').trim();
+  // The Region depends on the bucket name only; the backend cuts the folder off too.
+  const typedBucket = (useWatch({ control, name: 'config.outputBucket' }) || '')
+    .trim()
+    .split('/')[0];
   const region = useWatch({ control, name: 'config.region' }) || '';
   const bucket = useDebounce(typedBucket, 500);
 
