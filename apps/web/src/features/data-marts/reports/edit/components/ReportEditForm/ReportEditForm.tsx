@@ -53,6 +53,7 @@ import { GoogleSheetsTargetSection } from './GoogleSheetsTargetSection';
 import { CopyableField } from '@owox/ui/components/common/copyable-field';
 import { useReport } from '../../../shared';
 import { ReportFormActions } from '../shared/ReportFormActions';
+import { UpdateAfterLoadSwitch } from '../shared/UpdateAfterLoadSwitch';
 import { OwnersSection } from '../../../../../../shared/components/OwnersSection/OwnersSection';
 import type { UserProjectionDto } from '../../../../../../shared/types/api';
 import {
@@ -232,6 +233,7 @@ export const ReportEditForm = forwardRef<HTMLFormElement, ReportEditFormProps>(
           dateTruncConfig: initialReport.dateTruncConfig ?? null,
           uniqueCountConfig: initialReport.uniqueCountConfig,
           autoAggregationOptOut: initialReport.autoAggregationOptOut,
+          runAfterConnectorRun: initialReport.runAfterConnectorRun,
         });
       } else if (mode === ReportFormMode.CREATE) {
         // Pre-select destination if provided
@@ -248,6 +250,7 @@ export const ReportEditForm = forwardRef<HTMLFormElement, ReportEditFormProps>(
           dateTruncConfig: null,
           uniqueCountConfig: [],
           autoAggregationOptOut: [],
+          runAfterConnectorRun: false,
         });
       }
     }, [initialReport, mode, reset, preSelectedDestination]);
@@ -477,6 +480,14 @@ export const ReportEditForm = forwardRef<HTMLFormElement, ReportEditFormProps>(
                 ) : (
                   <TimeTriggerAnnouncement />
                 )}
+                <UpdateAfterLoadSwitch
+                  dataMartType={dataMart?.definitionType}
+                  destinationType={destinationType}
+                  value={form.watch('runAfterConnectorRun') ?? false}
+                  onChange={value => {
+                    form.setValue('runAfterConnectorRun', value, { shouldDirty: true });
+                  }}
+                />
               </FormSection>
             )}
 

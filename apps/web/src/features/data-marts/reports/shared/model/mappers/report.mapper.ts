@@ -48,6 +48,7 @@ export function mapReportDtoToEntity(reportDto: ReportResponseDto): DataMartRepo
           ? reportDto.uniqueCountConfig
           : [],
     autoAggregationOptOut: reportDto.autoAggregationOptOut ?? [],
+    runAfterConnectorRun: reportDto.runAfterConnectorRun ?? false,
     lastRunDate: reportDto.lastRunAt ? new Date(reportDto.lastRunAt) : null,
     lastRunStatus: reportDto.lastRunStatus,
     lastRunError: reportDto.lastRunError,

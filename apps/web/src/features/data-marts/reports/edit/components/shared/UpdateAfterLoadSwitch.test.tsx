@@ -1,0 +1,65 @@
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { DataDestinationType } from '../../../../../data-destination/shared/enums';
+import { DataMartDefinitionType } from '../../../../shared';
+import { UpdateAfterLoadSwitch } from './UpdateAfterLoadSwitch';
+
+function renderSwitch(props: Partial<Parameters<typeof UpdateAfterLoadSwitch>[0]> = {}) {
+  return render(
+    <UpdateAfterLoadSwitch
+      dataMartType={DataMartDefinitionType.CONNECTOR}
+      destinationType={DataDestinationType.GOOGLE_SHEETS}
+      value={false}
+      onChange={vi.fn()}
+      {...props}
+    />
+  );
+}
+
+describe('UpdateAfterLoadSwitch', () => {
+  it.each([
+    DataDestinationType.GOOGLE_SHEETS,
+    DataDestinationType.EMAIL,
+    DataDestinationType.SLACK,
+  ])('is shown for a connector Data Mart and %s', destinationType => {
+    renderSwitch({ destinationType });
+
+    expect(screen.getByRole('switch', { name: 'Update after each data load' })).toBeInTheDocument();
+  });
+
+  it('is hidden for a Data Mart that is not a connector', () => {
+    renderSwitch({ dataMartType: DataMartDefinitionType.SQL });
+
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  it('is hidden while the Data Mart type is unknown', () => {
+    renderSwitch({ dataMartType: null });
+
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  it.each([DataDestinationType.LOOKER_STUDIO, DataDestinationType.EXCEL])(
+    'is hidden for the pull-based %s',
+    destinationType => {
+      renderSwitch({ destinationType });
+
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    }
+  );
+
+  it('reports the new value on toggle', () => {
+    const onChange = vi.fn();
+    renderSwitch({ onChange });
+
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('explains what runs', () => {
+    renderSwitch();
+
+    expect(screen.getByText(/including partial loads, manual runs/)).toBeInTheDocument();
+  });
+});

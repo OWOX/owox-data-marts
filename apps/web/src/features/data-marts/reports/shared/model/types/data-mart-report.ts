@@ -127,6 +127,7 @@ export interface DataMartReport {
   dateTruncConfig: DateTruncRule[] | null;
   uniqueCountConfig: string[];
   autoAggregationOptOut: string[];
+  runAfterConnectorRun: boolean;
   lastRunDate: Date | null;
   lastRunStatus: ReportStatusEnum | null;
   lastRunError: string | null;

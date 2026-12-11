@@ -85,6 +85,7 @@ function buildReport(overrides: Partial<DataMartReport> = {}): DataMartReport {
     filterConfig: null,
     sortConfig: null,
     limitConfig: null,
+    runAfterConnectorRun: false,
     ...overrides,
   } as DataMartReport;
 }
@@ -164,6 +165,59 @@ describe('useEmailReportForm — defaults', () => {
     expect(values.filterConfig?.[1]).toEqual(preJoinRule);
     expect(values.sortConfig).toEqual([{ column: 'col_a', direction: 'desc' }]);
     expect(values.limitConfig).toBe(99);
+  });
+});
+
+describe('useEmailReportForm — runAfterConnectorRun', () => {
+  const edit = (initialReport: DataMartReport) =>
+    renderHook(() =>
+      useEmailReportForm({ initialReport, mode: ReportFormMode.EDIT, dataMartId: 'dm-1' })
+    );
+
+  it('UPDATE: omits the flag for an untouched toggle', async () => {
+    const { result } = edit(buildReport());
+
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+
+    expect(mockUpdateReport.mock.calls[0][1]).not.toHaveProperty('runAfterConnectorRun');
+  });
+
+  it('UPDATE: sends the flag when it differs from the loaded report', async () => {
+    const { result } = edit(buildReport({ runAfterConnectorRun: false }));
+
+    act(() => {
+      result.current.form.setValue('runAfterConnectorRun', true);
+    });
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+
+    expect(mockUpdateReport.mock.calls[0][1]).toMatchObject({ runAfterConnectorRun: true });
+  });
+
+  it('CREATE: omits the flag unless it is on', async () => {
+    const { result } = renderHook(() =>
+      useEmailReportForm({ mode: ReportFormMode.CREATE, dataMartId: 'dm-1' })
+    );
+    act(() => {
+      result.current.form.setValue('subject', 'S');
+      result.current.form.setValue('messageTemplate', 'M');
+    });
+
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+    expect(mockCreateReport.mock.calls[0][0]).not.toHaveProperty('runAfterConnectorRun');
+
+    act(() => {
+      result.current.form.setValue('runAfterConnectorRun', true);
+    });
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+    expect(mockCreateReport.mock.calls[1][0]).toMatchObject({ runAfterConnectorRun: true });
   });
 });
 
