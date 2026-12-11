@@ -324,30 +324,6 @@ const IntervalField: FC<IntervalFieldProps> = ({
   );
 };
 
-interface CustomCronFieldProps {
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}
-
-const CustomCronField: FC<CustomCronFieldProps> = ({ value, onChange, disabled }) => {
-  return (
-    <div className='space-y-1'>
-      <Label className='text-sm'>Cron Expression</Label>
-      <Input
-        value={value}
-        onChange={e => {
-          onChange(e.target.value);
-        }}
-        placeholder='0 9 * * *'
-        className='h-9 font-mono text-sm'
-        disabled={disabled}
-      />
-      <p className='text-muted-foreground text-xs'>Format: minute hour day month day-of-week</p>
-    </div>
-  );
-};
-
 export function ScheduleConfig({
   cron = '0 9 * * *',
   timezone: propTimezone,
@@ -396,8 +372,8 @@ export function ScheduleConfig({
   const prevTimezoneRef = useRef('');
   const prevEnabledRef = useRef(false);
 
-  // The cron this component emitted comes back as a prop; parsing it again would turn a
-  // custom cron being typed into another type and drop the original custom cron.
+  // The cron this component emitted comes back as a prop; parsing it again after another
+  // type is tried would drop the original custom cron.
   useEffect(() => {
     if (!cron) return;
     if (cron === prevCronRef.current) {
@@ -589,15 +565,8 @@ export function ScheduleConfig({
             />
           )}
 
-          {/* Custom Cron */}
           {config.type === 'custom' && (
-            <CustomCronField
-              value={config.customCron}
-              onChange={customCron => {
-                setConfig(prev => ({ ...prev, customCron }));
-              }}
-              disabled={!isEnabled}
-            />
+            <p className='text-sm'>{getScheduleDescription(config, true)}</p>
           )}
         </div>
 

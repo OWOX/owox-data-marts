@@ -1,3 +1,4 @@
+import cronstrue from 'cronstrue';
 import { cronToScheduleConfig } from '../components/ScheduleConfig/cron-parser';
 import { timezoneService } from '../../../../services/timezone.service';
 
@@ -67,7 +68,11 @@ export function getScheduleDescription(config: ScheduleConfig, isEnabled: boolea
         ? `Every ${String(config.intervalValue)} minute${config.intervalValue !== 1 ? 's' : ''}`
         : `Every ${String(config.intervalValue)} hour${config.intervalValue !== 1 ? 's' : ''}`;
     case 'custom':
-      return `Custom schedule`;
+      try {
+        return cronstrue.toString(config.customCron, { use24HourTimeFormat: true });
+      } catch {
+        return 'Custom schedule';
+      }
     default:
       return '';
   }

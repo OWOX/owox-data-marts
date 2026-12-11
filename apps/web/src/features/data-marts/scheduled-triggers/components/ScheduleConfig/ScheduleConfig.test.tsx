@@ -161,15 +161,11 @@ describe('ScheduleConfig type selection', () => {
     );
   }
 
-  it('keeps a custom cron custom while it is typed', () => {
-    const onCron = vi.fn();
-    render(<Controlled initial='0 9 * * 1-5' onCron={onCron} />);
+  it('describes a custom cron in words instead of showing it', () => {
+    render(<ScheduleConfig cron='0 9 * * 1-5' timezone='UTC' showPreview={false} />);
 
-    fireEvent.change(screen.getByDisplayValue('0 9 * * 1-5'), { target: { value: '0 9 * * 1' } });
-
-    expect(screen.getByDisplayValue('0 9 * * 1')).toBeInTheDocument();
-    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Custom');
-    expect(onCron).toHaveBeenLastCalledWith('0 9 * * 1');
+    expect(screen.getByText('At 09:00, Monday through Friday')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('0 9 * * 1-5')).not.toBeInTheDocument();
   });
 
   it('returns to the original custom cron after another type is tried', async () => {
