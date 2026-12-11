@@ -109,6 +109,15 @@ export async function fetchAndCacheBatchHealthStatus(
 
       healthStatusCache.set(item.dataMartId, cachedHealthStatus);
     }
+    // The response leaves out Data Marts the user cannot see; cache them as having no runs.
+    for (const id of idsToFetch) {
+      if (!healthStatusCache.has(id)) {
+        healthStatusCache.set(id, {
+          latestRunsByType: { connector: null, report: null, insight: null },
+          healthStatus: DataMartHealthStatus.NO_RUNS,
+        });
+      }
+    }
     notifySubscribers();
   } finally {
     for (const id of idsToFetch) {

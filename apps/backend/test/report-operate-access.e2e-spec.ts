@@ -1794,7 +1794,9 @@ describe('Report Operate Access (e2e)', () => {
     });
 
     // D2b: insight-template list endpoint as viewer with no DM access.
-    // The endpoint returns [] to a viewer without SEE on the Data Mart.
+    // The endpoint filters by destinationConfig email/insight-template; existing test data uses a
+    // CUSTOM_MESSAGE email config, which names no insight template, so the result is always []
+    // regardless of DM visibility — confirm that semantics.
     it('D2b: GET insight-template list as viewer without DM access returns 200 empty array', async () => {
       await agent
         .put(`/api/data-marts/${dataMartId}/availability`)
