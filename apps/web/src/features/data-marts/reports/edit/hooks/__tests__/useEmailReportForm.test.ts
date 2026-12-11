@@ -184,6 +184,54 @@ describe('useEmailReportForm — runAfterConnectorRun', () => {
     expect(mockUpdateReport.mock.calls[0][1]).not.toHaveProperty('runAfterConnectorRun');
   });
 
+  it('UPDATE: omits the flag when it is on and untouched', async () => {
+    const { result } = edit(buildReport({ runAfterConnectorRun: true }));
+
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+
+    expect(mockUpdateReport.mock.calls[0][1]).not.toHaveProperty('runAfterConnectorRun');
+  });
+
+  it('UPDATE: sends false when the toggle is switched off', async () => {
+    const { result } = edit(buildReport({ runAfterConnectorRun: true }));
+
+    act(() => {
+      result.current.form.setValue('runAfterConnectorRun', false);
+    });
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+
+    expect(mockUpdateReport.mock.calls[0][1]).toMatchObject({ runAfterConnectorRun: false });
+  });
+
+  it('UPDATE: a failed save does not report success and releases the form', async () => {
+    mockUpdateReport.mockResolvedValue(null);
+    setupUseReportMock({ error: 'Save rejected' });
+    const onSuccess = vi.fn();
+    const { result } = renderHook(() =>
+      useEmailReportForm({
+        initialReport: buildReport({ runAfterConnectorRun: false }),
+        mode: ReportFormMode.EDIT,
+        dataMartId: 'dm-1',
+        onSuccess,
+      })
+    );
+
+    act(() => {
+      result.current.form.setValue('runAfterConnectorRun', true);
+    });
+    await act(async () => {
+      await result.current.onSubmit(result.current.form.getValues());
+    });
+
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(result.current.isSubmitting).toBe(false);
+    expect(result.current.formError).toBe('Save rejected');
+  });
+
   it('UPDATE: sends the flag when it differs from the loaded report', async () => {
     const { result } = edit(buildReport({ runAfterConnectorRun: false }));
 

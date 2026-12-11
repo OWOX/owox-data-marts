@@ -467,15 +467,29 @@ describe('useReportForm — runAfterConnectorRun', () => {
     expect(mockCreateReport.mock.calls[1][0]).toMatchObject({ runAfterConnectorRun: true });
   });
 
-  it('shows the backend message when saving is rejected', async () => {
-    setupUseReportMock({ error: 'Running a report after a connector run needs a user.' });
-    const { result } = edit(buildReport());
+  it('UPDATE: a failed save does not report success and releases the form', async () => {
+    mockUpdateReport.mockResolvedValue(null);
+    setupUseReportMock({ error: 'Save rejected' });
+    const onSuccess = vi.fn();
+    const { result } = renderHook(() =>
+      useReportForm({
+        initialReport: buildReport({ runAfterConnectorRun: false }),
+        mode: ReportFormMode.EDIT,
+        dataMartId: 'dm-1',
+        onSuccess,
+      })
+    );
 
+    act(() => {
+      result.current.form.setValue('runAfterConnectorRun', true);
+    });
     await act(async () => {
       await result.current.onSubmit(result.current.getValues());
     });
 
-    expect(result.current.formError).toBe('Running a report after a connector run needs a user.');
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(result.current.isSubmitting).toBe(false);
+    expect(result.current.formError).toBe('Save rejected');
   });
 });
 
