@@ -193,6 +193,40 @@ describe('DatabricksFields HTTP Path from the SQL warehouses', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('does not fill in an old path after a switch back to an earlier Credential', async () => {
+    let resolveB: (value: typeof ONE) => void = () => undefined;
+    listStorageWarehouses
+      .mockResolvedValueOnce(ONE)
+      .mockReturnValueOnce(
+        new Promise<typeof ONE>(resolve => {
+          resolveB = resolve;
+        })
+      )
+      .mockResolvedValueOnce([]);
+    render(<TestForm />);
+    await wait();
+    expect(screen.getByTestId('path')).toHaveTextContent(PATH);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to cred-2' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('path')).toBeEmptyDOMElement();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to cred-1' }));
+    });
+    expect(screen.getByTestId('path')).toBeEmptyDOMElement();
+    await act(async () => {
+      resolveB(ONE);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByTestId('path')).toBeEmptyDOMElement();
+    expect(
+      screen.getByText('This Credential has no access to any SQL warehouses. Enter the HTTP Path.')
+    ).toBeInTheDocument();
+  });
+
   it('ignores an answer for an old Host', async () => {
     let resolveFirst: (value: typeof ONE) => void = () => undefined;
     listStorageWarehouses

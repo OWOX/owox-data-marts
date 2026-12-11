@@ -33,6 +33,8 @@ export function useDatabricksWarehouses(
   const key = `${storageId ?? ''}:${credentialId ?? ''}:${host}`;
   // The key is stored with the result, so an answer for another input is never used.
   const [state, setState] = useState<{ key: string; result: WarehousesResult } | null>(null);
+  // An input change drops the stored result, so a return to an earlier input waits for a new answer.
+  if (state && state.key !== key) setState(null);
 
   useEffect(() => {
     if (!storageId || !credentialId || !canLoad) return;
