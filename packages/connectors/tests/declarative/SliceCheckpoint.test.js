@@ -208,17 +208,21 @@ describe('DeclarativeSource slice checkpoint', () => {
 
   it('sends the checkpoint only after the write resolves', async () => {
     let release;
+    let started;
+    // A request waits for a DNS lookup first, so a fixed count of loop turns can end too soon.
+    const writeStarted = new Promise(resolve => (started = resolve));
     let calls = 0;
     const { run, checkpoints } = attempt({
       onBatch: () => {
         calls += 1;
-        return calls === 1 ? new Promise(resolve => (release = resolve)) : Promise.resolve();
+        if (calls > 1) return Promise.resolve();
+        started();
+        return new Promise(resolve => (release = resolve));
       },
     });
 
     const running = run();
-    for (let i = 0; !release && i < 1000; i++) await new Promise(r => setImmediate(r));
-    assert.ok(release, 'onBatch was not called');
+    await Promise.race([writeStarted, running.then(() => assert.fail('onBatch was not called'))]);
     assert.deepStrictEqual(checkpoints(), []);
     release();
     await running;
