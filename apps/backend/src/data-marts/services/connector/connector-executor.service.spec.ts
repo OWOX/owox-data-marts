@@ -3011,6 +3011,7 @@ describe('ConnectorExecutorService', () => {
 
       expect(writtenStatuses(ctx)).toContain(DataMartRunStatus.SUCCESS);
       const lastWrite = (ctx.dataMartRunRepository.update as jest.Mock).mock.calls.at(-1)![1];
+      expect(lastWrite.loaded).toBe(true);
       expect(lastWrite.logs.join()).toContain('Could not queue the next backfill segment.');
       expect(lastWrite.logs.join()).toContain('continues automatically within 15 minutes');
       // The database error is for the server log; the run log is user-visible.

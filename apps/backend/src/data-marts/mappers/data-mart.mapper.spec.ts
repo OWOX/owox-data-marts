@@ -913,6 +913,38 @@ describe('DataMartMapper', () => {
     });
   });
 
+  describe('loaded marker across run responses', () => {
+    const runEntity = (loaded?: boolean) =>
+      ({
+        id: 'run-l',
+        status: 'SUCCESS',
+        type: DataMartRunType.CONNECTOR,
+        runType: 'manual',
+        dataMartId: 'dm-1',
+        definitionRun: null,
+        createdAt: new Date('2026-05-28T10:00:00Z'),
+        ...(loaded === undefined ? {} : { loaded }),
+      }) as unknown as DataMartRunEntity;
+
+    it.each([
+      [true, true],
+      [undefined, false],
+    ])('carries loaded=%s as %s in every response shape', async (input, expected) => {
+      const run = mapper.toDataMartRunDto(runEntity(input));
+
+      const single = await mapper.toRunResponse(run, 'proj-1');
+      const list = await mapper.toRunsResponse([run], 'proj-1');
+      const project = await mapper.toProjectRunsResponse(
+        [{ run, dataMart: { id: 'dm-1', title: 'Data Mart' } } as never],
+        'proj-1'
+      );
+
+      expect(single.loaded).toBe(expected);
+      expect(list.runs[0].loaded).toBe(expected);
+      expect(project.runs[0].loaded).toBe(expected);
+    });
+  });
+
   describe('toProjectRunsResponse', () => {
     it('preserves an unavailable definition snapshot from a historical run', async () => {
       const entity = {
