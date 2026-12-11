@@ -29,14 +29,14 @@ const chatgptRenderInput = renderInput.extend({
 export class RenderDashboardTool implements McpToolDefinition<RenderInput> {
   readonly name = 'render_dashboard';
   readonly description =
-    'Validate an OWOX dashboard definition, store it and show a live preview. Use this tool for a dashboard, KPI scorecard or business review that the viewer can refresh. Read get_owox_guide({topic: "dashboards"}) before you write a definition. The result gives dashboard_id or the validation errors. OWOX keeps the definition for its author for 30 days after the last use. A changed definition gets a new dashboard_id. To open a stored dashboard again, send dashboard_id without config. Side effects: OWOX stores the definition. If the definition has a logo link, OWOX reads the logo from that public link. The preview page runs query_data_mart when it opens. Each successful query uses one MCP Query Run.';
+    'Validate an OWOX dashboard definition, store it and show a live preview. Use this tool for a dashboard, KPI scorecard or business review that the viewer can refresh. Read get_owox_guide({topic: "dashboards"}) before you write a definition. The result gives dashboard_id or the validation errors. OWOX keeps the 100 definitions that the author used last in the project, each for 30 days after its last use. A changed definition gets a new dashboard_id. To open a stored dashboard again, send dashboard_id without config. Side effects: OWOX stores the definition. If the definition has a logo link, OWOX reads the logo from that public link. The preview page runs query_data_mart when it opens. Each successful query uses one MCP Query Run.';
   readonly zodSchema = renderInput;
   readonly chatgptDefinition = { description: this.description, zodSchema: chatgptRenderInput };
   readonly requiredScopes: McpScope[] = ['mcp:read'];
   readonly annotations = {
     title: 'Render an OWOX dashboard',
-    readOnlyHint: true,
-    destructiveHint: false,
+    readOnlyHint: false,
+    destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
   };
