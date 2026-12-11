@@ -303,4 +303,18 @@ describe('DatabricksFields HTTP Path from the SQL warehouses', () => {
       screen.getByText('This Credential has no access to any SQL warehouses. Enter the HTTP Path.')
     ).toBeInTheDocument();
   });
+
+  it('saves the Host without the spaces around it', async () => {
+    const onSubmit = vi.fn();
+    render(<TestForm host={`  ${HOST}  `} httpPath={PATH} onSubmit={onSubmit} />);
+    await wait();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].config.host).toBe(HOST);
+  });
 });
