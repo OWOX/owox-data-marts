@@ -80,13 +80,15 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
    *
    * @param credentials  Optional credentials to use instead of the storage's saved ones.
    */
-  listNamespaces(
+  listNamespaces?(
     storage: DataStorage,
     credentials?: DataStorageCredentials
   ): Promise<StorageResourceNode[]>;
 
   /**
-   * Counts the datasets of a namespace per location and suggests the dominant one.
+   * Suggests a location for a namespace.
+   * BigQuery: counts the datasets per location and suggests the dominant one.
+   * Athena: the namespace is the Output Bucket, and the result is the Region of that bucket.
    * Optional: only providers with locations implement it.
    */
   listLocations?(
@@ -103,7 +105,7 @@ export interface IStorageResourceBrowserProvider extends TypedComponent<DataStor
    * @param namespaceId  Top-level container identifier returned by {@link listNamespaces}.
    * @param filter       Optional type filter — omit to return both tables and views.
    */
-  listLeafResources(
+  listLeafResources?(
     storage: DataStorage,
     namespaceId: string,
     filter?: StorageResourceFilter

@@ -820,11 +820,11 @@ describe('Binding a Credential to a Storage (e2e)', () => {
         expect(listNamespaces).not.toHaveBeenCalled();
       });
 
-      it('refuses a Storage type other than BigQuery', async () => {
+      it('refuses a Storage type other than BigQuery or Athena', async () => {
         const storage = await agent
           .post('/api/data-storages')
           .set(AUTH_HEADER)
-          .send(new StorageBuilder().withType(DataStorageType.AWS_ATHENA).build())
+          .send(new StorageBuilder().withType(DataStorageType.SNOWFLAKE).build())
           .expect(201);
 
         const res = await listWith(
@@ -835,7 +835,7 @@ describe('Binding a Credential to a Storage (e2e)', () => {
 
         expect(res.status).toBe(400);
         expect(res.body.message).toBe(
-          'Only a Google BigQuery Storage can list resources with credentialId.'
+          'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
         );
       });
 

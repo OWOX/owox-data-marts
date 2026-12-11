@@ -32,10 +32,7 @@ export default function AthenaRegionDescription() {
               Look at the top right corner of the console. The selected region is shown in the
               region selector dropdown.
             </li>
-            <li>
-              Make sure to copy and paste the same region here in the form to avoid connection or
-              query errors.
-            </li>
+            <li>Select the same region in this form to avoid connection or query errors.</li>
           </ol>
         </AccordionContent>
       </AccordionItem>

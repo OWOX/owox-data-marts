@@ -31,7 +31,7 @@ export class StorageResourceBrowserFacade {
     credentials?: DataStorageCredentials
   ): Promise<StorageResourceNode[]> {
     const provider = await this.resolver.tryResolve(storage.type);
-    if (!provider) {
+    if (!provider?.listNamespaces) {
       throw new BadRequestException(
         `Resource browsing is not supported for storage type: ${storage.type}`
       );
@@ -45,7 +45,7 @@ export class StorageResourceBrowserFacade {
     filter?: StorageResourceFilter
   ): Promise<StorageResourceLeaf[]> {
     const provider = await this.resolver.tryResolve(storage.type);
-    if (!provider) {
+    if (!provider?.listLeafResources) {
       throw new BadRequestException(
         `Resource browsing is not supported for storage type: ${storage.type}`
       );

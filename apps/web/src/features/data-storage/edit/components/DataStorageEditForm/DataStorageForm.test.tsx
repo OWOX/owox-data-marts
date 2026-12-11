@@ -805,3 +805,33 @@ describe('DataStorageForm — BigQuery fill-ins', () => {
     );
   });
 });
+
+describe('DataStorageForm — Athena Region fill-in', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it.each(['pending', 'restricted'] as const)(
+    'asks for the bucket region without a Credential for a Storage on its own key (%s)',
+    async access => {
+      renderForm(vi.fn(), {
+        ...storage({ access, state: 'ready' }),
+        type: DataStorageType.AWS_ATHENA,
+        config: { region: '', outputBucket: 'results' },
+      } as DataStorage);
+
+      await waitFor(
+        () => {
+          expect(dataStorageApiService.listStorageLocations).toHaveBeenCalledWith(
+            'storage-1',
+            'results',
+            undefined,
+            expect.anything()
+          );
+        },
+        { timeout: 2000 }
+      );
+    }
+  );
+});

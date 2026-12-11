@@ -494,7 +494,16 @@ export function DataStorageForm({
               form={form as UseFormReturn<LegacyGoogleBigQueryFormData>}
             />
           )}
-          {selectedType === DataStorageType.AWS_ATHENA && <AwsAthenaFields form={form} />}
+          {selectedType === DataStorageType.AWS_ATHENA && (
+            <AwsAthenaFields
+              form={form}
+              storageId={storageId}
+              usesSavedKey={
+                initialCredential?.access === 'pending' ||
+                initialCredential?.access === 'restricted'
+              }
+            />
+          )}
           {selectedType === DataStorageType.SNOWFLAKE && <SnowflakeFields form={form} />}
           {selectedType === DataStorageType.AWS_REDSHIFT && <RedshiftFields form={form} />}
           {selectedType === DataStorageType.DATABRICKS && <DatabricksFields form={form} />}

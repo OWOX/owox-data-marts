@@ -56,6 +56,7 @@ import { LegacyBigQuerySqlPreprocessor } from './bigquery/services/legacy/legacy
 import { LegacyBigQuerySqlRunExecutor } from './bigquery/services/legacy/legacy-bigquery-sql-run.executor';
 import { LegacyBigQueryStorageErrorMapper } from './bigquery/services/legacy/legacy-bigquery-storage-error.mapper';
 import { LegacyBigQueryBlendedQueryBuilder } from './bigquery/services/legacy/legacy-bigquery-blended-query-builder';
+import { AthenaStorageResourceBrowser } from './athena/services/athena-storage-resource-browser.service';
 import { BigQueryStorageResourceBrowser } from './bigquery/services/bigquery-storage-resource-browser.service';
 import { BigQuerySourceDataLastUpdatedResolver } from './bigquery/services/bigquery-source-data-last-updated.resolver';
 import { RedshiftSourceDataLastUpdatedResolver } from './redshift/services/redshift-source-data-last-updated.resolver';
@@ -307,7 +308,10 @@ const sourceDataLastUpdatedProviders = [
   DatabricksSourceDataLastUpdatedResolver,
 ];
 const legacyBigQueryProviders = [LegacyBigQuerySqlPreprocessor];
-const storageResourceBrowserProviders = [BigQueryStorageResourceBrowser];
+const storageResourceBrowserProviders = [
+  BigQueryStorageResourceBrowser,
+  AthenaStorageResourceBrowser,
+];
 const blendedQueryBuilderProviders = [
   BigQueryClauseRenderer,
   AthenaClauseRenderer,

@@ -12,7 +12,7 @@ export class ListStorageResourcesQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Top-level container ID (GCP project, Snowflake database, …). Required for level=resources and level=locations.',
+      'Top-level container ID (GCP project, Snowflake database, …). Required for level=resources and level=locations. For AWS Athena with level=locations, it is the Output Bucket.',
     example: 'my-gcp-project',
   })
   @ValidateIf(
@@ -34,7 +34,7 @@ export class ListStorageResourcesQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Reusable Credential to list with, before the Storage has a saved config. Only for Google BigQuery.',
+      'Reusable Credential to list with, before the Storage has a saved config. Only for Google BigQuery and AWS Athena.',
   })
   @IsOptional()
   @IsString()

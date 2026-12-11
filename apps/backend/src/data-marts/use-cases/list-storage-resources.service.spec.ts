@@ -330,10 +330,65 @@ describe('ListStorageResourcesService', () => {
 
       await expect(service.run(withCredential)).rejects.toThrow(
         new BadRequestException(
-          'Only a Google BigQuery Storage can list resources with credentialId.'
+          'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
         )
       );
       expect(browser.listNamespaces).not.toHaveBeenCalled();
+    });
+
+    it('lists locations of an Athena Storage with a selected Credential', async () => {
+      const { service, storages, access, browser, bindings, resolved } = create();
+      storages.getByProjectIdAndId.mockResolvedValue({
+        ...storage,
+        type: DataStorageType.AWS_ATHENA,
+      });
+      browser.listLocations.mockResolvedValue({ locations: [], suggestedLocation: 'eu-west-1' });
+
+      await expect(
+        service.run({
+          ...withCredential,
+          level: StorageResourceLevel.LOCATIONS,
+          namespaceId: 'results',
+        })
+      ).resolves.toEqual({ locations: [], suggestedLocation: 'eu-west-1' });
+
+      expect(access.canAccess).toHaveBeenCalledWith(
+        'user',
+        ['editor'],
+        EntityType.STORAGE,
+        'storage',
+        Action.EDIT,
+        'project'
+      );
+      expect(bindings.checkStorageBinding).toHaveBeenCalledWith(
+        expect.objectContaining({ type: DataStorageType.AWS_ATHENA })
+      );
+      expect(browser.listLocations).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'storage' }),
+        'results',
+        resolved
+      );
+    });
+
+    it('maps an AWS NoSuchBucket error on level=locations to 502 without Google wording', async () => {
+      const { service, storages, browser } = create();
+      storages.getByProjectIdAndId.mockResolvedValue({
+        ...storage,
+        type: DataStorageType.AWS_ATHENA,
+      });
+      browser.listLocations.mockRejectedValue(
+        Object.assign(new Error('The specified bucket does not exist'), {
+          name: 'NoSuchBucket',
+          $metadata: { httpStatusCode: 404 },
+        })
+      );
+
+      const error = await service
+        .run({ ...withCredential, level: StorageResourceLevel.LOCATIONS, namespaceId: 'typo' })
+        .catch(e => e);
+      expect(error).toBeInstanceOf(BadGatewayException);
+      expect(error.message).not.toContain('Google');
+      expect(error.message).toContain('The specified bucket does not exist');
     });
 
     it('passes a Credential state error through as it is', async () => {

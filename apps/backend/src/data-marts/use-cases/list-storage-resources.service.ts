@@ -182,9 +182,12 @@ export class ListStorageResourcesService {
       command.projectIdContext
     );
     if (!allowed) throw new ForbiddenException('You do not have permission to edit this Storage.');
-    if (storage.type !== DataStorageType.GOOGLE_BIGQUERY) {
+    if (
+      storage.type !== DataStorageType.GOOGLE_BIGQUERY &&
+      storage.type !== DataStorageType.AWS_ATHENA
+    ) {
       throw new BadRequestException(
-        'Only a Google BigQuery Storage can list resources with credentialId.'
+        'Only a Google BigQuery or AWS Athena Storage can list resources with credentialId.'
       );
     }
     if (await this.managedStorages.findByStorageId(storage.id)) {
