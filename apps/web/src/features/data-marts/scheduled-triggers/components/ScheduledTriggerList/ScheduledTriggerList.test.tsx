@@ -145,4 +145,22 @@ describe('ScheduledTriggerList', () => {
       expect(screen.getByTestId('search').textContent).toBe('');
     });
   });
+
+  it.each([
+    { waitsForPublish: true, list: triggers, shown: true },
+    { waitsForPublish: true, list: [], shown: false },
+    { waitsForPublish: false, list: triggers, shown: false },
+  ])(
+    'tells that a draft runs no trigger: draft=$waitsForPublish, triggers=$list.length',
+    ({ waitsForPublish, list, shown }) => {
+      state({ triggers: list });
+      render(
+        <MemoryRouter>
+          <ScheduledTriggerList dataMartId='dm1' waitsForPublish={waitsForPublish} />
+        </MemoryRouter>
+      );
+
+      expect(screen.queryByTestId('triggerDraftNotice') !== null).toBe(shown);
+    }
+  );
 });

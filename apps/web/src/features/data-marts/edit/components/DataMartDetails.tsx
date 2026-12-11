@@ -33,7 +33,13 @@ import {
 } from '../../shared';
 import { useSchemaActualizeTrigger } from '../../shared/hooks/useSchemaActualizeTrigger';
 import { getDataMartPreset } from '../../shared/utils/data-mart-presets';
-import { PromoStep, useDataMartNextStepPromo } from '../hooks/useDataMartNextStepPromo';
+import {
+  isPromoShownOnce,
+  PromoStep,
+  useDataMartNextStepPromo,
+} from '../hooks/useDataMartNextStepPromo';
+import { scheduledTriggerService } from '../../scheduled-triggers/services';
+import { ScheduledTriggerType } from '../../scheduled-triggers/enums';
 import { useRefreshDataMartAfterConnectorRun, useSchemaUnsavedGuard } from '../model';
 import {
   countSuccessfulManualConnectorRuns,
@@ -169,6 +175,33 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
   const shouldShowInsights = checkVisible('INSIGHTS_ENABLED', 'true', flags);
 
   const { showPromo, dismissAllPromos } = useDataMartNextStepPromo();
+
+  // For CONNECTOR type — show SCHEDULE_DATA promo, for others — USE_DATA promo; once globally.
+  // A connector Data Mart scheduled during the connector setup needs no prompt to schedule it.
+  // A promo checked after the user has left the page is not shown.
+  const showPublishedPromo = useCallback(
+    async (isCancelled: () => boolean) => {
+      if (!dataMartId) return;
+      const step = isConnector ? PromoStep.SCHEDULE_DATA : PromoStep.USE_DATA;
+      const alreadyDone =
+        step === PromoStep.SCHEDULE_DATA &&
+        !isPromoShownOnce(step) &&
+        (await scheduledTriggerService
+          .getScheduledTriggers(dataMartId, { skipErrorToast: true })
+          .then(triggers => triggers.some(t => t.type === ScheduledTriggerType.CONNECTOR_RUN))
+          .catch(() => false));
+      if (isCancelled()) return;
+      showPromo({
+        step,
+        projectId,
+        dataMartId,
+        isInsightsEnabled: shouldShowInsights,
+        showOnce: true,
+        alreadyDone,
+      });
+    },
+    [dataMartId, isConnector, showPromo, projectId, shouldShowInsights]
+  );
   const hasMcpServer = useIsMcpSetupPromoAvailable();
 
   // Router state is set once by the create page; clear it so a reload does not repeat the toast.
@@ -195,21 +228,15 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
     }
   }, [dataMartId, projectId, isDraft, hasMcpServer, location, routerNavigate, showPromo]);
 
-  // Show promo once a published data mart page is opened.
-  // For CONNECTOR type — show SCHEDULE_DATA promo, for others — USE_DATA promo.
-  // Show once to prevent multiple toasts for the same data mart.
+  // Show promo once a published data mart page is opened, including right after its publish.
   useEffect(() => {
-    if (!dataMartId) return;
     if (!isPublished) return;
-
-    showPromo({
-      step: isConnector ? PromoStep.SCHEDULE_DATA : PromoStep.USE_DATA,
-      projectId,
-      dataMartId,
-      isInsightsEnabled: shouldShowInsights,
-      showOnce: true,
-    });
-  }, [dataMartId, isPublished, isConnector, showPromo, projectId, shouldShowInsights]);
+    let cancelled = false;
+    void showPublishedPromo(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [isPublished, showPublishedPromo]);
 
   // Dismiss all promo toasts when leaving the data mart page
   useEffect(() => {
@@ -269,14 +296,6 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
         void getDataMartRuns(dataMartId);
       }
 
-      // Show promo toast based on a data mart type
-      showPromo({
-        step: isConnector ? PromoStep.SCHEDULE_DATA : PromoStep.USE_DATA,
-        projectId,
-        dataMartId,
-        isInsightsEnabled: shouldShowInsights,
-        showOnce: true,
-      });
       return true;
     } catch (error) {
       console.log(error instanceof Error ? error.message : 'Failed to publish Data Mart');
@@ -284,16 +303,7 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
     } finally {
       setIsPublishing(false);
     }
-  }, [
-    dataMartId,
-    isConnector,
-    publishDataMart,
-    runSchemaActualization,
-    getDataMartRuns,
-    showPromo,
-    projectId,
-    shouldShowInsights,
-  ]);
+  }, [dataMartId, isConnector, publishDataMart, runSchemaActualization, getDataMartRuns]);
 
   const handleManualRun = useCallback(
     async (payload: Record<string, unknown>) => {

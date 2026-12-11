@@ -149,20 +149,19 @@ describe('Data Mart execution tools', () => {
     expect(caught.message).not.toContain('secret');
     expect(JSON.stringify(caught.getResponse())).not.toContain('secret');
   });
-  it.each([
-    'Only published data marts can be run manually',
-    'Invalid cron expression or timezone',
-    'Cannot create a trigger for a data mart that is not published',
-  ])('preserves an actionable execution failure: %s', async message => {
-    const tool = new RunDataMartTool({
-      run: jest
-        .fn()
-        .mockRejectedValue(new BusinessViolationException(message, { token: 'secret' })),
-    } as never);
-    const error = await tool.handler({ data_mart_id: 'dm' }, context).catch(value => value);
-    expect(error.message).toBe(message);
-    expect(JSON.stringify(error.getResponse())).not.toContain('secret');
-  });
+  it.each(['Only published data marts can be run manually', 'Invalid cron expression or timezone'])(
+    'preserves an actionable execution failure: %s',
+    async message => {
+      const tool = new RunDataMartTool({
+        run: jest
+          .fn()
+          .mockRejectedValue(new BusinessViolationException(message, { token: 'secret' })),
+      } as never);
+      const error = await tool.handler({ data_mart_id: 'dm' }, context).catch(value => value);
+      expect(error.message).toBe(message);
+      expect(JSON.stringify(error.getResponse())).not.toContain('secret');
+    }
+  );
   it('returns safe chain metadata through get and list, so segment one is not the whole backfill', async () => {
     const output = {
       runId: 'run-1',

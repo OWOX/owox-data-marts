@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { ScheduleConfig } from './ScheduleConfig';
 
 describe('ScheduleConfig timezone selection', () => {
@@ -127,5 +128,56 @@ describe('ScheduleConfig timezone selection', () => {
         enabled: true,
       });
     });
+  });
+});
+
+describe('ScheduleConfig type selection', () => {
+  it('labels a cron set outside the picker as Custom', () => {
+    render(<ScheduleConfig cron='0 9 * * 1-5' timezone='UTC' />);
+
+    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Custom');
+  });
+
+  it('does not offer Custom for a schedule the picker made', async () => {
+    render(<ScheduleConfig cron='0 9 * * *' timezone='UTC' />);
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+
+    expect(await within(document.body).findByRole('option', { name: 'Daily' })).toBeInTheDocument();
+    expect(within(document.body).queryByRole('option', { name: 'Custom' })).not.toBeInTheDocument();
+  });
+
+  function Controlled({ initial, onCron }: { initial: string; onCron: (cron: string) => void }) {
+    const [cron, setCron] = useState(initial);
+    return (
+      <ScheduleConfig
+        cron={cron}
+        timezone='UTC'
+        onChange={value => {
+          setCron(value.cron);
+          onCron(value.cron);
+        }}
+      />
+    );
+  }
+
+  it('describes a custom cron in words instead of showing it', () => {
+    render(<ScheduleConfig cron='0 9 * * 1-5' timezone='UTC' showPreview={false} />);
+
+    expect(screen.getByText('At 09:00, Monday through Friday')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('0 9 * * 1-5')).not.toBeInTheDocument();
+  });
+
+  it('returns to the original custom cron after another type is tried', async () => {
+    const onCron = vi.fn();
+    render(<Controlled initial='0 9 * * 1-5' onCron={onCron} />);
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(await within(document.body).findByRole('option', { name: 'Daily' }));
+    expect(onCron).toHaveBeenLastCalledWith('0 9 * * *');
+
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(await within(document.body).findByRole('option', { name: 'Custom' }));
+    expect(onCron).toHaveBeenLastCalledWith('0 9 * * 1-5');
   });
 });

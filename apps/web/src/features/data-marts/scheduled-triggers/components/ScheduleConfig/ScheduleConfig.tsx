@@ -90,11 +90,13 @@ interface ScheduleTypeFieldProps {
   value: ScheduleType;
   onChange: (value: ScheduleType) => void;
   onPresetSelect?: (preset: SchedulePreset) => void;
+  offerCustom: boolean;
   disabled?: boolean;
 }
 
 const ScheduleTypeField: FC<ScheduleTypeFieldProps> = ({
   value,
+  offerCustom,
   onChange,
   onPresetSelect,
   disabled,
@@ -155,7 +157,8 @@ const ScheduleTypeField: FC<ScheduleTypeFieldProps> = ({
           <SelectItem value='weekly'>Weekly</SelectItem>
           <SelectItem value='monthly'>Monthly</SelectItem>
           <SelectItem value='interval'>Interval</SelectItem>
-          {/*<SelectItem value='custom'>Custom</SelectItem>*/}
+          {/* Only a cron set outside the picker, for example through the API, is custom. */}
+          {offerCustom && <SelectItem value='custom'>Custom</SelectItem>}
         </SelectContent>
       </Select>
     </div>
@@ -321,30 +324,6 @@ const IntervalField: FC<IntervalFieldProps> = ({
   );
 };
 
-interface CustomCronFieldProps {
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}
-
-const CustomCronField: FC<CustomCronFieldProps> = ({ value, onChange, disabled }) => {
-  return (
-    <div className='space-y-1'>
-      <Label className='text-sm'>Cron Expression</Label>
-      <Input
-        value={value}
-        onChange={e => {
-          onChange(e.target.value);
-        }}
-        placeholder='0 9 * * *'
-        className='h-9 font-mono text-sm'
-        disabled={disabled}
-      />
-      <p className='text-muted-foreground text-xs'>Format: minute hour day month day-of-week</p>
-    </div>
-  );
-};
-
 export function ScheduleConfig({
   cron = '0 9 * * *',
   timezone: propTimezone,
@@ -372,6 +351,8 @@ export function ScheduleConfig({
   const [config, setConfig] = useState<ScheduleConfig>(() => {
     return cronToScheduleConfig(cron, currentTimezone);
   });
+  // A schedule that opened as custom can return to its custom cron after another type is tried.
+  const [offerCustom] = useState(config.type === 'custom');
 
   const [cronExpression, setCronExpression] = useState('');
   const [nextRun, setNextRun] = useState('');
@@ -386,11 +367,22 @@ export function ScheduleConfig({
     setCurrentTimezone(newTimezone);
   }, [propTimezone]);
 
+  // Handle onChange callback
+  const prevCronRef = useRef('');
+  const prevTimezoneRef = useRef('');
+  const prevEnabledRef = useRef(false);
+
+  // The cron this component emitted comes back as a prop; parsing it again after another
+  // type is tried would drop the original custom cron.
   useEffect(() => {
-    if (cron) {
-      const newConfig = cronToScheduleConfig(cron, currentTimezone);
-      setConfig(newConfig);
+    if (!cron) return;
+    if (cron === prevCronRef.current) {
+      setConfig(prev =>
+        prev.timezone === currentTimezone ? prev : { ...prev, timezone: currentTimezone }
+      );
+      return;
     }
+    setConfig(cronToScheduleConfig(cron, currentTimezone));
   }, [cron, currentTimezone]);
 
   const handleIntervalTypeChange = useCallback((intervalType: 'minutes' | 'hours') => {
@@ -430,11 +422,6 @@ export function ScheduleConfig({
     setCronExpression(cron);
     setNextRun(getNextRunDescription(config));
   }, [config, isEnabled, currentTimezone, getNextRunDescription]);
-
-  // Handle onChange callback
-  const prevCronRef = useRef('');
-  const prevTimezoneRef = useRef('');
-  const prevEnabledRef = useRef(false);
 
   useEffect(() => {
     const cron = scheduleConfigToCron(config);
@@ -496,6 +483,7 @@ export function ScheduleConfig({
           {/* Schedule Type */}
           <ScheduleTypeField
             value={config.type}
+            offerCustom={offerCustom || config.type === 'custom'}
             onChange={type => {
               setConfig(prev => ({ ...prev, type }));
             }}
@@ -577,15 +565,8 @@ export function ScheduleConfig({
             />
           )}
 
-          {/* Custom Cron */}
           {config.type === 'custom' && (
-            <CustomCronField
-              value={config.customCron}
-              onChange={customCron => {
-                setConfig(prev => ({ ...prev, customCron }));
-              }}
-              disabled={!isEnabled}
-            />
+            <p className='text-sm'>{getScheduleDescription(config, true)}</p>
           )}
         </div>
 

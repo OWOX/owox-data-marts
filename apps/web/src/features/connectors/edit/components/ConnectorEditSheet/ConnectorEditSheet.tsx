@@ -7,7 +7,7 @@ import {
 } from '@owox/ui/components/sheet';
 import type { DataStorageType } from '../../../../data-storage';
 import { ConnectorEditForm } from '../ConnectorEditForm/ConnectorEditForm';
-import type { ConnectorConfig } from '../../../../data-marts/edit';
+import type { ConnectorConfig, ConnectorRunSchedules } from '../../../../data-marts/edit';
 import { UnsavedChangesConfirmationDialog } from '../../../../../shared/components/UnsavedChangesConfirmationDialog';
 import { useUnsavedGuard } from '../../../../../hooks/useUnsavedGuard';
 import { useIntercomLauncher } from '../../../../../shared/hooks/useIntercomLauncher';
@@ -17,7 +17,11 @@ interface ConnectorEditSheetProps {
   onClose: () => void;
   dataStorageType: DataStorageType;
   fixedDatasetName?: string;
-  onSubmit: (configuredConnector: ConnectorConfig, runAfterSave: boolean) => void;
+  onSubmit: (
+    configuredConnector: ConnectorConfig,
+    runAfterSave: boolean,
+    schedules?: ConnectorRunSchedules
+  ) => void;
   configurationOnly?: boolean;
   existingConnector?: ConnectorConfig | null;
   mode?: 'full' | 'configuration-only' | 'fields-only';
@@ -75,10 +79,10 @@ export function ConnectorEditSheet({
           </SheetDescription>
         </SheetHeader>
         <ConnectorEditForm
-          onSubmit={(configuredConnector, runAfterSave) => {
+          onSubmit={(configuredConnector, runAfterSave, schedules) => {
             // A second click while the sheet closes must not save, publish or run again.
             if (!isOpen) return;
-            onSubmit(configuredConnector, runAfterSave);
+            onSubmit(configuredConnector, runAfterSave, schedules);
             handleFormSubmitSuccess();
           }}
           dataStorageType={dataStorageType}

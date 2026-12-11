@@ -1,4 +1,6 @@
 import { useCallback } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
+import { CirclePause } from 'lucide-react';
 import { useRecordSheet } from '../../../../../shared/hooks';
 import { useScheduledTrigger } from '../../model';
 import { ScheduledTriggerTable } from '../ScheduledTriggerTable';
@@ -6,9 +8,15 @@ import { ScheduledTriggerFormSheet } from '../ScheduledTriggerFormSheet/Schedule
 interface ScheduledTriggerListProps {
   dataMartId: string;
   onRequestCreate?: () => void;
+  /** A draft Data Mart keeps its triggers but runs none of them until it is published */
+  waitsForPublish?: boolean;
 }
 
-export function ScheduledTriggerList({ dataMartId, onRequestCreate }: ScheduledTriggerListProps) {
+export function ScheduledTriggerList({
+  dataMartId,
+  onRequestCreate,
+  waitsForPublish = false,
+}: ScheduledTriggerListProps) {
   const { triggers, hasLoaded, deleteScheduledTrigger } = useScheduledTrigger(dataMartId);
 
   const {
@@ -36,12 +44,23 @@ export function ScheduledTriggerList({ dataMartId, onRequestCreate }: ScheduledT
 
   return (
     <>
+      {waitsForPublish && triggers.length > 0 && (
+        <Alert className='mb-4' data-testid='triggerDraftNotice'>
+          <CirclePause />
+          <AlertTitle>Triggers don't run until this Data Mart is published</AlertTitle>
+          <AlertDescription>
+            This Data Mart is a draft, so no scheduled run starts yet. Publish it, and the triggers
+            below start on their schedules.
+          </AlertDescription>
+        </Alert>
+      )}
       <ScheduledTriggerTable
         triggers={triggers}
         dataMartId={dataMartId}
         onEditTrigger={handleEditTrigger}
         onDeleteTrigger={id => void handleDeleteTrigger(id)}
         onRequestCreate={onRequestCreate}
+        waitsForPublish={waitsForPublish}
       />
       <ScheduledTriggerFormSheet
         isOpen={editingTrigger !== null}

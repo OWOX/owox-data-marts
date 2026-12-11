@@ -15,10 +15,6 @@ export const DATA_MART_ERROR_MESSAGES = {
   MANUAL_RUN_REQUIRES_CONNECTOR:
     'Only data marts with connector definition type can be run manually',
   MANUAL_RUN_REQUIRES_PUBLISHED: 'Only published data marts can be run manually',
-  CREATE_TRIGGER_REQUIRES_PUBLISHED:
-    'Cannot create a trigger for a data mart that is not published',
-  UPDATE_TRIGGER_REQUIRES_PUBLISHED:
-    'Cannot update a trigger for a data mart that is not published',
   INVALID_SCHEDULE: 'Invalid cron expression or timezone',
   RELATIONSHIP_SELF_REFERENCE: 'A data mart cannot have a relationship with itself',
   RELATIONSHIP_STORAGE_MISMATCH: 'Source and target data marts must belong to the same storage',

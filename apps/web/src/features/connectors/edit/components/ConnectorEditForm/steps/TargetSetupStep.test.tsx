@@ -1,10 +1,11 @@
 import { TargetSetupStep } from './TargetSetupStep.tsx';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
 import type { ConnectorTargetConflictResponseDto } from '../../../../../data-marts/shared/types/api/response/connector-target-conflict.response.dto';
 import { DataStorageType } from '../../../../../data-storage';
+import type { ScheduleItem } from '../../../../../data-marts/scheduled-triggers';
 
 vi.mock('../../../../../../shared/hooks/useProjectRoute', () => ({
   useProjectRoute: () => ({ scope: (path: string) => `/ui/p1${path}` }),
@@ -312,6 +313,103 @@ describe('TargetSetupStep', () => {
     expect(onTargetChange).toHaveBeenCalledWith({
       fullyQualifiedName: 'owox_abc.ad_insights',
       isValid: true,
+    });
+  });
+
+  describe('Schedule updates', () => {
+    function ScheduleHarness({
+      canSchedule,
+      waitsForPublish = false,
+      onSchedules,
+      initial = [],
+    }: {
+      canSchedule: boolean;
+      waitsForPublish?: boolean;
+      onSchedules?: (schedules: ScheduleItem[]) => void;
+      initial?: ScheduleItem[];
+    }) {
+      const [schedules, setSchedules] = useState<ScheduleItem[]>(initial);
+      return (
+        <MemoryRouter>
+          <TargetSetupStep
+            dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+            destinationName='ad_insights'
+            connectorName='TikTok Ads'
+            target={null}
+            onTargetChange={vi.fn()}
+            canSchedule={canSchedule}
+            schedules={schedules}
+            onSchedulesChange={update => {
+              setSchedules(prev => {
+                const next = update(prev);
+                onSchedules?.(next);
+                return next;
+              });
+            }}
+            schedulesWaitForPublish={waitsForPublish}
+          />
+        </MemoryRouter>
+      );
+    }
+
+    it('points to the Triggers tab when schedules cannot be created here', () => {
+      render(<ScheduleHarness canSchedule={false} />);
+
+      expect(screen.getByText('Time Triggers')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '+ Add schedule' })).not.toBeInTheDocument();
+    });
+
+    it('offers a schedule without adding one', () => {
+      const onSchedules = vi.fn();
+      render(<ScheduleHarness canSchedule onSchedules={onSchedules} />);
+
+      expect(screen.getByRole('button', { name: '+ Add schedule' })).toBeInTheDocument();
+      expect(screen.queryByText('Time Triggers')).not.toBeInTheDocument();
+      expect(onSchedules).not.toHaveBeenCalled();
+    });
+
+    it('adds an enabled daily schedule', () => {
+      const onSchedules = vi.fn();
+      render(<ScheduleHarness canSchedule onSchedules={onSchedules} />);
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Add schedule' }));
+
+      expect(onSchedules).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: null, cron: '0 9 * * *', enabled: true }),
+      ]);
+    });
+
+    it('leaves an existing schedule it cannot show as is untouched', async () => {
+      const onSchedules = vi.fn();
+      const existing = (id: string, cron: string): ScheduleItem => ({
+        id,
+        cron,
+        timezone: 'UTC',
+        enabled: true,
+      });
+      render(
+        <ScheduleHarness
+          canSchedule
+          onSchedules={onSchedules}
+          initial={[existing('t-1', '0 9 * * 1-5'), existing('t-2', '0 9,18 * * *')]}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByRole('button', { name: 'Delete trigger' })).toHaveLength(2);
+      });
+      for (const [schedules] of onSchedules.mock.calls as [ScheduleItem[]][]) {
+        expect(schedules.map(s => s.cron)).toEqual(['0 9 * * 1-5', '0 9,18 * * *']);
+      }
+    });
+
+    it('says the schedules of a draft start once it is published', () => {
+      render(<ScheduleHarness canSchedule waitsForPublish />);
+
+      expect(screen.queryByText(/start once this Data Mart is published/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '+ Add schedule' }));
+
+      expect(screen.getByText(/start once this Data Mart is published/)).toBeInTheDocument();
     });
   });
 });

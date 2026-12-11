@@ -13,7 +13,6 @@ import { ScheduledTriggerMapper } from '../mappers/scheduled-trigger.mapper';
 import { UpdateScheduledTriggerCommand } from '../dto/domain/update-scheduled-trigger.command';
 import { ScheduledTriggerDto } from '../dto/domain/scheduled-trigger.dto';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
-import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { UserProjectionsFetcherService } from '../services/user-projections-fetcher.service';
 import { ReportAccessService } from '../services/report-access.service';
 import { ReportService } from '../services/report.service';
@@ -60,12 +59,6 @@ export class UpdateScheduledTriggerService {
     }
 
     await this.checkAccess(command, trigger);
-
-    if (trigger.dataMart.status !== DataMartStatus.PUBLISHED) {
-      throw new BusinessViolationException(
-        DATA_MART_ERROR_MESSAGES.UPDATE_TRIGGER_REQUIRES_PUBLISHED
-      );
-    }
 
     const timeZone = command.timeZone ?? trigger.timeZone;
     const isActive = command.isActive ?? trigger.isActive;

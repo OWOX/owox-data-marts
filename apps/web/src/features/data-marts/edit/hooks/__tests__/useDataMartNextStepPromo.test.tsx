@@ -141,4 +141,32 @@ describe('Data Mart setup promo', () => {
     });
     expect(screen.queryByText('Enable your data')).not.toBeInTheDocument();
   });
+
+  it('skips a promo whose step is already taken without spending it', async () => {
+    const result = setup();
+    act(() => {
+      result.current.showPromo({
+        step: PromoStep.SETUP_DATA,
+        projectId: 'project-done',
+        dataMartId: 'mart-done',
+      });
+    });
+    expect(await screen.findByText(SETUP_TITLE)).toBeVisible();
+
+    act(() => {
+      result.current.showPromo({
+        step: PromoStep.SCHEDULE_DATA,
+        projectId: 'project-done',
+        dataMartId: 'mart-done',
+        showOnce: true,
+        alreadyDone: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(SETUP_TITLE)).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText('Keep your data fresh automatically')).not.toBeInTheDocument();
+    expect(storageService.get('promo_shown_once_schedule_data', 'boolean')).not.toBe(true);
+  });
 });

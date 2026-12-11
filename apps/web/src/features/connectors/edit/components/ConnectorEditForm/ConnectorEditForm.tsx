@@ -10,7 +10,17 @@ import {
   TargetSetupStep,
 } from './steps';
 import { StepNavigation } from './components';
-import { useRunAfterSave, type ConnectorConfig } from '../../../../data-marts/edit';
+import {
+  useRunAfterSave,
+  type ConnectorConfig,
+  type ConnectorRunSchedules,
+} from '../../../../data-marts/edit';
+import {
+  fetchScheduleItems,
+  newScheduleItem,
+  type ScheduleItem,
+} from '../../../../data-marts/scheduled-triggers';
+import { ScheduledTriggerType } from '../../../../data-marts/scheduled-triggers/enums';
 import type { ConnectorFieldsResponseApiDto } from '../../../shared/api';
 import {
   AppWizard,
@@ -46,11 +56,17 @@ import { DataMartContext } from '../../../../data-marts/edit/model/context/conte
 const connectorKey = (c: ConnectorListItem) =>
   c.isCustom && c.id ? `custom:${c.id}` : `bundled:${c.name}`;
 
+const NO_SCHEDULES: ScheduleItem[] = [];
+
 /** Tells the builder, for analytics, that it was opened from the Data Mart wizard. */
 const BUILDER_STATE = { builderEntryPoint: 'data_mart_wizard' };
 
 interface ConnectorEditFormProps {
-  onSubmit: (connector: ConnectorConfig, runAfterSave: boolean) => void;
+  onSubmit: (
+    connector: ConnectorConfig,
+    runAfterSave: boolean,
+    schedules?: ConnectorRunSchedules
+  ) => void;
   dataStorageType: DataStorageType;
   fixedDatasetName?: string;
   configurationOnly?: boolean;
@@ -78,7 +94,32 @@ export function ConnectorEditForm({
   const { canEdit } = usePermissions();
   // Lets an editor of this Data Mart preview a configuration bound to a Credential.
   const dataMartId = useContext(DataMartContext)?.dataMart?.id;
-  const { canRunAfterSave, isDraft } = useRunAfterSave();
+  const { canRunAfterSave, canScheduleAfterSave, isDraft } = useRunAfterSave();
+  const [schedules, setSchedules] = useState<ScheduleItem[]>(NO_SCHEDULES);
+  const [initialSchedules, setInitialSchedules] = useState<ScheduleItem[]>(NO_SCHEDULES);
+  // Until the existing schedules load, the section cannot tell them from none; a new one
+  // added then would duplicate them, so the setup points to the Triggers tab instead.
+  const [schedulesLoaded, setSchedulesLoaded] = useState(false);
+  const setsUpNewConnector = mode === 'full' && !configurationOnly && !existingConnector;
+  // The sheet shows the Data Mart's connector run schedules, so a repeated setup edits them.
+  useEffect(() => {
+    if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
+    let cancelled = false;
+    fetchScheduleItems(dataMartId, t => t.type === ScheduledTriggerType.CONNECTOR_RUN, {
+      skipErrorToast: true,
+    })
+      .then(items => {
+        if (cancelled) return;
+        setInitialSchedules(items);
+        // A new connector starts with a daily schedule; the user turns it off if not needed.
+        setSchedules(items.length || !setsUpNewConnector ? items : [newScheduleItem()]);
+        setSchedulesLoaded(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, dataMartId, canScheduleAfterSave, setsUpNewConnector]);
   const [customConnectors, setCustomConnectors] = useState<CustomConnectorListItemDto[]>([]);
   const [isDirty, setIsDirty] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState<ConnectorListItem | null>(null);
@@ -965,6 +1006,10 @@ export function ConnectorEditForm({
                 spreadsheetName
               )}
               conflict={conflict}
+              canSchedule={canScheduleAfterSave && schedulesLoaded}
+              schedules={schedules}
+              onSchedulesChange={setSchedules}
+              schedulesWaitForPublish={isDraft}
               connectorName={selectedConnector.displayName}
               target={target}
               onTargetChange={handleTargetChange}
@@ -994,6 +1039,10 @@ export function ConnectorEditForm({
             target={target}
             onTargetChange={handleTargetChange}
             conflict={conflict}
+            canSchedule={canScheduleAfterSave && schedulesLoaded}
+            schedules={schedules}
+            onSchedulesChange={setSchedules}
+            schedulesWaitForPublish={isDraft}
           />
         ) : null;
       default:
@@ -1036,7 +1085,11 @@ export function ConnectorEditForm({
           runIsMainAction={isDraft}
           onFinish={runAfterSave => {
             const submit = (connector: ConnectorConfig) => {
-              onSubmit(connector, runAfterSave);
+              onSubmit(
+                connector,
+                runAfterSave,
+                schedulesLoaded ? { initial: initialSchedules, items: schedules } : undefined
+              );
             };
             const availableFields = availableSelectedNodeFields;
             // A saved field the connector no longer has gets no checkbox, so nothing could

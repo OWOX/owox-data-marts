@@ -51,6 +51,6 @@ describe('ConnectorEditSheet', () => {
     });
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit).toHaveBeenCalledWith(connector, true);
+    expect(onSubmit).toHaveBeenCalledWith(connector, true, undefined);
   });
 });

@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from '../../../../app/api';
 import { ApiService } from '../../../../services';
 import type {
   CreateScheduledTriggerRequestApiDto,
@@ -26,8 +27,15 @@ export class ScheduledTriggerService extends ApiService {
    * @param dataMartId Data mart ID
    * @returns Promise with scheduled trigger list response
    */
-  async getScheduledTriggers(dataMartId: string): Promise<ScheduledTriggerListResponseApiDto> {
-    return this.get<ScheduledTriggerListResponseApiDto>(`/${dataMartId}/scheduled-triggers`);
+  async getScheduledTriggers(
+    dataMartId: string,
+    config?: AxiosRequestConfig
+  ): Promise<ScheduledTriggerListResponseApiDto> {
+    return this.get<ScheduledTriggerListResponseApiDto>(
+      `/${dataMartId}/scheduled-triggers`,
+      undefined,
+      config
+    );
   }
 
   /**

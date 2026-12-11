@@ -27,7 +27,7 @@ import { ConnectorEditSheet } from '../../../../../connectors/edit/components/Co
 import { ConnectorContextProvider } from '../../../../../connectors/shared/model/context';
 import { GOOGLE_SHEETS_CONNECTOR_NAME } from '../../../../../connectors/shared/utils/google-sheets-fields.utils';
 import { ConfirmationDialog } from '../../../../../../shared/components/ConfirmationDialog/ConfirmationDialog';
-import { useRunAfterSave } from '../useRunAfterSave';
+import { useRunAfterSave, type ConnectorRunSchedules } from '../useRunAfterSave';
 
 interface ConnectorDefinitionFieldProps {
   control: Control<DataMartDefinitionFormData>;
@@ -52,7 +52,7 @@ export function ConnectorDefinitionField({
   saveDataMartDefinition,
 }: ConnectorDefinitionFieldProps) {
   const { dataMart } = useOutletContext<DataMartContextType>();
-  const { runSavedDataMart } = useRunAfterSave();
+  const { finishSave } = useRunAfterSave();
   const { setValue, getValues, trigger } = useFormContext<DataMartDefinitionFormData>();
   const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
   const [isSetupSheetOpen, setIsSetupSheetOpen] = useState(false);
@@ -67,16 +67,24 @@ export function ConnectorDefinitionField({
 
   const applyDefinitionAndSave = async (
     definition: ConnectorDefinitionConfig,
-    runAfterSave = false
+    runAfterSave = false,
+    schedules?: ConnectorRunSchedules
   ) => {
     setValue('definition', definition, { shouldDirty: true, shouldTouch: true });
     const isValid = await trigger('definition');
     if (isValid && saveDataMartDefinition) {
-      saveDataMartDefinition(undefined, runAfterSave ? () => void runSavedDataMart() : undefined);
+      saveDataMartDefinition(
+        undefined,
+        runAfterSave || schedules ? () => void finishSave(runAfterSave, schedules) : undefined
+      );
     }
   };
 
-  const setupConnector = async (connector: ConnectorConfig, runAfterSave: boolean) => {
+  const setupConnector = async (
+    connector: ConnectorConfig,
+    runAfterSave: boolean,
+    schedules?: ConnectorRunSchedules
+  ) => {
     const source: ConnectorSourceConfig = connector.source;
 
     const storage: ConnectorStorageConfig = connector.storage;
@@ -87,7 +95,7 @@ export function ConnectorDefinitionField({
         storage,
       },
     };
-    await applyDefinitionAndSave(newDefinition, runAfterSave);
+    await applyDefinitionAndSave(newDefinition, runAfterSave, schedules);
   };
 
   const updateConnectorConfiguration =
@@ -285,8 +293,8 @@ export function ConnectorDefinitionField({
                   <ConnectorSetupButton
                     storageType={storageType}
                     fixedDatasetName={fixedDatasetName}
-                    onSetupConnector={(connector: ConnectorConfig, runAfterSave: boolean) => {
-                      void setupConnector(connector, runAfterSave);
+                    onSetupConnector={(connector, runAfterSave, schedules) => {
+                      void setupConnector(connector, runAfterSave, schedules);
                       setIsSetupSheetOpen(false);
                     }}
                     preset={preset}

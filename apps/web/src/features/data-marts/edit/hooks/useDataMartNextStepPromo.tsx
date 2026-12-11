@@ -29,7 +29,7 @@ function getShownOnceKey(step: PromoStep): string {
 }
 
 /** Returns true if the promo was already shown once globally (across all data marts) */
-function isPromoShownOnce(step: PromoStep): boolean {
+export function isPromoShownOnce(step: PromoStep): boolean {
   return storageService.get(getShownOnceKey(step), 'boolean') === true;
 }
 
@@ -51,6 +51,8 @@ interface ShowPromoOptions {
   duration?: number;
   /** When true, the promo is shown only once globally (across all data marts) */
   showOnce?: boolean;
+  /** When true, the user has already taken the promoted step, so the promo is skipped */
+  alreadyDone?: boolean;
 }
 
 /**
@@ -65,14 +67,15 @@ export function useDataMartNextStepPromo() {
       isInsightsEnabled,
       duration = Infinity,
       showOnce = false,
+      alreadyDone = false,
     }: ShowPromoOptions) => {
       // Single ID per data mart to prevent multiple toasts for the same data mart
       const toastId = `promo_${dataMartId}`;
       const replacesSetupPromo =
         activePromoToasts.get(toastId) === PromoStep.SETUP_DATA && step !== PromoStep.SETUP_DATA;
 
-      // Skip if this promo was already shown once globally
-      if (showOnce && isPromoShownOnce(step)) {
+      // Skip if this promo was already shown once globally or its step is already taken
+      if (alreadyDone || (showOnce && isPromoShownOnce(step))) {
         if (replacesSetupPromo) {
           activePromoToasts.delete(toastId);
           toast.dismiss(toastId);

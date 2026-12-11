@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useOutletContext } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataMartDetails } from './DataMartDetails';
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   actualizeSchema: vi.fn(),
   definitionType: 'SQL',
   runs: [] as { id: string; type: string; status: string }[],
+  triggers: [] as { type: string }[],
 }));
 
 vi.mock('../../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
@@ -39,10 +40,15 @@ vi.mock('../../../idp', () => ({
 
 vi.mock('../hooks/useDataMartNextStepPromo', () => ({
   PromoStep: { SCHEDULE_DATA: 'SCHEDULE_DATA', USE_DATA: 'USE_DATA', SETUP_DATA: 'SETUP_DATA' },
+  isPromoShownOnce: () => false,
   useDataMartNextStepPromo: () => ({
     showPromo: mocks.showPromo,
     dismissAllPromos: mocks.dismissAllPromos,
   }),
+}));
+
+vi.mock('../../scheduled-triggers/services', () => ({
+  scheduledTriggerService: { getScheduledTriggers: () => Promise.resolve(mocks.triggers) },
 }));
 
 vi.mock('../../data-quality/model/use-data-quality-workspace', () => ({
@@ -483,3 +489,48 @@ function detailsTree(state?: Record<string, unknown>, search = '', id = 'data-ma
 function renderDetails(state?: Record<string, unknown>, search = '') {
   return render(detailsTree(state, search));
 }
+
+describe('DataMartDetails schedule promo', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.statusCode = 'PUBLISHED';
+    mocks.dataMartLoaded = true;
+    mocks.dataMartId = 'data-mart-1';
+    mocks.definitionType = 'CONNECTOR';
+    mocks.runs = [];
+    mocks.triggers = [];
+  });
+
+  it('offers to schedule a published connector Data Mart without a schedule', async () => {
+    mocks.triggers = [{ type: 'REPORT_RUN' }];
+    renderDetails();
+
+    await waitFor(() => {
+      expect(mocks.showPromo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ step: 'SCHEDULE_DATA', alreadyDone: false })
+      );
+    });
+  });
+
+  it('skips the schedule promo when the connector setup already scheduled the imports', async () => {
+    mocks.triggers = [{ type: 'CONNECTOR_RUN' }];
+    renderDetails();
+
+    await waitFor(() => {
+      expect(mocks.showPromo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ step: 'SCHEDULE_DATA', alreadyDone: true })
+      );
+    });
+  });
+
+  it('shows no promo once the user has left before the schedules loaded', async () => {
+    const { unmount } = renderDetails();
+    unmount();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.showPromo).not.toHaveBeenCalled();
+  });
+});
