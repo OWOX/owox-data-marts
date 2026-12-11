@@ -4,4 +4,8 @@ export { ScheduledTriggerFormSheet } from './ScheduledTriggerFormSheet/Scheduled
 export { TimeTriggerAnnouncement } from './TimeTriggerAnnouncement/TimeTriggerAnnouncement';
 export { ScheduleConfig } from './ScheduleConfig/ScheduleConfig';
 export { ScheduleItemsEditor, type ScheduleItem } from './ScheduleItemsEditor/ScheduleItemsEditor';
-export { fetchScheduleItems, persistScheduleItems } from './ScheduleItemsEditor/schedule-items';
+export {
+  fetchScheduleItems,
+  newScheduleItem,
+  persistScheduleItems,
+} from './ScheduleItemsEditor/schedule-items';

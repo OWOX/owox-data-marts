@@ -15,7 +15,11 @@ import {
   type ConnectorConfig,
   type ConnectorRunSchedules,
 } from '../../../../data-marts/edit';
-import { fetchScheduleItems, type ScheduleItem } from '../../../../data-marts/scheduled-triggers';
+import {
+  fetchScheduleItems,
+  newScheduleItem,
+  type ScheduleItem,
+} from '../../../../data-marts/scheduled-triggers';
 import { ScheduledTriggerType } from '../../../../data-marts/scheduled-triggers/enums';
 import type { ConnectorFieldsResponseApiDto } from '../../../shared/api';
 import {
@@ -96,6 +100,7 @@ export function ConnectorEditForm({
   // Until the existing schedules load, the section cannot tell them from none; a new one
   // added then would duplicate them, so the setup points to the Triggers tab instead.
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
+  const setsUpNewConnector = mode === 'full' && !configurationOnly && !existingConnector;
   // The sheet shows the Data Mart's connector run schedules, so a repeated setup edits them.
   useEffect(() => {
     if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
@@ -106,14 +111,15 @@ export function ConnectorEditForm({
       .then(items => {
         if (cancelled) return;
         setInitialSchedules(items);
-        setSchedules(items);
+        // A new connector starts with a daily schedule; the user turns it off if not needed.
+        setSchedules(items.length || !setsUpNewConnector ? items : [newScheduleItem()]);
         setSchedulesLoaded(true);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [isOpen, dataMartId, canScheduleAfterSave]);
+  }, [isOpen, dataMartId, canScheduleAfterSave, setsUpNewConnector]);
   const [customConnectors, setCustomConnectors] = useState<CustomConnectorListItemDto[]>([]);
   const [isDirty, setIsDirty] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState<ConnectorListItem | null>(null);

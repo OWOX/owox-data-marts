@@ -16,6 +16,7 @@ import {
 import { TriggerRunTime } from '../TriggerRunTime/TriggerRunTime';
 import { ScheduleConfig } from '../ScheduleConfig/ScheduleConfig';
 import { getBrowserTimezone } from '../../utils/schedule-utils';
+import { DEFAULT_SCHEDULE_CRON, newScheduleItem } from './schedule-items';
 
 export interface ScheduleItem {
   id: string | null; // null => new (not yet created)
@@ -27,8 +28,6 @@ export interface ScheduleItem {
   lastRun?: string | null;
   nextRun?: string | null;
 }
-
-export const DEFAULT_SCHEDULE_CRON = '0 9 * * *';
 
 type EditableFields = Pick<ScheduleItem, 'cron' | 'timezone' | 'enabled'>;
 
@@ -52,15 +51,7 @@ export function ScheduleItemsEditor({
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
 
   const addTrigger = () => {
-    setItems(prev => [
-      ...prev,
-      {
-        id: null,
-        cron: DEFAULT_SCHEDULE_CRON,
-        timezone: getBrowserTimezone(),
-        enabled: true,
-      },
-    ]);
+    setItems(prev => [...prev, newScheduleItem()]);
   };
 
   const removeTrigger = (index: number) => {

@@ -14,10 +14,10 @@ Set up a `Connector Run` trigger if:
 
 ### While you set up the connector
 
-The last step of the connector setup has a **Schedule updates** section:
+The last step of the connector setup has a **Schedule updates** section. A new connector starts with an enabled daily schedule at 09:00 in your time zone:
 
-1. Click **+ Add schedule** and choose the schedule type and time zone.
-2. Add more schedules if you need them, or turn one off with its switch.
+1. Change the schedule type, time and time zone if you need to, or turn the schedule off with its switch.
+2. Click **+ Add schedule** to add more schedules.
 3. Click **Save** or **Save & Run**.
 
 A Data Mart that is not published yet keeps its schedules, and they start once the Data Mart is published.

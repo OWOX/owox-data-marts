@@ -448,6 +448,27 @@ describe('ConnectorEditForm configuration echo', () => {
       });
     });
 
+    it('adds no schedule when an existing connector is edited', async () => {
+      vi.mocked(scheduledTriggerService.getScheduledTriggers).mockResolvedValueOnce([]);
+      const onSubmit = renderInDataMart(
+        { projectId: 'project', location: 'US' },
+        vi.fn(),
+        false,
+        DataMartStatus.PUBLISHED,
+        true
+      );
+
+      await waitFor(() => {
+        act(() => {
+          recordedNavigation.at(-1)?.onFinish(false);
+        });
+        expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), false, {
+          initial: [],
+          items: [],
+        });
+      });
+    });
+
     it('passes no schedules when the existing ones failed to load', async () => {
       vi.mocked(scheduledTriggerService.getScheduledTriggers).mockRejectedValueOnce(
         new Error('offline')

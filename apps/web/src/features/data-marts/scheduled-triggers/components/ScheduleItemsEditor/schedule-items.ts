@@ -4,7 +4,17 @@ import type {
   CreateScheduledTriggerRequestApiDto,
   ScheduledTriggerResponseApiDto,
 } from '../../model/api';
+import { getBrowserTimezone } from '../../utils/schedule-utils';
 import type { ScheduleItem } from './ScheduleItemsEditor';
+
+export const DEFAULT_SCHEDULE_CRON = '0 9 * * *';
+
+export const newScheduleItem = (): ScheduleItem => ({
+  id: null,
+  cron: DEFAULT_SCHEDULE_CRON,
+  timezone: getBrowserTimezone(),
+  enabled: true,
+});
 
 export function mapTriggerToItem(t: ScheduledTriggerResponseApiDto): ScheduleItem {
   return {
