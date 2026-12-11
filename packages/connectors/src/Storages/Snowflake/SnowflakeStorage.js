@@ -50,6 +50,7 @@ function normalizeSnowflakeType(type) {
 }
 
 var SnowflakeStorage = class SnowflakeStorage extends AbstractStorage {
+  static DESTINATION_PARAMETERS = ['SnowflakeAccount', 'SnowflakeDatabase', 'SnowflakeSchema'];
   static parameters = {
     SnowflakeAccount: {
       isRequired: true,

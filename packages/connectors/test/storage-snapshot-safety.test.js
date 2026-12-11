@@ -909,3 +909,29 @@ test('Redshift leaves a failed statement to its caller rather than logging an er
     []
   );
 });
+
+test('a storage sets the batch a resumable node writes and checkpoints', () => {
+  assert.deepEqual(AbstractStorage.RESUME_BATCH, { rows: 2500, ms: 120000 });
+  assert.deepEqual(GoogleBigQueryStorage.RESUME_BATCH, { rows: 2500, ms: 120000 });
+  assert.deepEqual(SnowflakeStorage.RESUME_BATCH, { rows: 2500, ms: 120000 });
+  for (const storage of [AwsAthenaStorage, AwsRedshiftStorage, DatabricksStorage]) {
+    // Another vm realm: compare the values, not the prototypes.
+    assert.equal(JSON.stringify(storage.RESUME_BATCH), '{"rows":25000,"ms":600000}');
+  }
+});
+
+test('a storage names its destination only with parameters it declares', () => {
+  assert.deepEqual(AbstractStorage.DESTINATION_PARAMETERS, []);
+  for (const storage of [
+    GoogleBigQueryStorage,
+    AwsAthenaStorage,
+    DatabricksStorage,
+    SnowflakeStorage,
+    AwsRedshiftStorage,
+  ]) {
+    assert.ok(storage.DESTINATION_PARAMETERS.length > 0, storage.name);
+    for (const name of storage.DESTINATION_PARAMETERS) {
+      assert.ok(name in storage.parameters, `${storage.name}: ${name}`);
+    }
+  }
+});

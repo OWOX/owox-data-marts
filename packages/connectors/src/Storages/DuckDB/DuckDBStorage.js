@@ -10,6 +10,7 @@
 // by the Vite bundler; `LOG_LEVEL`, `DATA_TYPES`, `AbstractStorage`, `FieldCaster` are Core globals.
 
 var DuckDBStorage = class DuckDBStorage extends AbstractStorage {
+  static DESTINATION_PARAMETERS = ['DatabasePath', 'DestinationSchemaName'];
   static parameters = {
     DatabasePath: { isRequired: true, requiredType: 'string' },
     DestinationSchemaName: { isRequired: true, default: 'main' },

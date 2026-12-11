@@ -476,6 +476,10 @@ Fans out over a static or parameter-supplied list of values instead of a parent 
 
 Exactly one of `values` (a non-empty array of strings) or `valuesFromParameter` (a parameter holding a comma-separated string) must be present.
 
+### Resuming an interrupted run
+
+A substream or list node without a date window, or with a `range` window, writes its rows in batches. When ODM resumes an interrupted run, it skips each node that the run already finished. An unfinished node reads its parent list again and continues after the last batch it wrote. Usually it reads at most one batch again. If the parent list changed, the unfinished node starts again from the first slice. A node starts again when its definition, its parameters, its destination or its date window changed after the stop. A node with `isFullRefresh` reads everything again.
+
 ## Multi-account fan-out
 
 Optional, top-level (`accounts`); runs every node once per account ID instead of once per connector run:
