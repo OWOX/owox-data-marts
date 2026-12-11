@@ -223,6 +223,8 @@ describe('DeclarativeSource slice checkpoint', () => {
 
     const running = run();
     await Promise.race([writeStarted, running.then(() => assert.fail('onBatch was not called'))]);
+    // One full turn, so a checkpoint that does not wait for the write has time to appear.
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepStrictEqual(checkpoints(), []);
     release();
     await running;
