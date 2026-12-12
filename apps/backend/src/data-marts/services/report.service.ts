@@ -384,7 +384,11 @@ export class ReportService {
       where: { dataMart: { id: dataMartId }, runAfterConnectorRunById: Not(IsNull()) },
       relations: ['dataDestination'],
     });
-    return reports.filter(report => !isPullBasedDataDestinationType(report.dataDestination.type));
+    return reports.filter(
+      report =>
+        report.dataDestination != null &&
+        !isPullBasedDataDestinationType(report.dataDestination.type)
+    );
   }
 
   async deleteAllByDataMartIdAndProjectId(dataMartId: string, projectId: string): Promise<void> {

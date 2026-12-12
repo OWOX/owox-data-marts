@@ -54,6 +54,15 @@ describe('ReportService', () => {
     });
   });
 
+  it('skips flagged reports whose destination is soft-deleted', async () => {
+    const { service, repository } = createService();
+    const orphan = { id: 'r-1', dataDestination: null };
+    const sheets = { id: 'r-2', dataDestination: { type: DataDestinationType.GOOGLE_SHEETS } };
+    repository.find.mockResolvedValue([orphan, sheets]);
+
+    await expect(service.findRunAfterConnectorRunReports('dm-1')).resolves.toEqual([sheets]);
+  });
+
   it('marks report run state as cancelled without changing counters', async () => {
     const { service, repository } = createService();
 

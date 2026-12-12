@@ -899,6 +899,22 @@ describe('UpdateReportService', () => {
       expect(reportAccessService.checkOperateAccessForReport).not.toHaveBeenCalled();
     });
 
+    it('flag sent as true with a destination change on a flagged report makes the caller the owner', async () => {
+      const { service, dataDestinationService, reportRepository } = setup(
+        connectorReport('user-0')
+      );
+      dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'GOOGLE_SHEETS',
+      });
+
+      await service.run(flagCommand(true, 'user-2', 'dest-2'));
+
+      expect(reportRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-2' })
+      );
+    });
+
     it('a destination change without the caller having USE on it is refused before the flag moves', async () => {
       const stored = connectorReport('user-0');
       const { service, dataDestinationService, accessDecisionService, reportRepository } =

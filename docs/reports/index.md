@@ -49,7 +49,7 @@ How it works:
 - A new Report created with the switch on delivers right away if the Data Mart's last load has already finished with data.
 - Runs act as the user who turned the switch on. Saving the Report with a different Destination assigns the switch to the user who saved it.
 
-If that user leaves the project, each load ends in a failed report run, and the usual [failure notification](../notifications/notification-settings.md) is sent. To fix it, a project member who can run the Report saves the Report with the switch off, then saves it again with the switch on. Like scheduled runs, these runs check project membership only, so losing access to the Destination alone does not stop delivery.
+If that user leaves the project, each load ends in a failed report run, and the usual [failure notification](../notifications/notification-settings.md) is sent. To fix it, a project member who can edit and run the Report saves the Report with the switch off, then saves it again with the switch on. Like scheduled runs, these runs check project membership only, so losing access to the Destination alone does not stop delivery.
 
 ## Learn more
 
