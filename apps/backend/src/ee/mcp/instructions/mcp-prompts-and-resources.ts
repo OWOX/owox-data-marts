@@ -97,6 +97,7 @@ const GUIDE_TITLES: Record<McpGuideTopic, string> = {
   dashboards: 'Dashboard authoring guide',
   dashboard_reference: 'Dashboard metrics and queries',
   dashboard_example: 'Dashboard definition example',
+  dashboard_forecast: 'Forecast dashboard guide',
 };
 
 export const mcpResources = (integration?: McpClientIntegration): McpTextResource[] => [

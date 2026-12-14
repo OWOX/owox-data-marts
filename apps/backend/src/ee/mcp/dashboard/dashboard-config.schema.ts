@@ -17,6 +17,7 @@ import {
 } from '../tools/query-data-mart.input';
 
 export const MAX_RANGE_MONTHS = 36;
+export const MAX_TRAILING_MONTHS = 49;
 
 const markupOrUrl =
   /<\/?[a-z][^<>]*>|<!--|<!doctype|:\/\/|\b(?:javascript|vbscript):|\b(?:file|mailto):\S/i;
@@ -112,9 +113,12 @@ const filter = makeMcpFilterSchema()
 const query = z.strictObject({
   label: text.optional(),
   data_mart_id: id,
-  scope: z.enum(['static', 'range', 'window']).optional(),
+  scope: z.enum(['static', 'range', 'window', 'trailing', 'cohort']).optional(),
   date_field: fieldName.optional(),
   as_of: z.boolean().optional(),
+  months: z.union([z.literal(12), z.literal(24)]).optional(),
+  acquired_field: fieldName.optional(),
+  ordered_field: fieldName.optional(),
   input: z.strictObject({
     fields: list(fieldName),
     filters: z.array(filter).max(128).optional(),
@@ -132,7 +136,7 @@ const query = z.strictObject({
       .max(128)
       .optional(),
     limit: queryDataMartInputSchema.shape.limit.describe(
-      `Maximum rows to return. Specify at least 366 for a daily range. A monthly range defaults to its minimum of ${MAX_RANGE_MONTHS}. Plan queries default to ${MAX_LIMIT}. Other queries default to ${DEFAULT_LIMIT}. Pagination is unavailable.`
+      `Maximum rows to return. Specify at least 366 for a daily range. A monthly range defaults to its minimum of ${MAX_RANGE_MONTHS}. A 24-month trailing query defaults to its minimum of ${MAX_TRAILING_MONTHS}. Plan queries default to ${MAX_LIMIT}. Other queries default to ${DEFAULT_LIMIT}. Pagination is unavailable.`
     ),
   }),
 });
@@ -194,8 +198,8 @@ const block = z.strictObject({
   description: text.optional(),
   span: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(6)]).optional(),
   tags: z
-    .array(z.enum(['Fact', 'Estimate', 'AI calc', 'Hypothesis']))
-    .max(4)
+    .array(z.enum(['Fact', 'Estimate', 'AI calc', 'Hypothesis', 'Assumption', 'Your input']))
+    .max(6)
     .optional(),
   export: z.literal(false).optional(),
 });
@@ -231,6 +235,7 @@ const component = z.discriminatedUnion('type', [
     from: list(id),
     top,
     code: id.optional(),
+    ask_agent: z.literal(false).optional(),
     playbook: namedEntries(
       z.strictObject({ up: advice.optional(), down: advice.optional() })
     ).optional(),
@@ -238,7 +243,76 @@ const component = z.discriminatedUnion('type', [
   block.extend({ type: z.literal('table'), from: id }),
   block.extend({ type: z.literal('notes'), items: list(text) }),
   block.extend({ type: z.literal('data') }),
+  block.extend({ type: z.literal('forecast_levers') }),
+  block.extend({ type: z.literal('forecast_cards') }),
+  block.extend({ type: z.literal('forecast_chart') }),
+  block.extend({ type: z.literal('forecast_assumptions') }),
 ]);
+
+export const FORECAST_COMPONENT_TYPES = [
+  'forecast_levers',
+  'forecast_cards',
+  'forecast_chart',
+  'forecast_assumptions',
+] as const;
+
+const baseline = { label: text, format: format.optional() };
+// The calculated field that replaces an Assumption with a Fact.
+const suggest = z.strictObject({ data_mart_id: id, name: text, formula: text, description: text });
+const forecast = z.strictObject({
+  horizon: z.enum(['next_12_months', 'through_next_december']),
+  source_dates: z.array(valueRef).max(16).optional(),
+  baselines: namedEntries(
+    z.discriminatedUnion('op', [
+      z.strictObject({
+        ...baseline,
+        op: z.literal('series'),
+        query: id,
+        date: fieldName,
+        value: fieldName,
+      }),
+      z.strictObject({ ...baseline, op: z.literal('field'), query: id, value: fieldName }),
+      z.strictObject({
+        ...baseline,
+        op: z.literal('ratio'),
+        numerator: id,
+        denominator: id,
+        suggest,
+      }),
+      z.strictObject({ ...baseline, op: z.literal('cohort_curve'), query: id, sizes: id, suggest }),
+      z.strictObject({ ...baseline, op: z.literal('seasonality'), of: id }),
+      z.strictObject({
+        ...baseline,
+        op: z.literal('input'),
+        value: z.number().nullable(),
+        source: z.literal('user answer'),
+        quote: z
+          .string()
+          .max(4096)
+          .refine(
+            value => !markupOrUrl.test(value) && !dataUrl.test(value),
+            'Use plain text without markup or URLs.'
+          )
+          .optional(),
+      }),
+    ]),
+    1
+  ),
+  levers: z
+    .array(
+      z.enum([
+        'budget',
+        'cac',
+        'first_month_revenue',
+        'repeat',
+        'existing',
+        'margin',
+        'fixed_costs',
+      ])
+    )
+    .max(7)
+    .optional(),
+});
 
 const period = z.enum([
   'ytd',
@@ -319,9 +393,11 @@ export const dashboardConfigSchema = z.strictObject({
     )
     .max(128)
     .optional(),
+  forecast: forecast.optional(),
   export: z.literal(false).optional(),
-  ask_claude: z.literal(false).optional(),
-  cache_hours: z.literal(0).optional(),
+  ask_agent: z.literal(false).optional(),
+  cache_hours: z.number().min(0).max(24).optional(),
+  max_parallel_queries: z.number().int().min(1).max(4).optional(),
 });
 
 export type DashboardConfig = z.infer<typeof dashboardConfigSchema>;

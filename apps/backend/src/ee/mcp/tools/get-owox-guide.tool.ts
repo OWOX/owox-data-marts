@@ -21,7 +21,7 @@ export class GetOwoxGuideTool implements McpToolDefinition<GetOwoxGuideInput> {
     `Return tool steps, rules and error handling for one OWOX task. Available topics include ${MCP_GUIDE_TOPICS.join(', ')}. ` +
     'Read the guide before a multi-step task or when a tool names its topic. One call per topic is enough for the conversation. It returns static text without reading project data. ' +
     'The dashboards guide covers project discovery and the required setup questions. ' +
-    'For metric rules, use get_owox_guide({topic: "dashboard_reference"}). For a complete definition, use get_owox_guide({topic: "dashboard_example"}).';
+    'For metric rules, use get_owox_guide({topic: "dashboard_reference"}). For a complete definition, use get_owox_guide({topic: "dashboard_example"}). For a forecast with levers, use get_owox_guide({topic: "dashboard_forecast"}).';
   readonly zodSchema = inputSchema.shape;
   readonly annotations = {
     title: 'Get OWOX Guide',

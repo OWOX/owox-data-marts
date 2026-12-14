@@ -6,6 +6,7 @@
 import type { McpClientIntegration } from '../../../idp/facades/mcp-client.facade';
 import {
   DASHBOARD_EXAMPLE_GUIDE,
+  DASHBOARD_FORECAST_GUIDE,
   DASHBOARD_GUIDE,
   DASHBOARD_REFERENCE_GUIDE,
   dashboardGuide,
@@ -21,6 +22,7 @@ export const MCP_GUIDE_TOPICS = [
   'dashboards',
   'dashboard_reference',
   'dashboard_example',
+  'dashboard_forecast',
 ] as const;
 
 export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
@@ -141,6 +143,7 @@ Google Sheets Destination setup:
   dashboards: DASHBOARD_GUIDE,
   dashboard_reference: DASHBOARD_REFERENCE_GUIDE,
   dashboard_example: DASHBOARD_EXAMPLE_GUIDE,
+  dashboard_forecast: DASHBOARD_FORECAST_GUIDE,
 };
 
 export function mcpGuide(topic: McpGuideTopic, integration?: McpClientIntegration): string {

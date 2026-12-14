@@ -7,6 +7,7 @@ import { initSync, parse } from 'es-module-lexer';
 import { NUMERIC_TYPE_SET } from '../../../data-marts/data-storage-types/field-type-compatibility';
 import type { McpCallInstrumentation } from '../observability/mcp-call-instrumentation';
 import type { DashboardConfig } from './dashboard-config';
+import { dashboardForecast } from './dashboard-forecast';
 import { dashboardRules, googleFontsOrigin, googleFontFilesOrigin } from './dashboard-rules';
 
 export const DASHBOARD_RESOURCE_URI = 'ui://owox/dashboard-v1.html';
@@ -23,6 +24,10 @@ const scriptPolicy: Record<Target, string> = {
   // Sites injects its dispatcher script and icon from the Site's origin.
   chatgpt_site: "default-src 'none'; script-src 'self' 'unsafe-inline'; ",
 };
+
+// A host keeps a copy of the page and can compare this date with the date of its copy. The page
+// cannot change while the process runs, so the start of the process is its date.
+const pageLastModified = new Date().toISOString();
 
 function previewModule(dashboard: string): string {
   const entry = require.resolve('@modelcontextprotocol/ext-apps/app-with-deps');
@@ -49,9 +54,18 @@ export function getDashboardTemplate(target: Target): string {
     'data:image/svg+xml;base64,' + Buffer.from(read('owox-app-icon.svg')).toString('base64');
   const dashboard = [
     `const { dateFilters, makeDashboardToday, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown, stringifySortedJson, seriesDateUnit, monthlySeriesError, colorToken, colorValue, fontFamily, isGoogleFontStylesheet } = (${dashboardRules.toString()})();`,
+    `const dashboardForecast = ${dashboardForecast.toString()};`,
     `const numericFieldTypes = new Set(${JSON.stringify([...NUMERIC_TYPE_SET])});`,
     `const dashboardUi = {}; const owoxLogo = ${JSON.stringify(logo)};`,
-    ...['query-result.js', 'theme.js', 'dashboard.js', 'view.js', entry].map(read),
+    ...[
+      'query-result.js',
+      'theme.js',
+      'dashboard.js',
+      'forecast.js',
+      'export.js',
+      'view.js',
+      entry,
+    ].map(read),
   ].join('\n');
   const preview = target === 'preview';
   const script = preview ? previewModule(dashboard) : `(() => {\n${dashboard}\n})();`;
@@ -110,7 +124,12 @@ export function registerDashboardResource(
   server.registerResource(
     'owox_dashboard',
     DASHBOARD_RESOURCE_URI,
-    { title: 'OWOX dashboard', mimeType, _meta: resourceMeta },
+    {
+      title: 'OWOX dashboard',
+      mimeType,
+      annotations: { lastModified: pageLastModified },
+      _meta: resourceMeta,
+    },
     (_uri, ctx) => {
       instrumentation.recordRead('resources/read', DASHBOARD_RESOURCE_URI, ctx);
       return {

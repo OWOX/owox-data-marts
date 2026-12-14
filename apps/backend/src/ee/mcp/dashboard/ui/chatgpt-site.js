@@ -1,7 +1,17 @@
-/* global document, fetch, window, dashboardUi */
+/* global Blob, URL, document, fetch, window, dashboardUi */
 function chatGptSite() {
   return {
     unavailableMessage: dashboardUi.unavailableMessage,
+    connectExtras(wants, add) {
+      if (!wants.forecast) return;
+      add('download', async ({ filename, text }) => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+        link.download = filename;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      });
+    },
     getHostCapabilities: () => ({ serverTools: /^https?:$/.test(window.location.protocol) }),
     async callServerTool({ arguments: args }, { signal }) {
       const response = await fetch('/api/dashboard/query', {
@@ -38,8 +48,17 @@ function chatGptSite() {
       if (!dashboardUi.isAccessError(response)) {
         if (outcome?.status === 'tool_error' && outcome.result)
           return { ...outcome.result, isError: true };
-        throw Error(
-          message || 'OWOX did not confirm this request. Check the Run history before you retry.'
+        throw Object.assign(
+          Error(
+            message || 'OWOX did not confirm this request. Check the Run history before you retry.'
+          ),
+          {
+            reason: outcome?.status,
+            // A request limit refuses the read before OWOX runs it. Other failures can come
+            // after a billed query.
+            soft: outcome?.status === 'rate_limited',
+            retryAfterMs: outcome?.retryAfterMs,
+          }
         );
       }
       const error = dashboardUi.connectionError(message || dashboardUi.unavailableMessage);

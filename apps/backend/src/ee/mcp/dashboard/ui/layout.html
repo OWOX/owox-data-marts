@@ -14,12 +14,10 @@
     <template id="layout">
       <div class="page" id="page">
         <header class="top">
-          <div class="brand">
-            <p class="mono-label" id="kicker"></p>
-            <div class="brand__row">
-              <img class="brand__logo" id="logo" alt="" hidden />
-              <h1 id="title"></h1>
-            </div>
+          <div class="brand__row">
+            <img class="brand__logo" id="logo" alt="" hidden />
+            <h1 id="title"></h1>
+            <span class="mono-label brand__kicker" id="kicker"></span>
           </div>
           <div class="controls__row">
             <span class="select-control">
@@ -35,21 +33,27 @@
               Refresh data
             </button>
           </div>
-          <p class="mono progress" id="progress" hidden></p>
-          <p class="mono asof" id="asof">Connecting to OWOX…</p>
-          <p class="mono asof" id="brand-status" role="status" hidden></p>
+          <nav class="tabs" id="tabs" role="tablist" hidden></nav>
+          <div class="top__meta">
+            <p class="mono progress" id="progress" hidden></p>
+            <p class="mono asof" id="asof">Connecting to OWOX…</p>
+            <p class="mono asof" id="brand-status" role="status" hidden></p>
+          </div>
         </header>
         <p class="state" id="page-state" hidden></p>
         <div class="summary" id="summary" hidden></div>
-        <nav class="tabs" id="tabs" role="tablist" hidden></nav>
         <main id="pages"></main>
         <details class="block about" id="about">
           <summary><span class="mono-label">About these numbers</span></summary>
           <div class="block__body" id="about-body"></div>
         </details>
-        <details class="block log" id="log" hidden>
-          <summary>Queries in this view</summary>
-          <ol id="query-log"></ol>
+        <details class="block log" id="log">
+          <summary>
+            <span class="mono-label"
+              >Run log · the last 20 data loads and the exact OWOX queries</span
+            >
+          </summary>
+          <div class="block__body" id="log-body"><p class="empty">No runs recorded yet.</p></div>
         </details>
       </div>
     </template>

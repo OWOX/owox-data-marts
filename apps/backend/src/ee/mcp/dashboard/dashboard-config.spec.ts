@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   dashboardConfigSchema,
   DashboardValidationError,
+  forecastProseWarnings,
   validateDashboard,
   type DashboardConfig,
 } from './dashboard-config';
@@ -426,8 +427,12 @@ describe('dashboard v1', () => {
     ['executable content', { ...config, lede: 'javascript:alert(1)' }],
     ['custom CSS', { ...config, theme: { css: 'body {}' } }],
     ['export', { ...config, export: true }],
-    ['sampling', { ...config, ask_claude: true }],
-    ['persistent data', { ...config, cache_hours: 4 }],
+    ['sampling', { ...config, ask_agent: true }],
+    ['a negative browser cache age', { ...config, cache_hours: -1 }],
+    ['a browser cache age above a day', { ...config, cache_hours: 25 }],
+    ['no parallel queries', { ...config, max_parallel_queries: 0 }],
+    ['more than four parallel queries', { ...config, max_parallel_queries: 5 }],
+    ['a fractional number of parallel queries', { ...config, max_parallel_queries: 1.5 }],
     ['a query tool override', withInput({ tool: 'write_something' })],
     ['a Data Mart override inside input', withInput({ data_mart_id: 'another-mart' })],
     [
@@ -463,6 +468,25 @@ describe('dashboard v1', () => {
     ['more than 32 pages', { ...config, pages: Array(33).fill(config.pages[0]) }],
   ])('rejects %s', (_name, invalid) => {
     expect(() => validate(invalid)).toThrow();
+  });
+
+  it.each([0, 4, 24, 0.5])('accepts a browser cache age of %s hours', cache_hours => {
+    expect(validate({ ...config, cache_hours }).cache_hours).toBe(cache_hours);
+  });
+
+  it.each([1, 2, 3, 4])('accepts %s parallel queries', max_parallel_queries => {
+    expect(validate({ ...config, max_parallel_queries }).max_parallel_queries).toBe(
+      max_parallel_queries
+    );
+  });
+
+  it('accepts the Assumption and Your input tags on a block', () => {
+    const dashboard = withComponent({
+      type: 'notes',
+      items: ['Note'],
+      tags: ['Assumption', 'Your input'],
+    });
+    expect(validate(dashboard)).toEqual(dashboard);
   });
 
   it('accepts the query filter forms, including filters on other fields, and the real median output name', () => {
@@ -728,5 +752,759 @@ describe('dashboard v1', () => {
         'The dashboard project must match the authenticated OWOX project.',
       ]);
     });
+  });
+});
+
+describe('forecast dashboard', () => {
+  type ForecastDashboard = DashboardConfig & { forecast: NonNullable<DashboardConfig['forecast']> };
+  type Query = DashboardConfig['queries'][string];
+  const suggest = { data_mart_id: 'orders', name: 'field', formula: 'a ÷ b', description: 'Why' };
+  const trailing = (field: string, function_: 'SUM' | 'COUNT', months?: 12 | 24): Query => ({
+    data_mart_id: 'orders',
+    scope: 'trailing',
+    date_field: 'order_date',
+    ...(months && { months }),
+    input: {
+      fields: ['order_date', field],
+      aggregations: [{ field, function: function_ }],
+      date_buckets: [{ field: 'order_date', unit: 'MONTH' }],
+    },
+  });
+  const cohortQuery = (acquired = 'customers__first_order_date'): Query => ({
+    data_mart_id: 'orders',
+    scope: 'cohort',
+    acquired_field: acquired,
+    ordered_field: 'order_date',
+    input: {
+      fields: [acquired, 'order_date', 'amount'],
+      aggregations: [{ field: 'amount', function: 'SUM' }],
+      date_buckets: [
+        { field: acquired, unit: 'MONTH' },
+        { field: 'order_date', unit: 'MONTH' },
+      ],
+      limit: 1000,
+    },
+  });
+  const forecastFixture: ForecastDashboard = {
+    version: 1,
+    title: 'Unit economics',
+    project,
+    anchor: { query: 'anchor', value: 'order_date | MAX' },
+    queries: {
+      anchor: {
+        data_mart_id: 'orders',
+        input: { fields: ['order_date'], aggregations: [{ field: 'order_date', function: 'MAX' }] },
+      },
+      spend_last: {
+        data_mart_id: 'spend',
+        input: { fields: ['day'], aggregations: [{ field: 'day', function: 'MAX' }] },
+      },
+      revenue_monthly: trailing('amount', 'SUM'),
+      spend_monthly: trailing('cost', 'SUM'),
+      customers_monthly: {
+        ...trailing('customer_key', 'COUNT'),
+        date_field: 'first_order_date',
+        input: {
+          fields: ['first_order_date', 'customer_key'],
+          aggregations: [{ field: 'customer_key', function: 'COUNT' }],
+          date_buckets: [{ field: 'first_order_date', unit: 'MONTH' }],
+        },
+      },
+      cohort_revenue: cohortQuery(),
+      window: {
+        data_mart_id: 'orders',
+        scope: 'trailing',
+        months: 12,
+        date_field: 'order_date',
+        input: {
+          fields: ['profit', 'amount', 'order_id', 'customer_base'],
+          aggregations: [
+            { field: 'profit', function: 'SUM' },
+            { field: 'amount', function: 'SUM' },
+            { field: 'order_id', function: 'COUNT_DISTINCT' },
+          ],
+          limit: 1,
+        },
+      },
+    },
+    metrics: {},
+    forecast: {
+      horizon: 'next_12_months',
+      source_dates: [{ query: 'spend_last', value: 'day | MAX' }],
+      baselines: {
+        revenue: {
+          op: 'series',
+          label: 'Revenue',
+          query: 'revenue_monthly',
+          date: 'order_date',
+          value: 'amount | SUM',
+        },
+        spend: {
+          op: 'series',
+          label: 'Ad spend',
+          query: 'spend_monthly',
+          date: 'order_date',
+          value: 'cost | SUM',
+        },
+        new_customers: {
+          op: 'series',
+          label: 'New customers',
+          query: 'customers_monthly',
+          date: 'first_order_date',
+          value: 'customer_key | COUNT',
+        },
+        cac: {
+          op: 'ratio',
+          label: 'CAC',
+          numerator: 'spend',
+          denominator: 'new_customers',
+          suggest,
+        },
+        curve: {
+          op: 'cohort_curve',
+          label: 'Revenue per customer',
+          query: 'cohort_revenue',
+          sizes: 'new_customers',
+          suggest,
+        },
+        season_spend: { op: 'seasonality', label: 'Spend seasonality', of: 'spend' },
+        profit: { op: 'field', label: 'Profit', query: 'window', value: 'profit | SUM' },
+        revenue_window: {
+          op: 'field',
+          label: 'Revenue over the window',
+          query: 'window',
+          value: 'amount | SUM',
+        },
+        orders_window: {
+          op: 'field',
+          label: 'Orders over the window',
+          query: 'window',
+          value: 'order_id | COUNTUNIQUE',
+        },
+        aov: {
+          op: 'ratio',
+          label: 'Average order value',
+          numerator: 'revenue_window',
+          denominator: 'orders_window',
+          suggest,
+        },
+        customer_base: {
+          op: 'field',
+          label: 'Customers with an order',
+          query: 'window',
+          value: 'customer_base',
+        },
+        margin: {
+          op: 'ratio',
+          label: 'Margin',
+          numerator: 'profit',
+          denominator: 'revenue_window',
+          suggest,
+        },
+        fixed_costs: {
+          op: 'input',
+          label: 'Fixed costs',
+          value: null,
+          source: 'user answer',
+          quote: '',
+        },
+      },
+      levers: [
+        'budget',
+        'cac',
+        'first_month_revenue',
+        'repeat',
+        'existing',
+        'margin',
+        'fixed_costs',
+      ],
+    },
+    pages: [
+      {
+        title: 'Forecast',
+        components: [
+          { type: 'forecast_levers', tags: ['Your input'] },
+          { type: 'forecast_cards' },
+          { type: 'forecast_chart' },
+          { type: 'forecast_assumptions', tags: ['Assumption'] },
+        ],
+      },
+      { title: 'Data', components: [{ type: 'data' }] },
+    ],
+  };
+  const fresh = () => structuredClone(forecastFixture);
+
+  it('warns about text of a forecast that quotes a figure', () => {
+    const quiet = fresh();
+    quiet.lede = 'Next year by month, with the levers of the plan.';
+    expect(forecastProseWarnings(quiet)).toEqual([]);
+
+    const loud = fresh();
+    loud.lede = 'Revenue grows 12% next year.';
+    loud.improvements = ['Keep CAC under $40.', { text: 'Add a margin field.' }];
+    loud.pages[0].components.push(
+      {
+        type: 'notes',
+        title: 'How to read',
+        items: ['Margin is 31.5 %.', 'Spend follows season.'],
+      },
+      { type: 'forecast_cards', description: 'About €2 million.' }
+    );
+    expect(forecastProseWarnings(loud)).toEqual([
+      'lede quotes a figure (“Revenue grows 12% next year.”). Let the page show the numbers.',
+      'component How to read.items quotes a figure (“Margin is 31.5 %.”). Let the page show the numbers.',
+      'component forecast_cards.description quotes a figure (“About €2 million.”). Let the page show the numbers.',
+      'improvements quotes a figure (“Keep CAC under $40.”). Let the page show the numbers.',
+    ]);
+  });
+
+  it('checks only the forecast blocks when the dashboard also has review blocks', () => {
+    const mixed = fresh();
+    mixed.lede = 'Gross margin against the 50% target, then the forecast.';
+    mixed.improvements = ['Keep CAC under $40.'];
+    mixed.pages.unshift({
+      title: 'Overview',
+      components: [
+        { type: 'trend', metric: 'margin', description: 'Shown against the 50% target.' },
+        { type: 'notes', items: ['The target is at least 50% in each period.'] },
+      ],
+    });
+    mixed.pages[1].components.push({ type: 'forecast_cards', description: 'About €2 million.' });
+    expect(forecastProseWarnings(mixed)).toEqual([
+      'component forecast_cards.description quotes a figure (“About €2 million.”). Let the page show the numbers.',
+    ]);
+  });
+
+  it('gives no warning for a dashboard without a forecast', () => {
+    expect(forecastProseWarnings({ ...config, lede: 'Close 95% of tickets in a day.' })).toEqual(
+      []
+    );
+  });
+  const validate = (dashboard: unknown) => validateDashboard(dashboard, project.id);
+  const issuesOf = (dashboard: unknown) => {
+    try {
+      validate(dashboard);
+    } catch (error) {
+      if (error instanceof DashboardValidationError) return error.issues;
+      throw error;
+    }
+    throw new Error('Expected the dashboard to be rejected.');
+  };
+
+  it('accepts a full forecast definition and gives a 24-month query the monthly row limit', () => {
+    const result = validate(fresh());
+    expect(result.forecast).toEqual(forecastFixture.forecast);
+    expect(result.queries.revenue_monthly.input.limit).toBe(49);
+    expect(result.queries.cohort_revenue.input.limit).toBe(1000);
+  });
+
+  it('accepts the smallest forecast: revenue, aov, margin and one forecast block', () => {
+    const dashboard: ForecastDashboard = {
+      ...fresh(),
+      queries: {
+        anchor: forecastFixture.queries.anchor,
+        revenue_monthly: forecastFixture.queries.revenue_monthly,
+        window: forecastFixture.queries.window,
+      },
+      forecast: {
+        horizon: 'through_next_december',
+        baselines: {
+          revenue: forecastFixture.forecast.baselines.revenue,
+          aov: { op: 'field', label: 'AOV', query: 'window', value: 'amount | SUM' },
+          margin: {
+            op: 'input',
+            label: 'Margin',
+            value: 0.4,
+            source: 'user answer',
+            quote: 'About forty percent',
+          },
+        },
+      },
+      pages: [{ title: 'Forecast', components: [{ type: 'forecast_cards' }] }],
+    };
+    expect(validate(dashboard).forecast).toEqual(dashboard.forecast);
+  });
+
+  it.each(['field', 'ratio'] as const)('accepts a %s as the margin and the aov', op => {
+    const dashboard = fresh();
+    dashboard.forecast.baselines.margin =
+      op === 'field'
+        ? { op, label: 'Margin', query: 'window', value: 'profit | SUM' }
+        : forecastFixture.forecast.baselines.margin;
+    dashboard.forecast.baselines.aov =
+      op === 'field'
+        ? { op, label: 'AOV', query: 'window', value: 'amount | SUM' }
+        : forecastFixture.forecast.baselines.aov;
+    expect(validate(dashboard).forecast?.baselines.margin.op).toBe(op);
+  });
+
+  it('accepts a 12-month window query and a field read from it', () => {
+    expect(validate(fresh()).queries.window.months).toBe(12);
+  });
+
+  it('accepts an input with a value when it quotes the user', () => {
+    const dashboard = fresh();
+    dashboard.forecast.baselines.fixed_costs = {
+      op: 'input',
+      label: 'Fixed costs',
+      value: 5000,
+      source: 'user answer',
+      quote: 'About five thousand a month',
+    };
+    expect(validate(dashboard).forecast?.baselines.fixed_costs).toMatchObject({ value: 5000 });
+  });
+
+  it.each([
+    [
+      'a forecast block without a forecast section',
+      (d: ForecastDashboard) => {
+        const { forecast: _forecast, ...rest } = d;
+        return rest;
+      },
+      'Forecast blocks need a forecast section.',
+    ],
+    [
+      'a forecast section without a forecast block',
+      (d: ForecastDashboard) => ({
+        ...d,
+        pages: [{ title: 'Notes', components: [{ type: 'notes', items: ['Note'] }] }],
+      }),
+      'forecast: add at least one forecast block.',
+    ],
+    [
+      'a series on a query that is not trailing',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.revenue = {
+          op: 'series',
+          label: 'Revenue',
+          query: 'spend_last',
+          date: 'day',
+          value: 'day | MAX',
+        };
+        return d;
+      },
+      'forecast.baselines.revenue: expected an existing trailing query.',
+    ],
+    [
+      'a series on a 12-month query',
+      (d: ForecastDashboard) => {
+        d.queries.revenue_monthly.months = 12;
+        return d;
+      },
+      'forecast.baselines.revenue: a series needs a trailing query of 24 months.',
+    ],
+    [
+      'a field on a query without months set to 12',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.profit = {
+          op: 'field',
+          label: 'Profit',
+          query: 'revenue_monthly',
+          value: 'amount | SUM',
+        };
+        return d;
+      },
+      'forecast.baselines.profit: a field needs a trailing query with months set to 12.',
+    ],
+    [
+      'a ratio numerator that is not a series or field',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.cac = {
+          op: 'ratio',
+          label: 'CAC',
+          numerator: 'season_spend',
+          denominator: 'new_customers',
+          suggest,
+        };
+        return d;
+      },
+      'forecast.baselines.cac.numerator: name a series or field baseline.',
+    ],
+    [
+      'a ratio denominator that does not exist',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.cac = {
+          op: 'ratio',
+          label: 'CAC',
+          numerator: 'spend',
+          denominator: 'nobody',
+          suggest,
+        };
+        return d;
+      },
+      'forecast.baselines.cac.denominator: name a series or field baseline.',
+    ],
+    [
+      'a cohort_curve without an aov baseline',
+      (d: ForecastDashboard) => {
+        delete d.forecast.baselines.aov;
+        return d;
+      },
+      'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.',
+    ],
+    [
+      'a cohort_curve without a customer_base baseline',
+      (d: ForecastDashboard) => {
+        delete d.forecast.baselines.customer_base;
+        return d;
+      },
+      'forecast.baselines.customer_base: a cohort_curve needs the customer_base field baseline. The page uses it when the acquisition date is not valid.',
+    ],
+    [
+      'an aov that is an input',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.aov = {
+          op: 'input',
+          label: 'AOV',
+          value: null,
+          source: 'user answer',
+        };
+        return d;
+      },
+      'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.',
+    ],
+    [
+      'an aov that is a series',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.aov = {
+          op: 'series',
+          label: 'AOV',
+          query: 'revenue_monthly',
+          date: 'order_date',
+          value: 'amount | SUM',
+        };
+        return d;
+      },
+      'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.',
+    ],
+    [
+      'no margin baseline',
+      (d: ForecastDashboard) => {
+        delete d.forecast.baselines.margin;
+        return d;
+      },
+      "forecast.baselines.margin: add the gross margin as a field, a ratio or the user's number.",
+    ],
+    [
+      'a margin input without a number',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.margin = {
+          op: 'input',
+          label: 'Margin',
+          value: null,
+          source: 'user answer',
+        };
+        return d;
+      },
+      "forecast.baselines.margin: add the gross margin as a field, a ratio or the user's number.",
+    ],
+    [
+      'a margin that is a seasonality',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.margin = { op: 'seasonality', label: 'Margin', of: 'revenue' };
+        return d;
+      },
+      "forecast.baselines.margin: add the gross margin as a field, a ratio or the user's number.",
+    ],
+    [
+      'fixed costs that are a seasonality',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.fixed_costs = { op: 'seasonality', label: 'Fixed', of: 'revenue' };
+        return d;
+      },
+      "forecast.baselines.fixed_costs: use a field, a ratio or the user's number.",
+    ],
+    [
+      'a cohort_curve whose sizes are not a series',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.curve = {
+          op: 'cohort_curve',
+          label: 'Curve',
+          query: 'cohort_revenue',
+          sizes: 'profit',
+          suggest,
+        };
+        return d;
+      },
+      'forecast.baselines.curve.sizes: name the new-customers series baseline.',
+    ],
+    [
+      'a cohort and a series with different acquisition fields',
+      (d: ForecastDashboard) => {
+        d.queries.cohort_revenue = cohortQuery('customers__signup_date');
+        return d;
+      },
+      'forecast.baselines.curve: the cohort query and the new-customers series must use the same acquisition date field.',
+    ],
+    [
+      'a cohort_curve on a query that is not a cohort',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.curve = {
+          op: 'cohort_curve',
+          label: 'Curve',
+          query: 'revenue_monthly',
+          sizes: 'new_customers',
+          suggest,
+        };
+        return d;
+      },
+      'forecast.baselines.curve: expected an existing cohort query.',
+    ],
+    [
+      'a seasonality of a baseline that is not a series',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.season_spend = { op: 'seasonality', label: 'Season', of: 'cac' };
+        return d;
+      },
+      'forecast.baselines.season_spend.of: name a series baseline.',
+    ],
+    [
+      'an input with a value and no quote',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.fixed_costs = {
+          op: 'input',
+          label: 'Fixed costs',
+          value: 5000,
+          source: 'user answer',
+        };
+        return d;
+      },
+      "forecast.baselines.fixed_costs: an input with a value needs the user's words in quote.",
+    ],
+    [
+      'an input with a value and a blank quote',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.fixed_costs = {
+          op: 'input',
+          label: 'Fixed costs',
+          value: 5000,
+          source: 'user answer',
+          quote: '   ',
+        };
+        return d;
+      },
+      "forecast.baselines.fixed_costs: an input with a value needs the user's words in quote.",
+    ],
+    [
+      'no revenue series',
+      (d: ForecastDashboard) => {
+        delete d.forecast.baselines.revenue;
+        return d;
+      },
+      'forecast.baselines.revenue: a revenue series is required.',
+    ],
+    [
+      'a revenue baseline that is not a series',
+      (d: ForecastDashboard) => {
+        d.forecast.baselines.revenue = {
+          op: 'field',
+          label: 'Revenue',
+          query: 'window',
+          value: 'amount | SUM',
+        };
+        return d;
+      },
+      'forecast.baselines.revenue: a revenue series is required.',
+    ],
+    [
+      'a source date on a query that is not static',
+      (d: ForecastDashboard) => {
+        d.forecast.source_dates = [{ query: 'revenue_monthly', value: 'order_date' }];
+        return d;
+      },
+      'forecast.source_dates.0: expected an existing static query.',
+    ],
+    [
+      'a cohort query without MONTH buckets',
+      (d: ForecastDashboard) => {
+        d.queries.cohort_revenue.input.date_buckets = [{ field: 'order_date', unit: 'MONTH' }];
+        return d;
+      },
+      'queries.cohort_revenue: a cohort query needs acquired_field and ordered_field, each with a MONTH bucket.',
+    ],
+    [
+      'a cohort query with a DAY bucket',
+      (d: ForecastDashboard) => {
+        d.queries.cohort_revenue.input.date_buckets = [
+          { field: 'customers__first_order_date', unit: 'MONTH' },
+          { field: 'order_date', unit: 'DAY' },
+        ];
+        return d;
+      },
+      'queries.cohort_revenue: a cohort query needs acquired_field and ordered_field, each with a MONTH bucket.',
+    ],
+    [
+      'a cohort query with a limit below 1000',
+      (d: ForecastDashboard) => {
+        d.queries.cohort_revenue.input.limit = 500;
+        return d;
+      },
+      'queries.cohort_revenue: a cohort query needs a limit of 1000.',
+    ],
+    [
+      'a cohort query without a limit',
+      (d: ForecastDashboard) => {
+        delete d.queries.cohort_revenue.input.limit;
+        return d;
+      },
+      'queries.cohort_revenue: a cohort query needs a limit of 1000.',
+    ],
+    [
+      'a cohort query with two aggregated values',
+      (d: ForecastDashboard) => {
+        d.queries.cohort_revenue.input.fields.push('profit');
+        d.queries.cohort_revenue.input.aggregations?.push({ field: 'profit', function: 'SUM' });
+        return d;
+      },
+      'queries.cohort_revenue: a cohort query selects its two dates and one aggregated value.',
+    ],
+    [
+      'a 24-month trailing query without a MONTH bucket',
+      (d: ForecastDashboard) => {
+        d.queries.revenue_monthly.input.date_buckets = [{ field: 'order_date', unit: 'DAY' }];
+        return d;
+      },
+      'queries.revenue_monthly: a 24-month trailing query needs a MONTH bucket on date_field.',
+    ],
+    [
+      'a 24-month trailing query with a limit below 49',
+      (d: ForecastDashboard) => {
+        d.queries.revenue_monthly.input.limit = 48;
+        return d;
+      },
+      'queries.revenue_monthly: a 24-month trailing query needs a limit of at least 49.',
+    ],
+    [
+      'a 12-month trailing query with a date bucket',
+      (d: ForecastDashboard) => {
+        d.queries.window.input.date_buckets = [{ field: 'order_date', unit: 'MONTH' }];
+        return d;
+      },
+      'queries.window: a 12-month trailing query returns one total. Remove its date buckets.',
+    ],
+    [
+      'months on a query that is not trailing',
+      (d: ForecastDashboard) => {
+        d.queries.anchor.months = 12;
+        return d;
+      },
+      'queries.anchor: months needs trailing scope.',
+    ],
+    [
+      'acquired_field on a query that is not a cohort',
+      (d: ForecastDashboard) => {
+        d.queries.revenue_monthly.acquired_field = 'order_date';
+        return d;
+      },
+      'queries.revenue_monthly: acquired_field and ordered_field need cohort scope.',
+    ],
+    [
+      'a trailing query without a date field',
+      (d: ForecastDashboard) => {
+        delete d.queries.revenue_monthly.date_field;
+        return d;
+      },
+      'queries.revenue_monthly: a dated query needs date_field.',
+    ],
+  ])('rejects %s', (_name, change, message) => {
+    expect(issuesOf(change(fresh()))).toContain(message);
+  });
+
+  type Filter = NonNullable<Query['input']['filters']>[number];
+  const typedFilters: [string, Filter][] = [
+    ['a number', { field: 'status', operator: 'eq', value: 5 }],
+    ['a date', { field: 'status', operator: 'gte', value: '2026-01-01' }],
+    ['a month', { field: 'status', operator: 'eq', value: '2026-01' }],
+    ['a list of dates', { field: 'status', operator: 'in', value: ['2026-01-01', '2026-02-01'] }],
+    ['a list of numbers', { field: 'status', operator: 'in', value: [7, 8] }],
+    [
+      'a range of dates',
+      { field: 'status', operator: 'between', value: { from: '2026-01-01', to: '2026-02-01' } },
+    ],
+  ];
+
+  it.each(typedFilters)('keeps %s out of the filter of a forecast query', (_name, filter) => {
+    const dashboard = fresh();
+    dashboard.queries.revenue_monthly.input.filters = [filter];
+    expect(issuesOf(dashboard)).toContain(
+      'queries.revenue_monthly: keep numbers and dates out of forecast filters. The viewer sets the window.'
+    );
+  });
+
+  it('checks the filters of the source date and cohort queries too', () => {
+    const dashboard = fresh();
+    dashboard.queries.spend_last.input.slices = [{ field: 'day', operator: 'eq', value: 3 }];
+    dashboard.queries.cohort_revenue.input.filters = [
+      { field: 'day', operator: 'eq', value: '2026-01-01' },
+    ];
+    expect(issuesOf(dashboard)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('queries.spend_last: keep numbers and dates out'),
+        expect.stringContaining('queries.cohort_revenue: keep numbers and dates out'),
+      ])
+    );
+  });
+
+  it('accepts a text filter on a forecast query', () => {
+    const dashboard = fresh();
+    dashboard.queries.revenue_monthly.input.filters = [
+      { field: 'status', operator: 'eq', value: 'Completed' },
+      { field: 'country', operator: 'in', value: ['US', 'GB'] },
+    ];
+    expect(validate(dashboard).queries.revenue_monthly.input.filters).toHaveLength(2);
+  });
+
+  it('does not check the filters of a query that no baseline reads', () => {
+    const dashboard = fresh();
+    dashboard.queries.other = {
+      data_mart_id: 'orders',
+      input: { fields: ['x'], filters: [{ field: 'status', operator: 'eq', value: 7 }] },
+    };
+    expect(validate(dashboard).queries.other.input.filters).toHaveLength(1);
+  });
+
+  it('asks for an anchor once a dashboard has a trailing or cohort query', () => {
+    const { anchor: _anchor, ...withoutAnchor } = fresh();
+    expect(issuesOf(withoutAnchor)).toContain('Dated queries need an anchor.');
+  });
+
+  it.each([
+    [
+      'an unknown horizon',
+      (d: ForecastDashboard) => Object.assign(d.forecast, { horizon: 'next_year' }),
+    ],
+    ['no baselines', (d: ForecastDashboard) => Object.assign(d.forecast, { baselines: {} })],
+    ['an unknown lever', (d: ForecastDashboard) => Object.assign(d.forecast, { levers: ['tax'] })],
+    [
+      'an input from another source',
+      (d: ForecastDashboard) =>
+        Object.assign(d.forecast.baselines.fixed_costs, { source: 'a guess' }),
+    ],
+    [
+      'a quote with a URL',
+      (d: ForecastDashboard) =>
+        Object.assign(d.forecast.baselines.fixed_costs, { quote: 'see https://example.invalid' }),
+    ],
+    [
+      'an unknown baseline operation',
+      (d: ForecastDashboard) =>
+        Object.assign(d.forecast.baselines, { odd: { op: 'average', label: 'Odd' } }),
+    ],
+    [
+      'a months value of 6',
+      (d: ForecastDashboard) => Object.assign(d.queries.window, { months: 6 }),
+    ],
+    [
+      'an unknown scope',
+      (d: ForecastDashboard) => Object.assign(d.queries.window, { scope: 'rolling' }),
+    ],
+    [
+      'a payload on a forecast block',
+      (d: ForecastDashboard) => Object.assign(d.pages[0].components[0], { result: 1 }),
+    ],
+  ])('rejects %s in the schema', (_name, change) => {
+    const dashboard = fresh();
+    change(dashboard);
+    expect(() => validate(dashboard)).toThrow();
   });
 });

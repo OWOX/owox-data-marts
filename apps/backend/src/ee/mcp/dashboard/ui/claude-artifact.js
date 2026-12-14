@@ -1,6 +1,15 @@
 /* global document, window, dashboardUi */
 function claudeArtifact(connector, project) {
   let mcp;
+  let viewer;
+  const readTools = ['get_project_context', 'query_data_mart'];
+  // The viewer can inject its SDK after the document opens.
+  async function sdkReady(signal) {
+    const deadline = Date.now() + 3000;
+    while (!signal?.aborted && !window.claude?.use && Date.now() < deadline)
+      await new Promise(resolve => window.setTimeout(resolve, 100));
+    return typeof window.claude?.use === 'function';
+  }
   function bridgeError(error, tool) {
     switch (error?.code) {
       case 'server_not_connected':
@@ -16,7 +25,7 @@ function claudeArtifact(connector, project) {
         );
       case 'approval_required':
         return dashboardUi.connectionError(
-          `Approve ${tool || 'connector access'} for “${connector}”, then select Refresh data.`
+          `Approve ${tool || 'connector access'} for “${connector}”, then ${!tool || readTools.includes(tool) ? 'select Refresh data' : 'export again'}.`
         );
       case 'not_granted':
         return dashboardUi.connectionError(
@@ -29,7 +38,7 @@ function claudeArtifact(connector, project) {
       case 'not_in_manifest':
       case 'capability_removed':
         return dashboardUi.connectionError(
-          `Ask the assistant to publish this dashboard with access to get_project_context and query_data_mart on “${connector}”.`
+          `Ask the assistant to publish this dashboard with access to ${!tool || readTools.includes(tool) ? readTools.join(' and ') : tool} on “${connector}”.`
         );
       default:
         if (dashboardUi.isAccessError(error))
@@ -45,7 +54,14 @@ function claudeArtifact(connector, project) {
     try {
       ({ payload } = await mcp.callTool(connector, name, args, { cache: false }));
     } catch (error) {
-      if (error?.code !== 'tool_error') throw bridgeError(error, name);
+      if (error?.code !== 'tool_error')
+        throw Object.assign(bridgeError(error, name), {
+          reason: error?.code,
+          // OWOX bills each query that it runs, so the page sends a read again only when the host
+          // refused it before OWOX got it. A timeout or a "retryable" mark does not show that.
+          soft: error?.code === 'rate_limited',
+          retryAfterMs: error?.retryAfterMs,
+        });
       isError = true;
       payload = String(error.message);
     }
@@ -61,6 +77,68 @@ function claudeArtifact(connector, project) {
   }
   return {
     unavailableMessage: dashboardUi.unavailableMessage,
+    reportTools: true,
+    async connectExtras(wants, add) {
+      if (!(await sdkReady())) return;
+      const use = name => window.claude.use(name).catch(() => null);
+      if (wants.advice)
+        void use('sample').then(sample => {
+          if (sample) add('sample', { by: 'Claude', ask: prompt => sample.json(prompt) });
+        });
+      if (wants.forecast)
+        void use('downloads').then(downloads => {
+          if (downloads)
+            add('download', ({ filename, text }) => downloads.save({ filename, data: text }));
+        });
+      const [db, user] = await Promise.all([use('db'), use('user')]);
+      if (!db) return;
+      const me = await user?.id().catch(() => null);
+      const names = async ids => user.profiles(ids);
+      add('runs', {
+        me,
+        names,
+        save:
+          me &&
+          (runs =>
+            db
+              .doc(`runs/${me}`)
+              .set({ runs })
+              .catch(error => {
+                // A viewer who cannot write keeps a local log.
+                if (error?.code === 'quota_exceeded')
+                  throw Error(
+                    'The shared storage of this page is full. Other people do not see your new runs.'
+                  );
+              })),
+        // ponytail: the page reads the documents of 50 viewers. Read by pages if a page gets more.
+        subscribe(next) {
+          return db
+            .collection('runs')
+            .limit(50)
+            .onSnapshot(
+              snapshot =>
+                snapshot.metadata?.fromCache ||
+                next(snapshot.docs.map(doc => ({ by: doc.id, runs: doc.data()?.runs }))),
+              () => {}
+            );
+        },
+      });
+      if (!wants.forecast) return;
+      add('scenarios', {
+        me,
+        names,
+        shared: true,
+        subscribe(next) {
+          return db.collection('scenarios').onSnapshot(
+            snapshot => next(snapshot.docs.map(doc => ({ uid: doc.id, items: doc.data()?.items }))),
+            () => {}
+          );
+        },
+        async save(items) {
+          await db.doc(`scenarios/${me}`).set({ items, at: Date.now() });
+        },
+      });
+    },
     getHostCapabilities: () => ({
       serverTools:
         typeof window.claude?.use === 'function' ||
@@ -68,12 +146,9 @@ function claudeArtifact(connector, project) {
         /^https?:$/.test(window.location.protocol),
     }),
     async beforeLoad(signal) {
-      // The viewer can inject its connector SDK after the document opens.
-      const deadline = Date.now() + 3000;
-      while (!signal.aborted && !window.claude?.use && Date.now() < deadline)
-        await new Promise(resolve => window.setTimeout(resolve, 100));
+      const ready = await sdkReady(signal);
       if (signal.aborted) return;
-      if (typeof window.claude?.use !== 'function')
+      if (!ready)
         throw dashboardUi.connectionError(
           'The dashboard viewer did not load its connector API. Open the published dashboard. If the error persists, ask the assistant for a new export.'
         );
@@ -110,6 +185,11 @@ function claudeArtifact(connector, project) {
           `Connect “${connector}” to the OWOX project “${project.title}” to load this dashboard.`
         );
       }
+      viewer ??= await Promise.race([
+        window.claude.use('user').then(user => user?.id?.()),
+        new Promise(resolve => window.setTimeout(resolve, 3000)),
+      ]).catch(() => undefined);
+      return viewer;
     },
     callServerTool: ({ name, arguments: args }) => callTool(name, args),
   };

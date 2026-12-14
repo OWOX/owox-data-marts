@@ -18,7 +18,7 @@ export function mcpSystemInstructions(integration?: McpClientIntegration): strin
 
 Rules for all tools:
 - Call get_project_context before the first project-specific operation in a conversation. Reuse its result unless the user asks to refresh it.
-- Use the dashboard guide for a KPI page, a recurring business review or a plan-versus-actual page the user can refresh. A one-time request for a number uses the data question workflow.
+- Use the dashboard guide for a KPI page, a recurring business review, a plan-versus-actual page or a forecast with levers that the user can refresh. A one-time request for a number uses the data question workflow.
 - To save ${saved}, use the host's publisher with the exact exported file. Report publication only after the host confirms it. The visible page runs queries on open and on Refresh data. Each successful query costs one MCP Query Run. For a zero-run draft, return the JSON without opening a preview.
 - If a search returns nothing useful, rephrase it with other business terms, unless the response contains getting_started. If several Data Marts fit, ask the user which one to use.
 - Before you say that a Data Mart cannot answer, or after field_not_found, call get_data_mart_details_by_id with detail_level=with_joined_fields. Read "joins" before you interpret joined fields.
