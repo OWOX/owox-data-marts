@@ -250,6 +250,8 @@ The owner of a Destination has full control regardless of their role — even a 
 | **Non-owner with the Data Owner role** | No access | See, Use | See, Use, Copy Credentials, Edit, Delete | See, Use, Copy Credentials, Edit, Delete |
 | **Non-owner Business User** | No access | See, Use | See, Use, Copy Credentials, Edit, Delete | See, Use, Copy Credentials, Edit, Delete |
 
+> ☝️ The JSON Config of a [Data Studio](../destinations/supported-destinations/data-studio.md) Destination goes to every member who can see the Destination, including members with **Shared for use** access.
+
 ---
 
 ### Report
