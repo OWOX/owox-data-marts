@@ -1,5 +1,11 @@
 # @owox/idp-protocol
 
+## 0.48.0
+
+### Patch Changes
+
+- @owox/internal-helpers@0.48.0
+
 ## 0.47.0
 
 ### Patch Changes 0.47.0

@@ -1,5 +1,7 @@
 # @owox/internal-helpers
 
+## 0.48.0
+
 ## 0.47.0
 
 ## 0.46.0
