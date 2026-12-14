@@ -356,7 +356,8 @@ export function ConnectorEditForm({
             : matchedConnectorDef;
         setSelectedConnector(matchedConnectorDef);
         setPinnedVersion(source.version);
-        const step = initialStep ?? (preselectedConnector || lockConnector ? 2 : undefined);
+        const lockedFullSetup = lockConnector && mode === 'full' && !configurationOnly;
+        const step = initialStep ?? (preselectedConnector || lockedFullSetup ? 2 : undefined);
         if (step !== undefined) setCurrentStep(step);
 
         void loadSpecificationSafely(existingConnectorDef);

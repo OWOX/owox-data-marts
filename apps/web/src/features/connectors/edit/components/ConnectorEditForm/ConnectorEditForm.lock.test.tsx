@@ -179,6 +179,8 @@ interface FormProps {
   preselectedConnector?: string;
   initialStep?: number;
   lockConnector?: boolean;
+  configurationOnly?: boolean;
+  mode?: 'full' | 'configuration-only' | 'fields-only';
   hideRunAfterSave?: boolean;
   onSubmit?: () => void;
 }
@@ -312,6 +314,20 @@ describe('ConnectorEditForm lockConnector', () => {
       'Connectors are unavailable'
     );
     expect(selection).toHaveLength(0);
+  });
+
+  it.each([
+    { name: 'configuration-only', props: { configurationOnly: true } },
+    { name: 'fields-only', props: { mode: 'fields-only' as const } },
+  ])('keeps the only step of the $name editor for a saved connector', async ({ props }) => {
+    const hook = createHook();
+    connectorHook.current = hook;
+    render(formElement({ existingConnector: existing(), lockConnector: true, ...props }));
+
+    await waitFor(() => {
+      expect(hook.fetchConnectorSpecification).toHaveBeenCalled();
+    });
+    expect(last(navigation).currentStep).toBe(1);
   });
 
   it('opens an existing preselected connector on step 2 without an initial step', async () => {
