@@ -171,14 +171,19 @@ export function ConnectorEditForm({
   // A failure is shown, not swallowed: without the list a saved custom connector cannot be
   // found, and the form had nothing to show and no way to change the configuration.
   const [customConnectorsError, setCustomConnectorsError] = useState<string | null>(null);
+  const [customConnectorsSettled, setCustomConnectorsSettled] = useState(false);
   const loadCustomConnectors = useCallback(() => {
     setCustomConnectorsError(null);
+    setCustomConnectorsSettled(false);
     new ConnectorBuilderApiService()
       .list()
       .then(setCustomConnectors)
       .catch((error: unknown) => {
         setCustomConnectors([]);
         setCustomConnectorsError(apiErrorMessage(error, 'The request failed'));
+      })
+      .finally(() => {
+        setCustomConnectorsSettled(true);
       });
   }, []);
   useEffect(() => {
@@ -839,6 +844,13 @@ export function ConnectorEditForm({
     </div>
   );
 
+  // Both lists have answered and none holds the connector this form was opened for.
+  const connectorNotFound =
+    !selectedConnector && connectors.length > 0 && !loading && customConnectorsSettled;
+
+  const renderPendingOrError = (pending: boolean, fallback: string) =>
+    pending ? <AppWizardStepLoading /> : renderLoadError(error ?? fallback);
+
   const renderCurrentStep = () => {
     if (configurationOnly && currentStep === 1) {
       if (isUnpublishedConnector) {
@@ -847,7 +859,20 @@ export function ConnectorEditForm({
       // Editing a saved configuration may re-pick the source's version; adding another
       // configuration to the source may not.
       const isEditingExisting = Boolean(existingConnector?.source.configuration.length);
-      return connectorSpecification && selectedConnector ? (
+      if (!connectorSpecification || !selectedConnector) {
+        if (connectorNotFound) {
+          return renderLoadError(error ?? customConnectorsError ?? 'Connector not found.');
+        }
+        return renderPendingOrError(
+          loading ||
+            loadingSpecification ||
+            (selectedConnector
+              ? !loadedSpecifications.has(connectorKey(selectedConnector))
+              : !error),
+          'Could not load the connector settings.'
+        );
+      }
+      return (
         <ConfigurationStep
           connector={selectedConnector}
           connectorSpecification={connectorSpecification}
@@ -861,7 +886,7 @@ export function ConnectorEditForm({
           pinnedVersion={pinnedVersion}
           onChangeVersion={isEditingExisting ? handleChangeVersion : undefined}
         />
-      ) : null;
+      );
     }
 
     if (configurationOnly && currentStep === 2 && isGoogleSheetsConnector) {
@@ -877,7 +902,9 @@ export function ConnectorEditForm({
           searchPlaceholder='Search column'
           autoSelectDefaultFields={autoSelectPreviewDefaults}
         />
-      ) : null;
+      ) : (
+        renderPendingOrError(loadingFields, 'Could not load the sheet columns.')
+      );
     }
 
     if (mode === 'fields-only') {
@@ -935,7 +962,18 @@ export function ConnectorEditForm({
                 Retry
               </Button>
             </div>
-          ) : null;
+          ) : isGoogleSheetsConnector ? (
+            <AppWizardStepLoading variant='list' />
+          ) : connectorNotFound ? (
+            renderLoadError(error ?? customConnectorsError ?? 'Connector not found.')
+          ) : (
+            renderPendingOrError(
+              loading ||
+                loadingFields ||
+                (selectedConnector ? !loadedFields.has(connectorKey(selectedConnector)) : !error),
+              'Could not load the connector fields.'
+            )
+          );
         default:
           return null;
       }
@@ -945,13 +983,7 @@ export function ConnectorEditForm({
       case 1:
         if (lockConnector) {
           const lockedError =
-            error ??
-            (customConnectorsError &&
-            preselectedConnector &&
-            connectors.length > 0 &&
-            !connectors.some(c => c.name === preselectedConnector)
-              ? customConnectorsError
-              : null);
+            error ?? (connectorNotFound ? (customConnectorsError ?? 'Connector not found.') : null);
           return lockedError ? (
             renderLoadError(lockedError, 'locked-connector-error')
           ) : (
