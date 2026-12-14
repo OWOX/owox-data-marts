@@ -56,20 +56,26 @@ const bankOfCanada = {
   docUrl: null,
 };
 
-function renderLocked() {
-  return render(
+function lockedForm(mounted = true) {
+  return (
     <MemoryRouter>
       <ConnectorContextProvider>
-        <ConnectorEditForm
-          onSubmit={vi.fn()}
-          dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
-          preselectedConnector='BankOfCanada'
-          initialStep={2}
-          lockConnector
-        />
+        {mounted && (
+          <ConnectorEditForm
+            onSubmit={vi.fn()}
+            dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+            preselectedConnector='BankOfCanada'
+            initialStep={2}
+            lockConnector
+          />
+        )}
       </ConnectorContextProvider>
     </MemoryRouter>
   );
+}
+
+function renderLocked() {
+  return render(lockedForm());
 }
 
 const settle = () =>
@@ -97,6 +103,44 @@ describe('ConnectorEditForm load errors', () => {
 
     expect(getAvailableConnectors).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('locked-connector-error')).toBeInTheDocument();
+  });
+
+  it('requests the failed list again when the form mounts again', async () => {
+    getAvailableConnectors.mockRejectedValue(new Error('Connectors are unavailable'));
+    const { rerender } = renderLocked();
+    await waitFor(() => {
+      expect(screen.getByTestId('locked-connector-error')).toBeInTheDocument();
+    });
+
+    rerender(lockedForm(false));
+    rerender(lockedForm());
+    await settle();
+
+    expect(getAvailableConnectors).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the step 2 alert when a later fields fetch clears the error', async () => {
+    getAvailableConnectors.mockResolvedValue([bankOfCanada]);
+    getConnectorSpecification.mockRejectedValue(new Error('Specification failed'));
+    let resolveFields: (fields: unknown[]) => void = () => undefined;
+    getConnectorFields.mockReturnValue(
+      new Promise(resolve => {
+        resolveFields = resolve;
+      })
+    );
+    const { container } = renderLocked();
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Specification failed');
+    });
+
+    await act(async () => {
+      resolveFields([]);
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the connector settings.');
+    expect(container.querySelector('[data-slot="wizard-step-loading"]')).toBeNull();
   });
 
   it('shows loading while the specification loads, then its error', async () => {

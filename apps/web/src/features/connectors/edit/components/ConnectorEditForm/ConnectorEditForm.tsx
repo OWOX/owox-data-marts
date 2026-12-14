@@ -317,10 +317,14 @@ export function ConnectorEditForm({
     loadFieldsSafely,
   ]);
 
+  const connectorsRequestedRef = useRef(false);
+
   // Regular modes initialization
   useEffect(() => {
     // Load connectors if needed
-    if (connectors.length === 0 && !loading && !error) {
+    // Once per mount: a failed list is retried when the sheet opens again, never in a loop.
+    if (connectors.length === 0 && !loading && !connectorsRequestedRef.current) {
+      connectorsRequestedRef.current = true;
       void fetchAvailableConnectors();
     }
 
@@ -382,7 +386,6 @@ export function ConnectorEditForm({
     allConnectors,
     configurationOnly,
     loading,
-    error,
     fetchAvailableConnectors,
     loadSpecificationSafely,
     loadFieldsSafely,
@@ -991,7 +994,8 @@ export function ConnectorEditForm({
         }
         if (!connectorSpecification) {
           if (loadingSpecification) return <AppWizardStepLoading />;
-          return error ? renderLoadError(error) : null;
+          // A later successful fetch clears the shared error; the step still must not go blank.
+          return renderLoadError(error ?? 'Could not load the connector settings.');
         }
         return selectedConnector ? (
           <ConfigurationStep
