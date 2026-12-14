@@ -17,12 +17,26 @@ interface NavigationProps {
   onNext: () => void;
 }
 
-const { connectorHook, customList, selection, navigation } = vi.hoisted(() => ({
+const { connectorHook, customList, selection, navigation, rendered } = vi.hoisted(() => ({
   connectorHook: { current: {} as Record<string, unknown> },
   customList: { current: Promise.resolve([] as unknown[]) },
   selection: [] as SelectionProps[],
   navigation: [] as NavigationProps[],
+  rendered: [] as string[],
 }));
+
+// Records every step body the form renders, including one a later render replaces at once.
+vi.mock('@owox/ui/components/common/wizard', async importOriginal => {
+  const original = await importOriginal<typeof import('@owox/ui/components/common/wizard')>();
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  return {
+    ...original,
+    AppWizardLayout: ({ children }: { children: React.ReactNode }) => {
+      rendered.push(renderToStaticMarkup(<>{children}</>));
+      return <div>{children}</div>;
+    },
+  };
+});
 
 vi.mock('react-hot-toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
@@ -147,6 +161,7 @@ const isLoading = (container: HTMLElement) =>
 beforeEach(() => {
   selection.length = 0;
   navigation.length = 0;
+  rendered.length = 0;
   customList.current = Promise.resolve([]);
 });
 
@@ -287,5 +302,27 @@ describe('ConnectorEditForm hideRunAfterSave', () => {
     ['Google Sheets', googleSheets],
   ])('offers Save & Run on the last step of %s without the prop', async (_name, connector) => {
     expect((await lastStep(connector, false)).canRunAfterSave).toBe(true);
+  });
+});
+
+describe('ConnectorEditForm saved connector hydration', () => {
+  it.each([
+    ['configuration-only', { configurationOnly: true }],
+    ['fields-only', { mode: 'fields-only' as const }],
+  ])('never reports a listed connector as missing in %s mode', async (_name, props) => {
+    const hook = createHook([]);
+    connectorHook.current = hook;
+    const { rerender } = render(formElement({ ...props, existingConnector: existing() }));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    connectorHook.current = { ...hook, connectors: [facebookAds] };
+    rerender(formElement({ ...props, existingConnector: existing() }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(rendered.join('|')).not.toContain('Connector not found.');
+    expect(screen.queryByText('Connector not found.')).toBeNull();
   });
 });

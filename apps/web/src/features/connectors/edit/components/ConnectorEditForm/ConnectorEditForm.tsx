@@ -845,8 +845,21 @@ export function ConnectorEditForm({
   );
 
   // Both lists have answered and none holds the connector this form was opened for.
+  const targetName = preselectedConnector ?? existingConnector?.source.name;
+  const targetIsListed = allConnectors.some(
+    c =>
+      c.name === targetName &&
+      (Boolean(preselectedConnector) ||
+        existingConnector?.source.version === undefined ||
+        c.isCustom)
+  );
   const connectorNotFound =
-    !selectedConnector && connectors.length > 0 && !loading && customConnectorsSettled;
+    !selectedConnector &&
+    Boolean(targetName) &&
+    connectors.length > 0 &&
+    !loading &&
+    customConnectorsSettled &&
+    !targetIsListed;
 
   const renderPendingOrError = (pending: boolean, fallback: string) =>
     pending ? <AppWizardStepLoading /> : renderLoadError(error ?? fallback);
