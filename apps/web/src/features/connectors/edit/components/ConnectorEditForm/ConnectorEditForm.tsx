@@ -76,6 +76,10 @@ interface ConnectorEditFormProps {
   preselectedConnector?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
   isOpen?: boolean;
+  /** Offers no Save & Run and no "Schedule updates" section; the caller schedules runs. */
+  hideRunAfterSave?: boolean;
+  /** Keeps the preselected connector: no way back to Select Connector. */
+  lockConnector?: boolean;
 }
 
 export function ConnectorEditForm({
@@ -89,6 +93,8 @@ export function ConnectorEditForm({
   preselectedConnector,
   onDirtyChange,
   isOpen = true,
+  hideRunAfterSave = false,
+  lockConnector = false,
 }: ConnectorEditFormProps) {
   const { navigate } = useProjectRoute();
   const { canEdit } = usePermissions();
@@ -103,7 +109,7 @@ export function ConnectorEditForm({
   const setsUpNewConnector = mode === 'full' && !configurationOnly && !existingConnector;
   // The sheet shows the Data Mart's connector run schedules, so a repeated setup edits them.
   useEffect(() => {
-    if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
+    if (!isOpen || !dataMartId || !canScheduleAfterSave || hideRunAfterSave) return;
     let cancelled = false;
     fetchScheduleItems(dataMartId, t => t.type === ScheduledTriggerType.CONNECTOR_RUN, {
       skipErrorToast: true,
@@ -119,7 +125,7 @@ export function ConnectorEditForm({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, dataMartId, canScheduleAfterSave, setsUpNewConnector]);
+  }, [isOpen, dataMartId, canScheduleAfterSave, hideRunAfterSave, setsUpNewConnector]);
   const [customConnectors, setCustomConnectors] = useState<CustomConnectorListItemDto[]>([]);
   const [isDirty, setIsDirty] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState<ConnectorListItem | null>(null);
@@ -275,6 +281,8 @@ export function ConnectorEditForm({
 
   useEffect(() => {
     if (!preselectedConnector) return;
+    // An existing connector is hydrated by the effect below, which also applies initialStep.
+    if (existingConnector) return;
     if (selectedConnector) return;
     if (allConnectors.length === 0) return;
 
@@ -299,6 +307,7 @@ export function ConnectorEditForm({
     }
   }, [
     preselectedConnector,
+    existingConnector,
     allConnectors,
     selectedConnector,
     initialStep,
@@ -338,6 +347,7 @@ export function ConnectorEditForm({
             : matchedConnectorDef;
         setSelectedConnector(matchedConnectorDef);
         setPinnedVersion(source.version);
+        if (initialStep !== undefined) setCurrentStep(initialStep);
 
         void loadSpecificationSafely(existingConnectorDef);
         if (existingConnectorDef.name !== GOOGLE_SHEETS_CONNECTOR_NAME) {
@@ -376,6 +386,7 @@ export function ConnectorEditForm({
     loadFieldsSafely,
     selectedConnector,
     preselectedConnector,
+    initialStep,
   ]);
 
   const effectiveDataLevel = useMemo(
@@ -436,13 +447,12 @@ export function ConnectorEditForm({
     setConnectorConfiguration({});
     setSpreadsheetName(undefined);
     setConfigurationIsValid(false);
-    if (
-      !existingConnector &&
-      (!selectedConnector || connectorKey(selectedConnector) !== connectorKey(connector))
-    ) {
-      // A target seeded for the previous connector (or its sheet) must not survive a
-      // connector change; the target step re-seeds from the new connector. Re-clicking
+    if (!selectedConnector || connectorKey(selectedConnector) !== connectorKey(connector)) {
+      // The node, fields and target of the previous connector (or its sheet) must not
+      // survive a connector change; the steps re-seed from the new connector. Re-clicking
       // the selected connector keeps whatever the user typed there.
+      setSelectedNode('');
+      setSelectedFields([]);
       setTarget(null);
       googleSheetsSourceKeyRef.current = null;
     }
@@ -768,6 +778,7 @@ export function ConnectorEditForm({
   };
 
   const canGoBack = () => {
+    if (lockConnector && mode === 'full' && !configurationOnly && currentStep === 2) return false;
     return currentStep > 1;
   };
 
@@ -917,6 +928,18 @@ export function ConnectorEditForm({
 
     switch (currentStep) {
       case 1:
+        if (lockConnector) {
+          return error ? (
+            <div
+              role='alert'
+              className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'
+            >
+              <p className='text-destructive text-sm'>{error}</p>
+            </div>
+          ) : (
+            <AppWizardStepLoading variant='list' />
+          );
+        }
         return (
           <ConnectorSelectionStep
             connectors={connectors}
@@ -1010,6 +1033,7 @@ export function ConnectorEditForm({
               schedules={schedules}
               onSchedulesChange={setSchedules}
               schedulesWaitForPublish={isDraft}
+              hideSchedule={hideRunAfterSave}
               connectorName={selectedConnector.displayName}
               target={target}
               onTargetChange={handleTargetChange}
@@ -1043,6 +1067,7 @@ export function ConnectorEditForm({
             schedules={schedules}
             onSchedulesChange={setSchedules}
             schedulesWaitForPublish={isDraft}
+            hideSchedule={hideRunAfterSave}
           />
         ) : null;
       default:
@@ -1081,7 +1106,9 @@ export function ConnectorEditForm({
           }}
           onBack={handleBack}
           // Each run replaces a conflicting table, so Save & Run waits for a clear answer.
-          canRunAfterSave={canRunAfterSave && !isConflictPending && !conflict?.conflict}
+          canRunAfterSave={
+            canRunAfterSave && !hideRunAfterSave && !isConflictPending && !conflict?.conflict
+          }
           runIsMainAction={isDraft}
           onFinish={runAfterSave => {
             const submit = (connector: ConnectorConfig) => {

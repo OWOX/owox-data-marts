@@ -403,6 +403,30 @@ describe('TargetSetupStep', () => {
       }
     });
 
+    it.each([true, false])(
+      'renders no schedule section when it is hidden (canSchedule=%s)',
+      canSchedule => {
+        render(
+          <MemoryRouter>
+            <TargetSetupStep
+              dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+              destinationName='ad_insights'
+              connectorName='TikTok Ads'
+              target={null}
+              onTargetChange={vi.fn()}
+              canSchedule={canSchedule}
+              onSchedulesChange={vi.fn()}
+              hideSchedule
+            />
+          </MemoryRouter>
+        );
+
+        expect(screen.queryByText('Schedule updates')).not.toBeInTheDocument();
+        expect(screen.queryByText('Time Triggers')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '+ Add schedule' })).not.toBeInTheDocument();
+      }
+    );
+
     it('says the schedules of a draft start once it is published', () => {
       render(<ScheduleHarness canSchedule waitsForPublish />);
 

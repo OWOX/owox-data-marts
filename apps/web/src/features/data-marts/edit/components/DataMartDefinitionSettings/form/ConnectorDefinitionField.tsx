@@ -26,6 +26,7 @@ import {
 import { ConnectorEditSheet } from '../../../../../connectors/edit/components/ConnectorEditSheet/ConnectorEditSheet';
 import { ConnectorContextProvider } from '../../../../../connectors/shared/model/context';
 import { GOOGLE_SHEETS_CONNECTOR_NAME } from '../../../../../connectors/shared/utils/google-sheets-fields.utils';
+import { mergeConnectorConfiguration } from '../../../../../connectors/shared/utils/merge-connector-configuration';
 import { ConfirmationDialog } from '../../../../../../shared/components/ConfirmationDialog/ConfirmationDialog';
 import { useRunAfterSave, type ConnectorRunSchedules } from '../useRunAfterSave';
 
@@ -104,38 +105,10 @@ export function ConnectorDefinitionField({
       const currentDefinition = currentValues.definition as ConnectorDefinitionConfig;
 
       if (typeof currentDefinition === 'object' && isConnectorDefinition(currentDefinition)) {
-        const isGoogleSheets =
-          currentDefinition.connector.source.name === GOOGLE_SHEETS_CONNECTOR_NAME;
-        const updatedConfigurations = isGoogleSheets
-          ? [connector.source.configuration[0] || {}]
-          : [...currentDefinition.connector.source.configuration];
-        if (!isGoogleSheets) {
-          updatedConfigurations[configIndex] = connector.source.configuration[0] || {};
-        }
-
-        // connector.source.fields may add fields required by a changed config parameter
-        // (e.g. TikTok Ads Data Level). Union rather than overwrite so editing
-        // configuration can never drop previously selected fields, regardless of what
-        // triggered the update.
-        const updatedFields = isGoogleSheets
-          ? connector.source.fields
-          : Array.from(
-              new Set([...currentDefinition.connector.source.fields, ...connector.source.fields])
-            );
-
-        const updatedDefinition: ConnectorDefinitionConfig = {
-          connector: {
-            ...currentDefinition.connector,
-            source: {
-              ...currentDefinition.connector.source,
-              configuration: updatedConfigurations,
-              fields: updatedFields,
-              // The edit form carries the source's version, re-picked or not; absent = follow active.
-              version: connector.source.version,
-            },
-          },
-        };
-        await applyDefinitionAndSave(updatedDefinition, runAfterSave);
+        await applyDefinitionAndSave(
+          mergeConnectorConfiguration(currentDefinition, configIndex, connector),
+          runAfterSave
+        );
       }
     };
 

@@ -20,6 +20,7 @@ import { OpenIssueLink, StepperHeroBlock } from '../components';
 import type { ConnectorListItem } from '../../../../shared/model/types/connector';
 import { Unplug } from 'lucide-react';
 import { DATA_LEVEL_CONFIG_KEY } from '../../../../shared/constants/connector-config';
+import { getDefaultFields, getUniqueKeys } from '../../../../shared/utils/default-fields';
 
 interface FieldsSelectionStepProps {
   connector: ConnectorListItem;
@@ -60,12 +61,10 @@ export function FieldsSelectionStep({
   );
   const dataLevel = configuration?.[DATA_LEVEL_CONFIG_KEY];
   const selectedDataLevel = typeof dataLevel === 'string' ? dataLevel : null;
-  const uniqueKeys = useMemo(() => {
-    if (selectedDataLevel && selectedFieldData?.uniqueKeysByDataLevel?.[selectedDataLevel]) {
-      return selectedFieldData.uniqueKeysByDataLevel[selectedDataLevel];
-    }
-    return selectedFieldData?.uniqueKeys ?? [];
-  }, [selectedFieldData?.uniqueKeys, selectedFieldData?.uniqueKeysByDataLevel, selectedDataLevel]);
+  const uniqueKeys = useMemo(
+    () => getUniqueKeys(selectedFieldData, selectedDataLevel),
+    [selectedFieldData, selectedDataLevel]
+  );
   const showDataLevelFieldsTip = Boolean(
     selectedDataLevel && selectedFieldData?.uniqueKeysByDataLevel?.[selectedDataLevel]
   );
@@ -108,13 +107,7 @@ export function FieldsSelectionStep({
     const selectedFieldsSet = new Set(selectedFields);
     const uniqueKeysSet = new Set(uniqueKeys);
 
-    const fieldsToAutoSelect = new Set<string>();
-
-    uniqueKeys.forEach(keyName => {
-      if (availableFieldNamesSet.has(keyName) && !selectedFieldsSet.has(keyName)) {
-        fieldsToAutoSelect.add(keyName);
-      }
-    });
+    let fieldsToAutoSelect = uniqueKeys;
 
     const isEndpointSwitch = prevSelectedFieldRef.current !== selectedField;
     if (isEndpointSwitch) {
@@ -122,27 +115,25 @@ export function FieldsSelectionStep({
       const hasFieldsBeyondUniqueKeys = selectedFields.some(
         f => !uniqueKeysSet.has(f) && availableFieldNamesSet.has(f)
       );
-      if (autoSelectDefaultFields && !hasFieldsBeyondUniqueKeys) {
-        const defaultFields = selectedFieldData?.defaultFields ?? [];
-        defaultFields.forEach(fieldName => {
-          if (availableFieldNamesSet.has(fieldName) && !selectedFieldsSet.has(fieldName)) {
-            fieldsToAutoSelect.add(fieldName);
-          }
-        });
+      if (autoSelectDefaultFields && !hasFieldsBeyondUniqueKeys && connectorFields) {
+        fieldsToAutoSelect = getDefaultFields(connectorFields, selectedField, selectedDataLevel);
       }
     }
 
-    if (fieldsToAutoSelect.size > 0) {
-      const namesToAdd = Array.from(fieldsToAutoSelect);
+    const namesToAdd = [...new Set(fieldsToAutoSelect)].filter(
+      fieldName => availableFieldNamesSet.has(fieldName) && !selectedFieldsSet.has(fieldName)
+    );
+    if (namesToAdd.length > 0) {
       onSelectAllFields(namesToAdd, true);
     }
   }, [
     availableFields,
     uniqueKeys,
     selectedFields,
-    selectedFieldData,
+    connectorFields,
     onSelectAllFields,
     selectedField,
+    selectedDataLevel,
     autoSelectDefaultFields,
   ]);
 

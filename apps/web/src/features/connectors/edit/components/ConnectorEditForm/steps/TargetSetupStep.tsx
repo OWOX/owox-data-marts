@@ -25,7 +25,14 @@ import {
 import { Link } from 'react-router';
 import { useProjectRoute } from '../../../../../../shared/hooks/useProjectRoute';
 import type { ConnectorTargetConflictResponseDto } from '../../../../../data-marts/shared/types/api/response/connector-target-conflict.response.dto';
-import { quoteIdentifier, unquoteIdentifier } from '../../../utils/snowflake-identifier.utils';
+import { unquoteIdentifier } from '../../../utils/snowflake-identifier.utils';
+import {
+  buildTargetFqn,
+  getDefaultTarget,
+  validateTarget,
+  type TargetErrors,
+  type TargetParts,
+} from '../../../../shared/utils/target-defaults';
 import RedshiftSchemaPermissionsDescription from '../../../../shared/components/FormDescriptions/RedshiftSchemaPermissionsDescription.tsx';
 
 interface TargetSetupStepProps {
@@ -45,6 +52,8 @@ interface TargetSetupStepProps {
   onSchedulesChange?: (update: (schedules: ScheduleItem[]) => ScheduleItem[]) => void;
   /** A draft keeps its schedules until it is published. */
   schedulesWaitForPublish?: boolean;
+  /** Leaves out the whole "Schedule updates" section. */
+  hideSchedule?: boolean;
 }
 
 export function TargetSetupStep({
@@ -60,127 +69,38 @@ export function TargetSetupStep({
   schedules = [],
   onSchedulesChange,
   schedulesWaitForPublish = false,
+  hideSchedule = false,
 }: TargetSetupStepProps) {
   const { scope } = useProjectRoute();
   const sameTableWarning = replacesTable
     ? 'Each run replaces the table, so the two Data Marts will overwrite each other.'
     : 'Both Data Marts will write to this table.';
-  const sanitizedDestinationName = destinationName.replace(/[^a-zA-Z0-9_]/g, '_');
-  const sanitizedConnectorName = connectorName.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase();
-
   const [datasetName, setDatasetName] = useState<string>('');
   const [catalogName, setCatalogName] = useState<string>('');
   const [schemaName, setSchemaName] = useState<string>('');
   const [tableName, setTableName] = useState<string>('');
-  const [datasetError, setDatasetError] = useState<string | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [schemaError, setSchemaError] = useState<string | null>(null);
-  const [tableError, setTableError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<TargetErrors>({});
+  const {
+    datasetName: datasetError,
+    catalogName: catalogError,
+    schemaName: schemaError,
+    tableName: tableError,
+  } = errors;
 
   // Track if user has manually edited any of the fields
   const editedByUser = useRef(false);
 
-  const validate = (name: string, allowQuoted = false): string | null => {
-    if (!name.trim()) return 'This field is required';
-
-    // For Snowflake, allow quoted identifiers (e.g., "SCHEMA_NAME")
-    // But also allow unquoted identifiers - quotes will be added automatically when saving
-    if (allowQuoted && name.startsWith('"') && name.endsWith('"')) {
-      const unquoted = name.slice(1, -1);
-      if (!unquoted) return 'Quoted identifier cannot be empty';
-      // Validate the content inside quotes - can be anything except empty
-      return null;
-    }
-
-    // Validate unquoted identifiers
-    const allowed = /^[A-Za-z][A-Za-z0-9_]*$/;
-    if (!allowed.test(name)) {
-      const message = allowQuoted
-        ? 'Use letters, numbers, and underscores; start with a letter'
-        : 'Use letters, numbers, and underscores; start with a letter';
-      return message;
-    }
-    return null;
-  };
-
-  const updateTarget = useCallback(
-    (
-      newDatasetName: string,
-      newTableName: string,
-      newDatasetError: string | null,
-      newTableError: string | null,
-      newSchemaName?: string,
-      newSchemaError?: string | null,
-      newCatalogName?: string,
-      newCatalogError?: string | null
-    ) => {
-      // A partial FQN is emitted as '' so that a remounted step re-seeds defaults
-      // instead of failing to parse it and rendering every field empty.
-      let fullyQualifiedName: string;
-
-      if (dataStorageType === DataStorageType.SNOWFLAKE) {
-        if (!newDatasetName || !newSchemaName || !newTableName) {
-          fullyQualifiedName = '';
-        } else {
-          // For Snowflake: quote schema and table, but not database
-          const quotedSchema = quoteIdentifier(newSchemaName);
-          const quotedTable = quoteIdentifier(newTableName);
-          fullyQualifiedName = `${newDatasetName}.${quotedSchema}.${quotedTable}`;
-        }
-      } else if (dataStorageType === DataStorageType.AWS_REDSHIFT) {
-        if (!newSchemaName || !newTableName) {
-          fullyQualifiedName = '';
-        } else {
-          const quotedSchema = quoteIdentifier(newSchemaName);
-          const quotedTable = quoteIdentifier(newTableName);
-          fullyQualifiedName = `${quotedSchema}.${quotedTable}`;
-        }
-      } else if (dataStorageType === DataStorageType.DATABRICKS) {
-        if (!newCatalogName || !newSchemaName || !newTableName) {
-          fullyQualifiedName = '';
-        } else {
-          // For Databricks: catalog.schema.table (backticks are added on backend)
-          fullyQualifiedName = `${newCatalogName}.${newSchemaName}.${newTableName}`;
-        }
-      } else {
-        fullyQualifiedName =
-          !newDatasetName || !newTableName ? '' : `${newDatasetName}.${newTableName}`;
-      }
-
+  // A partial FQN is emitted as '' so that a remounted step re-seeds defaults
+  // instead of failing to parse it and rendering every field empty.
+  const toTarget = useCallback(
+    (parts: TargetParts) => {
+      const fullyQualifiedName = buildTargetFqn(parts, dataStorageType);
       const isValid =
-        dataStorageType === DataStorageType.SNOWFLAKE
-          ? !!(
-              newDatasetName &&
-              newSchemaName &&
-              newTableName &&
-              newDatasetError === null &&
-              newSchemaError === null &&
-              newTableError === null
-            )
-          : dataStorageType === DataStorageType.AWS_REDSHIFT
-            ? !!(newSchemaName && newTableName && newSchemaError === null && newTableError === null)
-            : dataStorageType === DataStorageType.DATABRICKS
-              ? !!(
-                  newCatalogName &&
-                  newSchemaName &&
-                  newTableName &&
-                  newCatalogError === null &&
-                  newSchemaError === null &&
-                  newTableError === null
-                )
-              : !!(
-                  newDatasetName &&
-                  newTableName &&
-                  newDatasetError === null &&
-                  newTableError === null
-                );
-
-      onTargetChange({
-        fullyQualifiedName,
-        isValid,
-      });
+        fullyQualifiedName !== '' &&
+        Object.keys(validateTarget(parts, dataStorageType)).length === 0;
+      return { fullyQualifiedName, isValid };
     },
-    [onTargetChange, dataStorageType]
+    [dataStorageType]
   );
 
   useEffect(() => {
@@ -192,244 +112,97 @@ export function TargetSetupStep({
       return;
     }
 
-    let newDatasetName = '';
-    let newCatalogName = '';
-    let newSchemaName = '';
-    let newTableName = '';
+    let parts: TargetParts = { datasetName: '', catalogName: '', schemaName: '', tableName: '' };
 
     if (target?.fullyQualifiedName) {
       // Split by dots, but preserve quoted identifiers
-      const parts = target.fullyQualifiedName.match(/(?:[^."]+|"[^"]*")+/g) ?? [];
-      if (dataStorageType === DataStorageType.SNOWFLAKE && parts.length === 3) {
-        const dataset = parts[0];
-        const schema = parts[1];
-        const table = parts[2];
+      const fqnParts = target.fullyQualifiedName.match(/(?:[^."]+|"[^"]*")+/g) ?? [];
+      if (dataStorageType === DataStorageType.SNOWFLAKE && fqnParts.length === 3) {
+        const [dataset, schema, table] = fqnParts;
         if (dataset && schema && table) {
-          newDatasetName = dataset;
-          newSchemaName = unquoteIdentifier(schema);
-          newTableName = unquoteIdentifier(table);
+          parts = {
+            ...parts,
+            datasetName: dataset,
+            schemaName: unquoteIdentifier(schema),
+            tableName: unquoteIdentifier(table),
+          };
         }
-      } else if (dataStorageType === DataStorageType.DATABRICKS && parts.length === 3) {
-        const catalog = parts[0];
-        const schema = parts[1];
-        const table = parts[2];
+      } else if (dataStorageType === DataStorageType.DATABRICKS && fqnParts.length === 3) {
+        const [catalog, schema, table] = fqnParts;
         if (catalog && schema && table) {
-          newCatalogName = catalog;
-          newSchemaName = schema;
-          newTableName = table;
+          parts = { ...parts, catalogName: catalog, schemaName: schema, tableName: table };
         }
       } else if (dataStorageType === DataStorageType.AWS_REDSHIFT) {
-        if (parts.length === 2) {
-          const schema = parts[0];
-          const table = parts[1];
+        if (fqnParts.length === 2 || fqnParts.length === 3) {
+          const [schema, table] = fqnParts.slice(-2);
           if (schema && table) {
-            newSchemaName = unquoteIdentifier(schema);
-            newTableName = unquoteIdentifier(table);
-          }
-        } else if (parts.length === 3) {
-          const schema = parts[1];
-          const table = parts[2];
-          if (schema && table) {
-            newSchemaName = unquoteIdentifier(schema);
-            newTableName = unquoteIdentifier(table);
+            parts = {
+              ...parts,
+              schemaName: unquoteIdentifier(schema),
+              tableName: unquoteIdentifier(table),
+            };
           }
         }
-      } else if (parts.length >= 2) {
-        const dataset = parts[0];
-        const table = parts[1];
+      } else if (fqnParts.length >= 2) {
+        const [dataset, table] = fqnParts;
         if (dataset && table) {
-          newDatasetName = dataset;
-          newTableName = table;
+          parts = { ...parts, datasetName: dataset, tableName: table };
         }
       }
     } else {
-      newDatasetName = `${sanitizedConnectorName}_owox`;
-      if (dataStorageType === DataStorageType.SNOWFLAKE) {
-        newSchemaName = 'PUBLIC';
-      } else if (dataStorageType === DataStorageType.DATABRICKS) {
-        newCatalogName = 'main';
-        newSchemaName = `${sanitizedConnectorName}_owox`;
-      } else if (dataStorageType === DataStorageType.AWS_REDSHIFT) {
-        newSchemaName = `${sanitizedConnectorName}_owox`;
-      }
-      newTableName = sanitizedDestinationName;
+      parts = {
+        ...parts,
+        ...getDefaultTarget({
+          connectorDisplayName: connectorName,
+          destinationName,
+          storageType: dataStorageType,
+        }),
+      };
     }
 
-    if (fixedDatasetName) newDatasetName = fixedDatasetName;
+    if (fixedDatasetName) parts.datasetName = fixedDatasetName;
 
-    const newDatasetError =
-      dataStorageType === DataStorageType.AWS_REDSHIFT ||
-      dataStorageType === DataStorageType.DATABRICKS
-        ? null
-        : validate(newDatasetName);
-    const newCatalogError =
-      dataStorageType === DataStorageType.DATABRICKS ? validate(newCatalogName) : null;
-    const newSchemaError =
-      dataStorageType === DataStorageType.SNOWFLAKE
-        ? validate(newSchemaName, true)
-        : dataStorageType === DataStorageType.AWS_REDSHIFT
-          ? newSchemaName
-            ? validate(newSchemaName, true)
-            : null
-          : dataStorageType === DataStorageType.DATABRICKS
-            ? validate(newSchemaName)
-            : null;
-    const newTableError = validate(
-      newTableName,
-      dataStorageType === DataStorageType.SNOWFLAKE ||
-        dataStorageType === DataStorageType.AWS_REDSHIFT
-    );
+    setDatasetName(parts.datasetName ?? '');
+    setCatalogName(parts.catalogName ?? '');
+    setSchemaName(parts.schemaName ?? '');
+    setTableName(parts.tableName);
+    setErrors(validateTarget(parts, dataStorageType));
 
-    setDatasetName(newDatasetName);
-    setDatasetError(newDatasetError);
-    setCatalogName(newCatalogName);
-    setCatalogError(newCatalogError);
-    setSchemaName(newSchemaName);
-    setSchemaError(newSchemaError);
-    setTableName(newTableName);
-    setTableError(newTableError);
-
-    const newFullyQualifiedName =
-      dataStorageType === DataStorageType.SNOWFLAKE
-        ? newDatasetName && newSchemaName && newTableName
-          ? `${newDatasetName}.${quoteIdentifier(newSchemaName)}.${quoteIdentifier(newTableName)}`
-          : ''
-        : dataStorageType === DataStorageType.AWS_REDSHIFT
-          ? newSchemaName && newTableName
-            ? `${quoteIdentifier(newSchemaName)}.${quoteIdentifier(newTableName)}`
-            : ''
-          : dataStorageType === DataStorageType.DATABRICKS
-            ? newCatalogName && newSchemaName && newTableName
-              ? `${newCatalogName}.${newSchemaName}.${newTableName}`
-              : ''
-            : newDatasetName && newTableName
-              ? `${newDatasetName}.${newTableName}`
-              : '';
-
-    const newIsValid =
-      dataStorageType === DataStorageType.SNOWFLAKE
-        ? !!(
-            newDatasetName &&
-            newSchemaName &&
-            newTableName &&
-            newDatasetError === null &&
-            newSchemaError === null &&
-            newTableError === null
-          )
-        : dataStorageType === DataStorageType.AWS_REDSHIFT
-          ? !!(newSchemaName && newTableName && newSchemaError === null && newTableError === null)
-          : dataStorageType === DataStorageType.DATABRICKS
-            ? !!(
-                newCatalogName &&
-                newSchemaName &&
-                newTableName &&
-                newCatalogError === null &&
-                newSchemaError === null &&
-                newTableError === null
-              )
-            : !!(
-                newDatasetName &&
-                newTableName &&
-                newDatasetError === null &&
-                newTableError === null
-              );
-
-    const shouldUpdate =
-      target?.fullyQualifiedName !== newFullyQualifiedName || target.isValid !== newIsValid;
-
-    if (shouldUpdate) {
-      updateTarget(
-        newDatasetName,
-        newTableName,
-        newDatasetError,
-        newTableError,
-        newSchemaName,
-        newSchemaError,
-        newCatalogName,
-        newCatalogError
-      );
+    const next = toTarget(parts);
+    if (target?.fullyQualifiedName !== next.fullyQualifiedName || target.isValid !== next.isValid) {
+      onTargetChange(next);
     }
   }, [
     target,
-    sanitizedDestinationName,
-    sanitizedConnectorName,
+    destinationName,
+    connectorName,
     dataStorageType,
-    updateTarget,
+    toTarget,
+    onTargetChange,
     fixedDatasetName,
   ]);
 
+  const handlePartChange = (field: keyof TargetParts, name: string) => {
+    editedByUser.current = true;
+    const parts = { datasetName, catalogName, schemaName, tableName, [field]: name };
+    setDatasetName(parts.datasetName);
+    setCatalogName(parts.catalogName);
+    setSchemaName(parts.schemaName);
+    setTableName(parts.tableName);
+    setErrors(validateTarget(parts, dataStorageType));
+    onTargetChange(toTarget(parts));
+  };
   const handleDatasetNameChange = (name: string) => {
-    editedByUser.current = true;
-    setDatasetName(name);
-    const validationError = validate(name);
-    setDatasetError(validationError);
-    updateTarget(
-      name,
-      tableName,
-      validationError,
-      tableError,
-      schemaName,
-      schemaError,
-      catalogName,
-      catalogError
-    );
+    handlePartChange('datasetName', name);
   };
-
   const handleCatalogNameChange = (name: string) => {
-    editedByUser.current = true;
-    setCatalogName(name);
-    const validationError = validate(name);
-    setCatalogError(validationError);
-    updateTarget(
-      datasetName,
-      tableName,
-      datasetError,
-      tableError,
-      schemaName,
-      schemaError,
-      name,
-      validationError
-    );
+    handlePartChange('catalogName', name);
   };
-
   const handleSchemaNameChange = (name: string) => {
-    editedByUser.current = true;
-    setSchemaName(name);
-    // Schema is required for both Snowflake, Redshift and Databricks
-    const validationError =
-      dataStorageType === DataStorageType.DATABRICKS ? validate(name) : validate(name, true);
-    setSchemaError(validationError);
-    updateTarget(
-      datasetName,
-      tableName,
-      datasetError,
-      tableError,
-      name,
-      validationError,
-      catalogName,
-      catalogError
-    );
+    handlePartChange('schemaName', name);
   };
-
   const handleTableNameChange = (name: string) => {
-    editedByUser.current = true;
-    setTableName(name);
-    const validationError = validate(
-      name,
-      dataStorageType === DataStorageType.SNOWFLAKE ||
-        dataStorageType === DataStorageType.AWS_REDSHIFT
-    );
-    setTableError(validationError);
-    updateTarget(
-      datasetName,
-      name,
-      datasetError,
-      validationError,
-      schemaName,
-      schemaError,
-      catalogName,
-      catalogError
-    );
+    handlePartChange('tableName', name);
   };
 
   return (
@@ -984,26 +757,28 @@ export function TargetSetupStep({
           . {sameTableWarning}
         </p>
       )}
-      <AppWizardStepSection title='Schedule updates'>
-        {canSchedule && onSchedulesChange ? (
-          <>
-            <ScheduleItemsEditor
-              items={schedules}
-              onItemsChange={onSchedulesChange}
-              addLabel='+ Add schedule'
-              deleteDescription='This action will remove this schedule from the connector.'
-              waitsForPublish={schedulesWaitForPublish}
-            />
-            {schedulesWaitForPublish && schedules.length > 0 && (
-              <p className='text-muted-foreground text-sm'>
-                Scheduled runs start once this Data Mart is published.
-              </p>
-            )}
-          </>
-        ) : (
-          <TimeTriggerAnnouncement />
-        )}
-      </AppWizardStepSection>
+      {!hideSchedule && (
+        <AppWizardStepSection title='Schedule updates'>
+          {canSchedule && onSchedulesChange ? (
+            <>
+              <ScheduleItemsEditor
+                items={schedules}
+                onItemsChange={onSchedulesChange}
+                addLabel='+ Add schedule'
+                deleteDescription='This action will remove this schedule from the connector.'
+                waitsForPublish={schedulesWaitForPublish}
+              />
+              {schedulesWaitForPublish && schedules.length > 0 && (
+                <p className='text-muted-foreground text-sm'>
+                  Scheduled runs start once this Data Mart is published.
+                </p>
+              )}
+            </>
+          ) : (
+            <TimeTriggerAnnouncement />
+          )}
+        </AppWizardStepSection>
+      )}
     </AppWizardStep>
   );
 }
