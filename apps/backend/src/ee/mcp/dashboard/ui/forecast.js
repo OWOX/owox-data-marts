@@ -297,10 +297,21 @@ dashboardUi.createForecast = function (ui) {
     if (typeof stop === 'function')
       ui.session.signal.addEventListener('abort', stop, { once: true });
   }
+  // A choice names the owner and the scenario name: names are unique in a list, positions change.
+  const scenarioKey = (uid, name) => JSON.stringify([uid, name]);
+  const choiceOf = value => {
+    try {
+      const [uid, name] = JSON.parse(value);
+      return { uid, name };
+    } catch {
+      return {};
+    }
+  };
   const scenarioOf = value => {
-    const [uid, index] = String(value).split('|');
+    const { uid, name } = choiceOf(value);
     const owner = scenarios.find(x => x.uid === uid);
-    return owner?.items[+index] ? { uid, i: +index, item: owner.items[+index] } : null;
+    const i = owner ? owner.items.findIndex(item => item.name === name) : -1;
+    return i < 0 ? null : { uid, i, item: owner.items[i] };
   };
   const mine = () => scenarios.find(x => x.uid === scenarioStore?.me)?.items || [];
   // Write my scenarios, then show them at once. A shared store confirms a moment later.
@@ -368,18 +379,18 @@ dashboardUi.createForecast = function (ui) {
       const group = el('optgroup');
       group.label =
         owner.uid === scenarioStore?.me ? 'Yours' : scenarioNames[owner.uid]?.name || 'Someone';
-      owner.items.forEach((item, i) => {
+      for (const item of owner.items) {
         const option = el('option', null, item.name);
-        option.value = `${owner.uid}|${i}`;
+        option.value = scenarioKey(owner.uid, item.name);
         group.append(option);
-      });
+      }
       sel.append(group);
     }
     // A choice from the shared list stays until that list arrives.
     const listed =
       scenarioStore &&
       listedBy === scenarioStore &&
-      (scenarioStore.shared || scenarioChoice.startsWith('local|'));
+      (scenarioStore.shared || choiceOf(scenarioChoice).uid === 'local');
     if (!scenarioOf(scenarioChoice) && listed) choose('');
     sel.value = scenarioOf(scenarioChoice) ? scenarioChoice : '';
     const lv = run().lv || {};
@@ -516,13 +527,12 @@ dashboardUi.createForecast = function (ui) {
         position < 0
           ? [...list, saved].slice(-20)
           : list.map((item, i) => (i === position ? saved : item));
-      const at = position < 0 ? next.length - 1 : position;
       try {
         await writeMine(next);
         saveOpen = false;
         saveName = '';
         scenarioMessage = '';
-        choose(`${scenarioStore.me}|${at}`);
+        choose(scenarioKey(scenarioStore.me, title));
         leverSaved = { ...levers };
         leverStore.write(leverSaved);
       } catch {
@@ -598,7 +608,7 @@ dashboardUi.createForecast = function (ui) {
       input.type = 'range';
       input.min = range[0];
       input.max = range[1];
-      input.step = (range[1] - range[0]) / 200;
+      input.step = FC.leverStep(range, base);
       input.value = lv[k];
       input.id = `lever-${k}`;
       input.setAttribute('aria-label', meta.name);
@@ -637,14 +647,17 @@ dashboardUi.createForecast = function (ui) {
     if (sub) card.append(sub);
     return card;
   }
-  // The change is green when it is good for the business.
-  function against(st, key, now, upGood) {
+  // The change is green when it is good for the business. A total compares monthly averages,
+  // because the horizon and the months with data in the window can differ from 12.
+  function against(st, key, now, upGood, field) {
     const baseline = st.baselines[key];
     if (!baseline || !isNum(baseline.value)) return null;
     const p = el('p', 'fstat__sub');
     p.append(el('em', null, 'last 12 mo '), fmtBaseline(key, baseline.value, true));
     if (isNum(now) && baseline.value) {
-      const change = (now - baseline.value) / Math.abs(baseline.value);
+      const { history, windowKeys, H } = st.model;
+      const months = field ? windowKeys.filter(k => isNum(history[k]?.[field])).length || 12 : H;
+      const change = ((now * months) / H - baseline.value) / Math.abs(baseline.value);
       if (Math.abs(change) >= 0.005)
         p.append(' ', el('span', change > 0 === upGood ? 'up-good' : 'down-bad', fmtPct(change)));
     }
@@ -660,15 +673,23 @@ dashboardUi.createForecast = function (ui) {
     const t = res.totals;
     const wrap = el('div', 'fstats');
     wrap.append(
-      stat('Revenue', fmt(t.revenue, 'currency', true), against(st, 'revenue', t.revenue, true))
+      stat(
+        'Revenue',
+        fmt(t.revenue, 'currency', true),
+        against(st, 'revenue', t.revenue, true, 'revenue')
+      )
     );
     if (hasSpend) {
       wrap.append(
-        stat('Ad spend', fmt(t.budget, 'currency', true), against(st, 'spend', t.budget, false)),
+        stat(
+          'Ad spend',
+          fmt(t.budget, 'currency', true),
+          against(st, 'spend', t.budget, false, 'spend')
+        ),
         stat(
           'New customers',
           fmt(t.newCustomers, 'number', true),
-          against(st, 'new_customers', t.newCustomers, true)
+          against(st, 'new_customers', t.newCustomers, true, 'newCustomers')
         ),
         stat('Blended CAC', fmt(t.cac, 'currency'), against(st, 'cac', t.cac, false))
       );
@@ -781,7 +802,7 @@ dashboardUi.createForecast = function (ui) {
           ? res.rows[i - past].cumCash
           : res.rows[i - past].operatingProfit
     );
-    const tops = bars.map(x => (x.fact != null ? x.fact : (x.base || 0) + (x.fresh || 0)));
+    const tops = bars.map((x, i) => (i < past ? x.fact : (x.base || 0) + (x.fresh || 0)));
     // Ad spend is a cost. The chart draws it below the axis.
     const spend = hasSpend ? budget.map(v => (isNum(v) ? -v : null)) : [];
     const all = [...tops, ...spend, ...line].filter(isNum);
@@ -860,7 +881,8 @@ dashboardUi.createForecast = function (ui) {
           })
         );
       bars.forEach((x, i) => {
-        if (x.fact != null) {
+        if (i < past) {
+          if (!isNum(x.fact)) return;
           const partial = keys[i] === partialMonth;
           rect(i, 0, x.fact, {
             fill: partial ? `url(#${CSS.escape(hatch)})` : 'var(--metric)',
@@ -908,7 +930,7 @@ dashboardUi.createForecast = function (ui) {
         const i = Math.max(0, Math.min(keys.length - 1, Math.floor((px - L) / band)));
         const x = bars[i];
         const lines = [fmtMonthKey(keys[i])];
-        if (x.fact != null) {
+        if (i < past) {
           lines.push(
             `Revenue ${fmt(x.fact, 'currency')} · Fact${keys[i] === partialMonth ? ' (to ' + fmtDay(anchor, { year: undefined }) + ')' : ''}`
           );
@@ -921,9 +943,7 @@ dashboardUi.createForecast = function (ui) {
           );
         }
         if (hasSpend && isNum(budget[i]))
-          lines.push(
-            `Ad spend ${fmt(budget[i], 'currency')} · ${x.fact != null ? 'Fact' : 'Estimate'}`
-          );
+          lines.push(`Ad spend ${fmt(budget[i], 'currency')} · ${i < past ? 'Fact' : 'Estimate'}`);
         if (isNum(line[i])) lines.push(`${lineLabel} ${fmt(line[i], 'currency')}`);
         tip.show(event, lines);
       });

@@ -37,7 +37,7 @@ const describeTool = (saved: string) =>
 
 const EXPORT_INSTRUCTIONS: Record<DashboardExportTarget, string> = {
   claude_artifact:
-    'Publish this exact HTML as a Claude Artifact. Give the publisher the returned MCP capabilities and open the published link.',
+    'Publish this exact HTML as a Claude Artifact. Give the publisher all returned capabilities without changes and open the published link.',
   chatgpt_site:
     'Publish dashboard-worker.mjs with the Worker ESM starter. The Worker serves the page and POST /api/dashboard/query. Save the file at worker/index.js. Build and verify dist/server/index.js. Keep the project ID when updating an existing Site. Declare the eligible plugin and connector in the hosting manifest.',
 };

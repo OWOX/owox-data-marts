@@ -483,7 +483,7 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
       notes.push(
         `Only ${fewest} months of data in ${span}: monthly baselines are averaged over those months, not 12.`
       );
-    if (out.margin?.kind === 'Fact' && isNum(out.margin.value) && out.margin.value > 1) {
+    if (isNum(out.margin?.value) && out.margin.value > 1) {
       out.margin.value /= 100;
       out.margin.formula += ' (a percent, read as a fraction)';
     }
@@ -620,8 +620,6 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
       }
     }
     const spendWindow = scalar('spend') ?? 0;
-    let margin = scalar('margin');
-    if (margin !== null && margin > 1) margin /= 100;
     const b: ForecastModelInput = {
       budget: out.spend && spendMonths ? (spendWindow * H.length) / spendMonths : 0,
       cac: out.spend ? scalar('cac') : 1,
@@ -629,7 +627,7 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
       seasonSpend,
       startCal: +H[0].slice(5, 7) - 1,
       baseRev,
-      margin,
+      margin: scalar('margin'),
       fixed: scalar('fixed_costs'),
     };
     if (!out.spend)
@@ -697,6 +695,13 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
       return isNum(monthly) && monthly > 0 ? [0, monthly / 2] : null;
     }
     return isNum(base) && base > 0 ? [base / 2, base * 2] : null;
+  }
+  // About 200 steps. The baseline is on a step, so the viewer can move a lever back to it.
+  function leverStep([min, max]: number[], base: number | null) {
+    const step = (max - min) / 200;
+    return isNum(base) && base > min && base <= max
+      ? (base - min) / Math.max(1, Math.round((base - min) / step))
+      : step;
   }
   // The viewer sets repeat revenue and existing-customer revenue in money. The model uses multipliers.
   function toModelLevers(levers: Levers, b: ForecastModelInput) {
@@ -834,6 +839,7 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
     modelFit,
     evaluate,
     leverRange,
+    leverStep,
     leverBase,
     toModelLevers,
     storedLevers,

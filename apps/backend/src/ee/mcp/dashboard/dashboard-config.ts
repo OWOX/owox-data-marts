@@ -404,6 +404,12 @@ function validateForecast(
     aov === 'field' || aov === 'ratio',
     'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.'
   );
+  const cac = op('cac');
+  requireValue(
+    issues,
+    !op('spend') || cac === 'field' || cac === 'ratio',
+    'forecast.baselines.cac: with a spend baseline, add the blended CAC as a field or ratio baseline. The page uses it to forecast new customers.'
+  );
   const margin = Object.hasOwn(baselines, 'margin') ? baselines.margin : undefined;
   requireValue(
     issues,

@@ -20,6 +20,7 @@ const {
   evaluate,
   leverBase,
   leverRange,
+  leverStep,
   restoreLevers,
   storedLevers,
   toModelLevers,
@@ -632,6 +633,16 @@ describe('evaluate', () => {
     expect(result.model.b.margin).toBeCloseTo(0.4, 10);
   });
 
+  it('reads a margin input above 1 as a percent in the baselines and in the model', () => {
+    const result = run({
+      ...baselines,
+      margin: { op: 'input', label: 'Margin', value: 40, source: 'user answer', quote: '40%' },
+    });
+    expect(result.baselines.margin).toMatchObject({ kind: 'Your input', value: 0.4 });
+    expect(result.baselines.margin.formula).toBe('“40%” (a percent, read as a fraction)');
+    expect(result.model.b.margin).toBe(0.4);
+  });
+
   it('keeps a Fact margin of at most 1 as a fraction', () => {
     const given = tables();
     given.win = { rows: [{ aov_col: 50, base_col: 100, margin_col: 0.35 }], totals: null };
@@ -677,6 +688,18 @@ describe('lever ranges', () => {
     ['cac', null, null],
   ] as const)('ranges %s at %s as %j', (key, base, range) => {
     expect(leverRange(key, base, b)).toEqual(range);
+  });
+
+  it.each([
+    [[5, 20], 10],
+    [[0, 1], 0.4237],
+    [[0, 80], 40],
+    [[0, 1], 0],
+  ] as const)('puts the baseline on a step of the %j range at %s', (range, base) => {
+    const step = leverStep([...range], base);
+    const steps = (base - range[0]) / step;
+    expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-9);
+    expect((range[1] - range[0]) / step).toBeCloseTo(200, -1);
   });
 
   it('has no fixed costs range when they are left out and existing customers bring no revenue', () => {

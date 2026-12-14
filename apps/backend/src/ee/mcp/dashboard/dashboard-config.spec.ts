@@ -1143,6 +1143,14 @@ describe('forecast dashboard', () => {
       'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.',
     ],
     [
+      'a spend baseline without a cac baseline',
+      (d: ForecastDashboard) => {
+        delete d.forecast.baselines.cac;
+        return d;
+      },
+      'forecast.baselines.cac: with a spend baseline, add the blended CAC as a field or ratio baseline. The page uses it to forecast new customers.',
+    ],
+    [
       'a cohort_curve without a customer_base baseline',
       (d: ForecastDashboard) => {
         delete d.forecast.baselines.customer_base;

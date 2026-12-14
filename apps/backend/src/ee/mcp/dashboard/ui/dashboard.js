@@ -724,28 +724,30 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     }
   }
 
+  function logCall(call, entry) {
+    const which = call.key.split('@')[1];
+    run.calls.push({
+      key: call.key,
+      label:
+        (QUERIES[call.qid].label || call.qid) +
+        (which ? (which === 'cur' ? ' · this period' : ' · comparison') : ''),
+      server: CFG.connector || 'OWOX',
+      tool: TOOL,
+      input: JSON.stringify(call.input, null, 2),
+      afterMs: Date.now() - run.startedAt,
+      ...entry,
+    });
+  }
+
   async function readCall(call, signal, wanted = () => !pauseReason) {
     const martId = call.input.data_mart_id;
     const key = stringifySortedJson(call.input);
     if (cache.get(key)?.table) return cache.get(key);
     let took;
     let retried = false;
-    const which = call.key.split('@')[1];
     const note = entry => {
       activity.answered++;
-      run.calls.push({
-        key: call.key,
-        label:
-          (QUERIES[call.qid].label || call.qid) +
-          (which ? (which === 'cur' ? ' · this period' : ' · comparison') : ''),
-        server: CFG.connector || 'OWOX',
-        tool: TOOL,
-        input: JSON.stringify(call.input, null, 2),
-        afterMs: Date.now() - run.startedAt,
-        ms: took,
-        ...(retried && { retried }),
-        ...entry,
-      });
+      logCall(call, { ms: took, ...(retried && { retried }), ...entry });
     };
     const send = firstTry => {
       const started = Date.now();
@@ -770,9 +772,10 @@ function createDashboardReader(CFG, app, session, onChange, log) {
         pace.leave(false);
         await dashboardPause(5000 + Math.random() * 3000, signal);
         await pace.enter();
-        // During the wait the page can pause, the viewer can open another tab and OWOX can deny
-        // the Data Mart.
-        if (!wanted() || deniedMarts.has(martId)) throw error;
+        // During the wait the page can pause and OWOX can deny the Data Mart. When the viewer
+        // opens another tab, the read stays untried.
+        if (pauseReason || deniedMarts.has(martId)) throw error;
+        if (!wanted()) return;
         retried = true;
         result = await send(false);
       }
@@ -895,7 +898,16 @@ function createDashboardReader(CFG, app, session, onChange, log) {
       while (active()) {
         const planned = [...distinct(plannedCalls())].filter(([key]) => !tried.has(key));
         if (!planned.length) break;
-        for (const [key] of planned) tried.add(key);
+        for (const [key, call] of planned) {
+          tried.add(key);
+          const { table, copied } = cache.get(key) ?? {};
+          if (copied && table && !reload)
+            logCall(call, {
+              status: 'cache',
+              rows: table.rows.length,
+              sourceUpdatedAt: table.updated,
+            });
+        }
         const calls = new Map(
           planned.filter(([key, call]) => {
             if (key === anchorKey || (!anchor && !isStatic(call.qid))) return false;
@@ -931,11 +943,12 @@ function createDashboardReader(CFG, app, session, onChange, log) {
         saveCopy();
         activity.busy = false;
         activity.refreshing = false;
-        if (run.calls.length) {
+        const runs = run.calls.filter(call => call.status !== 'cache').length;
+        if (runs) {
           activity.loaded = {
             at: Date.now(),
             secs: Math.round((Date.now() - run.startedAt) / 1000),
-            runs: run.calls.length,
+            runs,
           };
           log.add({
             at: new Date(run.startedAt).toISOString(),

@@ -309,6 +309,38 @@ describe('dashboard read queue', () => {
     }
   });
 
+  it('reads a query again when the viewer comes back during the wait for its second try', async () => {
+    jest.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      let busy = true;
+      view = createTestDashboard(
+        definition({ bad: 'sales', other: 'sales' }, ['bad'], ['other']),
+        async ({ data_mart_id, fields: [field] }) => {
+          calls.push(field);
+          if (field === 'bad' && busy) throw Object.assign(Error('busy'), { code: 'rate_limited' });
+          return dashboardTestTable(data_mart_id, field, '7');
+        }
+      );
+      const first = selectPage(0);
+      await jest.advanceTimersByTimeAsync(1000);
+      const second = selectPage(1);
+      await jest.advanceTimersByTimeAsync(9000);
+      await Promise.all([first, second]);
+      busy = false;
+      const back = selectPage(0);
+      await jest.advanceTimersByTimeAsync(1000);
+      await back;
+      expect(calls).toEqual(['bad', 'other', 'bad']);
+      expect(value('bad')).toBe('7');
+      const runs = view.log.add.mock.calls.map(([run]) => run.calls.map(call => call.status));
+      expect(runs).toEqual([['ok'], ['ok']]);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('does not send a waiting second try after the page pauses new reads', async () => {
     jest.useFakeTimers();
     try {
@@ -1120,6 +1152,32 @@ describe('forecast reads and the browser copy', () => {
       await view.reader.loadPage();
       expect(project).toHaveBeenCalledTimes(1);
       expect(second.calls).toEqual([]);
+    });
+
+    it('lists the copied reads of a load as cached in the run log', async () => {
+      const storage = memoryStorage();
+      await firstVisit(storage);
+      const copy = JSON.parse(storage.items.get(copyKey()) ?? 'null');
+      const spendKey = Object.keys(copy.reads).find(key => key.includes('"sd"'));
+      delete copy.reads[spendKey!];
+      storage.items.set(copyKey(), JSON.stringify(copy));
+
+      const second = await visit(storage);
+      expect(second.calls.map(input => input.fields[0])).toEqual(['sd']);
+      const [[run]] = view.log.add.mock.calls;
+      const statuses = run.calls.map((call: { status: string }) => call.status);
+      expect(statuses.filter((status: string) => status === 'ok')).toHaveLength(1);
+      expect(statuses.filter((status: string) => status === 'cache')).toHaveLength(5);
+    });
+
+    it('reads every query again on refresh and lists no copied read', async () => {
+      const storage = memoryStorage();
+      await firstVisit(storage);
+      await visit(storage);
+      await view.reader.loadPage(true);
+      expect(view.log.add).toHaveBeenCalledTimes(1);
+      const [[run]] = view.log.add.mock.calls;
+      expect(run.calls.map((call: { status: string }) => call.status)).toEqual(Array(6).fill('ok'));
     });
 
     it('checks the connection before it shows any copied row', async () => {
