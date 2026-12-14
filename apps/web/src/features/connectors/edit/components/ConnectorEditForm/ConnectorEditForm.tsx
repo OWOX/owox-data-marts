@@ -323,6 +323,8 @@ export function ConnectorEditForm({
   ]);
 
   const [connectorsRequested, setConnectorsRequested] = useState(false);
+  const bundledSettled = (connectors.length > 0 || connectorsRequested) && !loading;
+  const bundledListFailed = connectors.length === 0 && bundledSettled && Boolean(error);
 
   // Regular modes initialization
   useEffect(() => {
@@ -334,7 +336,16 @@ export function ConnectorEditForm({
     }
 
     // Setup existing connector
-    if (existingConnector && connectors.length > 0 && !selectedConnector) {
+    // A pinned custom connector does not wait for the bundled list; an unpinned name does,
+    // unless that list failed, so a bundled connector of the same name is not passed over.
+    if (
+      existingConnector &&
+      allConnectors.length > 0 &&
+      (connectors.length > 0 ||
+        bundledListFailed ||
+        existingConnector.source.version !== undefined) &&
+      !selectedConnector
+    ) {
       const { source, storage } = existingConnector;
 
       setSelectedNode(source.node);
@@ -390,6 +401,7 @@ export function ConnectorEditForm({
     existingConnector,
     connectors,
     connectorsRequested,
+    bundledListFailed,
     allConnectors,
     configurationOnly,
     loading,
@@ -837,6 +849,10 @@ export function ConnectorEditForm({
     );
   };
 
+  const retryConnectors = () => {
+    void fetchAvailableConnectors();
+  };
+
   const renderLoadError = (message: string, testId?: string) => (
     <div
       role='alert'
@@ -844,6 +860,12 @@ export function ConnectorEditForm({
       className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'
     >
       <p className='text-destructive text-sm'>{message}</p>
+      {bundledListFailed && (
+        <Button type='button' size='sm' variant='outline' onClick={retryConnectors}>
+          <RefreshCw className='h-4 w-4' />
+          Try again
+        </Button>
+      )}
     </div>
   );
 
@@ -856,7 +878,6 @@ export function ConnectorEditForm({
         existingConnector?.source.version === undefined ||
         c.isCustom)
   );
-  const bundledSettled = (connectors.length > 0 || connectorsRequested) && !loading;
   const connectorNotFound =
     !selectedConnector &&
     bundledSettled &&
@@ -1011,6 +1032,7 @@ export function ConnectorEditForm({
             selectedConnector={selectedConnector}
             loading={loading}
             error={error}
+            onRetry={bundledListFailed ? retryConnectors : undefined}
             onConnectorSelect={handleConnectorSelect}
             onConnectorDoubleClick={() => {
               setCurrentStep(prev => (prev < totalSteps ? prev + 1 : prev));

@@ -9,6 +9,7 @@ import type { CustomConnectorListItemDto } from '../../../../connector-builder/s
 
 interface SelectionProps {
   onConnectorSelect: (connector: ConnectorListItem) => void;
+  onRetry?: () => void;
 }
 interface ConfigurationProps {
   initialConfiguration: Record<string, unknown>;
@@ -484,5 +485,71 @@ describe('ConnectorEditForm hydration of an existing connector', () => {
       false,
       undefined
     );
+  });
+});
+
+describe('ConnectorEditForm failed connector list', () => {
+  beforeEach(() => {
+    resetRecorded();
+    customList.current = Promise.resolve([]);
+  });
+
+  const failedListHook = () => {
+    const hook = createHook([]);
+    hook.error = 'Connectors are unavailable';
+    connectorHook.current = hook;
+    return hook;
+  };
+
+  it('requests the list again from the connector step', async () => {
+    const hook = failedListHook();
+    render(formElement({}));
+    await waitFor(() => {
+      expect(last(selection).onRetry).toBeDefined();
+    });
+    expect(hook.fetchAvailableConnectors).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      last(selection).onRetry?.();
+    });
+
+    expect(hook.fetchAvailableConnectors).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests the list again from the locked connector error', async () => {
+    const hook = failedListHook();
+    render(
+      formElement({ preselectedConnector: facebookAds.name, initialStep: 2, lockConnector: true })
+    );
+    await act(async () => {
+      await customList.current;
+    });
+    expect(hook.fetchAvailableConnectors).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      screen.getByRole('button', { name: 'Try again' }).click();
+    });
+
+    expect(hook.fetchAvailableConnectors).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens a saved custom connector without the bundled list', async () => {
+    const hook = failedListHook();
+    customList.current = Promise.resolve([customDto]);
+    render(
+      formElement({
+        existingConnector: existing(customDto.name),
+        preselectedConnector: customDto.name,
+        initialStep: 2,
+        lockConnector: true,
+      })
+    );
+
+    await waitFor(() => {
+      expect(hook.fetchConnectorSpecification).toHaveBeenCalledWith(
+        expect.objectContaining({ name: customDto.name, isCustom: true })
+      );
+    });
+    expect(last(navigation).currentStep).toBe(2);
   });
 });

@@ -1,4 +1,4 @@
-import { AlertCircle, Unplug, Pencil } from 'lucide-react';
+import { AlertCircle, Unplug, Pencil, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription } from '@owox/ui/components/alert';
 import type { ConnectorListItem } from '../../../../shared/model/types/connector';
 import { RawBase64Icon } from '../../../../../../shared/icons';
@@ -23,6 +23,7 @@ interface ConnectorSelectionStepProps {
   selectedConnector: ConnectorListItem | null;
   loading: boolean;
   error: string | null;
+  onRetry?: () => void;
   onConnectorSelect: (connector: ConnectorListItem) => void;
   onConnectorDoubleClick?: (connector: ConnectorListItem) => void;
   customConnectors: ConnectorListItem[];
@@ -35,6 +36,7 @@ export function ConnectorSelectionStep({
   selectedConnector,
   loading,
   error,
+  onRetry,
   onConnectorSelect,
   onConnectorDoubleClick,
   customConnectors,
@@ -59,6 +61,12 @@ export function ConnectorSelectionStep({
       <Alert variant='destructive'>
         <AlertCircle className='h-4 w-4' />
         <AlertDescription>Failed to load available connectors. Please try again.</AlertDescription>
+        {onRetry && (
+          <Button type='button' size='sm' variant='outline' className='mt-2' onClick={onRetry}>
+            <RefreshCw className='h-4 w-4' />
+            Try again
+          </Button>
+        )}
       </Alert>
     );
   }
