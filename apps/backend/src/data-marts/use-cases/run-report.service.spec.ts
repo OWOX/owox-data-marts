@@ -93,6 +93,9 @@ describe('RunReportService', () => {
       markAsStarted: jest.fn().mockResolvedValue(undefined),
       finish: jest.fn().mockResolvedValue(undefined),
     };
+    const connectorLoadReportsService = {
+      enqueueIfLoadedSince: jest.fn().mockResolvedValue(undefined),
+    };
     const reportAccessService = {
       checkOperateAccess: jest.fn().mockResolvedValue(undefined),
       checkMutateAccess: jest.fn().mockResolvedValue(undefined),
@@ -133,7 +136,8 @@ describe('RunReportService', () => {
       reportSqlComposerService as never,
       idpProjectionsFacade as never,
       sourceDataLastUpdatedService as never,
-      passThroughSqlReferenceResolver as never
+      passThroughSqlReferenceResolver as never,
+      connectorLoadReportsService as never
     );
 
     return {
@@ -146,6 +150,7 @@ describe('RunReportService', () => {
       dataMartService,
       sourceDataLastUpdatedService,
       reportRunService,
+      connectorLoadReportsService,
       reportAccessService,
       gracefulShutdownService,
       reportSqlComposerService,
@@ -349,6 +354,85 @@ describe('RunReportService', () => {
 
     expect(reportRun.getDataMartRun().status).toBe(DataMartRunStatus.CANCELLED);
     expect(reportRunService.finish).toHaveBeenCalled();
+  });
+
+  describe('re-run after a missed connector load', () => {
+    const setup = () => {
+      const ctx = createService();
+      const report = createReport(DataDestinationType.GOOGLE_SHEETS);
+      const dataMartRun = createDataMartRun(report);
+      dataMartRun.createdAt = new Date('2026-06-01T09:00:00.000Z');
+      dataMartRun.startedAt = new Date('2026-06-01T09:05:00.000Z');
+      const reportRun = ReportRun.create(report, dataMartRun);
+      const reader = createReader();
+      reader.readReportDataBatch.mockResolvedValue(new ReportDataBatch([], null));
+      ctx.reportReaderResolver.resolve.mockResolvedValue(reader);
+      ctx.reportWriterResolver.resolve.mockResolvedValue(
+        createWriter(DataDestinationType.GOOGLE_SHEETS)
+      );
+      ctx.reportRunService.loadByDataMartRunId.mockResolvedValue(reportRun);
+      return { ...ctx, report, dataMartRun, reader };
+    };
+
+    it('checks for a load that landed since the run started once the result is saved', async () => {
+      const { service, connectorLoadReportsService, report, dataMartRun } = setup();
+
+      await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
+
+      expect(connectorLoadReportsService.enqueueIfLoadedSince).toHaveBeenCalledWith(
+        report,
+        dataMartRun.startedAt
+      );
+    });
+
+    it('checks after a failed run too, falling back to the creation time', async () => {
+      const { service, connectorLoadReportsService, reader, dataMartRun } = setup();
+      dataMartRun.startedAt = null;
+      reader.readReportDataBatch.mockRejectedValue(new Error('read failed'));
+
+      await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
+
+      expect(dataMartRun.status).toBe(DataMartRunStatus.FAILED);
+      expect(connectorLoadReportsService.enqueueIfLoadedSince).toHaveBeenCalledWith(
+        expect.anything(),
+        dataMartRun.createdAt
+      );
+    });
+
+    it('does not check after a cancelled run', async () => {
+      const { service, connectorLoadReportsService, reader } = setup();
+      const controller = new AbortController();
+      reader.readReportDataBatch.mockImplementation(async () => {
+        controller.abort();
+        throw new Error('INTERRUPT Error: Interrupted!');
+      });
+
+      await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1', controller.signal);
+
+      expect(connectorLoadReportsService.enqueueIfLoadedSince).not.toHaveBeenCalled();
+    });
+
+    it('does not check when the final status could not be saved', async () => {
+      const { service, connectorLoadReportsService, reportRunService } = setup();
+      reportRunService.finish.mockRejectedValue(new Error('db down'));
+
+      await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
+
+      expect(connectorLoadReportsService.enqueueIfLoadedSince).not.toHaveBeenCalled();
+    });
+
+    it('logs and resolves when the follow-up fails', async () => {
+      const { service, connectorLoadReportsService } = setup();
+      connectorLoadReportsService.enqueueIfLoadedSince.mockRejectedValue(new Error('boom'));
+      const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await expect(
+        service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1')
+      ).resolves.toBeUndefined();
+
+      expect(logError).toHaveBeenCalled();
+      logError.mockRestore();
+    });
   });
 
   it('registers Google Sheets consumption only after final report success is persisted', async () => {

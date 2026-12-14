@@ -21,6 +21,7 @@ import { hasMainUniqueCount } from '../dto/schemas/unique-count-sources';
 import { RunType } from '../../common/scheduler/shared/types';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataMartRun } from '../entities/data-mart-run.entity';
+import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 import { Report } from '../entities/report.entity';
 import { ReportRun } from '../models/report-run.model';
 import { logBlendedSqlIfNeeded } from '../report-run-logging/log-blended-sql';
@@ -46,6 +47,7 @@ import {
   ReportExecutionPolicy,
   ReportExecutionPolicyResolver,
 } from './report-execution-policy.resolver';
+import { ConnectorLoadReportsService } from '../services/connector-load-reports.service';
 import { ReportAccessService } from '../services/report-access.service';
 import { ReportSqlComposerService } from '../services/report-sql-composer.service';
 import { CalculatedFieldPlan, SqlParameter } from '../data-storage-types/utils/sql-clause-renderer';
@@ -131,7 +133,8 @@ export class RunReportService {
     private readonly reportSqlComposerService: ReportSqlComposerService,
     private readonly idpProjectionsFacade: IdpProjectionsFacade,
     private readonly sourceDataLastUpdatedService: SourceDataLastUpdatedService,
-    private readonly sqlReferenceResolver: DataMartSqlReferenceResolver
+    private readonly sqlReferenceResolver: DataMartSqlReferenceResolver,
+    private readonly connectorLoadReportsService: ConnectorLoadReportsService
   ) {}
 
   /**
@@ -737,13 +740,30 @@ export class RunReportService {
   ): Promise<boolean> {
     try {
       await this.reportRunService.finish(reportRun, { logs, errors });
-      return true;
     } catch (saveError) {
       this.logger.error(
         `Failed to persist final status for report ${reportRun.getReportId()}:`,
         saveError
       );
+      return false;
     }
-    return false;
+    await this.enqueueMissedLoadRun(reportRun);
+    return true;
+  }
+
+  private async enqueueMissedLoadRun(reportRun: ReportRun): Promise<void> {
+    const dataMartRun = reportRun.getDataMartRun();
+    if (dataMartRun.status === DataMartRunStatus.CANCELLED) return;
+    try {
+      await this.connectorLoadReportsService.enqueueIfLoadedSince(
+        reportRun.getReport(),
+        dataMartRun.startedAt ?? dataMartRun.createdAt
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to re-run report ${reportRun.getReportId()} after a connector load:`,
+        error
+      );
+    }
   }
 }

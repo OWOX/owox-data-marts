@@ -4,7 +4,10 @@ import { RunType } from '../../common/scheduler/shared/types';
 import { DataMartRun } from '../entities/data-mart-run.entity';
 import { Report } from '../entities/report.entity';
 import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
-import { readBackfillChainMeta } from '../utils/manual-backfill-range';
+import {
+  nextBackfillChainStepAfterRun,
+  readBackfillChainMeta,
+} from '../utils/manual-backfill-range';
 import { DataMartRunService } from './data-mart-run.service';
 import { ReportRunService } from './report-run.service';
 import { ReportService } from './report.service';
@@ -48,7 +51,7 @@ export class ConnectorLoadReportsService {
     const dataMartId = report.dataMart.id;
     if (await this.dataMartRunService.findActiveConnectorRun(dataMartId)) return;
     const latest = await this.dataMartRunService.findLatestConnectorRun(dataMartId);
-    if (!latest || !hasLoaded(latest)) return;
+    if (!latest || !isDeliveringLoad(latest)) return;
 
     await this.reportRunService.enqueueReportRun({
       reportId: report.id,
@@ -56,6 +59,32 @@ export class ConnectorLoadReportsService {
       runType: RunType.scheduled,
     });
   }
+
+  /** Re-runs a report once when a load landed after its last run started, so that run missed it. */
+  async enqueueIfLoadedSince(report: Report, since: Date): Promise<void> {
+    const dataMartId = report.dataMart.id;
+    const current = (await this.reportService.findRunAfterConnectorRunReports(dataMartId)).find(
+      candidate => candidate.id === report.id
+    );
+    const userId = current?.runAfterConnectorRunById;
+    if (!userId) return;
+    const latest = await this.dataMartRunService.findLatestConnectorRun(dataMartId);
+    if (!latest || !isDeliveringLoad(latest)) return;
+    if (!latest.finishedAt || latest.finishedAt <= since) return;
+
+    await this.reportRunService.enqueueReportRun({
+      reportId: report.id,
+      userId,
+      runType: RunType.scheduled,
+    });
+  }
+}
+
+/** A finished load whose data is complete: a backfill segment whose chain continues is not. */
+function isDeliveringLoad(run: DataMartRun): boolean {
+  if (!hasLoaded(run)) return false;
+  const meta = readBackfillChainMeta(run.additionalParams);
+  return !meta || nextBackfillChainStepAfterRun(run, meta).action !== 'continue';
 }
 
 function hasLoaded(run: DataMartRun): boolean {

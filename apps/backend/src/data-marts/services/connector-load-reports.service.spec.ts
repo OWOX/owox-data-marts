@@ -74,6 +74,22 @@ describe('ConnectorLoadReportsService', () => {
     const report = (overrides: Record<string, unknown> = {}) =>
       ({ id: 'report-1', dataMart: { id: 'dm-1' }, lastRunAt: undefined, ...overrides }) as never;
 
+    const segment = (segmentIndex: number, overrides: Record<string, unknown> = {}) => ({
+      status: DataMartRunStatus.SUCCESS,
+      loaded: true,
+      additionalParams: {
+        backfill: {
+          id: 'chain-1',
+          requestedStart: '2026-01-01',
+          requestedEnd: '2026-03-03',
+          segmentIndex,
+          segmentsTotal: 3,
+        },
+        backfillProgress: { 'config-1': '2026-01-31' },
+      },
+      ...overrides,
+    });
+
     const enqueueFor = async (
       latest: Record<string, unknown> | null,
       { active = null, reportOverrides = {} }: { active?: unknown; reportOverrides?: object } = {}
@@ -140,12 +156,103 @@ describe('ConnectorLoadReportsService', () => {
       }
     );
 
+    it('does not enqueue after a segment whose chain continues, with its successor missing', async () => {
+      const { reportRunService } = await enqueueFor(segment(1));
+
+      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the last segment', segment(3)],
+      [
+        'a successful segment that advanced no progress',
+        segment(1, { additionalParams: { backfill: segment(1).additionalParams.backfill } }),
+      ],
+    ])('enqueues after %s', async (_name, latest) => {
+      const { reportRunService } = await enqueueFor(latest);
+
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
+    });
+
     it('does not enqueue a report that has already run', async () => {
       const { reportRunService } = await enqueueFor(
         { status: DataMartRunStatus.SUCCESS, loaded: true },
         { reportOverrides: { lastRunAt: new Date('2026-12-01') } }
       );
 
+      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('enqueueIfLoadedSince', () => {
+    const since = new Date('2026-06-01T10:00:00.000Z');
+    const report = { id: 'report-1', dataMart: { id: 'dm-1' } } as never;
+    const loaded = (finishedAt: Date, overrides: Record<string, unknown> = {}) => ({
+      status: DataMartRunStatus.SUCCESS,
+      loaded: true,
+      finishedAt,
+      ...overrides,
+    });
+    const after = new Date('2026-06-01T10:30:00.000Z');
+
+    const run = async (
+      latest: Record<string, unknown> | null,
+      flagged: Record<string, unknown>[] = [{ id: 'report-1', runAfterConnectorRunById: 'owner-1' }]
+    ) => {
+      const ctx = createService();
+      ctx.reportService.findRunAfterConnectorRunReports.mockResolvedValue(flagged);
+      ctx.dataMartRunService.findLatestConnectorRun.mockResolvedValue(latest);
+      await ctx.service.enqueueIfLoadedSince(report, since);
+      return ctx;
+    };
+
+    it('enqueues once as the flag owner when a load finished after the run started', async () => {
+      const { reportRunService, reportService } = await run(loaded(after));
+
+      expect(reportService.findRunAfterConnectorRunReports).toHaveBeenCalledWith('dm-1');
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledWith({
+        reportId: 'report-1',
+        userId: 'owner-1',
+        runType: RunType.scheduled,
+      });
+    });
+
+    it.each([
+      ['finished before the run started', loaded(new Date('2026-06-01T09:00:00.000Z'))],
+      ['finished exactly when the run started', loaded(since)],
+      ['has no finish time', loaded(after, { finishedAt: null })],
+      ['FAILED without loaded', loaded(after, { status: DataMartRunStatus.FAILED, loaded: false })],
+      ['CANCELLED', loaded(after, { status: DataMartRunStatus.CANCELLED })],
+      [
+        'a segment whose chain continues',
+        loaded(after, {
+          additionalParams: {
+            backfill: {
+              id: 'chain-1',
+              requestedStart: '2026-01-01',
+              requestedEnd: '2026-03-03',
+              segmentIndex: 1,
+              segmentsTotal: 3,
+            },
+            backfillProgress: { 'config-1': '2026-01-31' },
+          },
+        }),
+      ],
+      ['no run', null],
+    ])('does not enqueue when the latest load %s', async (_name, latest) => {
+      const { reportRunService } = await run(latest);
+
+      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the flag was turned off, deleted or the destination is pull-based', []],
+      ['the flag has no owner', [{ id: 'report-1', runAfterConnectorRunById: null }]],
+    ])('does not enqueue when %s', async (_name, flagged) => {
+      const { reportRunService, dataMartRunService } = await run(loaded(after), flagged);
+
+      expect(dataMartRunService.findLatestConnectorRun).not.toHaveBeenCalled();
       expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
     });
   });
