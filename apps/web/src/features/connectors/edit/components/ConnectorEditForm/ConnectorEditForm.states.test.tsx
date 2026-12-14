@@ -180,19 +180,21 @@ describe('ConnectorEditForm configuration-only loading', () => {
 
   it('shows loading while the specification loads', async () => {
     const hook = createHook();
-    hook.loadingSpecification = true;
     connectorHook.current = hook;
-    const { container } = render(
-      formElement({
-        configurationOnly: true,
-        preselectedConnector: facebookAds.name,
-        initialStep: 1,
-      })
-    );
-
+    const props = {
+      configurationOnly: true,
+      preselectedConnector: facebookAds.name,
+      initialStep: 1,
+    };
+    const { container, rerender } = render(formElement(props));
     await waitFor(() => {
-      expect(isLoading(container)).toBe(true);
+      expect(hook.fetchConnectorSpecification).toHaveBeenCalledTimes(1);
     });
+
+    connectorHook.current = { ...hook, loadingSpecification: true };
+    rerender(formElement(props));
+
+    expect(isLoading(container)).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -257,6 +259,35 @@ describe('ConnectorEditForm lockConnector without a connector', () => {
   });
 });
 
+describe('ConnectorEditForm empty connector lists', () => {
+  it.each([
+    [
+      'configuration-only',
+      { configurationOnly: true, preselectedConnector: 'Nope', initialStep: 1 },
+    ],
+    ['locked', { preselectedConnector: 'Nope', initialStep: 2, lockConnector: true }],
+  ])('reports a missing connector when both lists are empty (%s)', async (_name, props) => {
+    connectorHook.current = createHook([]);
+    const { container } = render(formElement(props));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Connector not found.');
+    });
+    expect(isLoading(container)).toBe(false);
+  });
+});
+
+describe('ConnectorEditForm lockConnector with a saved connector', () => {
+  it('opens the configuration step without a preselection or initial step', async () => {
+    connectorHook.current = createHook();
+    render(formElement({ existingConnector: existing(), lockConnector: true }));
+
+    await waitFor(() => {
+      expect(last(navigation).currentStep).toBe(2);
+    });
+  });
+});
+
 describe('ConnectorEditForm connector list request', () => {
   it('requests a failed list once per mount and shows the error on step 1', async () => {
     const hook = createHook([]);
@@ -311,12 +342,13 @@ describe('ConnectorEditForm saved connector hydration', () => {
     ['fields-only', { mode: 'fields-only' as const }],
   ])('never reports a listed connector as missing in %s mode', async (_name, props) => {
     const hook = createHook([]);
+    hook.loading = true;
     connectorHook.current = hook;
     const { rerender } = render(formElement({ ...props, existingConnector: existing() }));
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 20));
     });
-    connectorHook.current = { ...hook, connectors: [facebookAds] };
+    connectorHook.current = { ...hook, loading: false, connectors: [facebookAds] };
     rerender(formElement({ ...props, existingConnector: existing() }));
     await act(async () => {
       await Promise.resolve();

@@ -322,14 +322,14 @@ export function ConnectorEditForm({
     loadFieldsSafely,
   ]);
 
-  const connectorsRequestedRef = useRef(false);
+  const [connectorsRequested, setConnectorsRequested] = useState(false);
 
   // Regular modes initialization
   useEffect(() => {
     // Load connectors if needed
     // Once per mount: a failed list is retried when the sheet opens again, never in a loop.
-    if (connectors.length === 0 && !loading && !connectorsRequestedRef.current) {
-      connectorsRequestedRef.current = true;
+    if (connectors.length === 0 && !loading && !connectorsRequested) {
+      setConnectorsRequested(true);
       void fetchAvailableConnectors();
     }
 
@@ -356,7 +356,7 @@ export function ConnectorEditForm({
             : matchedConnectorDef;
         setSelectedConnector(matchedConnectorDef);
         setPinnedVersion(source.version);
-        const step = initialStep ?? (preselectedConnector ? 2 : undefined);
+        const step = initialStep ?? (preselectedConnector || lockConnector ? 2 : undefined);
         if (step !== undefined) setCurrentStep(step);
 
         void loadSpecificationSafely(existingConnectorDef);
@@ -388,6 +388,7 @@ export function ConnectorEditForm({
     mode,
     existingConnector,
     connectors,
+    connectorsRequested,
     allConnectors,
     configurationOnly,
     loading,
@@ -397,6 +398,7 @@ export function ConnectorEditForm({
     selectedConnector,
     preselectedConnector,
     initialStep,
+    lockConnector,
   ]);
 
   const effectiveDataLevel = useMemo(
@@ -853,13 +855,12 @@ export function ConnectorEditForm({
         existingConnector?.source.version === undefined ||
         c.isCustom)
   );
+  const bundledSettled = (connectors.length > 0 || connectorsRequested) && !loading;
   const connectorNotFound =
     !selectedConnector &&
-    Boolean(targetName) &&
-    connectors.length > 0 &&
-    !loading &&
+    bundledSettled &&
     customConnectorsSettled &&
-    !targetIsListed;
+    (targetName ? !targetIsListed : allConnectors.length === 0);
 
   const renderPendingOrError = (pending: boolean, fallback: string) =>
     pending ? <AppWizardStepLoading /> : renderLoadError(error ?? fallback);
