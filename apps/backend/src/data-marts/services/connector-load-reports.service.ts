@@ -68,9 +68,11 @@ export class ConnectorLoadReportsService {
     );
     const userId = current?.runAfterConnectorRunById;
     if (!userId) return;
-    const latest = await this.dataMartRunService.findLatestConnectorRun(dataMartId);
-    if (!latest || !isDeliveringLoad(latest)) return;
-    if (!latest.finishedAt || latest.finishedAt <= since) return;
+    const finished = await this.dataMartRunService.findConnectorRunsFinishedSince(
+      dataMartId,
+      since
+    );
+    if (!finished.some(isDeliveringLoad)) return;
 
     await this.reportRunService.enqueueReportRun({
       reportId: report.id,

@@ -10,6 +10,7 @@ describe('ConnectorLoadReportsService', () => {
     const dataMartRunService = {
       findActiveConnectorRun: jest.fn().mockResolvedValue(null),
       findLatestConnectorRun: jest.fn().mockResolvedValue(null),
+      findConnectorRunsFinishedSince: jest.fn().mockResolvedValue([]),
     };
     const service = new ConnectorLoadReportsService(
       reportService as never,
@@ -219,29 +220,42 @@ describe('ConnectorLoadReportsService', () => {
   describe('enqueueIfLoadedSince', () => {
     const since = new Date('2026-06-01T10:00:00.000Z');
     const report = { id: 'report-1', dataMart: { id: 'dm-1' } } as never;
-    const loaded = (finishedAt: Date, overrides: Record<string, unknown> = {}) => ({
+    const loaded = (overrides: Record<string, unknown> = {}) => ({
       status: DataMartRunStatus.SUCCESS,
       loaded: true,
-      finishedAt,
+      finishedAt: new Date('2026-06-01T10:30:00.000Z'),
       ...overrides,
     });
-    const after = new Date('2026-06-01T10:30:00.000Z');
+    const noData = loaded({ status: DataMartRunStatus.FAILED, loaded: false });
+    const continuingSegment = loaded({
+      additionalParams: {
+        backfill: {
+          id: 'chain-1',
+          requestedStart: '2026-01-01',
+          requestedEnd: '2026-03-03',
+          segmentIndex: 1,
+          segmentsTotal: 3,
+        },
+        backfillProgress: { 'config-1': '2026-01-31' },
+      },
+    });
 
     const run = async (
-      latest: Record<string, unknown> | null,
+      finishedSince: Record<string, unknown>[],
       flagged: Record<string, unknown>[] = [{ id: 'report-1', runAfterConnectorRunById: 'owner-1' }]
     ) => {
       const ctx = createService();
       ctx.reportService.findRunAfterConnectorRunReports.mockResolvedValue(flagged);
-      ctx.dataMartRunService.findLatestConnectorRun.mockResolvedValue(latest);
+      ctx.dataMartRunService.findConnectorRunsFinishedSince.mockResolvedValue(finishedSince);
       await ctx.service.enqueueIfLoadedSince(report, since);
       return ctx;
     };
 
     it('enqueues once as the flag owner when a load finished after the run started', async () => {
-      const { reportRunService, reportService } = await run(loaded(after));
+      const { reportRunService, reportService, dataMartRunService } = await run([loaded()]);
 
       expect(reportService.findRunAfterConnectorRunReports).toHaveBeenCalledWith('dm-1');
+      expect(dataMartRunService.findConnectorRunsFinishedSince).toHaveBeenCalledWith('dm-1', since);
       expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
       expect(reportRunService.enqueueReportRun).toHaveBeenCalledWith({
         reportId: 'report-1',
@@ -250,38 +264,32 @@ describe('ConnectorLoadReportsService', () => {
       });
     });
 
-    it.each([
-      ['finished before the run started', loaded(new Date('2026-06-01T09:00:00.000Z'))],
-      ['finished exactly when the run started', loaded(since)],
-      ['has no finish time', loaded(after, { finishedAt: null })],
-      ['FAILED without loaded', loaded(after, { status: DataMartRunStatus.FAILED, loaded: false })],
-      ['CANCELLED', loaded(after, { status: DataMartRunStatus.CANCELLED })],
-      [
-        'a segment whose chain continues',
-        loaded(after, {
-          additionalParams: {
-            backfill: {
-              id: 'chain-1',
-              requestedStart: '2026-01-01',
-              requestedEnd: '2026-03-03',
-              segmentIndex: 1,
-              segmentsTotal: 3,
-            },
-            backfillProgress: { 'config-1': '2026-01-31' },
-          },
-        }),
-      ],
-      ['no run', null],
-    ])('does not enqueue when the latest load %s', async (_name, latest) => {
-      const { reportRunService } = await run(latest);
+    it('enqueues when a newer run finished without data after the delivering load', async () => {
+      const { reportRunService } = await run([noData, loaded()]);
 
-      expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
     });
 
-    it.each(failedContinuingSegments)(
-      'does not enqueue after a %s whose chain continues',
-      async (_name, latest) => {
-        const { reportRunService } = await run({ ...latest, finishedAt: after });
+    it('enqueues when a newer run is still active, as only finished runs are listed', async () => {
+      const { reportRunService } = await run([loaded()]);
+
+      expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['no run finished since', []],
+      ['only a FAILED run without data', [noData]],
+      ['only a CANCELLED run', [loaded({ status: DataMartRunStatus.CANCELLED })]],
+      ['only a segment whose chain continues', [continuingSegment]],
+      ['a continuing segment and a run without data', [continuingSegment, noData]],
+      ...failedContinuingSegments.map(([name, segment]) => [
+        `only a ${name} whose chain continues`,
+        [{ ...segment, finishedAt: new Date('2026-06-01T10:30:00.000Z') }],
+      ]),
+    ] as [string, Record<string, unknown>[]][])(
+      'does not enqueue when %s',
+      async (_name, finishedSince) => {
+        const { reportRunService } = await run(finishedSince);
 
         expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
       }
@@ -291,9 +299,9 @@ describe('ConnectorLoadReportsService', () => {
       ['the flag was turned off, deleted or the destination is pull-based', []],
       ['the flag has no owner', [{ id: 'report-1', runAfterConnectorRunById: null }]],
     ])('does not enqueue when %s', async (_name, flagged) => {
-      const { reportRunService, dataMartRunService } = await run(loaded(after), flagged);
+      const { reportRunService, dataMartRunService } = await run([loaded()], flagged);
 
-      expect(dataMartRunService.findLatestConnectorRun).not.toHaveBeenCalled();
+      expect(dataMartRunService.findConnectorRunsFinishedSince).not.toHaveBeenCalled();
       expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
     });
   });
