@@ -12,11 +12,15 @@ import type { IdpProvider, Payload } from '@owox/idp-protocol';
 import { DataDestinationType } from '../src/data-marts/data-destination-types/enums/data-destination-type.enum';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
+import { ContextAccessService } from '../src/data-marts/services/context/context-access.service';
+import { ProjectRole } from '../src/data-marts/enums/project-role.enum';
+import { RoleScope } from '../src/data-marts/enums/role-scope.enum';
 
 // The secret key of a Data Studio Destination goes to every member who can see the
 // Destination. A Report shows its Destination to everyone who sees the Report's Data Mart,
 // so a Report carries the key only for a member who also sees the Destination.
 const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
+const PROJECT_ID = '0';
 
 const PAYLOADS: Record<'admin' | 'viewer', Payload> = {
   admin: {
@@ -213,6 +217,50 @@ describe('Data Studio Destination secret key (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.credentials.destinationSecretKey).toEqual(
       created.body.credentials.destinationSecretKey
+    );
+  });
+
+  it('Outside the contexts of a member: a Report shows no secret key', async () => {
+    const createContext = async (name: string): Promise<string> => {
+      const res = await agent.post('/api/contexts').set(AUTH_HEADER).send({ name });
+      expect(res.status).toBe(201);
+      return res.body.id;
+    };
+    const contextAccess = app.get(ContextAccessService);
+    const setDestinationContext = (contextId: string) =>
+      contextAccess.updateDestinationContexts(destinationId, PROJECT_ID, [contextId], '0', [
+        'admin',
+      ]);
+    const readReport = () => agent.get(`/api/reports/${reportId}`).set(VIEWER_AUTH_HEADER);
+
+    const memberContextId = await createContext('Member context');
+    const otherContextId = await createContext('Other context');
+
+    // The Business User keeps the Data Mart and the Report: both stay in their context.
+    await agent
+      .put(`/api/data-marts/${dataMartId}/contexts`)
+      .set(AUTH_HEADER)
+      .send({ contextIds: [memberContextId] })
+      .expect(200);
+    await contextAccess.updateMember('2', PROJECT_ID, {
+      role: ProjectRole.VIEWER,
+      roleScope: RoleScope.SELECTED_CONTEXTS,
+      contextIds: [memberContextId],
+    });
+    await setAvailability(true, false);
+
+    await setDestinationContext(otherContextId);
+    const outside = await readReport();
+    expect(outside.status).toBe(200);
+    expect(outside.body.dataDestinationAccess.id).toBe(destinationId);
+    expect(outside.body.dataDestinationAccess.credentials.destinationSecretKey).toBeUndefined();
+
+    // The same Destination in the context of the member: the key is back.
+    await setDestinationContext(memberContextId);
+    const inside = await readReport();
+    expect(inside.status).toBe(200);
+    expect(inside.body.dataDestinationAccess.credentials.destinationSecretKey).toEqual(
+      expect.any(String)
     );
   });
 });
