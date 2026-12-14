@@ -2,7 +2,7 @@
 
 ## 0.48.0
 
-### Patch Changes
+### Patch Changes 0.48.0
 
 - @owox/api-client@0.48.0
 
