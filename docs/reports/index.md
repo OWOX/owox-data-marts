@@ -43,7 +43,7 @@ How it works:
 
 - The Report runs after every load that completed for at least one account, including partial loads and manual runs. A load that completed for no account does not run it.
 - A history load (backfill) delivers once, when its last part finishes. A history load that you stop or cancel delivers nothing.
-- A load starts at most one run per Report. If the Report is still running or waiting to run, the new run is skipped.
+- A load starts at most one run per Report. If a load completes while the Report is running, the Report runs once more after the current run finishes. If the Report is only waiting to run, that run already uses the new data.
 - If the Report also has a [Report Trigger](../getting-started/setup-guide/report-triggers.md), it delivers on both the schedule and each load.
 - With **Always** sending, every run posts a message.
 - A new Report created with the switch on delivers right away if the Data Mart's last load has already finished with data.
