@@ -8,6 +8,7 @@ import { DataMartDefinitionType } from '../../../../shared';
 interface UpdateAfterLoadSwitchProps {
   dataMartType: DataMartDefinitionType | null | undefined;
   destinationType: DataDestinationType;
+  hasSendCondition?: boolean;
   value: boolean;
   onChange: (value: boolean) => void;
 }
@@ -15,6 +16,7 @@ interface UpdateAfterLoadSwitchProps {
 export function UpdateAfterLoadSwitch({
   dataMartType,
   destinationType,
+  hasSendCondition = false,
   value,
   onChange,
 }: UpdateAfterLoadSwitchProps) {
@@ -39,8 +41,8 @@ export function UpdateAfterLoadSwitch({
         </label>
         <p className='text-muted-foreground text-sm'>
           Runs after every load that completed for at least one account, including partial loads,
-          manual runs and the end of a history load. With 'Always' sending, each run posts a
-          message.
+          manual runs and the end of a history load.
+          {hasSendCondition && " With 'Send always', each run posts a message."}
         </p>
       </div>
     </div>

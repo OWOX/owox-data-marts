@@ -1001,6 +1001,7 @@ export const EmailReportEditForm = forwardRef<HTMLFormElement, EmailReportEditFo
                   <TimeTriggerAnnouncement />
                 )}
                 <UpdateAfterLoadSwitch
+                  hasSendCondition
                   dataMartType={dataMart?.definitionType}
                   destinationType={
                     initialReport?.dataDestination.type ??

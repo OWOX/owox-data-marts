@@ -62,4 +62,13 @@ describe('UpdateAfterLoadSwitch', () => {
 
     expect(screen.getByText(/including partial loads, manual runs/)).toBeInTheDocument();
   });
+
+  it('mentions the Send always option only where a send condition exists', () => {
+    const { unmount } = renderSwitch({ hasSendCondition: true });
+    expect(screen.getByText(/With 'Send always', each run posts a message/)).toBeInTheDocument();
+    unmount();
+
+    renderSwitch();
+    expect(screen.queryByText(/Send always/)).not.toBeInTheDocument();
+  });
 });
