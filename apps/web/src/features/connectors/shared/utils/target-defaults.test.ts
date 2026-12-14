@@ -159,6 +159,15 @@ describe('validateTarget', () => {
     ).toEqual({ tableName: 'Use letters, numbers, and underscores; start with a letter' });
   });
 
+  it('requires the schema of Redshift', () => {
+    expect(
+      validateTarget(
+        { datasetName: '', schemaName: '', tableName: 't' },
+        DataStorageType.AWS_REDSHIFT
+      )
+    ).toEqual({ schemaName: 'This field is required' });
+  });
+
   it('checks the catalog of Databricks and allows no quoted schema', () => {
     expect(
       validateTarget(
