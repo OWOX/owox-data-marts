@@ -470,6 +470,14 @@ export const ReportEditForm = forwardRef<HTMLFormElement, ReportEditFormProps>(
                 server has no run to put on a timer. */}
             {!isPullDestination && (
               <FormSection title='Automate Report Runs'>
+                <UpdateAfterLoadSwitch
+                  dataMartType={dataMart?.definitionType}
+                  destinationType={destinationType}
+                  value={form.watch('runAfterConnectorRun') ?? false}
+                  onChange={value => {
+                    form.setValue('runAfterConnectorRun', value, { shouldDirty: true });
+                  }}
+                />
                 {dataMart?.id ? (
                   <ReportSchedulesInlineList
                     ref={scheduleRef}
@@ -480,14 +488,6 @@ export const ReportEditForm = forwardRef<HTMLFormElement, ReportEditFormProps>(
                 ) : (
                   <TimeTriggerAnnouncement />
                 )}
-                <UpdateAfterLoadSwitch
-                  dataMartType={dataMart?.definitionType}
-                  destinationType={destinationType}
-                  value={form.watch('runAfterConnectorRun') ?? false}
-                  onChange={value => {
-                    form.setValue('runAfterConnectorRun', value, { shouldDirty: true });
-                  }}
-                />
               </FormSection>
             )}
 

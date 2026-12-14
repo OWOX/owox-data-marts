@@ -57,18 +57,28 @@ describe('UpdateAfterLoadSwitch', () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
-  it('explains what runs', () => {
+  const openDetails = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'When does the report run?' }));
+  };
+
+  it('explains what runs in a collapsed section', () => {
     renderSwitch();
+    expect(screen.queryByText(/including partial loads, manual runs/)).not.toBeInTheDocument();
+
+    openDetails();
 
     expect(screen.getByText(/including partial loads, manual runs/)).toBeInTheDocument();
+    expect(screen.getByText(/the report runs once more after/)).toBeInTheDocument();
   });
 
   it('mentions the Send always option only where a send condition exists', () => {
     const { unmount } = renderSwitch({ hasSendCondition: true });
+    openDetails();
     expect(screen.getByText(/With 'Send always', each run posts a message/)).toBeInTheDocument();
     unmount();
 
     renderSwitch();
+    openDetails();
     expect(screen.queryByText(/Send always/)).not.toBeInTheDocument();
   });
 });

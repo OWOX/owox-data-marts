@@ -990,16 +990,6 @@ export const EmailReportEditForm = forwardRef<HTMLFormElement, EmailReportEditFo
               </FormSection>
 
               <FormSection title='Automate Report Runs'>
-                {dataMart?.id ? (
-                  <ReportSchedulesInlineList
-                    ref={scheduleRef}
-                    dataMartId={dataMart.id}
-                    reportId={mode === ReportFormMode.EDIT ? (initialReport?.id ?? null) : null}
-                    onDirtyChange={setTriggersDirty}
-                  />
-                ) : (
-                  <TimeTriggerAnnouncement />
-                )}
                 <UpdateAfterLoadSwitch
                   hasSendCondition
                   dataMartType={dataMart?.definitionType}
@@ -1013,6 +1003,16 @@ export const EmailReportEditForm = forwardRef<HTMLFormElement, EmailReportEditFo
                     form.setValue('runAfterConnectorRun', value, { shouldDirty: true });
                   }}
                 />
+                {dataMart?.id ? (
+                  <ReportSchedulesInlineList
+                    ref={scheduleRef}
+                    dataMartId={dataMart.id}
+                    reportId={mode === ReportFormMode.EDIT ? (initialReport?.id ?? null) : null}
+                    onDirtyChange={setTriggersDirty}
+                  />
+                ) : (
+                  <TimeTriggerAnnouncement />
+                )}
               </FormSection>
 
               {!isReadOnly && (
