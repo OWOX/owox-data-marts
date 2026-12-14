@@ -232,13 +232,27 @@ describe('ConnectorEditForm connector change', () => {
     });
   });
 
-  it('resets the node, fields and target when another connector is picked', async () => {
+  it('keeps the saved node, fields and target when the same connector is clicked again', async () => {
     render(formElement({ existingConnector: existing() }));
     await waitFor(() => {
       expect(selection.length).toBeGreaterThan(0);
     });
     act(() => {
-      last(selection).onConnectorSelect(facebookAds); // a re-click loses nothing
+      last(selection).onConnectorSelect(facebookAds);
+    });
+    await next(); // step 2
+    await next(); // step 3: nodes
+    expect(last(nodes).selectedField).toBe('ad_account');
+    await next(); // step 4: fields
+    expect(last(fields).selectedFields).toEqual(['id', 'name']);
+    await next(); // step 5: target
+    expect(last(targets).target?.fullyQualifiedName).toBe('facebook_ads_owox.saved_table');
+  });
+
+  it('resets the node, fields and target when another connector is picked', async () => {
+    render(formElement({ existingConnector: existing() }));
+    await waitFor(() => {
+      expect(selection.length).toBeGreaterThan(0);
     });
     act(() => {
       last(selection).onConnectorSelect(tiktokAds);
@@ -294,7 +308,39 @@ describe('ConnectorEditForm lockConnector', () => {
       formElement({ preselectedConnector: facebookAds.name, initialStep: 2, lockConnector: true })
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Connectors are unavailable');
+    expect(screen.getByTestId('locked-connector-error')).toHaveTextContent(
+      'Connectors are unavailable'
+    );
+    expect(selection).toHaveLength(0);
+  });
+
+  it('opens an existing preselected connector on step 2 without an initial step', async () => {
+    connectorHook.current = createHook();
+    render(
+      formElement({
+        existingConnector: existing(),
+        preselectedConnector: facebookAds.name,
+        lockConnector: true,
+      })
+    );
+
+    await waitFor(() => {
+      expect(last(navigation).currentStep).toBe(2);
+    });
+    expect(selection).toHaveLength(0);
+  });
+
+  it('shows the custom connectors error for a preselected custom connector', async () => {
+    connectorHook.current = createHook();
+    customList.current = Promise.reject(new Error('Builder is down'));
+    const { container } = render(
+      formElement({ preselectedConnector: customDto.name, initialStep: 2, lockConnector: true })
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="wizard-step-loading"]')).toBeNull();
+    });
+    expect(screen.getByTestId('locked-connector-error')).toHaveTextContent('Builder is down');
     expect(selection).toHaveLength(0);
   });
 

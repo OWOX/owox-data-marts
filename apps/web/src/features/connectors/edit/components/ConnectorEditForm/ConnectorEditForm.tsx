@@ -320,7 +320,7 @@ export function ConnectorEditForm({
   // Regular modes initialization
   useEffect(() => {
     // Load connectors if needed
-    if (connectors.length === 0 && !loading) {
+    if (connectors.length === 0 && !loading && !error) {
       void fetchAvailableConnectors();
     }
 
@@ -347,7 +347,8 @@ export function ConnectorEditForm({
             : matchedConnectorDef;
         setSelectedConnector(matchedConnectorDef);
         setPinnedVersion(source.version);
-        if (initialStep !== undefined) setCurrentStep(initialStep);
+        const step = initialStep ?? (preselectedConnector ? 2 : undefined);
+        if (step !== undefined) setCurrentStep(step);
 
         void loadSpecificationSafely(existingConnectorDef);
         if (existingConnectorDef.name !== GOOGLE_SHEETS_CONNECTOR_NAME) {
@@ -381,6 +382,7 @@ export function ConnectorEditForm({
     allConnectors,
     configurationOnly,
     loading,
+    error,
     fetchAvailableConnectors,
     loadSpecificationSafely,
     loadFieldsSafely,
@@ -824,6 +826,16 @@ export function ConnectorEditForm({
     );
   };
 
+  const renderLoadError = (message: string, testId?: string) => (
+    <div
+      role='alert'
+      data-testid={testId}
+      className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'
+    >
+      <p className='text-destructive text-sm'>{message}</p>
+    </div>
+  );
+
   const renderCurrentStep = () => {
     if (configurationOnly && currentStep === 1) {
       if (isUnpublishedConnector) {
@@ -929,13 +941,16 @@ export function ConnectorEditForm({
     switch (currentStep) {
       case 1:
         if (lockConnector) {
-          return error ? (
-            <div
-              role='alert'
-              className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'
-            >
-              <p className='text-destructive text-sm'>{error}</p>
-            </div>
+          const lockedError =
+            error ??
+            (customConnectorsError &&
+            preselectedConnector &&
+            connectors.length > 0 &&
+            !connectors.some(c => c.name === preselectedConnector)
+              ? customConnectorsError
+              : null);
+          return lockedError ? (
+            renderLoadError(lockedError, 'locked-connector-error')
           ) : (
             <AppWizardStepLoading variant='list' />
           );
@@ -974,7 +989,11 @@ export function ConnectorEditForm({
         if (isUnpublishedConnector) {
           return renderUnpublishedNotice();
         }
-        return selectedConnector && connectorSpecification ? (
+        if (!connectorSpecification) {
+          if (loadingSpecification) return <AppWizardStepLoading />;
+          return error ? renderLoadError(error) : null;
+        }
+        return selectedConnector ? (
           <ConfigurationStep
             connector={selectedConnector}
             connectorSpecification={connectorSpecification}

@@ -3,7 +3,8 @@ import type {
   ConnectorDefinitionConfig,
 } from '../../../data-marts/edit/model/types/connector-definition-config';
 import type { ConnectorFieldsResponseApiDto } from '../api/types/response';
-import { DATA_LEVEL_CONFIG_KEY } from '../constants/connector-config';
+import { resolveEffectiveDataLevel } from '../constants/connector-config';
+import { getUniqueKeys } from './default-fields';
 import { GOOGLE_SHEETS_CONNECTOR_NAME } from './google-sheets-fields.utils';
 
 /** Applies a configuration-only save to the configuration at `configIndex`. */
@@ -51,7 +52,8 @@ export function mergeConnectorConfiguration(
 export function mergeFullConnectorDefinition(
   serverDefinition: ConnectorDefinitionConfig | undefined,
   connector: ConnectorConfig,
-  connectorFields?: ConnectorFieldsResponseApiDto[] | null
+  connectorFields?: ConnectorFieldsResponseApiDto[] | null,
+  connectorSpecification?: readonly { name: string; default?: unknown }[] | null
 ): ConnectorDefinitionConfig {
   const saved = serverDefinition?.connector.source;
   if (saved?.name !== connector.source.name || saved.name === GOOGLE_SHEETS_CONNECTOR_NAME) {
@@ -59,13 +61,10 @@ export function mergeFullConnectorDefinition(
   }
 
   const kept = saved.configuration.slice(1);
-  const levelKeys = connectorFields?.find(
-    field => field.name === connector.source.node
-  )?.uniqueKeysByDataLevel;
-  const keptKeys = kept.flatMap(configuration => {
-    const level = configuration[DATA_LEVEL_CONFIG_KEY];
-    return typeof level === 'string' ? (levelKeys?.[level] ?? []) : [];
-  });
+  const node = connectorFields?.find(field => field.name === connector.source.node);
+  const keptKeys = kept.flatMap(configuration =>
+    getUniqueKeys(node, resolveEffectiveDataLevel(configuration, connectorSpecification))
+  );
 
   return {
     connector: {

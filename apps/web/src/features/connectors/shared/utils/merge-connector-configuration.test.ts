@@ -173,4 +173,36 @@ describe('mergeFullConnectorDefinition', () => {
       'ad_id',
     ]);
   });
+
+  it('keeps the default-level unique keys of a kept configuration without a data level', () => {
+    const spec = [{ name: 'DataLevel', default: 'AUCTION_AD' }];
+    const merged = mergeFullConnectorDefinition(
+      definition({
+        configuration: [{ AdvertiserIDs: '1' }, { AdvertiserIDs: '2' }],
+      }),
+      connector({
+        configuration: [{ AdvertiserIDs: '1', DataLevel: 'AUCTION_ADVERTISER' }],
+        fields: ['advertiser_id', 'stat_time_day', 'spend'],
+      }),
+      tiktokFields,
+      spec
+    );
+
+    expect(merged.connector.source.fields).toEqual([
+      'advertiser_id',
+      'stat_time_day',
+      'spend',
+      'ad_id',
+    ]);
+  });
+
+  it('keeps the plain unique keys of the node when no data level resolves', () => {
+    const merged = mergeFullConnectorDefinition(
+      definition(),
+      connector({ node: 'campaigns', fields: ['status'] }),
+      tiktokFields
+    );
+
+    expect(merged.connector.source.fields).toEqual(['status', 'campaign_id']);
+  });
 });
