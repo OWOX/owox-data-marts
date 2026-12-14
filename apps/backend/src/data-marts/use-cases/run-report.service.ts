@@ -753,11 +753,11 @@ export class RunReportService {
 
   private async enqueueMissedLoadRun(reportRun: ReportRun): Promise<void> {
     const dataMartRun = reportRun.getDataMartRun();
-    if (dataMartRun.status === DataMartRunStatus.CANCELLED) return;
+    if (dataMartRun.status === DataMartRunStatus.CANCELLED || !dataMartRun.startedAt) return;
     try {
       await this.connectorLoadReportsService.enqueueIfLoadedSince(
         reportRun.getReport(),
-        dataMartRun.startedAt ?? dataMartRun.createdAt
+        dataMartRun.startedAt
       );
     } catch (error) {
       this.logger.error(

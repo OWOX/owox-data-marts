@@ -374,20 +374,29 @@ describe('RunReportService', () => {
       return { ...ctx, report, dataMartRun, reader };
     };
 
-    it('checks for a load that landed since the run started once the result is saved', async () => {
-      const { service, connectorLoadReportsService, report, dataMartRun } = setup();
+    it('checks for a load that landed since the run started only after the result is saved', async () => {
+      const { service, connectorLoadReportsService, reportRunService, report, dataMartRun } =
+        setup();
+      const order: string[] = [];
+      reportRunService.finish.mockImplementation(async () => {
+        await Promise.resolve();
+        order.push('finish');
+      });
+      connectorLoadReportsService.enqueueIfLoadedSince.mockImplementation(async () => {
+        order.push('enqueueIfLoadedSince');
+      });
 
       await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
 
+      expect(order).toEqual(['finish', 'enqueueIfLoadedSince']);
       expect(connectorLoadReportsService.enqueueIfLoadedSince).toHaveBeenCalledWith(
         report,
         dataMartRun.startedAt
       );
     });
 
-    it('checks after a failed run too, falling back to the creation time', async () => {
+    it('checks after a failed run too', async () => {
       const { service, connectorLoadReportsService, reader, dataMartRun } = setup();
-      dataMartRun.startedAt = null;
       reader.readReportDataBatch.mockRejectedValue(new Error('read failed'));
 
       await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
@@ -395,8 +404,18 @@ describe('RunReportService', () => {
       expect(dataMartRun.status).toBe(DataMartRunStatus.FAILED);
       expect(connectorLoadReportsService.enqueueIfLoadedSince).toHaveBeenCalledWith(
         expect.anything(),
-        dataMartRun.createdAt
+        dataMartRun.startedAt
       );
+    });
+
+    it('does not check when the run never started', async () => {
+      const { service, connectorLoadReportsService, reportRunService, dataMartRun } = setup();
+      dataMartRun.startedAt = null;
+      reportRunService.markAsStarted.mockRejectedValue(new Error('billing'));
+
+      await service.executeExistingRun('data-mart-run-1', 'project-1', 'user-1');
+
+      expect(connectorLoadReportsService.enqueueIfLoadedSince).not.toHaveBeenCalled();
     });
 
     it('does not check after a cancelled run', async () => {

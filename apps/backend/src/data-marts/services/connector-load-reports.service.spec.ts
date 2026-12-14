@@ -19,6 +19,26 @@ describe('ConnectorLoadReportsService', () => {
     return { service, reportService, reportRunService, dataMartRunService };
   };
 
+  const failedSegment = (chainOverrides: Record<string, unknown>, loaded: boolean) => ({
+    status: DataMartRunStatus.FAILED,
+    loaded,
+    additionalParams: {
+      backfill: {
+        id: 'chain-1',
+        requestedStart: '2026-01-01',
+        requestedEnd: '2026-03-03',
+        segmentIndex: 1,
+        segmentsTotal: 3,
+        ...chainOverrides,
+      },
+    },
+  });
+
+  const failedContinuingSegments = [
+    ['FAILED loaded segment', failedSegment({}, true)],
+    ['FAILED segment of a chain that loaded earlier', failedSegment({ anyLoaded: true }, false)],
+  ] as const;
+
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   });
@@ -92,7 +112,10 @@ describe('ConnectorLoadReportsService', () => {
 
     const enqueueFor = async (
       latest: Record<string, unknown> | null,
-      { active = null, reportOverrides = {} }: { active?: unknown; reportOverrides?: object } = {}
+      {
+        active = null,
+        reportOverrides = {},
+      }: { active?: unknown; reportOverrides?: Record<string, unknown> } = {}
     ) => {
       const ctx = createService();
       ctx.dataMartRunService.findActiveConnectorRun.mockResolvedValue(active);
@@ -174,6 +197,15 @@ describe('ConnectorLoadReportsService', () => {
       expect(reportRunService.enqueueReportRun).toHaveBeenCalledTimes(1);
     });
 
+    it.each(failedContinuingSegments)(
+      'does not enqueue after a %s whose chain continues',
+      async (_name, latest) => {
+        const { reportRunService } = await enqueueFor(latest);
+
+        expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+      }
+    );
+
     it('does not enqueue a report that has already run', async () => {
       const { reportRunService } = await enqueueFor(
         { status: DataMartRunStatus.SUCCESS, loaded: true },
@@ -245,6 +277,15 @@ describe('ConnectorLoadReportsService', () => {
 
       expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
     });
+
+    it.each(failedContinuingSegments)(
+      'does not enqueue after a %s whose chain continues',
+      async (_name, latest) => {
+        const { reportRunService } = await run({ ...latest, finishedAt: after });
+
+        expect(reportRunService.enqueueReportRun).not.toHaveBeenCalled();
+      }
+    );
 
     it.each([
       ['the flag was turned off, deleted or the destination is pull-based', []],
