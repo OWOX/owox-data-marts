@@ -441,4 +441,47 @@ describe('DeclarativeSource.fetchFieldOptions', () => {
     );
     assert.strictEqual(urls.length, 0);
   });
+
+  describe('with a Credential value in a record', () => {
+    const KEY = 'sk_live_4f2b9a77c1d0e5';
+    const keySource = manifest =>
+      makeSource(manifest, { ApiKey: { value: KEY } }, { keyParameters: new Set(['ApiKey']) });
+
+    it('drops a value that holds the key before the accounts prefix is removed', async () => {
+      respondWith(() =>
+        okResponse({
+          data: [
+            { id: KEY, name: 'Leak' },
+            { id: 'sk_live_1', name: 'Fine' },
+          ],
+        })
+      );
+      const manifest = manifestWith({
+        accounts: { from: '{{ parameters.AccountId }}', parse: { prefix: 'sk_live_' } },
+      });
+      const result = await keySource(manifest).fetchFieldOptions('AccountId');
+      assert.deepStrictEqual(result.options, [{ value: '1', label: 'Fine' }]);
+      assert.strictEqual(result.dropped, 1);
+    });
+
+    it('masks the key in a label before the cut to 200 characters', async () => {
+      const name = 'n'.repeat(190);
+      respondWith(() => okResponse({ data: [{ id: '1', name, token: KEY }] }));
+      const manifest = manifestWith({
+        block: optionsBlock({ label: '{{ record.name }} {{ record.token }}' }),
+      });
+      const [option] = (await keySource(manifest).fetchFieldOptions('AccountId')).options;
+      assert.strictEqual(option.label, `${name} ***`);
+      assert.ok(!option.label.includes('sk_live'));
+    });
+
+    it('keeps a short label masked', async () => {
+      respondWith(() => okResponse({ data: [{ id: '1', name: 'short', token: KEY }] }));
+      const manifest = manifestWith({
+        block: optionsBlock({ label: '{{ record.name }} {{ record.token }}' }),
+      });
+      const [option] = (await keySource(manifest).fetchFieldOptions('AccountId')).options;
+      assert.strictEqual(option.label, 'short ***');
+    });
+  });
 });
