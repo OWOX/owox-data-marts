@@ -54,9 +54,9 @@ export class ConnectorSpecificationItemResponseApiDto {
   optionsDependsOn?: string[];
 
   @ApiPropertyOptional({
-    example: { strip: 'act_' },
+    example: { strip: '-' },
     description:
-      'How to compare a stored value with an option value. "strip" is text to remove from the start of the stored value. "prefix" is text to add to the start of it. This is for display only.',
+      'How to compare a stored value with an option value. "strip" lists characters: each one is removed anywhere in the value. "prefix" is text that a run adds to the start of the value: it is removed from the start before the compare. This is for display only.',
   })
   parse?: { strip?: string; prefix?: string };
 }
