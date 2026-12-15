@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { AiRunTriggerResponseApiDto } from '../dto/presentation/ai-run-trigger-response-api.dto';
 import { AiAssistantRunTrigger } from '../entities/ai-assistant-run-trigger.entity';
@@ -12,9 +15,24 @@ export class AiAssistantRunTriggerService extends UiTriggerService<AiRunTriggerR
 
   constructor(
     @InjectRepository(AiAssistantRunTrigger)
-    triggerRepository: Repository<AiAssistantRunTrigger>
+    triggerRepository: Repository<AiAssistantRunTrigger>,
+    private readonly accessDecisionService: AccessDecisionService
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<AiRunTriggerResponseApiDto>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as AiAssistantRunTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   async createTrigger(params: {

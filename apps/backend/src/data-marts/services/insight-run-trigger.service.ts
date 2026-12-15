@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { InsightRunResponseApiDto } from '../dto/presentation/insight-run-response-api.dto';
 import { InsightRunTrigger } from '../entities/insight-run-trigger.entity';
@@ -13,9 +16,24 @@ export class InsightRunTriggerService extends UiTriggerService<InsightRunRespons
 
   constructor(
     @InjectRepository(InsightRunTrigger)
-    triggerRepository: Repository<InsightRunTrigger>
+    triggerRepository: Repository<InsightRunTrigger>,
+    private readonly accessDecisionService: AccessDecisionService
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<InsightRunResponseApiDto>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as InsightRunTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   async listByInsight(params: {

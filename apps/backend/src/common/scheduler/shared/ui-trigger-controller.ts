@@ -24,11 +24,7 @@ export abstract class UiTriggerController<UiResponseType> {
     @Param('triggerId') triggerId: string,
     @AuthContext() context: AuthorizationContext
   ): Promise<{ status: TriggerStatus }> {
-    const status = await this.triggerService.getTriggerStatus(
-      triggerId,
-      context.projectId,
-      context.userId
-    );
+    const status = await this.triggerService.getTriggerStatus(triggerId, context);
     return { status };
   }
 
@@ -38,7 +34,7 @@ export abstract class UiTriggerController<UiResponseType> {
     @Param('triggerId') triggerId: string,
     @AuthContext() context: AuthorizationContext
   ): Promise<UiResponseType> {
-    return this.triggerService.getTriggerResponse(triggerId, context.projectId, context.userId);
+    return this.triggerService.getTriggerResponse(triggerId, context);
   }
 
   @Auth(Role.viewer(Strategy.PARSE))
@@ -47,6 +43,6 @@ export abstract class UiTriggerController<UiResponseType> {
     @Param('triggerId') triggerId: string,
     @AuthContext() context: AuthorizationContext
   ): Promise<void> {
-    return this.triggerService.abortTriggerRun(triggerId, context.userId, context.projectId);
+    return this.triggerService.abortTriggerRun(triggerId, context);
   }
 }

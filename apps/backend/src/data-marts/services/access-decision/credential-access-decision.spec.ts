@@ -4,6 +4,7 @@ import { Action, EntityType } from './access-decision.types';
 
 function setup(input: { owner: boolean; use: boolean; maintenance: boolean }) {
   const credentialRepository = {
+    find: jest.fn(async () => [{ id: 'credential-1' }]),
     findOne: jest.fn().mockResolvedValue({
       id: 'credential-1',
       availableForUse: input.use,

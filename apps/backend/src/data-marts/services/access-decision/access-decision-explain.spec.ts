@@ -43,6 +43,9 @@ describe('AccessDecisionService.explainDataMartAccess', () => {
       hasContextOverlap: jest.fn().mockResolvedValue(sharesContext),
     };
     const dataMartRepository = {
+      find: jest.fn(async ({ where }) =>
+        where.id.value.filter((id: string) => id === 'dm-1').map((id: string) => ({ id }))
+      ),
       findOne: jest.fn().mockResolvedValue({
         id: 'dm-1',
         availableForReporting: facts?.availableForReporting,

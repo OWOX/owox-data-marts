@@ -14,6 +14,7 @@ describe('InsightArtifactSqlPreviewTriggerService', () => {
 
     const service = new InsightArtifactSqlPreviewTriggerService(
       repository as never,
+      { canAccess: jest.fn().mockResolvedValue(true) } as never,
       eventDispatcher as never
     );
 

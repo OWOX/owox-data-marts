@@ -14,6 +14,7 @@ describe('InsightTemplateRunTriggerService', () => {
 
     const service = new InsightTemplateRunTriggerService(
       repository as never,
+      { canAccess: jest.fn().mockResolvedValue(true) } as never,
       eventDispatcher as never
     );
 

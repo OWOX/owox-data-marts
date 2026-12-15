@@ -1,7 +1,7 @@
 import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import type { WrapperType } from '../../../common/utils/wrapper-type';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { DataMart } from '../../entities/data-mart.entity';
 import { DataStorage } from '../../entities/data-storage.entity';
 import { DataDestination } from '../../entities/data-destination.entity';
@@ -101,6 +101,19 @@ export class AccessDecisionService {
     entityType: EntityType,
     entityId: string,
     action: Action,
+    projectId: string
+  ): Promise<boolean> {
+    const inProject = await this.findIdsInProject(entityType, [entityId], projectId);
+    if (!inProject.has(entityId)) return false;
+    return this.decide(userId, roles, entityType, entityId, action, projectId);
+  }
+
+  private async decide(
+    userId: string,
+    roles: string[],
+    entityType: EntityType,
+    entityId: string,
+    action: Action,
     projectId?: string
   ): Promise<boolean> {
     const role = this.resolveRole(roles);
@@ -184,13 +197,69 @@ export class AccessDecisionService {
     entityType: EntityType,
     entityIds: readonly string[],
     action: Action,
-    projectId?: string
+    projectId: string
   ): Promise<Map<string, boolean>> {
     const uniqueIds = Array.from(new Set(entityIds));
+    const inProject = await this.findIdsInProject(entityType, uniqueIds, projectId);
     const results = await Promise.all(
-      uniqueIds.map(id => this.canAccess(userId, roles, entityType, id, action, projectId))
+      uniqueIds.map(id =>
+        !inProject.has(id) ? false : this.decide(userId, roles, entityType, id, action, projectId)
+      )
     );
     return new Map(uniqueIds.map((id, index) => [id, results[index]]));
+  }
+
+  /** Fails closed (empty set) for entity types it cannot scope to a project. */
+  private async findIdsInProject(
+    entityType: EntityType,
+    ids: readonly string[],
+    projectId: string
+  ): Promise<Set<string>> {
+    // An empty projectId would let TypeORM drop the filter, so it fails closed.
+    if (ids.length === 0 || !projectId) return new Set();
+    const id = In([...ids]);
+    let rows: { id: string }[];
+    switch (entityType) {
+      case EntityType.DATA_MART:
+        rows = await this.dataMartRepository.find({
+          where: { id, projectId },
+          select: ['id'],
+          loadEagerRelations: false,
+        });
+        break;
+      case EntityType.STORAGE:
+        rows = await this.dataStorageRepository.find({
+          where: { id, projectId },
+          select: ['id'],
+          loadEagerRelations: false,
+        });
+        break;
+      case EntityType.DESTINATION:
+        rows = await this.dataDestinationRepository.find({
+          where: { id, projectId },
+          select: ['id'],
+          loadEagerRelations: false,
+        });
+        break;
+      case EntityType.CREDENTIAL:
+        if (!this.credentialRepository) return new Set();
+        rows = await this.credentialRepository.find({
+          where: { id, projectId },
+          select: ['id'],
+          loadEagerRelations: false,
+        });
+        break;
+      case EntityType.REPORT:
+        rows = await this.reportRepository.find({
+          where: { id, dataMart: { projectId } },
+          select: ['id'],
+          loadEagerRelations: false,
+        });
+        break;
+      default:
+        return new Set();
+    }
+    return new Set(rows.map(row => row.id));
   }
 
   /**
@@ -386,7 +455,10 @@ export class AccessDecisionService {
     projectId: string
   ): Promise<boolean> {
     const role = this.resolveRole(roles);
-    if (role === Role.ADMIN) return true;
+    if (role === Role.ADMIN) {
+      const inProject = await this.findIdsInProject(EntityType.DATA_MART, [dataMartId], projectId);
+      return inProject.has(dataMartId);
+    }
 
     if (action === Action.SEE) {
       return this.canAccess(userId, roles, EntityType.DATA_MART, dataMartId, Action.SEE, projectId);
@@ -416,7 +488,10 @@ export class AccessDecisionService {
     projectId: string
   ): Promise<boolean> {
     const role = this.resolveRole(roles);
-    if (role === Role.ADMIN) return true;
+    if (role === Role.ADMIN) {
+      const inProject = await this.findIdsInProject(EntityType.DATA_MART, [dataMartId], projectId);
+      return inProject.has(dataMartId);
+    }
 
     // DM must be visible
     const canSeeDm = await this.canAccess(

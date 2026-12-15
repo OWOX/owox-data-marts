@@ -3,6 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { OwoxEventDispatcher } from '../../common/event-dispatcher/owox-event-dispatcher';
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { InsightArtifactSqlPreviewTriggerResponseApiDto } from '../dto/presentation/insight-artifact-sql-preview-trigger-response-api.dto';
 import { InsightArtifactSqlPreviewTrigger } from '../entities/insight-artifact-sql-preview-trigger.entity';
@@ -15,9 +18,24 @@ export class InsightArtifactSqlPreviewTriggerService extends UiTriggerService<In
   constructor(
     @InjectRepository(InsightArtifactSqlPreviewTrigger)
     triggerRepository: Repository<InsightArtifactSqlPreviewTrigger>,
+    private readonly accessDecisionService: AccessDecisionService,
     private readonly eventDispatcher: OwoxEventDispatcher
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<InsightArtifactSqlPreviewTriggerResponseApiDto>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as InsightArtifactSqlPreviewTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   async createTrigger(

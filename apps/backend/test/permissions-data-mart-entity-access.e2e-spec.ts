@@ -485,6 +485,7 @@ describe('Permissions Model DataMart Entity-Level Access Control (e2e)', () => {
         .set(AUTH_HEADER);
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(1);
+      expect(res.body[0].ownerUsers.map((u: { userId: string }) => u.userId)).toEqual(['0']);
     });
 
     it('GET /api/reports/data-mart/:id → [] for an admin of another project', async () => {

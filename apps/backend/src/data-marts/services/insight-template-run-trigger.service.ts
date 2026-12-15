@@ -3,6 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { OwoxEventDispatcher } from '../../common/event-dispatcher/owox-event-dispatcher';
 import { TriggerStatus } from '../../common/scheduler/shared/entities/trigger-status';
+import { UiTrigger } from '../../common/scheduler/shared/entities/ui-trigger.entity';
+import { AuthorizationContext } from '../../idp';
+import { AccessDecisionService, Action, EntityType } from './access-decision';
 import { UiTriggerService } from '../../common/scheduler/shared/ui-trigger.service';
 import { InsightTemplateRunResponseApiDto } from '../dto/presentation/insight-template-run-response-api.dto';
 import { InsightTemplateRunTrigger } from '../entities/insight-template-run-trigger.entity';
@@ -25,9 +28,24 @@ export class InsightTemplateRunTriggerService extends UiTriggerService<InsightTe
   constructor(
     @InjectRepository(InsightTemplateRunTrigger)
     triggerRepository: Repository<InsightTemplateRunTrigger>,
+    private readonly accessDecisionService: AccessDecisionService,
     private readonly eventDispatcher: OwoxEventDispatcher
   ) {
     super(triggerRepository);
+  }
+
+  protected override canRead(
+    trigger: UiTrigger<InsightTemplateRunResponseApiDto>,
+    context: AuthorizationContext
+  ): Promise<boolean> {
+    return this.accessDecisionService.canAccess(
+      context.userId,
+      context.roles ?? [],
+      EntityType.DATA_MART,
+      (trigger as InsightTemplateRunTrigger).dataMartId,
+      Action.SEE,
+      context.projectId
+    );
   }
 
   async listByInsightTemplate(params: {

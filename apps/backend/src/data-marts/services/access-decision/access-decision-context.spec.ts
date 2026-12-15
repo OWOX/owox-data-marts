@@ -30,7 +30,15 @@ describe('AccessDecisionService – Context Gate (Stage 4)', () => {
    */
   function setup() {
     // Minimal repository stubs (never actually called – we spy over the methods)
-    const repo = () => ({ findOne: jest.fn(), count: jest.fn() });
+    const repo = () => ({
+      findOne: jest.fn(),
+      count: jest.fn(),
+      find: jest.fn(async ({ where }) =>
+        where.id.value
+          .filter((id: string) => [ENTITY_ID, 'storage-1', 'dest-1'].includes(id))
+          .map((id: string) => ({ id }))
+      ),
+    });
 
     contextAccessService = {
       getRoleScope: jest.fn(),
@@ -375,8 +383,8 @@ describe('AccessDecisionService – Context Gate (Stage 4)', () => {
     expect(contextAccessService.hasContextOverlap).not.toHaveBeenCalled();
   });
 
-  // ─── 12. projectId not provided → skip context check (backward compat) ─
-  it('12. projectId not provided → skip context check (backward compatibility)', async () => {
+  // ─── 12. empty projectId → refused before the context check ─
+  it('12. empty projectId → refused before the context check', async () => {
     getOwnerStatusSpy.mockResolvedValue(OwnerStatus.NON_OWNER);
     lookupMatrixSpy.mockReturnValue(true);
 
@@ -385,11 +393,11 @@ describe('AccessDecisionService – Context Gate (Stage 4)', () => {
       ['editor'],
       EntityType.DATA_MART,
       ENTITY_ID,
-      Action.SEE
-      // no projectId
+      Action.SEE,
+      ''
     );
 
-    expect(result).toBe(true);
+    expect(result).toBe(false);
     expect(contextAccessService.getRoleScope).not.toHaveBeenCalled();
     expect(contextAccessService.hasContextOverlap).not.toHaveBeenCalled();
   });

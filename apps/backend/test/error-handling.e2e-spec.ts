@@ -115,7 +115,7 @@ describe('Cross-Cutting Error Handling (e2e)', () => {
   // ERR-04: FK constraint violations return meaningful errors
   // =========================================================================
   describe('ERR-04: FK constraint violations', () => {
-    it('POST /api/reports - returns 404 for non-existent dataDestinationId', async () => {
+    it('POST /api/reports - returns 403 for non-existent dataDestinationId', async () => {
       const payload = new ReportBuilder()
         .withDataMartId(dataMartId)
         .withDataDestinationId(NONEXISTENT_UUID)
@@ -123,12 +123,11 @@ describe('Cross-Cutting Error Handling (e2e)', () => {
 
       const res = await agent.post('/api/reports').set(AUTH_HEADER).send(payload);
 
-      // CreateReportService calls dataDestinationService.getByIdAndProjectId()
-      // which throws NotFoundException before INSERT.
-      expectErrorShape(res, 404);
+      // The access check refuses an ID outside the project, for every role, before INSERT.
+      expectErrorShape(res, 403);
     });
 
-    it('POST /api/data-marts/:dataMartId/scheduled-triggers - returns 404 for non-existent dataMartId', async () => {
+    it('POST /api/data-marts/:dataMartId/scheduled-triggers - returns 403 for non-existent dataMartId', async () => {
       const payload = new ScheduledTriggerBuilder().build();
 
       const res = await agent
@@ -136,8 +135,8 @@ describe('Cross-Cutting Error Handling (e2e)', () => {
         .set(AUTH_HEADER)
         .send(payload);
 
-      // Service validates dataMart exists before creating trigger.
-      expectErrorShape(res, 404);
+      // The access check refuses an ID outside the project, for every role, before the trigger is created.
+      expectErrorShape(res, 403);
     });
 
     it('POST /api/data-marts/:dataMartId/manual-run - returns 404 for non-existent dataMartId', async () => {
@@ -207,7 +206,8 @@ describe('Cross-Cutting Error Handling (e2e)', () => {
         .get(`/api/data-marts/${setup.dataMartId}/scheduled-triggers/${triggerId}`)
         .set(AUTH_HEADER);
 
-      expectErrorShape(checkRes, 404);
+      // A deleted Data Mart is no longer in the project, so the access check refuses it.
+      expectErrorShape(checkRes, 403);
     });
 
     it('DELETE DataMart cascades to child Runs', async () => {
