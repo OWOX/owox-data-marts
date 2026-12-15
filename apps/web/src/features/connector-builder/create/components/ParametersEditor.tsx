@@ -88,10 +88,15 @@ export function ParametersEditor() {
         name,
         param,
       }));
-    // A blank row or an earlier row of a duplicate name is not in the manifest, so it stays put.
+    // A blank row or an earlier row of a duplicate name is not in the manifest, so it stays put,
+    // unless the write removed its name.
     keep.forEach((row, index) => {
       const name = row.name.trim();
-      if (name === '' || keep.slice(index + 1).some(r => r.name.trim() === name)) {
+      if (
+        name === '' ||
+        (Object.prototype.hasOwnProperty.call(params, name) &&
+          keep.slice(index + 1).some(r => r.name.trim() === name))
+      ) {
         seeded.splice(index, 0, row);
       }
     });

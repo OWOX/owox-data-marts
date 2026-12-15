@@ -5,6 +5,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type Dispatch,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -12,7 +13,11 @@ import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import { ParametersEditor } from './ParametersEditor';
 import { BuilderContext } from '../../shared/model/context/context';
 import { builderReducer, initialBuilderState } from '../../shared/model/context/reducer';
-import type { BuilderState } from '../../shared/model/context/types';
+import {
+  BuilderActionType,
+  type BuilderAction,
+  type BuilderState,
+} from '../../shared/model/context/types';
 import { createEmptyManifest, type ManifestParameter } from '../../shared/model/manifest.types';
 import { addParameter } from '../parameters-test-helpers';
 
@@ -109,7 +114,7 @@ vi.mock('@owox/ui/components/dropdown-menu', () => ({
 // on what actually landed in `manifest.parameters` — not only on what's shown in the DOM.
 // Held in an object so the Harness component below mutates a property rather than
 // reassigning an outer binding, which the react-hooks lint rules forbid.
-const latest: { state?: BuilderState } = {};
+const latest: { state?: BuilderState; dispatch?: Dispatch<BuilderAction> } = {};
 
 /** Minimal stand-in for `BuilderProvider` that lets a test seed `manifest.parameters` up
  * front — `BuilderProvider` itself always starts from `createEmptyManifest()`, with no way
@@ -120,6 +125,7 @@ function Harness({ parameters }: { parameters: Record<string, ManifestParameter>
     manifest: { ...createEmptyManifest(), parameters },
   });
   latest.state = state;
+  latest.dispatch = dispatch;
   return (
     <BuilderContext.Provider value={{ state, dispatch, codeEdits: { current: null } }}>
       <ParametersEditor />
@@ -397,6 +403,34 @@ describe('ParametersEditor — rows the manifest cannot hold', () => {
     expect(screen.getAllByLabelText('Duplicate parameter name')).toHaveLength(2);
     expect(screen.getByText('Parameter name')).toBeInTheDocument();
     expect(within(screen.getByTestId('parameters-editor')).getByText('3')).toBeInTheDocument();
+  });
+});
+
+describe('ParametersEditor — writes from outside the table', () => {
+  it('drops both rows of a duplicate name that the write removes', () => {
+    renderWithParameters({});
+    addParameter('A');
+    addParameter('A');
+
+    // As Code mode or an AI apply replaces the parameters.
+    act(() => {
+      latest.dispatch?.({
+        type: BuilderActionType.SET_PATH,
+        payload: {
+          path: ['parameters'],
+          value: { B: { requiredType: 'string', isRequired: false } },
+        },
+      });
+    });
+
+    expect(screen.queryByText('A')).toBeNull();
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Duplicate parameter name')).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'B required' }));
+    expect(latest.state?.manifest.parameters).toEqual({
+      B: { requiredType: 'string', isRequired: true },
+    });
   });
 });
 
