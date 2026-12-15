@@ -813,13 +813,12 @@ describe('Google Sheets export panel', () => {
     expect(reportsOf(odd.store)).toEqual({ 'dm-s:s': 'r-dm-s', 'dm-p:p': 'r-dm-p' });
   });
 
-  it('lists a Destination without a connected Google account and leaves out the unusable ones', async () => {
+  it('lists a Destination without a connected Google account and leaves out other types', async () => {
     const view = harness({
       list_destinations: () =>
         ok({
           destinations: [
             destination({ id: 'd2', name: 'No account', connectedGoogleAccount: undefined }),
-            destination({ id: 'd3', name: 'Unavailable', available_for_use: false }),
             destination({ id: 'd4', name: 'Looker', type: 'looker_studio' }),
           ],
         }),
@@ -831,6 +830,20 @@ describe('Google Sheets export panel', () => {
       'Connect your own Google Sheets Destination…',
     ]);
     expect(select?.children[0].value).toBe('d2');
+  });
+
+  it('lists the own Destination of the viewer that is not shared with other members', async () => {
+    const view = harness({
+      list_destinations: () =>
+        ok({ destinations: [destination({ id: 'd5', name: 'Own', available_for_use: false })] }),
+    });
+    await view.open();
+    const select = view.panel().find(node => node.tag === 'select');
+    expect(select?.children.map(option => option.textContent)).toEqual([
+      'Own · owner@example.com',
+      'Connect your own Google Sheets Destination…',
+    ]);
+    expect(select?.children[0].value).toBe('d5');
   });
 
   it('offers to connect Google when no Destination can be used', async () => {

@@ -124,9 +124,7 @@ dashboardUi.createSheetsExport = function (ui) {
     if (!(await begin(c, 'Finding your Google Sheets Destinations…'))) return;
     const result = await call('list_destinations', { destination_type: 'google_sheets' });
     if (!result.ok) return show(c, { error: problem(result) });
-    const choose = (result.value.destinations ?? []).filter(
-      d => d.type === 'google_sheets' && d.available_for_use !== false
-    );
+    const choose = (result.value.destinations ?? []).filter(d => d.type === 'google_sheets');
     if (!choose.length) return show(c, { offerConnect: true });
     const last = recall().destination;
     choose.sort((a, b) => (b.id === last) - (a.id === last));
