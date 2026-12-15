@@ -39,6 +39,8 @@ export interface ConnectorPreviewSource {
   fetchFieldOptions(fieldName: string, signal: AbortSignal): Promise<unknown>;
   /** How a node is fetched by date, so the preview reports `isFetchedByDate` like the fields API. */
   getDateStrategy(nodeName: string): string;
+  /** True gives the short retry budget of a test run, so the call can answer before the timeout. */
+  shortRetries?: boolean;
 }
 
 /** Receives the credentials a CREDENTIALS event carries, such as a rotated refresh token. */

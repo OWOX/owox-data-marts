@@ -185,6 +185,8 @@ export class ConnectorFieldOptionsPreviewService {
     { config, onRotated }: PreviewCredentialConfig
   ): Promise<ConnectorFieldOptionsPreview> {
     const source = createConnectorPreviewSource(connectorName, config, this.logger, onRotated);
+    // The full run budget of retries can pass the preview timeout before the provider's message comes.
+    source.shortRetries = true;
     const raw = await withConnectorPreviewTimeout(
       signal => source.fetchFieldOptions(field, signal),
       PREVIEW_ERROR_MESSAGES.timeout

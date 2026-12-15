@@ -1,4 +1,6 @@
 const fetchFieldOptionsMock = jest.fn();
+/** The retry budget switch of the source, as the list starts. */
+let shortRetriesAtList: unknown;
 /** The context of the last source built, to emit events from inside a list. */
 let sourceContext: { emit(event: { toJSON(): unknown }): void };
 
@@ -37,6 +39,7 @@ jest.mock('@owox/connectors', () => {
     }
 
     fetchFieldOptions(field: string, signal?: AbortSignal) {
+      shortRetriesAtList = (this as { shortRetries?: unknown }).shortRetries;
       return fetchFieldOptionsMock(field, signal);
     }
   }
@@ -184,6 +187,17 @@ describe(ConnectorFieldOptionsPreviewService.name, () => {
       ],
       truncated: false,
     });
+  });
+
+  it('lists a bundled source with the short retry budget of a test run', async () => {
+    const { service } = createService();
+    fetchFieldOptionsMock.mockResolvedValue([]);
+    shortRetriesAtList = undefined;
+
+    await service.run(context, 'GoogleSheets', 'SheetName', { SpreadsheetId: 'sheet-1' });
+
+    expect(shortRetriesAtList).toBe(true);
+    expect(process.env.OW_TEST).toBeUndefined();
   });
 
   it('lists inside the inject call, so a leased Credential stays leased until the list ends', async () => {
