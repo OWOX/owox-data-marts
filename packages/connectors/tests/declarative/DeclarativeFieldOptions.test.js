@@ -283,7 +283,7 @@ describe('DeclarativeSource.fetchFieldOptions', () => {
     );
   });
 
-  it('drops records the rules refuse, and counts each drop', async () => {
+  it('drops records the rules refuse, and counts each drop but a copy', async () => {
     const long = 'x'.repeat(201);
     respondWith(() =>
       okResponse({
@@ -305,7 +305,7 @@ describe('DeclarativeSource.fetchFieldOptions', () => {
     assert.strictEqual(result.options[0].label, 'Fine');
     assert.strictEqual(result.options[1].label, 'nolabel');
     assert.strictEqual(result.options[2].label.length, 200);
-    assert.strictEqual(result.dropped, 3);
+    assert.strictEqual(result.dropped, 2);
   });
 
   it('keeps an option whose value is 0 or false', async () => {

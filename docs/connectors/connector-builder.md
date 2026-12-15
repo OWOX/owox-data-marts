@@ -87,7 +87,7 @@ The result opens as a **Table**, as raw **JSON**, or as the run's **Logs**. If t
 
 ![A passed test of the daily node: 25 records of day and downloads in the results table](../res/screens/Connector-Builder-Test.png)
 
-**Load options** in the **Options from API** card of a parameter lists its values. It uses the values and the Credential of **Test settings**, and the same checks as a Test. The card shows the options. When the engine leaves values out, the card shows `<n> values were left out: they hold a comma or a Credential value.`
+**Load options** in the **Options from API** card of a parameter lists its values. It uses the values and the Credential of **Test settings**, and the same checks as a Test. The card shows the options. When the engine leaves values out, the card shows `<n> values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.`
 
 The builder remembers test values in this browser for the next test. Values of Secret parameters, and of parameters the authentication uses, are never saved. If the API rotates a refresh token during a test with a Credential, the new token is saved into that Credential.
 
