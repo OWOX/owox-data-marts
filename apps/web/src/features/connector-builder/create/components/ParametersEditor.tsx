@@ -71,6 +71,12 @@ const NEW_OPTIONS_FROM: ManifestOptionsFrom = { request: { method: 'GET', path: 
 
 const newParam = (): ManifestParameter => ({ requiredType: 'string', isRequired: false });
 
+/** The engine lists values only for a string parameter that is not SECRET and has no static list. */
+const canListOptions = (param: ManifestParameter) =>
+  param.requiredType === 'string' &&
+  !param.attributes?.includes('SECRET') &&
+  param.options === undefined;
+
 export function ParametersEditor() {
   const { manifest, setPath } = useBuilder();
   const idSeq = useRef(0);
@@ -473,7 +479,7 @@ export function ParametersEditor() {
                                 name={row.name}
                                 hasOptionsFrom={!!row.param.optionsFrom}
                                 onOptionsFrom={
-                                  blank
+                                  blank || !(row.param.optionsFrom || canListOptions(row.param))
                                     ? undefined
                                     : () => {
                                         openOptionsFrom(row);

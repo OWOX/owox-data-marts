@@ -17,6 +17,23 @@ export function customConnectorKeyModel(
   }
 }
 
+/** The manifest without its `optionsFrom` blocks: a node Test and the Credential fit read none. */
+export function withoutOptionsFrom(manifest: Record<string, unknown>): Record<string, unknown> {
+  const parameters = manifest.parameters;
+  if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) return manifest;
+  return {
+    ...manifest,
+    parameters: Object.fromEntries(
+      Object.entries(parameters as Record<string, unknown>).map(([name, parameter]) => {
+        if (!parameter || typeof parameter !== 'object') return [name, parameter];
+        const rest = { ...(parameter as Record<string, unknown>) };
+        delete rest.optionsFrom;
+        return [name, rest];
+      })
+    ),
+  };
+}
+
 /** Refuses a manifest that misuses a key parameter and keys typed beside the selected Credential. */
 export function assertCredentialSuppliesKeys(
   model: CustomConnectorKeyModel,
