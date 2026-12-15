@@ -494,9 +494,12 @@ export class DeclarativeSource extends AbstractSource {
         const recordScope = { ...dataScope, record, stream_slice: sliceOf(record) };
         // An unresolved value drops the record; a scope or segment error is an authoring error.
         let value = this.templateEngine.renderOptional(block.value, recordScope) ?? '';
+        // Checked before the prefix strip: the rest of a Credential value is not masked later.
+        const holdsSecret = this.context.redactSecrets(value) !== value;
         if (prefix && value.startsWith(prefix)) value = value.slice(prefix.length);
         if (
           value === '' ||
+          holdsSecret ||
           value.length > FIELD_OPTION_MAX_LENGTH ||
           (multiple && /[,;]/.test(value)) ||
           seen.has(value)
@@ -508,7 +511,9 @@ export class DeclarativeSource extends AbstractSource {
         const label = block.label
           ? this.templateEngine.render(block.label, recordScope, { lenient: true })
           : '';
-        options.push({ value, label: (label || value).slice(0, FIELD_OPTION_MAX_LENGTH) });
+        // Masked before the cut: a cut Credential value is not masked later.
+        const shown = this.context.redactSecrets(label || value);
+        options.push({ value, label: shown.slice(0, FIELD_OPTION_MAX_LENGTH) });
         if (options.length > FIELD_OPTIONS_MAX) return true;
       }
       return false;
