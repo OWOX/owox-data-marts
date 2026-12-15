@@ -282,12 +282,13 @@ export function ConfigurationDynamicOptionsField({
   }
 
   const isMissingValue = complete && currentValue !== '' && !selected;
+  // While a new list loads, the previous one only names the value: its values may not fit the new settings.
+  const pickable = status === 'loaded' ? options : [];
   // Keep the stored value on screen even when the list does not (yet) contain it:
   // the combobox renders its placeholder for a value it has no option for.
-  const visibleOptions =
-    currentValue !== '' && !selected
-      ? [{ value: currentValue, label: currentValue }, ...options]
-      : options;
+  const shown =
+    selected ?? (currentValue !== '' ? { value: currentValue, label: currentValue } : null);
+  const visibleOptions = shown && !pickable.includes(shown) ? [shown, ...pickable] : pickable;
   const listedOptions = action
     ? [
         ...visibleOptions,

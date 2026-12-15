@@ -28,6 +28,7 @@ interface DynamicOptionsChipsProps {
   /** The comma-joined values. */
   value: string;
   onValueChange: (value: string) => void;
+  /** The options to pick from when `listLoaded`; otherwise they only name the chips. */
   options: readonly ConnectorFieldOptionResponseApiDto[];
   /** The list loaded with options, so typed text is a search, not a value. */
   listLoaded: boolean;
@@ -62,15 +63,17 @@ export function DynamicOptionsChips({
   const labelOf = (item: string) =>
     labels.get(item) ?? findListOption(options, item, parse)?.label ?? item;
 
+  // While a new list loads, the previous one only names the chips: its values may not fit the new settings.
+  const pickable = listLoaded ? options : [];
   const typed = query.trim();
   // A picked value is not offered again: the combobox would remove it instead.
   const typedItem =
     typed !== '' &&
-    !options.some(option => sameListValue(option.value, typed, parse)) &&
+    !pickable.some(option => sameListValue(option.value, typed, parse)) &&
     !picked.some(item => sameListValue(item, typed, parse))
       ? typed
       : null;
-  const items = options.map(option => option.value);
+  const items = pickable.map(option => option.value);
   if (typedItem !== null) items.push(typedItem);
 
   const commit = (next: string[]) => {
