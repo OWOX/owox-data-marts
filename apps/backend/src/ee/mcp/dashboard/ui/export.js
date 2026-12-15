@@ -91,7 +91,7 @@ dashboardUi.createSheetsExport = function (ui) {
         ? { ok: false, answered: true, code: data?.error_code, message: data?.message || text }
         : { ok: true, value: data ?? {} };
     } catch (error) {
-      return { ok: false, message: error?.message };
+      return { ok: false, message: error?.message, retry: !error?.clearRows };
     }
   }
   const problem = result =>
@@ -282,14 +282,15 @@ dashboardUi.createSheetsExport = function (ui) {
     const started = Date.now();
     let pending = runs.filter(item => item.runId);
     while (pending.length && Date.now() - started < 6 * 60e3 && !session.signal.aborted) {
-      await new Promise(resolve => setTimeout(resolve, 5000));
+      await new Promise(resolve => setTimeout(resolve, 15000));
       for (const item of pending) {
         const status = await call('get_report_run_status', {
           report_id: item.reportId,
           run_id: item.runId,
         });
         const { should_poll: poll, status: outcome, error } = status.value ?? {};
-        if (status.ok && poll) continue;
+        // A status request without an answer says nothing about the Report Run.
+        if (status.ok ? poll : status.retry) continue;
         item.done = true;
         if (!status.ok || outcome !== 'success') problems++;
         item.trouble =

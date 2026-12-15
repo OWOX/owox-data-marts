@@ -186,7 +186,18 @@ describe('render_dashboard', () => {
     expect(tool.zodSchema.safeParse({ config: { ...config, ask_agent: false } }).success).toBe(
       true
     );
+  });
+
+  it('reads the ask_claude key of OWOX 0.48.0 as ask_agent', async () => {
+    const result = await tool.handler({ config: { ...config, ask_claude: false } }, context);
+    expect(result._meta?.dashboard_config).toMatchObject({ ask_agent: false });
+    expect(result._meta?.dashboard_config).not.toHaveProperty('ask_claude');
+    const current = await tool.handler({ config: { ...config, ask_agent: false } }, context);
+    expect(result.structuredContent).toEqual(current.structuredContent);
     expect(tool.zodSchema.safeParse({ config: { ...config, ask_claude: false } }).success).toBe(
+      true
+    );
+    expect(tool.zodSchema.safeParse({ config: { ...config, ask_claude: true } }).success).toBe(
       false
     );
   });

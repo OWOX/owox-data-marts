@@ -59,6 +59,12 @@ describe('DashboardDefinitionService', () => {
     expect(loaded.config.title).toBe('Orders');
   });
 
+  it('reads the ask_claude key of a definition that OWOX 0.48.0 stored', async () => {
+    const { id } = await service.register(config, actor);
+    await rows().update({ id }, { config: JSON.stringify({ ...config, ask_claude: false }) });
+    expect((await service.load(id, actor)).config).toEqual({ ...config, ask_agent: false });
+  });
+
   it('gives the same id and keeps one row for the same config from the same author', async () => {
     const first = await service.register(config, actor);
     const savedAt = Date.now();

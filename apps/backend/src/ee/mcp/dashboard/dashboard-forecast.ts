@@ -99,6 +99,8 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
     const from = addMonths(to, -11);
     return { from, to, months: monthSpan(from, to) };
   }
+  // The cohort query reads 36 months. With 48 months, its rows could pass the limit of 1,000.
+  const cohortStart = (anchor: string) => addMonths(anchor.slice(0, 7), -35);
   function horizon(anchor: string, kind: Forecast['horizon']) {
     const start = addMonths(anchor.slice(0, 7), 1);
     const end =
@@ -515,8 +517,11 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
       const matrix = cohortMatrix(t.rows, acquiredField, orderedField, valueColumn);
       const sizes: ByMonth = {};
       const counted = series[curveBaseline.sizes] || {};
+      // When a source ends early, the series starts before the cohort query. Without this limit,
+      // its oldest cohorts would count as customers without revenue.
+      const oldest = cohortStart(ctx.anchor);
       for (const k of Object.keys(counted))
-        if (counted[k] > 0 && k <= anchorMonth) sizes[k] = counted[k];
+        if (counted[k] > 0 && k >= oldest && k <= anchorMonth) sizes[k] = counted[k];
       const valid = acquisitionValid(matrix);
       if (t.truncated)
         notes.push(
@@ -827,6 +832,7 @@ export function dashboardForecast(toDay: (value: unknown) => string | null) {
     monthsBetween,
     lastFullMonth,
     forecastWindow,
+    cohortStart,
     horizon,
     lerp,
     seasonality,

@@ -567,6 +567,52 @@ describe('Google Sheets export panel', () => {
     );
   });
 
+  it('asks for the status again after a request that got no answer', async () => {
+    const added: Result[] = [queuedReport('r1', 'run1'), queuedReport('r2', 'run2')];
+    const waits: number[] = [];
+    let refused = false;
+    const view = harness({
+      list_destinations: () => ok({ destinations: [destination()] }),
+      add_report: () => added.shift() as Result,
+      get_report_run_status: args => {
+        waits.push(view.clock.now);
+        if (args.run_id === 'run1' && !refused) {
+          refused = true;
+          throw Error('The host limits requests.');
+        }
+        return finishedRuns();
+      },
+    });
+    await view.open();
+    await view.exportNow();
+    expect(view.callsOf('get_report_run_status').map(args => args.run_id)).toEqual([
+      'run1',
+      'run2',
+      'run1',
+    ]);
+    expect(waits[2] - waits[0]).toBe(15000);
+    const texts = view.lines();
+    expect(texts[0]).toMatch(/^Exported for/);
+    expect(texts).toEqual(expect.arrayContaining(['Sales by day: done', 'Plan: done']));
+  });
+
+  it('asks for no status again after the connection is refused', async () => {
+    const added: Result[] = [queuedReport('r1', 'run1'), queuedReport('r2', 'run2')];
+    const view = harness({
+      list_destinations: () => ok({ destinations: [destination()] }),
+      add_report: () => added.shift() as Result,
+      get_report_run_status: () => {
+        throw Object.assign(Error('Reconnect OWOX.'), { clearRows: true });
+      },
+    });
+    await view.open();
+    await view.exportNow();
+    expect(view.callsOf('get_report_run_status')).toHaveLength(2);
+    expect(view.lines()).toEqual(
+      expect.arrayContaining(['Plan: status unknown', 'The export completed with problems.'])
+    );
+  });
+
   it('exports again into a new spreadsheet after a run of remembered Reports fails for the spreadsheet', async () => {
     const replies = {
       list_destinations: () => ok({ destinations: [destination()] }),

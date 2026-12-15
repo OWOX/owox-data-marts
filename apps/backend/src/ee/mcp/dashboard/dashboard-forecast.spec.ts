@@ -515,6 +515,39 @@ describe('evaluate', () => {
     expect(result.fit).toBeNull();
   });
 
+  it('leaves out the cohorts that are older than the 36 months of the cohort query', () => {
+    const months = monthSpan('2023-09', '2025-08');
+    const series = (value: number) => ({
+      rows: months.map(key => ({ m: key + '-01', v: value })),
+      totals: null,
+    });
+    const rows = monthSpan('2024-01', '2025-08').flatMap(key =>
+      monthSpan(key, '2026-12').map((ordered, age) => ({
+        acq: key + '-01',
+        ord: ordered + '-01',
+        cv: age ? 100 : 500,
+      }))
+    );
+    const result = evaluate(
+      definition({ ...baselines, curve: curveBaseline }),
+      queries,
+      {
+        ...tables(),
+        rev: series(5000),
+        spend: series(200),
+        nc: series(10),
+        cohort: { rows, totals: null },
+      },
+      { anchor: '2026-12-14', sourceMaxDays: ['2025-08-31'], cohortValue: () => 'cv' }
+    );
+    if ('missing' in result) throw new Error('missing tables');
+    expect(result.mode).toBe('cohort_curve');
+    const { curve } = result.model.b;
+    expect([0, 1, 17, 18, 30].map(age => curve?.(age))).toEqual(
+      [50, 10, 10, 10, 10].map(value => expect.closeTo(value, 8))
+    );
+  });
+
   it('falls back to the average order value when the cohort result is truncated', () => {
     const rows = cohortRows([100, 20, 10]);
     const result = run(

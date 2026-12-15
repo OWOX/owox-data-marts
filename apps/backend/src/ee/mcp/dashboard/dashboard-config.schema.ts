@@ -336,7 +336,16 @@ function validIntl(validate: (value: string) => unknown) {
   };
 }
 
-export const dashboardConfigSchema = z.strictObject({
+// OWOX 0.48.0 named this key ask_claude. Saved and stored definitions can still have it. The
+// schema that the hosts read shows only ask_agent.
+export function renameAskClaude(definition: unknown): unknown {
+  if (!definition || typeof definition !== 'object' || !('ask_claude' in definition))
+    return definition;
+  const { ask_claude, ...rest } = definition;
+  return { ask_agent: ask_claude, ...rest };
+}
+
+const dashboardConfig = z.strictObject({
   theme: dashboardThemeSchema.optional(),
   version: z.literal(1),
   title: text,
@@ -400,4 +409,5 @@ export const dashboardConfigSchema = z.strictObject({
   max_parallel_queries: z.number().int().min(1).max(4).optional(),
 });
 
-export type DashboardConfig = z.infer<typeof dashboardConfigSchema>;
+export const dashboardConfigSchema = z.preprocess(renameAskClaude, dashboardConfig);
+export type DashboardConfig = z.infer<typeof dashboardConfig>;

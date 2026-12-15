@@ -557,7 +557,7 @@ function createDashboardReader(CFG, app, session, onChange, log) {
       const to = months === 12 ? D.ymd(+win.to.slice(0, 4), +win.to.slice(5, 7), 31) : anchor;
       return withDateFilter(base, q.date_field, [from, to]);
     }
-    const range = [forecastCore.addMonths(anchor.slice(0, 7), -35) + '-01', anchor];
+    const range = [forecastCore.cohortStart(anchor) + '-01', anchor];
     return withDateFilter(withDateFilter(base, q.acquired_field, range), q.ordered_field, range);
   }
   // With estimate, a forecast call gets an approximate window before its sources return.
