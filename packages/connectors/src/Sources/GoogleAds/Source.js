@@ -260,10 +260,10 @@ export class GoogleAdsSource extends AbstractSource {
       signal,
       headers,
     });
+    // Every level and hidden clients too: a client under a sub-manager runs through the accessible manager.
     const query =
       'SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager, ' +
-      'customer_client.status, customer_client.hidden, customer_client.test_account ' +
-      'FROM customer_client WHERE customer_client.level <= 1';
+      'customer_client.status, customer_client.test_account FROM customer_client';
 
     const found = new Map();
     let lastError = null;
@@ -283,7 +283,6 @@ export class GoogleAdsSource extends AbstractSource {
           );
           const page = await response.json();
           for (const { customerClient: c } of page.results ?? []) {
-            if (c.hidden) continue;
             const id = String(c.id);
             const isDirect = id === accessibleId;
             // A client reached both directly and through a manager stays the direct one.

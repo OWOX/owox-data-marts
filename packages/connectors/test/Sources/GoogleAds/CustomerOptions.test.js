@@ -76,7 +76,7 @@ describe('Google Ads CustomerId options', () => {
     expect(LoginCustomerId.parse).toEqual({ strip: '-' });
   });
 
-  it('lists a direct customer and queries it with level <= 1 and the headers', async () => {
+  it('lists a direct customer and queries every level of it with the headers', async () => {
     const calls = stubFetch(url =>
       url.endsWith('listAccessibleCustomers') ? accessible(111) : json({ results: [row(111)] })
     );
@@ -86,7 +86,10 @@ describe('Google Ads CustomerId options', () => {
     expect(result).toEqual({ options: [{ value: '111', label: 'Name 111' }], truncated: false });
     expect(calls[0].url).toBe(`${API}/customers:listAccessibleCustomers`);
     expect(calls[1].url).toBe(`${API}/customers/111/googleAds:search`);
-    expect(JSON.parse(calls[1].options.body).query).toContain('customer_client.level <= 1');
+    const { query } = JSON.parse(calls[1].options.body);
+    expect(query).toContain('FROM customer_client');
+    expect(query).not.toContain('level');
+    expect(query).not.toContain('hidden');
     expect(calls[1].options.headers['developer-token']).toBe('dev-token');
     expect(calls[1].options.headers['login-customer-id']).toBeUndefined();
     expect(calls[1].options.headers.Authorization).toBe('Bearer fake-token');
@@ -101,7 +104,6 @@ describe('Google Ads CustomerId options', () => {
               row(900, { manager: true, descriptiveName: 'Agency' }),
               row(1, { descriptiveName: 'Suspended', status: 'SUSPENDED' }),
               row(2, { descriptiveName: 'Sandbox', testAccount: true }),
-              row(3, { descriptiveName: 'Hidden', hidden: true }),
               row(4, { descriptiveName: 'Fine' }),
             ],
           })
@@ -138,6 +140,51 @@ describe('Google Ads CustomerId options', () => {
     expect(options).toContainEqual({
       value: '7',
       label: 'Sub (manager)',
+      fills: { LoginCustomerId: '900' },
+    });
+  });
+
+  it('lists a client under a sub-manager with the accessible manager as its login', async () => {
+    const levels = [
+      [0, row(900, { manager: true, descriptiveName: 'Agency' })],
+      [1, row(7, { manager: true, descriptiveName: 'Sub' })],
+      [2, row(8, { descriptiveName: 'Deep' })],
+    ];
+    const calls = stubFetch(url => {
+      if (url.endsWith('listAccessibleCustomers')) return accessible(900);
+      // As the API does, a level filter in the query leaves the deeper clients out.
+      const max = JSON.parse(calls.at(-1).options.body).query.match(/level <= (\d+)/)?.[1];
+      return json({
+        results: levels.filter(([level]) => max === undefined || level <= max).map(([, r]) => r),
+      });
+    });
+
+    const { options } = await createSource().fetchFieldOptions('CustomerId');
+
+    expect(options).toContainEqual({
+      value: '8',
+      label: 'Deep (manager: 900)',
+      fills: { LoginCustomerId: '900' },
+    });
+  });
+
+  it('lists a hidden client', async () => {
+    stubFetch(url =>
+      url.endsWith('listAccessibleCustomers')
+        ? accessible(900)
+        : json({
+            results: [
+              row(900, { manager: true, descriptiveName: 'Agency' }),
+              row(3, { descriptiveName: 'Hidden', hidden: true }),
+            ],
+          })
+    );
+
+    const { options } = await createSource().fetchFieldOptions('CustomerId');
+
+    expect(options).toContainEqual({
+      value: '3',
+      label: 'Hidden (manager: 900)',
       fills: { LoginCustomerId: '900' },
     });
   });
