@@ -20,6 +20,10 @@ Before you change credentials or app settings, check these items:
 
 If these checks look correct, match the **Run history** error with the cases below.
 
+A TikTok API error ends with TikTok's return code, for example `(code 50002)`. **Run history**
+also lists the request ID of the failed call in an information line. Quote the request ID when
+you contact TikTok support.
+
 ## Common Import Errors
 
 | Error or symptom | Likely cause | What to do |
@@ -27,13 +31,16 @@ If these checks look correct, match the **Run history** error with the cases bel
 | `Error schema actualization: Not found: Table <project>:<dataset>.<table>` | The destination table is missing. The run created no table, or someone deleted it. | See [Destination Table Errors](#destination-table-errors). |
 | `TikTok API error: Access token is incorrect or has been revoked.` | The token is wrong, or someone revoked it in TikTok. Every advertiser fails, so the run stops. | For OAuth, reconnect with **Continue with TikTok**. For a manual token, repeat [Credentials](CREDENTIALS.md) Steps 3–4. Then update the token in **Data Setup → Input Source → Edit config**. |
 | `TikTok API error: No permission to operate advertiser: <id>` | The token cannot access that advertiser. | The run logs a warning and skips the advertiser. Remove the ID, or reauthorize with access to it. Then update the token in **Data Setup → Input Source → Edit config**. |
-| `TikTok API error: Internal service connection timeout. Please try again.` | TikTok had a temporary outage. The connector already retried three times. | Rerun the Data Mart. If it repeats for hours, check the [TikTok API Service Status page](https://business-api.tiktok.com/portal/api-service-status). |
-| `TikTok API error: System error.` | TikTok returned an unspecified server error. | Rerun the Data Mart. This error clears on its own. |
+| `TikTok API error: Internal service connection timeout. Please try again.` | TikTok had a temporary outage. The connector [retried](#retries) the request, and TikTok still failed. | Rerun the Data Mart. If it repeats for hours, check the [TikTok API Service Status page](https://business-api.tiktok.com/portal/api-service-status). |
+| `TikTok API error: Service Error: RPCError{...}` | An internal TikTok service failed. The connector [retried](#retries) the request, and TikTok still failed. | Wait five minutes, then rerun the Data Mart. If the same advertiser keeps failing, send the request ID to TikTok support. |
+| `TikTok API error: System error.` | TikTok returned an unspecified server error. The connector [retried](#retries) the request, and TikTok still failed. | Rerun the Data Mart. This error clears on its own. |
 | `TikTok API error: Service maintenance: UV metric temporarily unavailable` | TikTok suspended a specific metric for maintenance. | Remove the UV metrics from your field selection, or wait and rerun. |
-| `fetch failed` | The network call to TikTok did not complete. | Rerun the Data Mart. |
+| `fetch failed` | The network call to TikTok did not complete, even after [retries](#retries). | Rerun the Data Mart. |
 | `TikTok API error: ... doesn't exist or has been deleted` | A campaign, ad group, or audience no longer exists in TikTok. | The run logs a warning and continues. No action needed. |
-| `All advertisers failed to import data. Errors: ...` | Every advertiser failed. This line summarizes the run. | Read the per-advertiser error listed inside the message, then match it above. |
-| `<N> out of <M> advertisers had errors. Failed advertisers: ...` | Some advertisers failed, others succeeded. | The run keeps every row it fetched. Fix the listed advertisers, then rerun. |
+| `None of the <M> accounts imported any data. Errors: ...` | Every advertiser failed. This line summarizes the run. | Read the per-advertiser error listed inside the message, then match it above. |
+| `<N> out of <M> accounts did not import, so this window is incomplete and will be requested again. Errors: ...` | Some advertisers failed, others loaded. The run is marked as failed. | The run keeps every row it wrote. The next run requests the missing data again. Rerun the Data Mart to get it sooner. If the same advertiser fails again, match its error above. |
+| `<N> out of <M> accounts were skipped and their data is missing. Skipped accounts: ...` | The token cannot access the listed advertisers. | The run finishes with a warning. Remove the IDs, or reauthorize with access to them. |
+| `All <M> accounts were skipped ..., so nothing was imported. This points to a global failure, such as an expired access token ...` | TikTok refused every listed advertiser. The token is the likely cause, not the advertisers. | Reconnect with a TikTok user who can access the advertisers. Then update the token in **Data Setup → Input Source → Edit config**. |
 | `TikTok API error` with code `40100` | TikTok throttled your app. | See [Rate Limits](#rate-limits). |
 | `To fetch advertiser data, both AppId and AppSecret must be provided` | The Data Mart holds a token, but no App ID or App Secret. | Open the connector settings. Fill in **App ID** and **App Secret**. See [Credentials](CREDENTIALS.md). |
 | `Missing required unique fields for endpoint '<node>'. Missing fields: ...` | A saved configuration omits a pinned field. The field selector locks these, so the configuration came from the API. | Open the connector settings and reopen the field selector. It reselects the pinned fields for your **Data Level**. See [Endpoints and Fields](ENDPOINTS_AND_FIELDS.md). |
@@ -73,14 +80,38 @@ finishes. Look for these in **Run history**:
 - `No permission to operate advertiser`
 - `... doesn't exist or has been deleted`
 
-A run that reports only warnings still writes every row it fetched. A run that reports
-`<N> out of <M> advertisers had errors` also keeps its rows. Only
-`All advertisers failed to import data` stops the run without data.
+A run that reports only warnings still writes every row it fetched. A run in which every
+advertiser was skipped fails, because it imported nothing.
+
+Any other error fails the run, after the other advertisers have loaded. The run reports
+`<N> out of <M> accounts did not import` and keeps every row it wrote. The next run requests
+the missing data again. Only `None of the <M> accounts imported any data` ends a run without
+data. A Data Mart with one advertiser reports that advertiser's own error instead of these
+summary lines.
+
+## Retries
+
+The connector retries a request in three cases:
+
+- TikTok answers with a server error: a return code of `50000` or higher, or an HTTP `5xx`
+  status.
+- TikTok throttles your app with `code: 40100`.
+- TikTok does not answer at all.
+
+**Max Fetch Retries** sets the total number of attempts, `3` by default. **Initial Retry
+Delay** sets the wait before the first retry, 5 seconds by default. Each retry doubles the
+wait. Find both in **Advanced settings**.
+
+The connector does not retry an error that a retry cannot fix, such as a wrong parameter or a
+missing permission.
+
+**Run history** shows each retry as an information line. The run fails only when the last
+attempt fails too.
 
 ## Rate Limits
 
-TikTok returns `code: 40100` when it throttles your app. The connector waits one second,
-doubles the wait, and retries up to three times.
+TikTok returns `code: 40100` when it throttles your app. The connector retries the request,
+as [Retries](#retries) describes.
 
 TikTok applies these limits per developer app, across every endpoint:
 
