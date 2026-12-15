@@ -153,6 +153,7 @@ describe('ProjectDataMartRunsController OpenAPI', () => {
         'additionalParams',
         'totals',
         'qualitySummary',
+        'loaded',
         'dataMart',
         'createdByUser',
       ],

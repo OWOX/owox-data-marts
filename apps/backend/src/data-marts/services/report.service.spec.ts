@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { NotFoundException } from '@nestjs/common';
 import * as path from 'node:path';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import { ScheduledTriggerService } from './scheduled-trigger.service';
 import { SystemTimeService } from '../../common/scheduler/services/system-time.service';
 import { Report } from '../entities/report.entity';
@@ -21,6 +21,7 @@ describe('ReportService', () => {
   const createService = () => {
     const repository = {
       findOne: jest.fn(),
+      find: jest.fn(),
       update: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -36,6 +37,31 @@ describe('ReportService', () => {
 
     return { service, repository };
   };
+
+  it('finds the flagged reports of a Data Mart that the server can deliver', async () => {
+    const { service, repository } = createService();
+    const sheets = { id: 'r-1', dataDestination: { type: DataDestinationType.GOOGLE_SHEETS } };
+    const looker = { id: 'r-2', dataDestination: { type: DataDestinationType.LOOKER_STUDIO } };
+    const excel = { id: 'r-3', dataDestination: { type: DataDestinationType.EXCEL } };
+    repository.find.mockResolvedValue([sheets, looker, excel]);
+
+    await expect(service.findRunAfterConnectorRunReports('dm-1')).resolves.toEqual([sheets]);
+
+    // `find` leaves soft-deleted reports out by default.
+    expect(repository.find).toHaveBeenCalledWith({
+      where: { dataMart: { id: 'dm-1' }, runAfterConnectorRunById: Not(IsNull()) },
+      relations: ['dataDestination'],
+    });
+  });
+
+  it('skips flagged reports whose destination is soft-deleted', async () => {
+    const { service, repository } = createService();
+    const orphan = { id: 'r-1', dataDestination: null };
+    const sheets = { id: 'r-2', dataDestination: { type: DataDestinationType.GOOGLE_SHEETS } };
+    repository.find.mockResolvedValue([orphan, sheets]);
+
+    await expect(service.findRunAfterConnectorRunReports('dm-1')).resolves.toEqual([sheets]);
+  });
 
   it('marks report run state as cancelled without changing counters', async () => {
     const { service, repository } = createService();

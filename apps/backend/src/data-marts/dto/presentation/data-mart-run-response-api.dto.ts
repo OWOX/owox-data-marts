@@ -212,6 +212,9 @@ export class DataMartRunResponseApiDto {
 
   @ApiProperty({ type: CompactDataQualitySummaryApiDto, nullable: true })
   qualitySummary: CompactDataQualitySummaryApiDto | null;
+
+  @ApiProperty({ type: Boolean })
+  loaded: boolean;
 }
 
 export class DataMartRunDetailResponseApiDto extends DataMartRunResponseApiDto {

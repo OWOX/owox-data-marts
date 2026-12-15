@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Transactional } from 'typeorm-transactional';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { TypeResolver } from '../../common/resolver/type-resolver';
 import { GracefulShutdownService } from '../../common/scheduler/services/graceful-shutdown.service';
@@ -22,6 +21,7 @@ import { hasMainUniqueCount } from '../dto/schemas/unique-count-sources';
 import { RunType } from '../../common/scheduler/shared/types';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataMartRun } from '../entities/data-mart-run.entity';
+import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 import { Report } from '../entities/report.entity';
 import { ReportRun } from '../models/report-run.model';
 import { logBlendedSqlIfNeeded } from '../report-run-logging/log-blended-sql';
@@ -42,12 +42,12 @@ import {
   ProjectBillingService,
   RunKind,
 } from '../services/project-billing/project-billing.service';
-import { ReportRunService } from '../services/report-run.service';
-import { ReportRunTriggerService } from '../services/report-run-trigger.service';
+import { EnqueuedReportRun, ReportRunService } from '../services/report-run.service';
 import {
   ReportExecutionPolicy,
   ReportExecutionPolicyResolver,
 } from './report-execution-policy.resolver';
+import { ConnectorLoadReportsService } from '../services/connector-load-reports.service';
 import { ReportAccessService } from '../services/report-access.service';
 import { ReportSqlComposerService } from '../services/report-sql-composer.service';
 import { CalculatedFieldPlan, SqlParameter } from '../data-storage-types/utils/sql-clause-renderer';
@@ -63,10 +63,6 @@ import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data
 const ERROR_NAMES = {
   ABORT: 'AbortError',
 } as const;
-
-export interface EnqueuedReportRun {
-  dataMartRunId: string;
-}
 
 /**
  * Use case for executing scheduled and manual report runs.
@@ -132,13 +128,13 @@ export class RunReportService {
     private readonly reportRunService: ReportRunService,
     private readonly projectBillingService: ProjectBillingService,
     private readonly reportExecutionPolicyResolver: ReportExecutionPolicyResolver,
-    private readonly reportRunTriggerService: ReportRunTriggerService,
     private readonly reportAccessService: ReportAccessService,
     private readonly blendedReportDataService: BlendedReportDataService,
     private readonly reportSqlComposerService: ReportSqlComposerService,
     private readonly idpProjectionsFacade: IdpProjectionsFacade,
     private readonly sourceDataLastUpdatedService: SourceDataLastUpdatedService,
-    private readonly sqlReferenceResolver: DataMartSqlReferenceResolver
+    private readonly sqlReferenceResolver: DataMartSqlReferenceResolver,
+    private readonly connectorLoadReportsService: ConnectorLoadReportsService
   ) {}
 
   /**
@@ -146,7 +142,7 @@ export class RunReportService {
    *
    * Auth gating runs OUTSIDE the transactional boundary so a 403 doesn't open and
    * roll back a database transaction. The actual createPending + createTrigger work
-   * stays atomic via `enqueueReportRun`.
+   * stays atomic via `ReportRunService.enqueueReportRun`.
    *
    * @param command - Report run command with reportId, userId, runType
    * @param signal - Unused, kept for backward compatibility with scheduled processors
@@ -164,31 +160,7 @@ export class RunReportService {
       );
     }
 
-    return this.enqueueReportRun(command);
-  }
-
-  @Transactional()
-  private async enqueueReportRun(command: RunReportCommand): Promise<EnqueuedReportRun | null> {
-    this.logger.log(`Creating report run trigger for report ${command.reportId}`);
-
-    const reportRun = await this.reportRunService.createPending(command);
-    if (!reportRun) {
-      this.logger.log(
-        `Report ${command.reportId} is already running or pending, skipping execution`
-      );
-      return null;
-    }
-
-    const dataMartRunId = reportRun.getDataMartRun().id;
-    await this.reportRunTriggerService.createTrigger({
-      reportId: command.reportId,
-      createdById: command.userId,
-      projectId: reportRun.getDataMart().projectId,
-      dataMartRunId,
-      runType: command.runType,
-    });
-
-    return { dataMartRunId };
+    return this.reportRunService.enqueueReportRun(command);
   }
 
   /**
@@ -768,13 +740,30 @@ export class RunReportService {
   ): Promise<boolean> {
     try {
       await this.reportRunService.finish(reportRun, { logs, errors });
-      return true;
     } catch (saveError) {
       this.logger.error(
         `Failed to persist final status for report ${reportRun.getReportId()}:`,
         saveError
       );
+      return false;
     }
-    return false;
+    await this.enqueueMissedLoadRun(reportRun);
+    return true;
+  }
+
+  private async enqueueMissedLoadRun(reportRun: ReportRun): Promise<void> {
+    const dataMartRun = reportRun.getDataMartRun();
+    if (dataMartRun.status === DataMartRunStatus.CANCELLED || !dataMartRun.startedAt) return;
+    try {
+      await this.connectorLoadReportsService.enqueueIfLoadedSince(
+        reportRun.getReport(),
+        dataMartRun.startedAt
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to re-run report ${reportRun.getReportId()} after a connector load:`,
+        error
+      );
+    }
   }
 }

@@ -23,4 +23,5 @@ export interface CreateReportRequestDto {
   dateTruncConfig?: DateTruncRule[] | null;
   uniqueCountConfig?: string[] | null;
   autoAggregationOptOut?: string[] | null;
+  runAfterConnectorRun?: boolean;
 }

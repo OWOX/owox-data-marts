@@ -134,6 +134,9 @@ export class Report implements CreatorAwareEntity {
   })
   autoAggregationOptOut?: AutoAggregationOptOut;
 
+  @Column({ type: 'varchar', nullable: true })
+  runAfterConnectorRunById?: string | null;
+
   @Column({ nullable: true })
   lastRunAt?: Date;
 

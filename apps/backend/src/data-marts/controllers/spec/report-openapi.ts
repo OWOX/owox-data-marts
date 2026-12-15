@@ -311,6 +311,11 @@ const commonReportRequestProperties = {
   },
   uniqueCountConfig: UNIQUE_COUNT_CONFIG_REQUEST_OPENAPI,
   autoAggregationOptOut: AUTO_AGGREGATION_OPT_OUT_OPENAPI,
+  runAfterConnectorRun: {
+    type: 'boolean',
+    description:
+      'Run the report after each Connector load that loaded data for at least one account, including partial loads and once at the end of a history load. Omit to keep the stored value.',
+  },
 };
 
 export const createReportRequestBodySchema = {
@@ -330,6 +335,11 @@ export const createReportRequestBodySchema = {
     dateTruncConfig: commonReportRequestProperties.dateTruncConfig,
     uniqueCountConfig: commonReportRequestProperties.uniqueCountConfig,
     autoAggregationOptOut: commonReportRequestProperties.autoAggregationOptOut,
+    runAfterConnectorRun: {
+      ...commonReportRequestProperties.runAfterConnectorRun,
+      description:
+        'Run the report after each Connector load that loaded data for at least one account, including partial loads and once at the end of a history load. Omit for false.',
+    },
   },
 };
 

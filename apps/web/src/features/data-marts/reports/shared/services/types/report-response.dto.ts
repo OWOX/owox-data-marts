@@ -28,6 +28,7 @@ export interface ReportResponseDto {
   // Legacy reports (and non-web clients) still persist the boolean form; the mapper normalises it.
   uniqueCountConfig?: boolean | string[] | null;
   autoAggregationOptOut?: string[] | null;
+  runAfterConnectorRun?: boolean;
   lastRunAt: string | null;
   lastRunStatus: ReportStatusEnum | null;
   lastRunError: string | null;

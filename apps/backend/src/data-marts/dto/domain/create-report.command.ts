@@ -24,6 +24,7 @@ export class CreateReportCommand {
     public readonly aggregationConfig?: AggregationConfig | null,
     public readonly dateTruncConfig?: DateTruncConfig | null,
     public readonly uniqueCountConfig?: UniqueCountConfig,
-    public readonly autoAggregationOptOut?: AutoAggregationOptOut
+    public readonly autoAggregationOptOut?: AutoAggregationOptOut,
+    public readonly runAfterConnectorRun?: boolean
   ) {}
 }

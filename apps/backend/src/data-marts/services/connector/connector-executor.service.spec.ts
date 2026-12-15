@@ -92,6 +92,8 @@ import { ConnectorService } from './connector.service';
 import { ConnectorRunTriggerService } from './connector-run-trigger.service';
 import { DataStorageType } from '../../data-storage-types/enums/data-storage-type.enum';
 import { Repository } from 'typeorm';
+import { ConnectorLoadReportsService } from '../connector-load-reports.service';
+import { ProjectOperationBlockedException } from '../../../common/exceptions/project-operation-blocked.exception';
 
 describe('ConnectorExecutorService', () => {
   const createService = () => {
@@ -243,6 +245,10 @@ describe('ConnectorExecutorService', () => {
       waitUntilReady: jest.fn().mockResolvedValue(undefined),
     } as unknown as OwoxStorageReadinessService;
 
+    const connectorLoadReports = {
+      enqueueAfterLoad: jest.fn().mockResolvedValue(undefined),
+    } as unknown as ConnectorLoadReportsService;
+
     const service = new ConnectorExecutorService(
       dataMartRunRepository,
       processSpawner,
@@ -263,11 +269,13 @@ describe('ConnectorExecutorService', () => {
       credentialService,
       sourceCredentialInjector,
       owoxStorageUsage,
-      owoxStorageReadiness
+      owoxStorageReadiness,
+      connectorLoadReports
     );
 
     return {
       service,
+      connectorLoadReports,
       credentialService,
       owoxStorageUsage,
       owoxStorageReadiness,
@@ -1795,6 +1803,127 @@ describe('ConnectorExecutorService', () => {
       expect(eventDispatcher.publishExternal).not.toHaveBeenCalled();
     });
 
+    describe('loaded marker', () => {
+      const terminalWrite = (dataMartRunRepository: Repository<DataMartRun>) =>
+        (dataMartRunRepository.update as jest.Mock).mock.calls
+          .map(call => call[1])
+          .find(update => update?.status !== undefined && update.status !== 'RUNNING');
+
+      const succeedFirstFailSecond = (
+        processSpawner: { spawnConnector: unknown },
+        emitSuccessMessage: () => void,
+        emitErrorMessage: () => void
+      ) => {
+        let spawnCount = 0;
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          spawnCount += 1;
+          if (spawnCount === 1) emitSuccessMessage();
+          else emitErrorMessage();
+        });
+      };
+
+      it('writes loaded=true when any configuration succeeded', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          emitSuccessMessage,
+          emitErrorMessage,
+        } = createService();
+        succeedFirstFailSecond(processSpawner, emitSuccessMessage, emitErrorMessage);
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.FAILED,
+          loaded: true,
+        });
+      });
+
+      it('does not write loaded when every configuration failed', async () => {
+        const { service, dataMartRunRepository, processSpawner, emitErrorMessage } =
+          createService();
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          emitErrorMessage();
+        });
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        const write = terminalWrite(dataMartRunRepository);
+        expect(write.status).toBe(DataMartRunStatus.FAILED);
+        expect(write).not.toHaveProperty('loaded');
+      });
+
+      it('writes loaded=true on an INTERRUPTED write after a success', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          gracefulShutdownService,
+          emitSuccessMessage,
+        } = createService();
+        let spawnCount = 0;
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          spawnCount += 1;
+          if (spawnCount === 1) {
+            emitSuccessMessage();
+            return;
+          }
+          (gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+        });
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.INTERRUPTED,
+          loaded: true,
+        });
+      });
+
+      it('keeps loaded=true when a resumed run of an interrupted partial load fails', async () => {
+        const { service, dataMartRunRepository, processSpawner, emitErrorMessage } =
+          createService();
+        (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          emitErrorMessage();
+        });
+
+        await service.executeInBackground(
+          createMultiConfigDataMart(),
+          createRun({ loaded: true }),
+          null
+        );
+
+        expect(terminalWrite(dataMartRunRepository)).toMatchObject({
+          status: DataMartRunStatus.FAILED,
+          loaded: true,
+        });
+      });
+
+      it('never writes loaded when a cancel landed first', async () => {
+        const {
+          service,
+          dataMartRunRepository,
+          processSpawner,
+          emitSuccessMessage,
+          emitErrorMessage,
+        } = createService();
+        succeedFirstFailSecond(processSpawner, emitSuccessMessage, emitErrorMessage);
+        (dataMartRunRepository.update as jest.Mock).mockImplementation(
+          async (_criteria: unknown, values: { finishedAt?: unknown }) => ({
+            affected: values?.finishedAt ? 0 : 1,
+          })
+        );
+
+        await service.executeInBackground(createMultiConfigDataMart(), createRun(), null);
+
+        const loadedWrites = (dataMartRunRepository.update as jest.Mock).mock.calls.filter(
+          ([, values]) => values && 'loaded' in values
+        );
+        expect(loadedWrites.length).toBeGreaterThan(0);
+        expect(loadedWrites.every(([criteria]) => criteria?.status)).toBe(true);
+      });
+    });
+
     it('does not report SUCCESS for a run that executed no configurations', async () => {
       // Guards the vacuous case: "every configuration succeeded" must not be
       // satisfied by there being none. The definition schema requires at least
@@ -2638,7 +2767,7 @@ describe('ConnectorExecutorService', () => {
           runType: 'MANUAL',
           additionalParams: {
             payload: segmentPayload(SEGMENT_2),
-            backfill: chainMeta({ segmentIndex: 2 }),
+            backfill: chainMeta({ segmentIndex: 2, anyLoaded: true }),
           },
         }),
       ]);
@@ -2651,7 +2780,7 @@ describe('ConnectorExecutorService', () => {
         runType: 'MANUAL',
         payload: {
           payload: segmentPayload(SEGMENT_2),
-          backfill: chainMeta({ segmentIndex: 2 }),
+          backfill: chainMeta({ segmentIndex: 2, anyLoaded: true }),
         },
       });
     });
@@ -2890,6 +3019,7 @@ describe('ConnectorExecutorService', () => {
 
       expect(writtenStatuses(ctx)).toContain(DataMartRunStatus.SUCCESS);
       const lastWrite = (ctx.dataMartRunRepository.update as jest.Mock).mock.calls.at(-1)![1];
+      expect(lastWrite.loaded).toBe(true);
       expect(lastWrite.logs.join()).toContain('Could not queue the next backfill segment.');
       expect(lastWrite.logs.join()).toContain('continues automatically within 15 minutes');
       // The database error is for the server log; the run log is user-visible.
@@ -3155,7 +3285,7 @@ describe('ConnectorExecutorService', () => {
         expect.objectContaining({
           additionalParams: {
             payload: segmentPayload({ startDate: '2026-01-11', endDate: '2026-01-20' }),
-            backfill: { ...meta, segmentIndex: 2 },
+            backfill: { ...meta, segmentIndex: 2, anyLoaded: true },
           },
         }),
       ]);
@@ -3932,6 +4062,326 @@ describe('ConnectorExecutorService', () => {
       expect(finalErrors(dataMartRunRepository)).toEqual([
         expect.objectContaining({ type: ConnectorMessageType.WARNING, warning: MISFIT }),
       ]);
+    });
+  });
+
+  describe('reports after a load', () => {
+    const twoConfigDataMart = (): DataMart =>
+      createDataMart({
+        definition: {
+          connector: {
+            source: {
+              name: 'TestConnector',
+              node: 'test_node',
+              fields: ['field1'],
+              configuration: [
+                { _id: 'cfg-1', param: 'account-1' },
+                { _id: 'cfg-2', param: 'account-2' },
+              ],
+            },
+            storage: { fullyQualifiedName: 'dataset.table' },
+          },
+        },
+      });
+
+    const outcomes = (ctx: ReturnType<typeof createService>, results: boolean[]) => {
+      let spawnCount = 0;
+      (ctx.processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+        const succeed = results[spawnCount++];
+        if (succeed) ctx.emitSuccessMessage();
+        else ctx.emitErrorMessage();
+      });
+    };
+
+    const enqueued = (ctx: ReturnType<typeof createService>) =>
+      ctx.connectorLoadReports.enqueueAfterLoad as jest.Mock;
+
+    const landTerminalWriteAs = (ctx: ReturnType<typeof createService>, landed: boolean) =>
+      (ctx.dataMartRunRepository.update as jest.Mock).mockImplementation(
+        async (_criteria: unknown, values: { finishedAt?: unknown }) => ({
+          affected: values?.finishedAt && !landed ? 0 : 1,
+        })
+      );
+
+    it('enqueues the reports once after a SUCCESS run', async () => {
+      const ctx = createService();
+
+      await ctx.service.executeInBackground(createDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+      expect(enqueued(ctx)).toHaveBeenCalledWith('dm-1');
+    });
+
+    it('enqueues after a FAILED run in which one configuration loaded', async () => {
+      const ctx = createService();
+      outcomes(ctx, [true, false]);
+
+      await ctx.service.executeInBackground(twoConfigDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not enqueue after a FAILED run that loaded nothing', async () => {
+      const ctx = createService();
+      outcomes(ctx, [false, false]);
+
+      await ctx.service.executeInBackground(twoConfigDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).not.toHaveBeenCalled();
+    });
+
+    it('enqueues when the resumed attempt of an interrupted partial load fails', async () => {
+      const ctx = createService();
+      outcomes(ctx, [false, false]);
+
+      await ctx.service.executeInBackground(twoConfigDataMart(), createRun({ loaded: true }), null);
+
+      expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not enqueue a cancelled run', async () => {
+      const ctx = createService();
+      const controller = new AbortController();
+      let spawnCount = 0;
+      (ctx.processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+        if (spawnCount++ === 0) {
+          ctx.emitSuccessMessage();
+          controller.abort();
+        } else {
+          ctx.emitErrorMessage();
+        }
+      });
+
+      await ctx.service.executeInBackground(
+        twoConfigDataMart(),
+        createRun(),
+        null,
+        controller.signal
+      );
+
+      expect(enqueued(ctx)).not.toHaveBeenCalled();
+    });
+
+    it('does not enqueue an INTERRUPTED run', async () => {
+      const ctx = createService();
+      let spawnCount = 0;
+      (ctx.processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+        if (spawnCount++ === 0) {
+          ctx.emitSuccessMessage();
+          return;
+        }
+        (ctx.gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+      });
+
+      await ctx.service.executeInBackground(twoConfigDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).not.toHaveBeenCalled();
+    });
+
+    it('does not enqueue a RESTRICTED run', async () => {
+      const ctx = createService();
+      (ctx.projectBilling.verifyCanPerformOperations as jest.Mock).mockRejectedValue(
+        new ProjectOperationBlockedException([ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED])
+      );
+
+      await ctx.service.executeInBackground(createDataMart(), createRun({ loaded: true }), null);
+
+      expect(enqueued(ctx)).not.toHaveBeenCalled();
+    });
+
+    it('does not enqueue when a cancel committed before the terminal write', async () => {
+      const ctx = createService();
+      landTerminalWriteAs(ctx, false);
+
+      await ctx.service.executeInBackground(createDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).not.toHaveBeenCalled();
+    });
+
+    it('enqueues a run that ends SUCCESS while the pod shuts down', async () => {
+      const ctx = createService();
+      (ctx.processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+        ctx.emitSuccessMessage();
+        (ctx.gracefulShutdownService.isInShutdownMode as jest.Mock).mockReturnValue(true);
+      });
+
+      await ctx.service.executeInBackground(createDataMart(), createRun(), null);
+
+      expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+    });
+
+    it('still unregisters the process when enqueueing throws', async () => {
+      const ctx = createService();
+      enqueued(ctx).mockRejectedValue(new Error('enqueue failed'));
+      jest.spyOn(ctx.service['logger'], 'error').mockImplementation(() => undefined);
+
+      await expect(
+        ctx.service.executeInBackground(createDataMart(), createRun(), null)
+      ).resolves.toBeUndefined();
+
+      expect(ctx.gracefulShutdownService.unregisterActiveProcess).toHaveBeenCalledWith(
+        'connector-run-run-1'
+      );
+      expect(ctx.projectBilling.registerConnectorRunConsumption).toHaveBeenCalled();
+    });
+
+    it('enqueues, unregisters and propagates when billing throws, keeping the terminal status', async () => {
+      const ctx = createService();
+      (ctx.projectBilling.registerConnectorRunConsumption as jest.Mock).mockRejectedValue(
+        new Error('billing down')
+      );
+
+      await expect(
+        ctx.service.executeInBackground(createDataMart(), createRun(), null)
+      ).rejects.toThrow('billing down');
+
+      expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+      expect(ctx.gracefulShutdownService.unregisterActiveProcess).toHaveBeenCalledWith(
+        'connector-run-run-1'
+      );
+      const statuses = (ctx.dataMartRunRepository.update as jest.Mock).mock.calls
+        .map(([, update]) => update?.status)
+        .filter(Boolean);
+      expect(statuses[statuses.length - 1]).toBe(DataMartRunStatus.SUCCESS);
+    });
+
+    describe('in a backfill chain', () => {
+      const SEGMENT_1 = { startDate: '2026-01-01', endDate: '2026-01-31' };
+      const SEGMENT_2 = { startDate: '2026-02-01', endDate: '2026-03-03' };
+      const chainMeta = (overrides: Record<string, unknown> = {}) => ({
+        id: 'chain-1',
+        requestedStart: '2026-01-01',
+        requestedEnd: '2026-03-03',
+        segmentIndex: 1,
+        segmentsTotal: 2,
+        ...overrides,
+      });
+      const chainRun = (meta: Record<string, unknown>, window = SEGMENT_1) =>
+        createRun({
+          additionalParams: {
+            payload: {
+              runType: 'MANUAL_BACKFILL',
+              data: { StartDate: window.startDate, EndDate: window.endDate },
+            },
+            backfill: meta,
+          },
+        });
+
+      const execute = (
+        ctx: ReturnType<typeof createService>,
+        run: DataMartRun,
+        { succeed, signal }: { succeed: boolean; signal?: AbortSignal }
+      ) => {
+        (ctx.processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+          ctx.emitMessage({
+            type: ConnectorMessageType.REQUESTED_DATE,
+            at: new Date().toISOString(),
+            date: '2026-01-31',
+            toFormattedString: () => '[REQUESTED_DATE] 2026-01-31',
+          });
+          if (succeed) ctx.emitSuccessMessage();
+          else ctx.emitErrorMessage();
+        });
+        return ctx.service.executeInBackground(
+          createDataMart(),
+          run,
+          run.additionalParams as Record<string, unknown>,
+          signal
+        );
+      };
+
+      const savedSegments = (ctx: ReturnType<typeof createService>) =>
+        (ctx.dataMartRunRepository.save as jest.Mock).mock.calls.map(([entity]) => entity);
+
+      it('does not enqueue while the chain continues, and carries anyLoaded to the next segment', async () => {
+        const ctx = createService();
+
+        await execute(ctx, chainRun(chainMeta()), { succeed: true });
+
+        expect(enqueued(ctx)).not.toHaveBeenCalled();
+        expect(savedSegments(ctx)).toEqual([
+          expect.objectContaining({
+            additionalParams: expect.objectContaining({
+              backfill: chainMeta({ segmentIndex: 2, anyLoaded: true }),
+            }),
+          }),
+        ]);
+      });
+
+      it('enqueues once when the last segment fails after an earlier one loaded', async () => {
+        const ctx = createService();
+
+        await execute(ctx, chainRun(chainMeta({ segmentIndex: 2, anyLoaded: true }), SEGMENT_2), {
+          succeed: false,
+        });
+
+        expect(enqueued(ctx)).toHaveBeenCalledTimes(1);
+      });
+
+      it('loads segment 1, fails segment 2, and enqueues once at the end', async () => {
+        const first = createService();
+        await execute(first, chainRun(chainMeta()), { succeed: true });
+        const next = savedSegments(first)[0] as DataMartRun;
+
+        const second = createService();
+        await execute(
+          second,
+          { ...next, id: 'run-2', status: DataMartRunStatus.RUNNING },
+          {
+            succeed: false,
+          }
+        );
+
+        expect(enqueued(first)).not.toHaveBeenCalled();
+        expect(enqueued(second)).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not enqueue a chain whose segments loaded nothing', async () => {
+        const ctx = createService();
+
+        await execute(ctx, chainRun(chainMeta({ segmentIndex: 2 }), SEGMENT_2), {
+          succeed: false,
+        });
+
+        expect(enqueued(ctx)).not.toHaveBeenCalled();
+      });
+
+      it('does not enqueue a chain stopped by cancel', async () => {
+        const ctx = createService();
+        const controller = new AbortController();
+        controller.abort();
+
+        await execute(ctx, chainRun(chainMeta({ segmentIndex: 2, anyLoaded: true }), SEGMENT_2), {
+          succeed: false,
+          signal: controller.signal,
+        });
+
+        expect(enqueued(ctx)).not.toHaveBeenCalled();
+      });
+
+      it('does not enqueue a chain stopped by restriction', async () => {
+        const ctx = createService();
+        (ctx.projectBilling.verifyCanPerformOperations as jest.Mock).mockRejectedValue(
+          new ProjectOperationBlockedException([ProjectBlockedReason.OVERDRAFT_LIMIT_EXCEEDED])
+        );
+
+        await execute(ctx, chainRun(chainMeta({ segmentIndex: 2, anyLoaded: true }), SEGMENT_2), {
+          succeed: false,
+        });
+
+        expect(enqueued(ctx)).not.toHaveBeenCalled();
+      });
+
+      it('does not enqueue when the last segment found its row CANCELLED', async () => {
+        const ctx = createService();
+        landTerminalWriteAs(ctx, false);
+
+        await execute(ctx, chainRun(chainMeta({ segmentIndex: 2, anyLoaded: true }), SEGMENT_2), {
+          succeed: true,
+        });
+
+        expect(enqueued(ctx)).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -73,6 +73,7 @@ import type { DataDestinationFormData } from '../../../../../data-destination';
 import { useReport } from '../../../shared';
 import { isEmailDestinationConfig } from '../../../shared/model/types/data-mart-report';
 import { ReportFormActions } from '../shared/ReportFormActions';
+import { UpdateAfterLoadSwitch } from '../shared/UpdateAfterLoadSwitch';
 import {
   ReportColumnPicker,
   ReportColumnsCountBadge,
@@ -325,6 +326,7 @@ export const EmailReportEditForm = forwardRef<HTMLFormElement, EmailReportEditFo
           dateTruncConfig: null,
           uniqueCountConfig: [],
           autoAggregationOptOut: [],
+          runAfterConnectorRun: false,
         });
       }
     }, [
@@ -988,6 +990,19 @@ export const EmailReportEditForm = forwardRef<HTMLFormElement, EmailReportEditFo
               </FormSection>
 
               <FormSection title='Automate Report Runs'>
+                <UpdateAfterLoadSwitch
+                  hasSendCondition
+                  dataMartType={dataMart?.definitionType}
+                  destinationType={
+                    initialReport?.dataDestination.type ??
+                    preSelectedDestination?.type ??
+                    DataDestinationType.EMAIL
+                  }
+                  value={form.watch('runAfterConnectorRun') ?? false}
+                  onChange={value => {
+                    form.setValue('runAfterConnectorRun', value, { shouldDirty: true });
+                  }}
+                />
                 {dataMart?.id ? (
                   <ReportSchedulesInlineList
                     ref={scheduleRef}

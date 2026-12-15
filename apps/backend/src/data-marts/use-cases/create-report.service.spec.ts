@@ -1,6 +1,8 @@
+const commitCallbacks: Array<() => unknown> = [];
 jest.mock('typeorm-transactional', () => ({
   Transactional: () => (_target: unknown, _key: string, descriptor: PropertyDescriptor) =>
     descriptor,
+  runOnTransactionCommit: jest.fn((fn: () => unknown) => commitCallbacks.push(fn)),
 }));
 
 jest.mock('../services/user-projections-fetcher.service', () => ({
@@ -23,7 +25,8 @@ jest.mock('../utils/resolve-owner-users', () => ({
   resolveOwnerUsers: jest.fn().mockReturnValue([]),
 }));
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
+import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { CreateReportService } from './create-report.service';
 import { CreateReportCommand } from '../dto/domain/create-report.command';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
@@ -113,6 +116,9 @@ describe('CreateReportService', () => {
       }),
     };
     const advancedSearchIndexSync = { scheduleReindex: jest.fn().mockResolvedValue(undefined) };
+    const connectorLoadReports = {
+      enqueueIfAlreadyLoaded: jest.fn().mockResolvedValue(undefined),
+    };
 
     const service = new CreateReportService(
       reportRepository as never,
@@ -129,21 +135,26 @@ describe('CreateReportService', () => {
       reportAccessService as never,
       lookerStudioReportService as never,
       { summarize: jest.fn().mockResolvedValue(new Map()) } as never,
+      connectorLoadReports as never,
       advancedSearchIndexSync as never
     );
 
     return {
       service,
+      dataMartService,
+      dataDestinationService,
       reportRepository,
       outputControlsValidator,
       reportAccessService,
       advancedSearchIndexSync,
       lookerStudioReportService,
+      connectorLoadReports,
     };
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    commitCallbacks.length = 0;
   });
 
   it.each([false, true])(
@@ -379,6 +390,123 @@ describe('CreateReportService', () => {
       canRun: true,
       canManageTriggers: true,
       canEditConfig: true,
+    });
+  });
+
+  describe('runAfterConnectorRun', () => {
+    const command = (flag: boolean | undefined, userId = 'user-1') =>
+      new CreateReportCommand(
+        'proj-1',
+        userId,
+        'Test',
+        'dm-1',
+        'dest-1',
+        {} as never,
+        undefined,
+        [],
+        undefined,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        undefined,
+        flag
+      );
+
+    const setup = (definitionType: string, destinationType: string) => {
+      const ctx = createService();
+      ctx.dataMartService.getByIdAndProjectId.mockResolvedValue({ ...dataMart, definitionType });
+      ctx.dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        ...dataDestination,
+        type: destinationType,
+      });
+      return ctx;
+    };
+
+    it('true stores the caller', async () => {
+      const { service, reportRepository } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(true));
+
+      expect(reportRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: 'user-1' })
+      );
+    });
+
+    it.each([false, undefined])('%s stores no id', async flag => {
+      const { service, reportRepository } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(flag));
+
+      expect(reportRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ runAfterConnectorRunById: null })
+      );
+    });
+
+    it.each([
+      ['LOOKER_STUDIO destination', 'CONNECTOR', 'LOOKER_STUDIO', 'user-1'],
+      ['EXCEL destination', 'CONNECTOR', 'EXCEL', 'user-1'],
+      ['non-connector Data Mart', 'SQL', 'GOOGLE_SHEETS', 'user-1'],
+      ['missing caller id', 'CONNECTOR', 'GOOGLE_SHEETS', ''],
+    ])('true with %s is a business violation', async (_name, definitionType, type, userId) => {
+      const { service, reportRepository } = setup(definitionType, type);
+
+      await expect(service.run(command(true, userId))).rejects.toThrow(BusinessViolationException);
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    const commit = () => Promise.all(commitCallbacks.map(callback => callback()));
+
+    it('true enqueues the report as the caller once the transaction commits', async () => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(true));
+
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
+      await commit();
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).toHaveBeenCalledTimes(1);
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).toHaveBeenCalledWith(
+        savedReport,
+        'user-1'
+      );
+    });
+
+    it('a create that rolls back enqueues nothing', async () => {
+      const { service, connectorLoadReports, reportAccessService } = setup(
+        'CONNECTOR',
+        'GOOGLE_SHEETS'
+      );
+      reportAccessService.computeCapabilitiesForReport.mockRejectedValue(new Error('rollback'));
+
+      await expect(service.run(command(true))).rejects.toThrow('rollback');
+
+      // A rolled-back transaction never fires its commit callbacks.
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
+    });
+
+    it('a failing enqueue keeps the created report and is logged', async () => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+      connectorLoadReports.enqueueIfAlreadyLoaded.mockRejectedValue(new Error('enqueue failed'));
+      const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await expect(service.run(command(true))).resolves.toEqual(
+        expect.objectContaining({ id: 'report-1' })
+      );
+      await expect(commit()).resolves.toBeDefined();
+
+      expect(logError).toHaveBeenCalled();
+      logError.mockRestore();
+    });
+
+    it.each([false, undefined])('%s does not enqueue', async flag => {
+      const { service, connectorLoadReports } = setup('CONNECTOR', 'GOOGLE_SHEETS');
+
+      await service.run(command(flag));
+      await commit();
+
+      expect(connectorLoadReports.enqueueIfAlreadyLoaded).not.toHaveBeenCalled();
     });
   });
 });

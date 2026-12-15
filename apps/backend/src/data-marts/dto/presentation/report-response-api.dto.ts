@@ -95,6 +95,9 @@ export class ReportResponseApiDto {
   @ApiProperty({ ...AUTO_AGGREGATION_OPT_OUT_OPENAPI, required: false })
   autoAggregationOptOut?: AutoAggregationOptOut;
 
+  @ApiProperty()
+  runAfterConnectorRun: boolean;
+
   @ApiProperty({ nullable: true })
   lastRunAt?: Date;
 

@@ -81,6 +81,9 @@ export class DataMartRun implements CreatorAwareEntity {
   @Column({ type: 'json', nullable: true })
   errors?: string[] | null;
 
+  @Column({ type: 'boolean', default: false })
+  loaded: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

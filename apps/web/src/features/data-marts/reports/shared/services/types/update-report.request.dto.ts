@@ -96,4 +96,5 @@ export interface UpdateReportRequestDto {
   dateTruncConfig?: DateTruncRule[] | null;
   uniqueCountConfig?: string[] | null;
   autoAggregationOptOut?: string[] | null;
+  runAfterConnectorRun?: boolean;
 }

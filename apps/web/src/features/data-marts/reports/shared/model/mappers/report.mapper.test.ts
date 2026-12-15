@@ -94,3 +94,15 @@ describe('mapReportDtoToEntity — uniqueCountConfig', () => {
     expect(entity.uniqueCountConfig).toEqual(['', 'orders', 'orders.items']);
   });
 });
+
+describe('mapReportDtoToEntity — runAfterConnectorRun', () => {
+  it('passes the flag through', () => {
+    expect(
+      mapReportDtoToEntity(buildMinimalDto({ runAfterConnectorRun: true })).runAfterConnectorRun
+    ).toBe(true);
+  });
+
+  it('falls back to false for a response that does not carry it', () => {
+    expect(mapReportDtoToEntity(buildMinimalDto()).runAfterConnectorRun).toBe(false);
+  });
+});

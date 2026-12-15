@@ -769,6 +769,22 @@ describe('DataMartMapper', () => {
       expect(response.createdByUser).toEqual(createdByUser);
     });
 
+    it('exposes the loaded marker in the run response', async () => {
+      const entity = {
+        id: 'run-loaded',
+        status: 'FAILED',
+        type: DataMartRunType.CONNECTOR,
+        runType: 'manual',
+        dataMartId: 'dm-1',
+        loaded: true,
+        createdAt: new Date('2026-05-28T10:00:00Z'),
+      } as unknown as DataMartRunEntity;
+
+      const response = await mapper.toRunResponse(mapper.toDataMartRunDto(entity));
+
+      expect(response.loaded).toBe(true);
+    });
+
     it('exposes only the httpData subtree for HTTP_DATA runs; totals null when absent', async () => {
       const entity = {
         id: 'run-1',
@@ -894,6 +910,38 @@ describe('DataMartMapper', () => {
         },
       });
       expect(response.totals).toBeNull();
+    });
+  });
+
+  describe('loaded marker across run responses', () => {
+    const runEntity = (loaded?: boolean) =>
+      ({
+        id: 'run-l',
+        status: 'SUCCESS',
+        type: DataMartRunType.CONNECTOR,
+        runType: 'manual',
+        dataMartId: 'dm-1',
+        definitionRun: null,
+        createdAt: new Date('2026-05-28T10:00:00Z'),
+        ...(loaded === undefined ? {} : { loaded }),
+      }) as unknown as DataMartRunEntity;
+
+    it.each([
+      [true, true],
+      [undefined, false],
+    ])('carries loaded=%s as %s in every response shape', async (input, expected) => {
+      const run = mapper.toDataMartRunDto(runEntity(input));
+
+      const single = await mapper.toRunResponse(run, 'proj-1');
+      const list = await mapper.toRunsResponse([run], 'proj-1');
+      const project = await mapper.toProjectRunsResponse(
+        [{ run, dataMart: { id: 'dm-1', title: 'Data Mart' } } as never],
+        'proj-1'
+      );
+
+      expect(single.loaded).toBe(expected);
+      expect(list.runs[0].loaded).toBe(expected);
+      expect(project.runs[0].loaded).toBe(expected);
     });
   });
 

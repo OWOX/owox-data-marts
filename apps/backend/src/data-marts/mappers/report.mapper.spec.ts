@@ -334,4 +334,62 @@ describe('ReportMapper — uniqueCountConfig round-trip', () => {
     expect(revenue.rollupAggregations).toEqual(['SUM']);
     expect(clicks.rollupAggregations).toBeUndefined();
   });
+
+  it('toDomainDto: a stored runAfterConnectorRunById maps to a true flag', () => {
+    const on = mapper.toDomainDto({
+      ...minimalReport(),
+      runAfterConnectorRunById: 'user-1',
+    } as Report);
+    const off = mapper.toDomainDto({
+      ...minimalReport(),
+      runAfterConnectorRunById: null,
+    } as Report);
+
+    expect([on.runAfterConnectorRun, off.runAfterConnectorRun]).toEqual([true, false]);
+  });
+
+  it('toResponse: exposes the flag as a boolean, never the stored user id', async () => {
+    const dto = mapper.toDomainDto({
+      ...minimalReport(),
+      runAfterConnectorRunById: 'user-1',
+    } as Report);
+
+    const response = await mapper.toResponse(dto);
+
+    expect(response.runAfterConnectorRun).toBe(true);
+    expect(JSON.stringify(response)).not.toContain('user-1');
+  });
+
+  it('toUpdateDomainCommand: runAfterConnectorRun stays undefined when omitted and is threaded when sent', () => {
+    const base: Partial<UpdateReportRequestApiDto> = {
+      title: 'R',
+      dataDestinationId: 'dd-1',
+      destinationConfig: {} as any,
+    };
+
+    const omitted = mapper.toUpdateDomainCommand(
+      'report-1',
+      mockAuthContext(),
+      base as UpdateReportRequestApiDto
+    );
+    const sent = mapper.toUpdateDomainCommand('report-1', mockAuthContext(), {
+      ...base,
+      runAfterConnectorRun: false,
+    } as UpdateReportRequestApiDto);
+
+    expect(omitted.runAfterConnectorRun).toBeUndefined();
+    expect(sent.runAfterConnectorRun).toBe(false);
+  });
+
+  it('toCreateDomainCommand: threads runAfterConnectorRun', () => {
+    const cmd = mapper.toCreateDomainCommand(mockAuthContext(), {
+      title: 'R',
+      dataMartId: 'dm-1',
+      dataDestinationId: 'dd-1',
+      destinationConfig: {} as any,
+      runAfterConnectorRun: true,
+    } as CreateReportRequestApiDto);
+
+    expect(cmd.runAfterConnectorRun).toBe(true);
+  });
 });

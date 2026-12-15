@@ -27,13 +27,11 @@ import {
   BACKFILL_CHAIN_KEY,
   BackfillChainMeta,
   BackfillDateRange,
-  getMaxManualBackfillDays,
   isManualBackfillPayload,
-  nextBackfillChainStep,
+  nextBackfillChainStepAfterRun,
   planBackfillChain,
   prepareManualBackfillPayload,
   readBackfillChainMeta,
-  readBackfillProgress,
   unwrapRunPayload,
 } from '../../utils/manual-backfill-range';
 
@@ -251,6 +249,7 @@ export class ConnectorRunService {
         'createdById',
         'finishedAt',
         'additionalParams',
+        'loaded',
       ],
     });
 
@@ -267,15 +266,9 @@ export class ConnectorRunService {
 
     for (const { run, meta } of latestByChain.values()) {
       try {
-        const step = nextBackfillChainStep(
-          meta,
-          {
-            segmentSucceeded: run.status === DataMartRunStatus.SUCCESS,
-            anyProgressAdvanced: Object.keys(readBackfillProgress(run.additionalParams)).length > 0,
-          },
-          getMaxManualBackfillDays()
-        );
+        const step = nextBackfillChainStepAfterRun(run, meta);
         if (step.action !== 'continue') continue;
+        if (run.loaded) step.meta.anyLoaded = true;
 
         // A successor of any status, or a newer backfill the user started in the gap, means
         // this chain is not stalled: queueing now would resurrect a stopped chain or fork it.

@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
 import { ReportRun } from '../models/report-run.model';
 import { DataMartRunService } from './data-mart-run.service';
 import { SystemTimeService } from '../../common/scheduler/services/system-time.service';
 import { RunReportCommand } from '../dto/domain/run-report.command';
 import { ReportService } from './report.service';
+import { ReportRunTriggerService } from './report-run-trigger.service';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import {
   isPullBasedDataDestinationType,
@@ -14,6 +15,10 @@ import {
 const ERROR_NAMES = {
   OPTIMISTIC_LOCK: 'OptimisticLockVersionMismatchError',
 } as const;
+
+export interface EnqueuedReportRun {
+  dataMartRunId: string;
+}
 
 /**
  * Service managing the lifecycle of standard ReportRun entities.
@@ -35,11 +40,43 @@ const ERROR_NAMES = {
  */
 @Injectable()
 export class ReportRunService {
+  private readonly logger = new Logger(ReportRunService.name);
+
   constructor(
     private readonly reportService: ReportService,
     private readonly dataMartRunService: DataMartRunService,
-    private readonly systemTimeService: SystemTimeService
+    private readonly systemTimeService: SystemTimeService,
+    private readonly reportRunTriggerService: ReportRunTriggerService
   ) {}
+
+  /**
+   * Creates a pending report run and enqueues it via trigger for worker processing.
+   *
+   * @returns Enqueued run info, or null if the report is already running or pending
+   */
+  @Transactional()
+  async enqueueReportRun(command: RunReportCommand): Promise<EnqueuedReportRun | null> {
+    this.logger.log(`Creating report run trigger for report ${command.reportId}`);
+
+    const reportRun = await this.createPending(command);
+    if (!reportRun) {
+      this.logger.log(
+        `Report ${command.reportId} is already running or pending, skipping execution`
+      );
+      return null;
+    }
+
+    const dataMartRunId = reportRun.getDataMartRun().id;
+    await this.reportRunTriggerService.createTrigger({
+      reportId: command.reportId,
+      createdById: command.userId,
+      projectId: reportRun.getDataMart().projectId,
+      dataMartRunId,
+      runType: command.runType,
+    });
+
+    return { dataMartRunId };
+  }
 
   /**
    * Attempts to create and start a new report run.

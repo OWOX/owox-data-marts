@@ -872,7 +872,8 @@ export class DataMartMapper {
             lastRunAt: entity.finishedAt ?? entity.startedAt ?? entity.createdAt,
           }
         : null,
-      dataQuality
+      dataQuality,
+      entity.loaded ?? false
     );
   }
 
@@ -923,6 +924,7 @@ export class DataMartMapper {
           additionalParams: this.maskAdditionalParams(run),
           totals: this.extractTotals(run),
           qualitySummary: run.qualitySummary,
+          loaded: run.loaded,
         };
       })
     );
@@ -965,6 +967,7 @@ export class DataMartMapper {
           additionalParams: this.maskAdditionalParams(item.run),
           totals: this.extractTotals(item.run),
           qualitySummary: item.run.qualitySummary,
+          loaded: item.run.loaded,
         };
       })
     );
@@ -1030,6 +1033,7 @@ export class DataMartMapper {
       additionalParams: this.maskAdditionalParams(run),
       totals: this.extractTotals(run),
       qualitySummary: run.qualitySummary,
+      loaded: run.loaded,
     };
   }
 

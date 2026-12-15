@@ -40,6 +40,7 @@ export const ReportEditFormSchema = z.object({
   dateTruncConfig: z.array(DateTruncRuleSchema).nullable(),
   uniqueCountConfig: z.array(z.string()),
   autoAggregationOptOut: z.array(z.string()).optional(),
+  runAfterConnectorRun: z.boolean().optional(),
 });
 
 export type ReportEditFormValues = z.infer<typeof ReportEditFormSchema>;
@@ -101,6 +102,7 @@ export function useReportForm({
       dateTruncConfig: initialReport?.dateTruncConfig ?? null,
       uniqueCountConfig: initialReport?.uniqueCountConfig ?? [],
       autoAggregationOptOut: initialReport?.autoAggregationOptOut ?? [],
+      runAfterConnectorRun: initialReport?.runAfterConnectorRun ?? false,
     },
     mode: 'onTouched',
   });
@@ -163,12 +165,14 @@ export function useReportForm({
             dateTruncConfig: data.dateTruncConfig,
             uniqueCountConfig: data.uniqueCountConfig,
             autoAggregationOptOut: data.autoAggregationOptOut,
+            ...(data.runAfterConnectorRun ? { runAfterConnectorRun: true } : {}),
           });
         } else {
           if (!initialReport) {
             setFormError('Initial report is required for edit mode');
             return;
           }
+          const runAfter = data.runAfterConnectorRun ?? false;
           result = await updateReport(initialReport.id, {
             title: data.title,
             dataDestinationId: data.dataDestinationId,
@@ -184,6 +188,9 @@ export function useReportForm({
             dateTruncConfig: data.dateTruncConfig,
             uniqueCountConfig: data.uniqueCountConfig,
             autoAggregationOptOut: data.autoAggregationOptOut,
+            ...(runAfter !== initialReport.runAfterConnectorRun
+              ? { runAfterConnectorRun: runAfter }
+              : {}),
           });
         }
 

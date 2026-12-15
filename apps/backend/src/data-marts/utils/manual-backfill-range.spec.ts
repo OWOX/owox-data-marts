@@ -1,3 +1,4 @@
+import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 import {
   BackfillChainMeta,
   backfillSegmentWindow,
@@ -6,6 +7,7 @@ import {
   getMaxManualBackfillDays,
   isManualBackfillPayload,
   nextBackfillChainStep,
+  nextBackfillChainStepAfterRun,
   parseManualBackfillRange,
   planBackfillChain,
   prepareManualBackfillPayload,
@@ -304,6 +306,12 @@ describe('manual-backfill-range', () => {
       expect(readBackfillChainMeta(null)).toBeUndefined();
     });
 
+    it('keeps whether an earlier segment loaded data', () => {
+      const meta = { ...planBackfillChain(payload, 'chain-1')!.meta, anyLoaded: true };
+
+      expect(readBackfillChainMeta({ payload, backfill: meta })?.anyLoaded).toBe(true);
+    });
+
     describe('nextBackfillChainStep', () => {
       const meta: BackfillChainMeta = planBackfillChain(payload, 'chain-1')!.meta;
 
@@ -585,6 +593,36 @@ describe('manual-backfill-range', () => {
 
       expect(resumeManualBackfillPayload(noDates, '2026-08-11')).toEqual({ body: noDates });
       expect(resumeManualBackfillPayload(noEnd, '2026-08-11')).toEqual({ body: noEnd });
+    });
+  });
+
+  describe('nextBackfillChainStepAfterRun', () => {
+    const meta = (segmentIndex: number): BackfillChainMeta => ({
+      id: 'chain-1',
+      requestedStart: '2026-01-01',
+      requestedEnd: '2026-03-03',
+      segmentIndex,
+      segmentsTotal: 3,
+      windowing: 'calendar-month',
+    });
+    const progress = { backfillProgress: { 'config-1': '2026-01-31' } };
+
+    it.each([
+      ['SUCCESS with progress', DataMartRunStatus.SUCCESS, progress, 1, 'continue'],
+      ['SUCCESS without progress', DataMartRunStatus.SUCCESS, {}, 1, 'end'],
+      [
+        'FAILED without progress on a non-last segment',
+        DataMartRunStatus.FAILED,
+        {},
+        1,
+        'continue',
+      ],
+      ['SUCCESS on the last segment', DataMartRunStatus.SUCCESS, progress, 3, 'end'],
+      ['FAILED on the last segment', DataMartRunStatus.FAILED, {}, 3, 'end'],
+    ])('%s -> %s', (_name, status, additionalParams, segmentIndex, action) => {
+      expect(
+        nextBackfillChainStepAfterRun({ status, additionalParams }, meta(segmentIndex)).action
+      ).toBe(action);
     });
   });
 });

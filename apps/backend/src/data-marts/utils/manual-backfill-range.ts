@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 
 import { Core } from '@owox/connectors';
+import { DataMartRunStatus } from '../enums/data-mart-run-status.enum';
 
 // Literal, not Core.RUN_CONFIG_TYPE: some specs stub @owox/connectors with a minimal Core.
 export const MANUAL_BACKFILL_RUN_TYPE = 'MANUAL_BACKFILL';
@@ -240,6 +241,8 @@ const backfillChainMetaSchema = z.object({
   segmentDays: z.number().int().min(1).optional(),
   /** Set on a chain whose parts are calendar months; a chain without it steps by `segmentDays`. */
   windowing: z.literal(CALENDAR_MONTH_WINDOWING).optional(),
+  /** Set once a segment of the chain loaded data; absent means none did yet. */
+  anyLoaded: z.boolean().optional(),
 });
 
 export type BackfillChainMeta = z.infer<typeof backfillChainMetaSchema>;
@@ -348,6 +351,21 @@ export function nextBackfillChainStep(
   if (!window) return { action: 'end', chainEnd: 'finished' };
 
   return { action: 'continue', meta: { ...meta, segmentIndex: nextIndex }, window };
+}
+
+/** The step a chain takes after the given ended segment run, decided exactly as the repair sweep does. */
+export function nextBackfillChainStepAfterRun(
+  run: { status: DataMartRunStatus; additionalParams?: unknown },
+  meta: BackfillChainMeta
+): BackfillChainStep {
+  return nextBackfillChainStep(
+    meta,
+    {
+      segmentSucceeded: run.status === DataMartRunStatus.SUCCESS,
+      anyProgressAdvanced: Object.keys(readBackfillProgress(run.additionalParams)).length > 0,
+    },
+    getMaxManualBackfillDays()
+  );
 }
 
 /**

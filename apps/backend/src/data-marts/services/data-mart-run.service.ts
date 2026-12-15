@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import { castError } from '@owox/internal-helpers';
 import { OwoxEventDispatcher } from '../../common/event-dispatcher/owox-event-dispatcher';
 import { SystemTimeService } from '../../common/scheduler/services/system-time.service';
@@ -327,6 +327,25 @@ export class DataMartRunService {
         type: DataMartRunType.CONNECTOR,
         status: In(cancellableDataMartRunStatuses(DataMartRunType.CONNECTOR)),
       },
+    });
+  }
+
+  /** The data mart's most recently created connector run of any status, or null. */
+  public async findLatestConnectorRun(dataMartId: string): Promise<DataMartRun | null> {
+    return this.dataMartRunRepository.findOne({
+      where: { dataMartId, type: DataMartRunType.CONNECTOR },
+      order: { createdAt: 'DESC', id: 'DESC' },
+    });
+  }
+
+  /** The data mart's connector runs that finished after the given time, any status. */
+  public async findConnectorRunsFinishedSince(
+    dataMartId: string,
+    since: Date
+  ): Promise<DataMartRun[]> {
+    return this.dataMartRunRepository.find({
+      where: { dataMartId, type: DataMartRunType.CONNECTOR, finishedAt: MoreThan(since) },
+      select: ['id', 'status', 'loaded', 'additionalParams', 'finishedAt'],
     });
   }
 

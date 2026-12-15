@@ -266,6 +266,7 @@ import { AiHelperTrigger } from './entities/ai-helper-trigger.entity';
 import { AiHelperTriggerService } from './services/ai-helper-trigger.service';
 import { AiHelperTriggerHandlerService } from './services/ai-helper-trigger-handler.service';
 import { AiHelperTriggerController } from './controllers/ai-helper-trigger.controller';
+import { ConnectorLoadReportsService } from './services/connector-load-reports.service';
 import { ReportRunService } from './services/report-run.service';
 import { LookerStudioReportRunService } from './services/looker-studio-report-run.service';
 import { InsightMapper } from './mappers/insight.mapper';
@@ -998,6 +999,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     ConnectorSecretService,
     DataMartRunService,
     ReportRunService,
+    ConnectorLoadReportsService,
     LookerStudioReportRunService,
     InsightRunTriggerService,
     InsightRunTriggerHandlerService,

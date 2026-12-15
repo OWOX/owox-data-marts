@@ -1,4 +1,4 @@
-import { In, LessThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import { RunType } from '../../common/scheduler/shared/types';
 import { SystemTimeService } from '../../common/scheduler/services/system-time.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -822,6 +822,37 @@ describe('DataMartRunService', () => {
             DataMartRunStatus.INTERRUPTED,
           ]),
         },
+      });
+    });
+  });
+
+  describe('findLatestConnectorRun', () => {
+    it('reads the newest connector run of any status', async () => {
+      const { service, dataMartRunRepository } = createService();
+
+      await service.findLatestConnectorRun('dm-1');
+
+      expect(dataMartRunRepository.findOne).toHaveBeenCalledWith({
+        where: { dataMartId: 'dm-1', type: DataMartRunType.CONNECTOR },
+        order: { createdAt: 'DESC', id: 'DESC' },
+      });
+    });
+  });
+
+  describe('findConnectorRunsFinishedSince', () => {
+    it('reads only the connector runs that finished after the given time', async () => {
+      const { service, dataMartRunRepository } = createService();
+      const since = new Date('2026-06-01T10:00:00.000Z');
+
+      await service.findConnectorRunsFinishedSince('dm-1', since);
+
+      expect(dataMartRunRepository.find).toHaveBeenCalledWith({
+        where: {
+          dataMartId: 'dm-1',
+          type: DataMartRunType.CONNECTOR,
+          finishedAt: MoreThan(since),
+        },
+        select: ['id', 'status', 'loaded', 'additionalParams', 'finishedAt'],
       });
     });
   });
