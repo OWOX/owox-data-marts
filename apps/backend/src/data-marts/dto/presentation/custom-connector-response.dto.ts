@@ -204,7 +204,7 @@ export class ConnectorTestOptionsResponseApiDto {
   @ApiProperty({
     type: 'integer',
     description:
-      'The number of values the list left out: empty, too long, repeated, or holding a comma or a Credential value.',
+      'The number of values the list left out: empty, longer than 200 characters, or holding a comma or a Credential value. Copies are not counted.',
   })
   dropped: number;
 }
