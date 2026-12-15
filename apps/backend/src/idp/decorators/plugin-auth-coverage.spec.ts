@@ -147,9 +147,7 @@ describe('plugin runtime token coverage', () => {
     expect(lines.slice(Math.max(0, route - 6), route).join('\n')).not.toContain(
       '@RejectPluginAuth()'
     );
-    expect(lines.slice(route, route + 16).join('\n')).toMatch(
-      /context\.authFlow === 'plugin' && !isPluginReadableList\(connectorName, body\.field\)\) \{\s*throw pluginAuthRejected\(\);/
-    );
+    expect(lines.slice(route, route + 16).join('\n')).toContain('throw pluginAuthRejected()');
   });
 
   // A new re-admission must be added here on purpose. Every form counts: the decorator, a

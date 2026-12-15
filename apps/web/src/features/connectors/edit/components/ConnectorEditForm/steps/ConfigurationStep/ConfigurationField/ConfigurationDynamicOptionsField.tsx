@@ -296,7 +296,7 @@ export function ConfigurationDynamicOptionsField({
           value: ACTION_VALUE,
           label: action.label,
           forceMount: true,
-          separator: options.length > 0,
+          separator: visibleOptions.length > 0,
           disabled: running || action.disabled,
         },
       ]
