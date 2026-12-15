@@ -112,6 +112,25 @@ describe('ConnectorBuilderPage (new)', () => {
     });
   });
 
+  it('shows the accounts split warning with the other publish warnings', async () => {
+    const warning =
+      'Connector \'MyApi\' v1: Parameter "Accounts" takes more than one value, but accounts.parse.split does not split "a,b". A run reads the picked values as one account.';
+    publish.mockResolvedValue({
+      version: 1,
+      status: 'published',
+      publishedAt: '2026-06-11T00:00:00Z',
+      warnings: ["Connector 'MyApi' v1: another warning.", warning],
+      stoppingDataMarts: [],
+      hiddenStoppingCount: 0,
+    });
+    render(<ConnectorBuilderPage />);
+    fireEvent.change(screen.getByPlaceholderText('MyCustomApi'), { target: { value: 'MyApi' } });
+    fireEvent.click(screen.getByRole('button', { name: /publish/i }));
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledWith(warning, expect.objectContaining({ icon: '⚠️' }));
+    });
+  });
+
   it('shows what publishing warned about', async () => {
     const warning =
       'Connector \'MyApi\' v1: "authentication" references undeclared parameter(s) Token.';

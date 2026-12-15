@@ -6,6 +6,24 @@ export interface ManifestParameter {
   /** Help text shown to whoever configures the connector. Maps to the spec's `description`. */
   description?: string;
   attributes?: string[];
+  /** Lists this parameter's values from an API; mirrors the engine's `optionsFrom` block. */
+  optionsFrom?: ManifestOptionsFrom;
+}
+
+export interface ManifestOptionsFrom {
+  request: {
+    method?: 'GET' | 'POST';
+    path?: string;
+    queryParameters?: Record<string, string>;
+    body?: Record<string, unknown>;
+  };
+  pagination?: ManifestNodePagination;
+  recordSelector?: { recordPath: string[] };
+  recordFilter?: RecordFilter | RecordFilter[];
+  /** Template for the stored value, e.g. `{{ record.id }}`. */
+  value: string;
+  /** Template for the shown text; the value is shown when absent. */
+  label?: string;
 }
 
 export interface ManifestField {

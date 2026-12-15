@@ -18,6 +18,18 @@ export enum BuilderActionType {
   SET_LOGO = 'SET_LOGO',
   MARK_LOADED = 'MARK_LOADED',
   MARK_LOGO_SAVED = 'MARK_LOGO_SAVED',
+  SET_TEST_INPUTS = 'SET_TEST_INPUTS',
+  CREDENTIAL_CREATED = 'CREDENTIAL_CREATED',
+}
+
+/** What a Test runs with. Load options runs with the same inputs. */
+export interface TestInputs {
+  /** The typed parameter values. They stay in memory: the dock stores only those that hold no key. */
+  values: Record<string, string>;
+  /** Where the key parameters come from. */
+  keysFrom: 'values' | 'credential';
+  /** The chosen Credential, which a fitting list can still refuse. */
+  credentialId: string | null;
 }
 
 /** Where the manifest of a new connector came from, for analytics. */
@@ -52,7 +64,9 @@ export type BuilderAction =
   | { type: BuilderActionType.SET_LOGO; payload: string | null }
   /** The manifest just set and this logo are what the server holds. */
   | { type: BuilderActionType.MARK_LOADED; payload: string | null }
-  | { type: BuilderActionType.MARK_LOGO_SAVED; payload: string | null };
+  | { type: BuilderActionType.MARK_LOGO_SAVED; payload: string | null }
+  | { type: BuilderActionType.SET_TEST_INPUTS; payload: Partial<TestInputs> }
+  | { type: BuilderActionType.CREDENTIAL_CREATED };
 
 export interface BuilderState {
   id: string | null;
@@ -97,6 +111,9 @@ export interface BuilderState {
    * manifest only when they mount.
    */
   manifestRevision: number;
+  testInputs: TestInputs;
+  /** Counts the Credentials created from a test select, so every fitting list asks again. */
+  credentialsRevision: number;
 }
 
 export interface BuilderContextValue {

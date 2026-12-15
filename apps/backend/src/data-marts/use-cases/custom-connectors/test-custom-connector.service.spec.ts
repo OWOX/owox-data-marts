@@ -3,6 +3,7 @@ import { Core } from '@owox/connectors';
 import { TestCustomConnectorCommand } from '../../dto/domain/test-custom-connector.command';
 import { SourceCredentialUnavailableException } from '../../exceptions/source-credential-unavailable.exception';
 import { ROTATION_LEASE_BUSY } from '../../services/connector/source-credential-injector.service';
+import { SourceCredentialRotationLeaseService } from '../../services/connector/source-credential-rotation-lease.service';
 import { TestCustomConnectorService } from './test-custom-connector.service';
 
 const { GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD } = Core;
@@ -62,7 +63,11 @@ describe('TestCustomConnectorService', () => {
       tests as never,
       sourceCredentials as never,
       injector as never,
-      credentials as never
+      new SourceCredentialRotationLeaseService(
+        sourceCredentials as never,
+        injector as never,
+        credentials as never
+      )
     );
     /** The runner reports a rotated token, as a token-refreshing connector does. */
     const rotating = () =>

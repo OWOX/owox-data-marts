@@ -24,7 +24,7 @@ For manual setup, you will obtain the following credentials required for the Mic
 2. Click **Sign in with Microsoft**. If you sign in to Microsoft Advertising with Google, click **Sign in with Google** instead: see [If You Sign In to Microsoft Advertising with Google](#if-you-sign-in-to-microsoft-advertising-with-google).
 3. In the sign-in window, choose the account of the Microsoft Advertising user that can access the Account ID and Customer ID you want to import, and accept the requested access.
 4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
-5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account ID(s)** and **Customer ID** from [Step 6](#step-6-get-account-id-and-customer-id).
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account ID(s)** and **Customer ID** from [Step 6](#step-6-get-account-id-and-customer-id). The **Account ID(s)** field lists the accounts that this Credential can see and fills **Customer ID**. Step 6 shows how to find both values by hand.
 
 ![Microsoft Sign In](res/microsoft_signin.png)
 

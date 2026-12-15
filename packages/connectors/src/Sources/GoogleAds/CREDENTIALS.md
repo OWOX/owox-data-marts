@@ -143,7 +143,7 @@ At this point, you should have the following credentials:
 | **Client Secret** | In Google Cloud Console → **Google Auth Platform → Clients**, displayed when creating an OAuth client or in the downloaded JSON |
 | **Refresh Token** | Generated via **OAuth Playground** after authorizing the Google Ads API with your Client ID and Client Secret |
 
-Enter the Client ID, Client Secret, Refresh Token and Developer Token in a **Google Ads** Credential, on the **Credentials** page or with **+ Create new Credential** beside the **Credential** field of the Data Mart's connector configuration. The Customer IDs that pick the data stay in the configuration. Then continue with the setup described in the [GETTING_STARTED](GETTING_STARTED) guide.
+Enter the Client ID, Client Secret, Refresh Token and Developer Token in a **Google Ads** Credential, on the **Credentials** page or with **+ Create new Credential** beside the **Credential** field of the Data Mart's connector configuration. The Customer IDs that pick the data stay in the configuration: pick them from the list that the Credential loads, or type them. Then continue with the setup described in the [GETTING_STARTED](GETTING_STARTED) guide.
 If you prefer to use Service Account authentication instead of OAuth2, follow the steps below.
 
 ## Option 2. Service Account Authentication

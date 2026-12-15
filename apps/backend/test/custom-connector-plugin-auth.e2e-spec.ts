@@ -109,6 +109,13 @@ describe('Custom Connectors refuse a plugin runtime token on every route except 
           .post('/api/connectors/custom/test')
           .send({ manifest: MANIFEST, node: 'items', configuration: { Token: 'x' } }),
     ],
+    [
+      'POST /connectors/custom/test-options',
+      () =>
+        agent
+          .post('/api/connectors/custom/test-options')
+          .send({ manifest: MANIFEST, field: 'Token', configuration: {} }),
+    ],
   ];
 
   it.each(mutatingRoutes)('%s refuses a plugin runtime token', async (_route, send) => {

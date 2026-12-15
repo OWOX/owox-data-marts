@@ -41,6 +41,9 @@ export interface ConnectorPreviewSource {
   getDateStrategy(nodeName: string): string;
 }
 
+/** Receives the credentials a CREDENTIALS event carries, such as a rotated refresh token. */
+export type ConnectorPreviewRotatedHandler = (credentials: Record<string, unknown>) => void;
+
 /**
  * Builds a connector context that never touches persistence or run state: previews run
  * in-process and must leave no trace in the data mart.
@@ -48,7 +51,8 @@ export interface ConnectorPreviewSource {
  * `emit` is replaced because the base context speaks the connector event protocol by writing
  * JSON to process.stdout — which is how a SPAWNED connector talks to its runner. A preview
  * runs inside the backend itself, where that stdout belongs to the server and nothing is
- * listening for connector events, so they go to the logger instead.
+ * listening for connector events, so they go to the logger instead. A CREDENTIALS event
+ * carries a token, so it goes to `onRotated` and never to the logger.
  *
  * Replaced on the INSTANCE rather than by subclassing: several specs stub @owox/connectors
  * with a minimal Core, and a module-scope `class X extends Core.AbstractContext` is evaluated
@@ -56,11 +60,17 @@ export interface ConnectorPreviewSource {
  */
 function createConnectorPreviewContext(
   init: Record<string, unknown>,
-  logger: Logger
+  logger: Logger,
+  onRotated?: ConnectorPreviewRotatedHandler
 ): { emit: (event: { toJSON(): unknown }) => void } {
   const context = new Core.AbstractContext(init);
   context.emit = (event: { toJSON(): unknown }): void => {
-    logger?.debug(JSON.stringify(event.toJSON()));
+    const json = event.toJSON() as { type?: unknown; credentials?: Record<string, unknown> };
+    if (json?.type === 'CREDENTIALS') {
+      onRotated?.(json.credentials ?? {});
+      return;
+    }
+    logger?.debug(JSON.stringify(json));
   };
   return context;
 }
@@ -79,7 +89,8 @@ export function connectorSourceImplements(connectorName: string, method: string)
 export function createConnectorPreviewSource(
   connectorName: string,
   configuration: Record<string, unknown>,
-  logger: Logger
+  logger: Logger,
+  onRotated?: ConnectorPreviewRotatedHandler
 ): ConnectorPreviewSource {
   const SourceClass = Connectors[connectorName][`${connectorName}Source`];
 
@@ -96,7 +107,8 @@ export function createConnectorPreviewSource(
       runConfig: {},
       env: { datamartId: null, runId: null },
     },
-    logger
+    logger,
+    onRotated
   );
 
   return new SourceClass(context) as ConnectorPreviewSource;

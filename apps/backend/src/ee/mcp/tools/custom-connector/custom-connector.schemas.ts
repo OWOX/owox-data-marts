@@ -160,6 +160,7 @@ const specificationItemSchema = z.object({
   minimum: z.number().optional(),
   attributes: z.array(z.string()).optional(),
   optionsDependsOn: z.array(z.string()).optional(),
+  parse: z.object({ strip: z.string().optional(), prefix: z.string().optional() }).optional(),
 });
 export const specificationOutputSchema = {
   specification: z.array(

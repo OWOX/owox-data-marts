@@ -81,6 +81,7 @@ export class ConnectorMapper {
       value: option.value,
       label: option.label,
       ...(option.url && { url: option.url }),
+      ...(option.fills && { fills: option.fills }),
     }));
   }
 
@@ -97,6 +98,7 @@ export class ConnectorMapper {
       minimum: item.minimum,
       attributes: item.attributes,
       optionsDependsOn: item.optionsDependsOn,
+      parse: item.parse,
     };
   }
 
@@ -113,6 +115,7 @@ export class ConnectorMapper {
       minimum: item.minimum,
       attributes: item.attributes,
       optionsDependsOn: item.optionsDependsOn,
+      parse: item.parse,
       oneOf: item.oneOf?.map(oneOf => ({
         label: oneOf.label,
         value: oneOf.value,

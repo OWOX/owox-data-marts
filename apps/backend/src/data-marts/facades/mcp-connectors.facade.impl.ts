@@ -47,23 +47,36 @@ export class McpConnectorsFacadeImpl implements McpConnectorsFacade {
 
   async previewFieldOptions(
     actor: AuthorizationContext,
-    input: McpConnectorPreviewInput & { field: string }
+    input: McpConnectorPreviewInput & { field: string; search?: string },
+    signal?: AbortSignal
   ) {
     return this.safePreview('Unable to preview connector field options', async () => {
-      const config = await this.previewConfiguration(actor, input);
-      return this.mapper.toFieldOptions(
-        await this.optionsPreview.run(
-          actor,
-          input.connectorName,
-          input.field,
-          config,
-          input.dataMartId
-        )
+      // One version for the check and the run: a pinned Data Mart can differ from the active one.
+      const version = await this.optionsPreview.resolveVersion(
+        actor.projectId,
+        input.connectorName,
+        input.dataMartId,
+        undefined
       );
+      const config = await this.previewConfiguration(actor, input, version);
+      const { options, truncated } = await this.optionsPreview.run(
+        actor,
+        input.connectorName,
+        input.field,
+        config,
+        input.dataMartId,
+        version,
+        signal
+      );
+      return this.mapper.toFieldOptions(options, truncated, input.search);
     });
   }
 
-  private async previewConfiguration(actor: AuthorizationContext, input: McpConnectorPreviewInput) {
+  private async previewConfiguration(
+    actor: AuthorizationContext,
+    input: McpConnectorPreviewInput,
+    version?: number
+  ) {
     if (
       Object.hasOwn(input.configuration, '_id') ||
       Object.hasOwn(input.configuration, '_credential_id')
@@ -75,7 +88,8 @@ export class McpConnectorsFacadeImpl implements McpConnectorsFacade {
     await this.configuration.assertNonSecretConfiguration(
       actor.projectId,
       input.connectorName,
-      input.configuration
+      input.configuration,
+      version
     );
     return {
       ...input.configuration,

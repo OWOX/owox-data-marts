@@ -47,6 +47,82 @@ const PAGINATION_TYPES = new Set(['none', 'offset', 'page', 'cursor']);
 const INJECT_TARGETS = new Set(['query', 'header', 'body', 'path']);
 const RESPONSE_FORMATS = new Set(['json', 'csv', 'jsonl']);
 const MAX_END_LAG_DAYS = 30;
+const OPTIONS_FROM_KEYS = new Set([
+  'request',
+  'pagination',
+  'recordSelector',
+  'recordFilter',
+  'partitionRouter',
+  'errorHandler',
+  'value',
+  'label',
+]);
+const OPTIONS_FROM_METHODS = new Set(['GET', 'POST']);
+// The options scope has no date window, account or node.
+const OPTIONS_FROM_FORBIDDEN_SCOPE = /\{\{\s*((?:dateWindow|account|node)(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/;
+
+/** The first forbidden scope path a template string, array or object refers to, or null. */
+function optionsScopeTemplateIn(value) {
+  if (typeof value === 'string') return OPTIONS_FROM_FORBIDDEN_SCOPE.exec(value)?.[1] ?? null;
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) {
+      const path = optionsScopeTemplateIn(item);
+      if (path) return path;
+    }
+  }
+  return null;
+}
+
+/** The shape checks of one `optionsFrom` block; `authoring` adds the scope refusal. */
+function validateOptionsFrom(name, spec, { authoring }) {
+  const label = `optionsFrom of parameter "${name}"`;
+  const block = spec.optionsFrom;
+  if (typeof block !== 'object' || block === null || Array.isArray(block)) {
+    throw new Error(`ManifestParser: ${label} must be an object`);
+  }
+  for (const key of Object.keys(block)) {
+    if (!OPTIONS_FROM_KEYS.has(key)) {
+      throw new Error(
+        `ManifestParser: ${label} does not support "${key}". Use only: ${[...OPTIONS_FROM_KEYS].join(', ')}.`
+      );
+    }
+  }
+  if (typeof block.request !== 'object' || block.request === null || Array.isArray(block.request)) {
+    throw new Error(`ManifestParser: ${label} requires a request object`);
+  }
+  if (typeof block.value !== 'string' || block.value === '') {
+    throw new Error(`ManifestParser: ${label} requires a value template string`);
+  }
+  if (block.label !== undefined && typeof block.label !== 'string') {
+    throw new Error(`ManifestParser: ${label} label must be a template string`);
+  }
+  for (const [where, request] of [
+    ['request', block.request],
+    ['partitionRouter.parent.request', block.partitionRouter?.parent?.request],
+  ]) {
+    if (!request || typeof request !== 'object') continue;
+    const method = String(request.method ?? 'GET').toUpperCase();
+    if (!OPTIONS_FROM_METHODS.has(method)) {
+      throw new Error(`ManifestParser: ${label} ${where}.method must be GET or POST, not "${method}"`);
+    }
+  }
+  if (spec.requiredType !== 'string') {
+    throw new Error(`ManifestParser: ${label} needs requiredType "string"`);
+  }
+  if (spec.options !== undefined) {
+    throw new Error(`ManifestParser: ${label} cannot be used with a static "options" list`);
+  }
+  if (Array.isArray(spec.attributes) && spec.attributes.includes(CONFIG_ATTRIBUTES.SECRET)) {
+    throw new Error(`ManifestParser: ${label} cannot be used on a SECRET parameter`);
+  }
+  validateRequestBlock(label, block);
+  const scope = authoring ? optionsScopeTemplateIn(block) : null;
+  if (scope) {
+    throw new Error(
+      `ManifestParser: ${label} cannot use "{{ ${scope} }}". The list loads with no date window, account or node.`
+    );
+  }
+}
 
 const DATE_WINDOW_PLACEHOLDER = /\{\{\s*(dateWindow(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/;
 
@@ -269,47 +345,438 @@ export const RESERVED_PARAMETER_NAMES = new Set([
   'DestinationSchemaName',
 ]);
 
-function validateBackoff(b, nodeName, where) {
+// The request checks one sync node and one `optionsFrom` block share; `label` names the owner in each message.
+function validateRequestBlock(label, block) {
+  if (
+    block.recordSelector?.responseFormat !== undefined &&
+    !RESPONSE_FORMATS.has(block.recordSelector.responseFormat)
+  ) {
+    throw new Error(
+      `ManifestParser: ${label} recordSelector.responseFormat "${block.recordSelector.responseFormat}" not supported`
+    );
+  }
+  // A recordPath must be an array of keys: a string silently becomes the empty path.
+  for (const [where, value] of [
+    ['recordSelector.recordPath', block.recordSelector?.recordPath],
+    ['partitionRouter.parent.recordPath', block.partitionRouter?.parent?.recordPath],
+  ]) {
+    if (value !== undefined && !Array.isArray(value)) {
+      throw new Error(
+        `ManifestParser: ${label} ${where} must be an array of keys (e.g. ["data"]), not a ${typeof value}`
+      );
+    }
+  }
+  if (block.errorHandler !== undefined) {
+    const eh = block.errorHandler;
+    if (typeof eh !== 'object' || eh === null || Array.isArray(eh)) {
+      throw new Error(`ManifestParser: ${label} errorHandler must be an object`);
+    }
+    if (eh.responseFilters !== undefined) {
+      if (!Array.isArray(eh.responseFilters)) {
+        throw new Error(
+          `ManifestParser: ${label} errorHandler.responseFilters must be an array`
+        );
+      }
+      for (const f of eh.responseFilters) {
+        if (!f || typeof f !== 'object') {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter must be an object`
+          );
+        }
+        const hasCodes = f.httpCodes !== undefined;
+        if (
+          hasCodes &&
+          (!Array.isArray(f.httpCodes) || !f.httpCodes.every(c => typeof c === 'number'))
+        ) {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter httpCodes must be a numeric array`
+          );
+        }
+        if (hasCodes && !f.httpCodes.every(c => Number.isInteger(c) && c >= 100 && c <= 599)) {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter httpCodes must be HTTP status codes between 100 and 599`
+          );
+        }
+        const hasMsg = f.messageContains !== undefined;
+        if (hasMsg && typeof f.messageContains !== 'string') {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter messageContains must be a string`
+          );
+        }
+        const hasBody = f.bodyMatch !== undefined;
+        if (hasBody) {
+          const bm = f.bodyMatch;
+          if (
+            typeof bm !== 'object' ||
+            bm === null ||
+            !Array.isArray(bm.path) ||
+            bm.path.length === 0 ||
+            !bm.path.every(p => typeof p === 'string')
+          ) {
+            throw new Error(
+              `ManifestParser: ${label} errorHandler filter bodyMatch requires a non-empty string path`
+            );
+          }
+          if (bm.equals === undefined && bm.contains === undefined) {
+            throw new Error(
+              `ManifestParser: ${label} errorHandler filter bodyMatch requires equals or contains`
+            );
+          }
+          if (bm.equals !== undefined && typeof bm.equals !== 'string') {
+            throw new Error(
+              `ManifestParser: ${label} errorHandler filter bodyMatch.equals must be a string`
+            );
+          }
+          if (bm.contains !== undefined && typeof bm.contains !== 'string') {
+            throw new Error(
+              `ManifestParser: ${label} errorHandler filter bodyMatch.contains must be a string`
+            );
+          }
+        }
+        const codesPresent = Array.isArray(f.httpCodes) && f.httpCodes.length > 0;
+        if (!codesPresent && !hasMsg && !hasBody) {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter requires at least one of httpCodes, messageContains, bodyMatch`
+          );
+        }
+        if (!ERROR_ACTIONS.has(f.action)) {
+          throw new Error(
+            `ManifestParser: ${label} errorHandler filter has an invalid action "${f.action}"`
+          );
+        }
+        if (f.backoff !== undefined) validateBackoff(f.backoff, label, 'filter');
+      }
+    }
+    if (eh.backoff !== undefined) validateBackoff(eh.backoff, label, 'errorHandler');
+    // Deliberately LAST, like the partitionRouter check below, so a handler that
+    // is ALSO malformed keeps reporting the more specific message.
+    //
+    // errorHandler drives sync retrievers only: DeclarativeSource.fetchData builds
+    // the ErrorHandler behind `retriever.type !== "async"`, so on an async node
+    // every RETRY/IGNORE action and every waitTimeFromHeader backoff written here
+    // is inert. That is invisible at run time in the worst way — a 429 on the poll
+    // loop silently falls through to the engine's default retry policy, and an
+    // IGNORE filter that was meant to tolerate a 404 fails the run instead.
+    //
+    // Refused rather than warned, for the same reason `partitionRouter` + async is
+    // refused: this engine has no publish-time warning channel an author reliably
+    // reads (run-time WARN is the run-FAILURE channel — see Requester._reportIgnored),
+    // so a warning here would either fail the run or vanish. The grammar ships for
+    // the first time in this release and no bundled manifest pairs the two, so
+    // there is nothing to break. `poll.backoff` is the async equivalent.
+    if (block.retriever?.type === 'async') {
+      throw new Error(
+        `ManifestParser: ${label} errorHandler is not supported with an async retriever — an async node paces itself through "retriever.poll.backoff" instead, so these filters and this backoff would never run. Remove "errorHandler", or make the node sync.`
+      );
+    }
+  }
+  if (block.partitionRouter !== undefined) {
+    const pr = block.partitionRouter;
+    if (
+      typeof pr !== 'object' ||
+      pr === null ||
+      (pr.type !== 'substream' && pr.type !== 'list')
+    ) {
+      throw new Error(
+        `ManifestParser: ${label} partitionRouter.type must be "substream" or "list"`
+      );
+    }
+    if (!pr.partitionField || typeof pr.partitionField !== 'string') {
+      throw new Error(
+        `ManifestParser: ${label} partitionRouter requires partitionField`
+      );
+    }
+    if (pr.type === 'substream') {
+      if (!pr.parent || typeof pr.parent.request !== 'object' || pr.parent.request === null) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter.parent requires a request object`
+        );
+      }
+      if (!pr.parent.key) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter.parent requires a key`
+        );
+      }
+    } else {
+      const hasValues = pr.values !== undefined;
+      const hasParam = pr.valuesFromParameter !== undefined;
+      if (
+        hasValues &&
+        (!Array.isArray(pr.values) ||
+          pr.values.length === 0 ||
+          !pr.values.every(v => typeof v === 'string'))
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter.values must be a non-empty array of strings`
+        );
+      }
+      if (hasParam && (typeof pr.valuesFromParameter !== 'string' || !pr.valuesFromParameter)) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter.valuesFromParameter must be a non-empty string`
+        );
+      }
+      if (hasValues === hasParam) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter (list) requires exactly one of values or valuesFromParameter`
+        );
+      }
+      if (pr.parent !== undefined) {
+        throw new Error(
+          `ManifestParser: ${label} partitionRouter (list) must not have a parent`
+        );
+      }
+    }
+    if (block.retriever?.type === 'async') {
+      throw new Error(
+        `ManifestParser: ${label} partitionRouter is not supported with an async retriever`
+      );
+    }
+  }
+  if (Array.isArray(block.recordFilter) && block.recordFilter.length === 0) {
+    throw new Error(
+      `ManifestParser: ${label} recordFilter must have at least one condition`
+    );
+  }
+  // One condition, or an array of conditions that must all hold.
+  const conditions = block.recordFilter === undefined ? [] : [].concat(block.recordFilter);
+  for (const [i, rf] of conditions.entries()) {
+    // In an array, the message names the condition that failed.
+    const where = Array.isArray(block.recordFilter) ? `recordFilter[${i}]` : 'recordFilter';
+    if (typeof rf !== 'object' || rf === null || Array.isArray(rf)) {
+      throw new Error(`ManifestParser: ${label} ${where} must be an object`);
+    }
+    if (
+      !Array.isArray(rf.path) ||
+      rf.path.length === 0 ||
+      !rf.path.every(p => typeof p === 'string')
+    ) {
+      throw new Error(
+        `ManifestParser: ${label} ${where} requires a non-empty string path`
+      );
+    }
+    if (!RECORD_FILTER_OPERATORS.has(rf.operator)) {
+      throw new Error(
+        `ManifestParser: ${label} ${where} operator "${rf.operator}" is not supported`
+      );
+    }
+    if (
+      (rf.operator === 'equals' || rf.operator === 'notEquals' || rf.operator === 'contains') &&
+      typeof rf.value !== 'string'
+    ) {
+      throw new Error(
+        `ManifestParser: ${label} ${where} "${rf.operator}" requires a string value`
+      );
+    }
+    if (rf.operator === 'inList') {
+      const hasValue = rf.value !== undefined;
+      const hasParam = rf.valuesFromParameter !== undefined;
+      if (hasValue && typeof rf.value !== 'string') {
+        throw new Error(
+          `ManifestParser: ${label} ${where} inList value must be a string`
+        );
+      }
+      if (hasParam && (typeof rf.valuesFromParameter !== 'string' || !rf.valuesFromParameter)) {
+        throw new Error(
+          `ManifestParser: ${label} ${where} inList valuesFromParameter must be a non-empty string`
+        );
+      }
+      if (hasValue === hasParam) {
+        throw new Error(
+          `ManifestParser: ${label} ${where} inList requires exactly one of value or valuesFromParameter`
+        );
+      }
+    }
+  }
+  if (block.pagination && (block.retriever?.type ?? 'sync') === 'sync') {
+    const pg = block.pagination;
+    const pType = pg.type ?? 'none';
+    if (!PAGINATION_TYPES.has(pType)) {
+      throw new Error(
+        `ManifestParser: ${label} pagination.type "${pType}" not supported`
+      );
+    }
+    // A string is concatenated rather than incremented: "1" asks for pages 11, 111.
+    if (pg.startPage !== undefined && !Number.isInteger(pg.startPage)) {
+      throw new Error(
+        `ManifestParser: ${label} pagination.startPage must be an integer`
+      );
+    }
+    if (pg.inject !== undefined) {
+      const inj = pg.inject;
+      if (typeof inj !== 'object' || inj === null || !INJECT_TARGETS.has(inj.into)) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.inject.into must be one of query|header|body|path`
+        );
+      }
+      if (
+        (inj.into === 'query' || inj.into === 'header') &&
+        (typeof inj.name !== 'string' || !inj.name)
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.inject "${inj.into}" requires a name`
+        );
+      }
+      if (inj.into === 'body') {
+        if (
+          !Array.isArray(inj.path) ||
+          inj.path.length === 0 ||
+          !inj.path.every(p => typeof p === 'string')
+        ) {
+          throw new Error(
+            `ManifestParser: ${label} pagination.inject body requires a non-empty string path`
+          );
+        }
+        // This path is deep-set with the CURSOR, i.e. a value the upstream
+        // response chooses. Reject the prototype-pollution segments here so a
+        // poisoned manifest fails at publish rather than mid-run.
+        assertSafePathSegments(
+          inj.path,
+          `ManifestParser: ${label} pagination.inject`
+        );
+      }
+    }
+    if (pg.cursor !== undefined) {
+      const cur = pg.cursor;
+      if (
+        typeof cur !== 'object' ||
+        cur === null ||
+        (cur.from !== 'body' && cur.from !== 'header')
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.cursor.from must be "body" or "header"`
+        );
+      }
+      if (
+        cur.from === 'body' &&
+        (!Array.isArray(cur.path) ||
+          cur.path.length === 0 ||
+          !cur.path.every(p => typeof p === 'string'))
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.cursor body requires a non-empty string path`
+        );
+      }
+      if (cur.from === 'header' && (typeof cur.header !== 'string' || !cur.header)) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.cursor header requires a header name`
+        );
+      }
+      if (cur.linkRel !== undefined && typeof cur.linkRel !== 'string') {
+        throw new Error(
+          `ManifestParser: ${label} pagination.cursor.linkRel must be a string`
+        );
+      }
+    }
+    if (pg.stopCondition !== undefined) {
+      const sc = pg.stopCondition;
+      if (
+        typeof sc !== 'object' ||
+        sc === null ||
+        !Array.isArray(sc.path) ||
+        sc.path.length === 0 ||
+        !sc.path.every(p => typeof p === 'string')
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.stopCondition requires a non-empty string path`
+        );
+      }
+      if (
+        !(
+          typeof sc.equals === 'string' ||
+          typeof sc.equals === 'number' ||
+          typeof sc.equals === 'boolean'
+        )
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination.stopCondition.equals must be a string, number, or boolean`
+        );
+      }
+    }
+
+    // Completeness checks, deliberately LAST so that a manifest which is
+    // also malformed in one of the shapes above keeps reporting that more
+    // specific message.
+    //
+    // Each case below parses today and then fails SILENTLY at run time —
+    // the node imports one page, or loops on the same page until maxPages,
+    // and the run still reports success. A manifest that cannot paginate
+    // correctly has to fail when it is published, not once a fraction of
+    // the data is already in the destination table.
+    if (pType === 'offset' && !(typeof pg.pageSize === 'number' && pg.pageSize > 0)) {
+      throw new Error(
+        `ManifestParser: ${label} pagination type "offset" requires a positive numeric "pageSize" — the offset advances by it, so without it the engine stops after the first page and still reports success`
+      );
+    }
+    if (pType === 'cursor') {
+      const legacyPath = pg.cursorPath;
+      if (pg.cursor === undefined && legacyPath === undefined) {
+        throw new Error(
+          `ManifestParser: ${label} pagination type "cursor" requires a "cursor" block (or the legacy "cursorPath") saying where the next cursor is read from — with neither, the engine reads the ENTIRE response body as the cursor, which is never empty, so paging never ends`
+        );
+      }
+      if (
+        legacyPath !== undefined &&
+        (!Array.isArray(legacyPath) ||
+          legacyPath.length === 0 ||
+          !legacyPath.every(p => typeof p === 'string'))
+      ) {
+        throw new Error(
+          `ManifestParser: ${label} pagination "cursorPath" must be a non-empty array of string keys`
+        );
+      }
+    }
+    if (pType !== 'none' && pg.inject === undefined) {
+      const legacyName = LEGACY_INJECT_PARAM[pType];
+      if (typeof pg[legacyName] !== 'string' || !pg[legacyName]) {
+        throw new Error(
+          `ManifestParser: ${label} pagination type "${pType}" requires an "inject" block (or the legacy "${legacyName}") naming where the value is sent — with neither, the engine sends it as "?undefined=..."`
+        );
+      }
+    }
+  }
+}
+
+function validateBackoff(b, label, where) {
   if (typeof b !== 'object' || b === null || !BACKOFF_TYPES.has(b.type)) {
     throw new Error(
-      `ManifestParser: node "${nodeName}" ${where} backoff.type must be one of constant|exponential|waitTimeFromHeader|waitUntilTimeFromHeader`
+      `ManifestParser: ${label} ${where} backoff.type must be one of constant|exponential|waitTimeFromHeader|waitUntilTimeFromHeader`
     );
   }
   if (b.type === 'constant' && typeof b.delayMs !== 'number') {
     throw new Error(
-      `ManifestParser: node "${nodeName}" ${where} constant backoff requires a numeric delayMs`
+      `ManifestParser: ${label} ${where} constant backoff requires a numeric delayMs`
     );
   }
   if (b.type === 'exponential') {
     if (b.factor !== undefined && typeof b.factor !== 'number')
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} exponential backoff factor must be a number`
+        `ManifestParser: ${label} ${where} exponential backoff factor must be a number`
       );
     if (b.baseMs !== undefined && typeof b.baseMs !== 'number')
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} exponential backoff baseMs must be a number`
+        `ManifestParser: ${label} ${where} exponential backoff baseMs must be a number`
       );
   }
   if (b.type === 'waitUntilTimeFromHeader') {
     if (typeof b.header !== 'string' || !b.header)
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} waitUntilTimeFromHeader requires a header`
+        `ManifestParser: ${label} ${where} waitUntilTimeFromHeader requires a header`
       );
     if (b.regex !== undefined && typeof b.regex !== 'string')
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} waitUntilTimeFromHeader regex must be a string`
+        `ManifestParser: ${label} ${where} waitUntilTimeFromHeader regex must be a string`
       );
     if (b.regex !== undefined)
-      assertRegex(`node "${nodeName}" ${where} waitUntilTimeFromHeader regex`, b.regex);
+      assertRegex(`${label} ${where} waitUntilTimeFromHeader regex`, b.regex);
     if (b.minMs !== undefined && typeof b.minMs !== 'number')
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} waitUntilTimeFromHeader minMs must be a number`
+        `ManifestParser: ${label} ${where} waitUntilTimeFromHeader minMs must be a number`
       );
   }
   if (b.type === 'waitTimeFromHeader') {
     if (b.header !== undefined && typeof b.header !== 'string') {
       throw new Error(
-        `ManifestParser: node "${nodeName}" ${where} waitTimeFromHeader header must be a string`
+        `ManifestParser: ${label} ${where} waitTimeFromHeader header must be a string`
       );
     }
   }
@@ -548,25 +1015,20 @@ export class ManifestParser {
 
     const allowedHosts = this._collectHosts(raw);
 
+    this._validateOptionsFrom(parameters, authoring);
+
     for (const [nodeName, node] of Object.entries(raw.nodes)) {
       this._validateNodeNames(nodeName, node);
       if (!node.recordSelector && !(node.retriever?.type === 'async')) {
         throw new Error(`ManifestParser: node "${nodeName}" is missing "recordSelector"`);
       }
-      if (
-        node.recordSelector?.responseFormat !== undefined &&
-        !RESPONSE_FORMATS.has(node.recordSelector.responseFormat)
-      ) {
-        throw new Error(
-          `ManifestParser: node "${nodeName}" recordSelector.responseFormat "${node.recordSelector.responseFormat}" not supported`
-        );
-      }
+      validateRequestBlock(`node "${nodeName}"`, node);
       // Every recordPath is walked key-by-key by RecordSelector, whose constructor
       // does `Array.isArray(config.recordPath) ? config.recordPath : []`. A string
       // therefore does not fail — it silently becomes the EMPTY path, which selects
       // the whole response envelope as ONE record, so every declared field reads
       // null and every real row is lost with no error at all. The array form is what
-      // the manifest reference documents for all three of these.
+      // the manifest reference documents for each path in the list below.
       //
       // The async job paths below are the same mixup with a different, more
       // expensive failure: they go to getPath, whose `for (const k of path)`
@@ -583,9 +1045,7 @@ export class ManifestParser {
       // Segments are deliberately not required to be strings: a positional index
       // into an array-shaped row (`[[ts, price], ...]`) is a legitimate segment.
       for (const [where, value] of [
-        ['recordSelector.recordPath', node.recordSelector?.recordPath],
         ['retriever.download.recordPath', node.retriever?.download?.recordPath],
-        ['partitionRouter.parent.recordPath', node.partitionRouter?.parent?.recordPath],
         ['retriever.submit.jobIdPath', node.retriever?.submit?.jobIdPath],
         ['retriever.poll.statusPath', node.retriever?.poll?.statusPath],
         ['retriever.poll.resultUrlPath', node.retriever?.poll?.resultUrlPath],
@@ -669,380 +1129,12 @@ export class ManifestParser {
           }
         }
       }
-      if (node.errorHandler !== undefined) {
-        const eh = node.errorHandler;
-        if (typeof eh !== 'object' || eh === null || Array.isArray(eh)) {
-          throw new Error(`ManifestParser: node "${nodeName}" errorHandler must be an object`);
-        }
-        if (eh.responseFilters !== undefined) {
-          if (!Array.isArray(eh.responseFilters)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" errorHandler.responseFilters must be an array`
-            );
-          }
-          for (const f of eh.responseFilters) {
-            if (!f || typeof f !== 'object') {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter must be an object`
-              );
-            }
-            const hasCodes = f.httpCodes !== undefined;
-            if (
-              hasCodes &&
-              (!Array.isArray(f.httpCodes) || !f.httpCodes.every(c => typeof c === 'number'))
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter httpCodes must be a numeric array`
-              );
-            }
-            if (hasCodes && !f.httpCodes.every(c => Number.isInteger(c) && c >= 100 && c <= 599)) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter httpCodes must be HTTP status codes between 100 and 599`
-              );
-            }
-            const hasMsg = f.messageContains !== undefined;
-            if (hasMsg && typeof f.messageContains !== 'string') {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter messageContains must be a string`
-              );
-            }
-            const hasBody = f.bodyMatch !== undefined;
-            if (hasBody) {
-              const bm = f.bodyMatch;
-              if (
-                typeof bm !== 'object' ||
-                bm === null ||
-                !Array.isArray(bm.path) ||
-                bm.path.length === 0 ||
-                !bm.path.every(p => typeof p === 'string')
-              ) {
-                throw new Error(
-                  `ManifestParser: node "${nodeName}" errorHandler filter bodyMatch requires a non-empty string path`
-                );
-              }
-              if (bm.equals === undefined && bm.contains === undefined) {
-                throw new Error(
-                  `ManifestParser: node "${nodeName}" errorHandler filter bodyMatch requires equals or contains`
-                );
-              }
-              if (bm.equals !== undefined && typeof bm.equals !== 'string') {
-                throw new Error(
-                  `ManifestParser: node "${nodeName}" errorHandler filter bodyMatch.equals must be a string`
-                );
-              }
-              if (bm.contains !== undefined && typeof bm.contains !== 'string') {
-                throw new Error(
-                  `ManifestParser: node "${nodeName}" errorHandler filter bodyMatch.contains must be a string`
-                );
-              }
-            }
-            const codesPresent = Array.isArray(f.httpCodes) && f.httpCodes.length > 0;
-            if (!codesPresent && !hasMsg && !hasBody) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter requires at least one of httpCodes, messageContains, bodyMatch`
-              );
-            }
-            if (!ERROR_ACTIONS.has(f.action)) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" errorHandler filter has an invalid action "${f.action}"`
-              );
-            }
-            if (f.backoff !== undefined) validateBackoff(f.backoff, nodeName, 'filter');
-          }
-        }
-        if (eh.backoff !== undefined) validateBackoff(eh.backoff, nodeName, 'errorHandler');
-        // Deliberately LAST, like the partitionRouter check below, so a handler that
-        // is ALSO malformed keeps reporting the more specific message.
-        //
-        // errorHandler drives sync retrievers only: DeclarativeSource.fetchData builds
-        // the ErrorHandler behind `retriever.type !== "async"`, so on an async node
-        // every RETRY/IGNORE action and every waitTimeFromHeader backoff written here
-        // is inert. That is invisible at run time in the worst way — a 429 on the poll
-        // loop silently falls through to the engine's default retry policy, and an
-        // IGNORE filter that was meant to tolerate a 404 fails the run instead.
-        //
-        // Refused rather than warned, for the same reason `partitionRouter` + async is
-        // refused: this engine has no publish-time warning channel an author reliably
-        // reads (run-time WARN is the run-FAILURE channel — see Requester._reportIgnored),
-        // so a warning here would either fail the run or vanish. The grammar ships for
-        // the first time in this release and no bundled manifest pairs the two, so
-        // there is nothing to break. `poll.backoff` is the async equivalent.
-        if (node.retriever?.type === 'async') {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" errorHandler is not supported with an async retriever — an async node paces itself through "retriever.poll.backoff" instead, so these filters and this backoff would never run. Remove "errorHandler", or make the node sync.`
-          );
-        }
-      }
-      if (node.partitionRouter !== undefined) {
-        const pr = node.partitionRouter;
-        if (
-          typeof pr !== 'object' ||
-          pr === null ||
-          (pr.type !== 'substream' && pr.type !== 'list')
-        ) {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" partitionRouter.type must be "substream" or "list"`
-          );
-        }
-        if (!pr.partitionField || typeof pr.partitionField !== 'string') {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" partitionRouter requires partitionField`
-          );
-        }
-        if (pr.type === 'substream') {
-          if (!pr.parent || typeof pr.parent.request !== 'object' || pr.parent.request === null) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter.parent requires a request object`
-            );
-          }
-          if (!pr.parent.key) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter.parent requires a key`
-            );
-          }
-        } else {
-          const hasValues = pr.values !== undefined;
-          const hasParam = pr.valuesFromParameter !== undefined;
-          if (
-            hasValues &&
-            (!Array.isArray(pr.values) ||
-              pr.values.length === 0 ||
-              !pr.values.every(v => typeof v === 'string'))
-          ) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter.values must be a non-empty array of strings`
-            );
-          }
-          if (hasParam && (typeof pr.valuesFromParameter !== 'string' || !pr.valuesFromParameter)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter.valuesFromParameter must be a non-empty string`
-            );
-          }
-          if (hasValues === hasParam) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter (list) requires exactly one of values or valuesFromParameter`
-            );
-          }
-          if (pr.parent !== undefined) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" partitionRouter (list) must not have a parent`
-            );
-          }
-        }
-        if (node.retriever?.type === 'async') {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" partitionRouter is not supported with an async retriever`
-          );
-        }
-      }
       // After the router checks, so partitionField is valid. Only while authoring, as above.
       if (authoring) assertResolvableStreamSlice(nodeName, node);
-      if (Array.isArray(node.recordFilter) && node.recordFilter.length === 0) {
-        throw new Error(
-          `ManifestParser: node "${nodeName}" recordFilter must have at least one condition`
-        );
-      }
-      // One condition, or an array of conditions that must all hold.
-      const conditions = node.recordFilter === undefined ? [] : [].concat(node.recordFilter);
-      for (const [i, rf] of conditions.entries()) {
-        // In an array, the message names the condition that failed.
-        const where = Array.isArray(node.recordFilter) ? `recordFilter[${i}]` : 'recordFilter';
-        if (typeof rf !== 'object' || rf === null || Array.isArray(rf)) {
-          throw new Error(`ManifestParser: node "${nodeName}" ${where} must be an object`);
-        }
-        if (
-          !Array.isArray(rf.path) ||
-          rf.path.length === 0 ||
-          !rf.path.every(p => typeof p === 'string')
-        ) {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" ${where} requires a non-empty string path`
-          );
-        }
-        if (!RECORD_FILTER_OPERATORS.has(rf.operator)) {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" ${where} operator "${rf.operator}" is not supported`
-          );
-        }
-        if (
-          (rf.operator === 'equals' || rf.operator === 'notEquals' || rf.operator === 'contains') &&
-          typeof rf.value !== 'string'
-        ) {
-          throw new Error(
-            `ManifestParser: node "${nodeName}" ${where} "${rf.operator}" requires a string value`
-          );
-        }
-        if (rf.operator === 'inList') {
-          const hasValue = rf.value !== undefined;
-          const hasParam = rf.valuesFromParameter !== undefined;
-          if (hasValue && typeof rf.value !== 'string') {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" ${where} inList value must be a string`
-            );
-          }
-          if (hasParam && (typeof rf.valuesFromParameter !== 'string' || !rf.valuesFromParameter)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" ${where} inList valuesFromParameter must be a non-empty string`
-            );
-          }
-          if (hasValue === hasParam) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" ${where} inList requires exactly one of value or valuesFromParameter`
-            );
-          }
-        }
-      }
       const rType = node.retriever?.type ?? 'sync';
       if (rType === 'sync') {
         if (!node.request) {
           throw new Error(`ManifestParser: node "${nodeName}" is missing "request"`);
-        }
-        if (node.pagination) {
-          const pg = node.pagination;
-          const pType = pg.type ?? 'none';
-          if (!PAGINATION_TYPES.has(pType)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" pagination.type "${pType}" not supported`
-            );
-          }
-          // A string is concatenated rather than incremented: "1" asks for pages 11, 111.
-          if (pg.startPage !== undefined && !Number.isInteger(pg.startPage)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" pagination.startPage must be an integer`
-            );
-          }
-          if (pg.inject !== undefined) {
-            const inj = pg.inject;
-            if (typeof inj !== 'object' || inj === null || !INJECT_TARGETS.has(inj.into)) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.inject.into must be one of query|header|body|path`
-              );
-            }
-            if (
-              (inj.into === 'query' || inj.into === 'header') &&
-              (typeof inj.name !== 'string' || !inj.name)
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.inject "${inj.into}" requires a name`
-              );
-            }
-            if (inj.into === 'body') {
-              if (
-                !Array.isArray(inj.path) ||
-                inj.path.length === 0 ||
-                !inj.path.every(p => typeof p === 'string')
-              ) {
-                throw new Error(
-                  `ManifestParser: node "${nodeName}" pagination.inject body requires a non-empty string path`
-                );
-              }
-              // This path is deep-set with the CURSOR, i.e. a value the upstream
-              // response chooses. Reject the prototype-pollution segments here so a
-              // poisoned manifest fails at publish rather than mid-run.
-              assertSafePathSegments(
-                inj.path,
-                `ManifestParser: node "${nodeName}" pagination.inject`
-              );
-            }
-          }
-          if (pg.cursor !== undefined) {
-            const cur = pg.cursor;
-            if (
-              typeof cur !== 'object' ||
-              cur === null ||
-              (cur.from !== 'body' && cur.from !== 'header')
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.cursor.from must be "body" or "header"`
-              );
-            }
-            if (
-              cur.from === 'body' &&
-              (!Array.isArray(cur.path) ||
-                cur.path.length === 0 ||
-                !cur.path.every(p => typeof p === 'string'))
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.cursor body requires a non-empty string path`
-              );
-            }
-            if (cur.from === 'header' && (typeof cur.header !== 'string' || !cur.header)) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.cursor header requires a header name`
-              );
-            }
-            if (cur.linkRel !== undefined && typeof cur.linkRel !== 'string') {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.cursor.linkRel must be a string`
-              );
-            }
-          }
-          if (pg.stopCondition !== undefined) {
-            const sc = pg.stopCondition;
-            if (
-              typeof sc !== 'object' ||
-              sc === null ||
-              !Array.isArray(sc.path) ||
-              sc.path.length === 0 ||
-              !sc.path.every(p => typeof p === 'string')
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.stopCondition requires a non-empty string path`
-              );
-            }
-            if (
-              !(
-                typeof sc.equals === 'string' ||
-                typeof sc.equals === 'number' ||
-                typeof sc.equals === 'boolean'
-              )
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination.stopCondition.equals must be a string, number, or boolean`
-              );
-            }
-          }
-
-          // Completeness checks, deliberately LAST so that a manifest which is
-          // also malformed in one of the shapes above keeps reporting that more
-          // specific message.
-          //
-          // Each case below parses today and then fails SILENTLY at run time —
-          // the node imports one page, or loops on the same page until maxPages,
-          // and the run still reports success. A manifest that cannot paginate
-          // correctly has to fail when it is published, not once a fraction of
-          // the data is already in the destination table.
-          if (pType === 'offset' && !(typeof pg.pageSize === 'number' && pg.pageSize > 0)) {
-            throw new Error(
-              `ManifestParser: node "${nodeName}" pagination type "offset" requires a positive numeric "pageSize" — the offset advances by it, so without it the engine stops after the first page and still reports success`
-            );
-          }
-          if (pType === 'cursor') {
-            const legacyPath = pg.cursorPath;
-            if (pg.cursor === undefined && legacyPath === undefined) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination type "cursor" requires a "cursor" block (or the legacy "cursorPath") saying where the next cursor is read from — with neither, the engine reads the ENTIRE response body as the cursor, which is never empty, so paging never ends`
-              );
-            }
-            if (
-              legacyPath !== undefined &&
-              (!Array.isArray(legacyPath) ||
-                legacyPath.length === 0 ||
-                !legacyPath.every(p => typeof p === 'string'))
-            ) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination "cursorPath" must be a non-empty array of string keys`
-              );
-            }
-          }
-          if (pType !== 'none' && pg.inject === undefined) {
-            const legacyName = LEGACY_INJECT_PARAM[pType];
-            if (typeof pg[legacyName] !== 'string' || !pg[legacyName]) {
-              throw new Error(
-                `ManifestParser: node "${nodeName}" pagination type "${pType}" requires an "inject" block (or the legacy "${legacyName}") naming where the value is sent — with neither, the engine sends it as "?undefined=..."`
-              );
-            }
-          }
         }
       } else if (rType === 'async') {
         const r = node.retriever;
@@ -1112,6 +1204,13 @@ export class ManifestParser {
       parameters
     );
 
+    const keyInfo = this._keyParametersOf(raw, parameters);
+    const accountsSplitWarning = this._markOptionsFrom(
+      raw.accounts,
+      parameters,
+      new Set(keyInfo.keyParameters)
+    );
+
     return {
       ...raw,
       parameters,
@@ -1119,8 +1218,110 @@ export class ManifestParser {
       autoSecretAuthParameters,
       undeclaredAuthParameters,
       unprotectedRequestParameters,
-      ...this._keyParametersOf(raw, parameters),
+      accountsSplitWarning,
+      ...keyInfo,
     };
+  }
+
+  /**
+   * Marks the `optionsFrom` parameters, replacing entries and never editing them in place.
+   * Returns the split warning, or null.
+   */
+  _markOptionsFrom(accounts, parameters, keyParameters) {
+    const from = ManifestParser.accountsFromParameter(accounts);
+    let warning = null;
+    for (const [name, spec] of Object.entries(parameters)) {
+      if (!spec || typeof spec !== 'object' || spec.optionsFrom === undefined) continue;
+      const refs = this._optionsFromRefs(spec.optionsFrom);
+      const multiple = name === from;
+      const attributes = [
+        ...new Set([
+          ...(Array.isArray(spec.attributes) ? spec.attributes : []),
+          CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS,
+          ...(multiple ? [CONFIG_ATTRIBUTES.MULTIPLE] : []),
+        ]),
+      ];
+      const marked = {
+        ...spec,
+        attributes,
+        optionsDependsOn: [...refs].filter(
+          // An undeclared parameter has no form field to wait for.
+          ref => ref !== name && parameters[ref] && !keyParameters.has(ref)
+        ),
+      };
+      if (multiple) {
+        if (accounts.parse?.strip) marked.parse = { strip: accounts.parse.strip };
+        let parts = [];
+        try {
+          const split = accounts.parse?.split;
+          // The same default as AccountResolver.
+          parts = 'a,b'.split(split ? new RegExp(split) : /[,;]/);
+        } catch {
+          // An invalid pattern splits nothing.
+        }
+        if (parts.length < 2) {
+          warning = `Parameter "${name}" takes more than one value, but accounts.parse.split does not split "a,b". A run reads the picked values as one account.`;
+        }
+      }
+      parameters[name] = marked;
+    }
+    return warning;
+  }
+
+  /** The parameter that is the whole `accounts.from` ("{{ parameters.X }}"), or undefined. */
+  static accountsFromParameter(accounts) {
+    return typeof accounts?.from === 'string'
+      ? /^\{\{\s*parameters\.([A-Za-z][A-Za-z0-9_]*)\s*\}\}$/.exec(accounts.from.trim())?.[1]
+      : undefined;
+  }
+
+  // Runs after _applyAuthSecrets, so a parameter that authentication marked SECRET is refused too.
+  _validateOptionsFrom(parameters, authoring) {
+    const refs = new Map();
+    for (const [name, spec] of Object.entries(parameters)) {
+      if (!spec || typeof spec !== 'object' || spec.optionsFrom === undefined) continue;
+      validateOptionsFrom(name, spec, { authoring });
+      const into = this._optionsFromRefs(spec.optionsFrom);
+      if (into.has(name)) {
+        throw new Error(
+          `ManifestParser: optionsFrom of parameter "${name}" refers to its own parameter`
+        );
+      }
+      refs.set(name, into);
+    }
+    // A block that reaches itself through other blocks never has a value to start from.
+    // Each block is walked once: 1 = on the walk stack, 2 = done.
+    const state = new Map();
+    const walk = name => {
+      state.set(name, 1);
+      for (const next of refs.get(name)) {
+        if (!refs.has(next) || state.get(next) === 2) continue;
+        if (state.get(next) === 1) {
+          throw new Error(
+            `ManifestParser: optionsFrom of parameter "${name}" and "${next}" refer to each other`
+          );
+        }
+        walk(next);
+      }
+      state.set(name, 2);
+    };
+    for (const name of refs.keys()) if (!state.has(name)) walk(name);
+  }
+
+  /** The parameters an optionsFrom block reads: its templates and its valuesFromParameter names. */
+  _optionsFromRefs(block) {
+    const refs = new Set();
+    this._collectParameterRefsDeep(block, refs);
+    for (const rf of [].concat(block?.recordFilter ?? [])) {
+      if (rf?.operator === 'inList' && typeof rf.valuesFromParameter === 'string') {
+        refs.add(rf.valuesFromParameter);
+      }
+    }
+    const pr = block?.partitionRouter;
+    if (pr?.type === 'list' && typeof pr.valuesFromParameter === 'string') {
+      refs.add(pr.valuesFromParameter);
+    }
+    return refs;
   }
 
   getAuthenticationParameterNames(authentication) {
@@ -1183,6 +1384,22 @@ export class ManifestParser {
 
     if (manifest.accounts?.from !== undefined) {
       report(templateRefs(manifest.accounts.from), null, 'accounts.from');
+    }
+    for (const [name, spec] of Object.entries(manifest.parameters || {})) {
+      const block = spec?.optionsFrom;
+      if (!block || typeof block !== 'object') continue;
+      const node = `optionsFrom:${name}`;
+      report(templateRefs(block.value), node, 'value');
+      report(templateRefs(block.label), node, 'label');
+      for (const rf of [].concat(block.recordFilter ?? [])) {
+        if (rf?.operator === 'inList' && rf.valuesFromParameter) {
+          report([rf.valuesFromParameter], node, 'recordFilter');
+        }
+      }
+      const pr = block.partitionRouter;
+      if (pr?.type === 'list' && pr.valuesFromParameter) {
+        report([pr.valuesFromParameter], node, 'valueList');
+      }
     }
     for (const [nodeName, node] of Object.entries(manifest.nodes || {})) {
       for (const t of Array.isArray(node?.transformations) ? node.transformations : []) {
@@ -1431,6 +1648,12 @@ export class ManifestParser {
     for (const [nodeName, node] of Object.entries(nodes)) {
       for (const [label, spec] of this._requestSpecsOf(node)) {
         this._collectRequestParameterRefs(spec, `nodes.${nodeName}.${label}`, usedIn);
+      }
+    }
+    for (const [name, declared] of Object.entries(parameters)) {
+      if (!declared?.optionsFrom || typeof declared.optionsFrom !== 'object') continue;
+      for (const [label, spec] of this._requestSpecsOf(declared.optionsFrom)) {
+        this._collectRequestParameterRefs(spec, `parameters.${name}.optionsFrom.${label}`, usedIn);
       }
     }
 

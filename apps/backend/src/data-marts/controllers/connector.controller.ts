@@ -1,4 +1,6 @@
-import { Controller, Get, Post, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, Res } from '@nestjs/common';
+import { Response } from 'express';
+import { abortOnClose } from '../../common/helpers/abort-on-close.helper';
 import { ApiTags } from '@nestjs/swagger';
 import { AvailableConnectorService } from '../use-cases/connector/available-connector.service';
 import {
@@ -97,20 +99,27 @@ export class ConnectorController {
   }
 
   @Auth(Role.editor())
+  @RejectPluginAuth()
   @Post(':connectorName/options/preview')
   @PreviewConnectorFieldOptionsSpec()
   async previewConnectorFieldOptions(
     @AuthContext() context: AuthorizationContext,
     @Param('connectorName') connectorName: string,
-    @Body() body: ConnectorFieldOptionsPreviewRequestApiDto
+    @Body() body: ConnectorFieldOptionsPreviewRequestApiDto,
+    @Res({ passthrough: true }) response: Response
   ): Promise<ConnectorFieldOptionResponseApiDto[]> {
-    const options = await this.connectorFieldOptionsPreviewService.run(
+    // A dropped request stops the list; a list that holds the rotation lease runs to its end.
+    const signal = abortOnClose(response);
+    const { options, truncated } = await this.connectorFieldOptionsPreviewService.run(
       context,
       connectorName,
       body.field,
       body.configuration ?? {},
-      body.dataMartId
+      body.dataMartId,
+      body.version,
+      signal
     );
+    if (truncated) response.setHeader('X-Options-Truncated', 'true');
     return this.mapper.toFieldOptionsResponse(options);
   }
 

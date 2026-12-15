@@ -33,6 +33,7 @@ export class RetrieverFactory {
         maxPages: options.maxPages,
         maxRows: options.maxRows,
         maxSlices: options.maxSlices,
+        onRecords: options.onRecords,
         context: deps.context,
       };
       return node.partitionRouter.type === 'list'
@@ -63,6 +64,7 @@ export class RetrieverFactory {
       paginator: new Paginator(node.pagination || { type: 'none' }),
       maxPages: options.maxPages,
       maxRows: options.maxRows,
+      onRecords: options.onRecords,
       context: deps.context,
     });
   }

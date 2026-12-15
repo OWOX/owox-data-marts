@@ -44,6 +44,52 @@ export interface TestCredentialControl {
   consumerType: string;
 }
 
+/** The Credential select of a test: the fitting list, or why it did not load. */
+export function TestCredentialField({
+  id,
+  credential,
+}: {
+  id: string;
+  credential: Omit<TestCredentialControl, 'mode' | 'onModeChange'>;
+}) {
+  const ready = credential.state.status === 'ready' ? credential.state : null;
+  return (
+    <div className='flex flex-col gap-1.5' data-testid='testCredential'>
+      <label htmlFor={id} className='text-foreground text-sm font-medium'>
+        Credential
+      </label>
+      {credential.state.status === 'error' ? (
+        <CredentialsLoadError
+          reason={credential.state.reason}
+          onRetry={credential.state.reason ? undefined : credential.onRetry}
+        />
+      ) : ready ? (
+        <ConsumerCredentialField
+          id={id}
+          consumer='connector-config'
+          consumerType={credential.consumerType}
+          createdFrom='builder'
+          isNew={false}
+          value={credential.value}
+          summary={null}
+          allowedCredentialIds={ready.ids}
+          customConnectorPrefill={{
+            hosts: ready.requirement.hosts,
+            fieldList: ready.requirement.fieldList,
+          }}
+          onChange={credential.onChange}
+          onCreated={credential.onCreated}
+        />
+      ) : (
+        <span className='text-muted-foreground text-sm'>Loading…</span>
+      )}
+      {ready?.requirement.misuse?.length ? (
+        <p className='text-destructive text-sm'>{ready.requirement.misuse.join('; ')}</p>
+      ) : null}
+    </div>
+  );
+}
+
 const MODES = [
   ['values', 'Enter values'],
   ['credential', 'Use a Credential'],
@@ -119,12 +165,9 @@ export function TestSettingsPanel({
           </SheetDescription>
         </SheetHeader>
 
-        {!hasNodes ? (
-          <div className='p-4'>
-            <p className='text-muted-foreground text-sm'>Add a node first to test the connector.</p>
-          </div>
-        ) : (
-          <div className='flex flex-1 flex-col gap-5 overflow-auto p-4'>
+        {/* Load options reads these inputs too, so only the node and the run need a node. */}
+        <div className='flex flex-1 flex-col gap-5 overflow-auto p-4'>
+          {hasNodes && (
             <label className='flex flex-col gap-1.5'>
               <span className='text-foreground text-sm font-medium'>Node</span>
               <Select value={node} onValueChange={onNodeChange}>
@@ -140,149 +183,108 @@ export function TestSettingsPanel({
                 </SelectContent>
               </Select>
             </label>
+          )}
 
-            {credential && (
-              <div className='flex flex-col gap-3'>
-                <div
-                  className='inline-flex self-start rounded-md border p-0.5'
-                  role='tablist'
-                  aria-label='Keys for the test'
-                >
-                  {MODES.map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type='button'
-                      role='tab'
-                      aria-selected={credential.mode === mode}
-                      data-testid={mode === 'values' ? 'testModeValues' : 'testModeCredential'}
-                      onClick={() => {
-                        credential.onModeChange(mode);
-                      }}
-                      className={cn(
-                        'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                        credential.mode === mode
-                          ? 'bg-accent text-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {useCredential && (
-                  <div className='flex flex-col gap-1.5' data-testid='testCredential'>
-                    <label
-                      htmlFor='testSettingsCredential'
-                      className='text-foreground text-sm font-medium'
-                    >
-                      Credential
-                    </label>
-                    {credential.state.status === 'error' ? (
-                      <CredentialsLoadError
-                        reason={credential.state.reason}
-                        onRetry={credential.state.reason ? undefined : credential.onRetry}
-                      />
-                    ) : ready ? (
-                      <ConsumerCredentialField
-                        id='testSettingsCredential'
-                        consumer='connector-config'
-                        consumerType={credential.consumerType}
-                        createdFrom='builder'
-                        isNew={false}
-                        value={credential.value}
-                        summary={null}
-                        allowedCredentialIds={ready.ids}
-                        customConnectorPrefill={{
-                          hosts: ready.requirement.hosts,
-                          fieldList: ready.requirement.fieldList,
-                        }}
-                        onChange={credential.onChange}
-                        onCreated={credential.onCreated}
-                      />
-                    ) : (
-                      <span className='text-muted-foreground text-sm'>Loading…</span>
+          {credential && (
+            <div className='flex flex-col gap-3'>
+              <div
+                className='inline-flex self-start rounded-md border p-0.5'
+                role='tablist'
+                aria-label='Keys for the test'
+              >
+                {MODES.map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type='button'
+                    role='tab'
+                    aria-selected={credential.mode === mode}
+                    data-testid={mode === 'values' ? 'testModeValues' : 'testModeCredential'}
+                    onClick={() => {
+                      credential.onModeChange(mode);
+                    }}
+                    className={cn(
+                      'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                      credential.mode === mode
+                        ? 'bg-accent text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                     )}
-                    {ready?.requirement.misuse?.length ? (
-                      <p className='text-destructive text-sm'>
-                        {ready.requirement.misuse.join('; ')}
-                      </p>
-                    ) : null}
-                  </div>
-                )}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-            )}
+              {useCredential && (
+                <TestCredentialField id='testSettingsCredential' credential={credential} />
+              )}
+            </div>
+          )}
 
-            {shownParams.length > 0 && (
-              <section className='flex flex-col gap-3'>
-                <h3 className='text-muted-foreground text-[11.5px] font-semibold tracking-wide uppercase'>
-                  Parameters
-                </h3>
-                {shownParams.map(([name, param]) => {
-                  const isSecret = secretNames.has(name);
-                  const label = firstNonEmpty(param.label, name);
-                  const value = values[name] ?? '';
-                  const missing = param.isRequired && !value && !hasUsableDefault(param);
-                  return (
-                    <label key={name} className='flex flex-col gap-1.5'>
-                      <span className='text-foreground flex items-center gap-1.5 text-sm font-medium'>
-                        <span className='break-all'>{label}</span>
-                        {param.isRequired && (
-                          <span className='text-red-500' aria-hidden>
-                            *
-                          </span>
-                        )}
-                        {isSecret && (
-                          <span className='bg-accent text-muted-foreground rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase'>
-                            secret
-                          </span>
-                        )}
-                      </span>
-                      {label !== name && (
-                        <span className='text-muted-foreground font-mono text-[11px] break-all'>
-                          {name}
+          {shownParams.length > 0 && (
+            <section className='flex flex-col gap-3'>
+              <h3 className='text-muted-foreground text-[11.5px] font-semibold tracking-wide uppercase'>
+                Parameters
+              </h3>
+              {shownParams.map(([name, param]) => {
+                const isSecret = secretNames.has(name);
+                const label = firstNonEmpty(param.label, name);
+                const value = values[name] ?? '';
+                const missing = param.isRequired && !value && !hasUsableDefault(param);
+                return (
+                  <label key={name} className='flex flex-col gap-1.5'>
+                    <span className='text-foreground flex items-center gap-1.5 text-sm font-medium'>
+                      <span className='break-all'>{label}</span>
+                      {param.isRequired && (
+                        <span className='text-red-500' aria-hidden>
+                          *
                         </span>
                       )}
-                      <Input
-                        type={
-                          isSecret
-                            ? 'password'
-                            : param.requiredType === 'number'
-                              ? 'number'
-                              : 'text'
-                        }
-                        value={value}
-                        onChange={e => {
-                          onChangeValue(name, e.target.value);
-                        }}
-                        placeholder={
-                          hasUsableDefault(param) ? `Default: ${String(param.default)}` : label
-                        }
-                        aria-invalid={missing || undefined}
-                        data-testid={`test-param-${name}`}
-                      />
-                      {missing && <span className='text-[11px] text-red-500'>Required</span>}
-                    </label>
-                  );
-                })}
-              </section>
-            )}
+                      {isSecret && (
+                        <span className='bg-accent text-muted-foreground rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase'>
+                          secret
+                        </span>
+                      )}
+                    </span>
+                    {label !== name && (
+                      <span className='text-muted-foreground font-mono text-[11px] break-all'>
+                        {name}
+                      </span>
+                    )}
+                    <Input
+                      type={
+                        isSecret ? 'password' : param.requiredType === 'number' ? 'number' : 'text'
+                      }
+                      value={value}
+                      onChange={e => {
+                        onChangeValue(name, e.target.value);
+                      }}
+                      placeholder={
+                        hasUsableDefault(param) ? `Default: ${String(param.default)}` : label
+                      }
+                      aria-invalid={missing || undefined}
+                      data-testid={`test-param-${name}`}
+                    />
+                    {missing && <span className='text-[11px] text-red-500'>Required</span>}
+                  </label>
+                );
+              })}
+            </section>
+          )}
 
-            <label className='flex flex-col gap-1.5'>
-              <span className='text-foreground text-sm font-medium'>Max rows</span>
-              <Input
-                type='number'
-                className='w-32'
-                value={maxRows}
-                onChange={e => {
-                  onChangeMaxRows(Number(e.target.value));
-                }}
-              />
-            </label>
-          </div>
-        )}
+          <label className='flex flex-col gap-1.5'>
+            <span className='text-foreground text-sm font-medium'>Max rows</span>
+            <Input
+              type='number'
+              className='w-32'
+              value={maxRows}
+              onChange={e => {
+                onChangeMaxRows(Number(e.target.value));
+              }}
+            />
+          </label>
+        </div>
 
-        {hasNodes && (
-          <SheetFooter className='border-t'>
+        <SheetFooter className='border-t'>
+          {hasNodes ? (
             <Button
               onClick={onRun}
               disabled={running || !node || runBlocked}
@@ -292,8 +294,10 @@ export function TestSettingsPanel({
               <Play className='h-3.5 w-3.5' />
               {running ? 'Running…' : 'Run test'}
             </Button>
-          </SheetFooter>
-        )}
+          ) : (
+            <p className='text-muted-foreground text-sm'>Add a node first to test the connector.</p>
+          )}
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   );

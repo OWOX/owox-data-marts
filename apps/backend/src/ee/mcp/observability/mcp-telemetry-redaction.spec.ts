@@ -1029,6 +1029,32 @@ describe('redactMcpTelemetry for custom connectors', () => {
     expect(createMcpInputSecretRedactor(input)('GetPageQueryStats')).toBe('GetPageQueryStats');
   });
 
+  it('keeps the parent key of a parameter optionsFrom substream as a path', () => {
+    const input = {
+      manifest: {
+        ...keyParameterAuth,
+        parameters: {
+          ...keyParameterAuth.parameters,
+          Account: {
+            attributes: ['DYNAMIC_OPTIONS'],
+            optionsFrom: {
+              request: { method: 'GET', path: '/accounts' },
+              partitionRouter: { type: 'substream', parent: parentList, partitionField: 'page' },
+            },
+          },
+        },
+      },
+    };
+
+    expect(redactMcpTelemetry(input)).toMatchObject({
+      manifest: {
+        parameters: {
+          Account: { optionsFrom: { partitionRouter: { parent: { key: 'Query' } } } },
+        },
+      },
+    });
+  });
+
   it('protects flagged values even when parameter definitions are unfinished', () => {
     const input = {
       manifest: {

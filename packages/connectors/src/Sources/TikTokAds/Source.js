@@ -7,6 +7,8 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+const TIKTOK_ADVERTISER_OPTIONS_MAX = 2000;
+
 const TIKTOK_ADS_DATA_LEVELS = [
   'AUCTION_ADVERTISER',
   'AUCTION_CAMPAIGN',
@@ -120,6 +122,7 @@ export class TikTokAdsSource extends AbstractSource {
         isRequired: true,
         label: 'Advertiser IDs',
         description: 'TikTok Ads Advertiser IDs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       DataLevel: {
         requiredType: 'string',
@@ -198,6 +201,48 @@ export class TikTokAdsSource extends AbstractSource {
     const advertiserIdsParam = context.getParameter('AdvertiserIDs');
     if (!advertiserIdsParam?.value) return [null];
     return TikTokAdsHelper.parseAdvertiserIds(advertiserIdsParam.value).map(id => ({ id }));
+  }
+
+  /**
+   * Lists the advertisers the Credential can see.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AdvertiserIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    signal?.throwIfAborted();
+    const appId = this._getAppId();
+    const appSecret = this._getAppSecret();
+    if (!appId || !appSecret) {
+      throw new ConnectorConfigurationException(
+        'To list advertisers, both App ID and App Secret must be provided.'
+      );
+    }
+    const query = new URLSearchParams({ app_id: appId, secret: appSecret });
+    const response = await this.urlFetchJsonWithRetry(
+      `https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/?${query}`,
+      { method: 'GET', signal, headers: { 'Access-Token': this._getAccessToken() } }
+    );
+    // TikTok reports API errors with HTTP 200 and a non-zero code.
+    if (response.code !== 0) {
+      throw new ConnectorConfigurationException(
+        `TikTok advertiser list failed: ${response.message || response.code}`
+      );
+    }
+    const options = new Map();
+    for (const advertiser of response.data?.list ?? []) {
+      const value = String(advertiser.advertiser_id);
+      if (!options.has(value)) options.set(value, { value, label: advertiser.advertiser_name || value });
+    }
+    const all = [...options.values()];
+    return all.length > TIKTOK_ADVERTISER_OPTIONS_MAX
+      ? { options: all.slice(0, TIKTOK_ADVERTISER_OPTIONS_MAX), truncated: true }
+      : { options: all, truncated: false };
   }
 
   /**

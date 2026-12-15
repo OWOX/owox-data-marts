@@ -6,6 +6,8 @@ import type { ConnectorFieldsSchema } from '../connector-types/connector-fields-
 import type { ConnectorFieldOptions } from '../connector-types/connector-field-options';
 import { ConnectorMapper } from './connector.mapper';
 
+const MAX_MCP_OPTIONS = 300;
+
 @Injectable()
 export class McpConnectorMapper {
   constructor(private readonly mapper: ConnectorMapper) {}
@@ -41,8 +43,26 @@ export class McpConnectorMapper {
     return this.mapper.toFieldsDto(fields);
   }
 
-  toFieldOptions(options: ConnectorFieldOptions) {
-    return options.map(option => ({ value: option.value, label: option.label }));
+  /**
+   * The search runs before the cap, so a member can reach an option past the first 300.
+   * After a search, truncated says only that more than 300 options matched.
+   */
+  toFieldOptions(options: ConnectorFieldOptions, truncated: boolean, search?: string) {
+    const text = search?.toLowerCase();
+    const found = text
+      ? options.filter(
+          option =>
+            option.label.toLowerCase().includes(text) || option.value.toLowerCase().includes(text)
+        )
+      : options;
+    return {
+      options: found.slice(0, MAX_MCP_OPTIONS).map(({ value, label, fills }) => ({
+        value,
+        label,
+        ...(fills ? { fills } : {}),
+      })),
+      truncated: (!text && truncated) || found.length > MAX_MCP_OPTIONS,
+    };
   }
 
   private withoutSecretValues(

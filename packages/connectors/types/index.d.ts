@@ -40,7 +40,13 @@ export interface KeyParameterMisuse {
   parameter: string;
   /** null for `accounts.from`, which belongs to no node. */
   node: string | null;
-  position: 'transformations.add' | 'accounts.from' | 'recordFilter' | 'valueList';
+  position:
+    | 'transformations.add'
+    | 'accounts.from'
+    | 'recordFilter'
+    | 'valueList'
+    | 'value'
+    | 'label';
 }
 
 /** What `Core.ManifestParser().parse()` reports about the parameters a Credential carries. */
