@@ -924,6 +924,70 @@ describe('Google Sheets export panel', () => {
     expect(gone.action('Export').disabled).toBe(true);
   });
 
+  describe('when the page redraws after the viewer picks in the list', () => {
+    const selectOf = (panel: FakeNode) => {
+      const select = panel.find(node => node.tag === 'select');
+      if (!select) throw new Error('The panel has no list of Destinations.');
+      return select;
+    };
+    const pick = (panel: FakeNode, value: string) => {
+      const select = selectOf(panel);
+      select.value = value;
+      select.handlers.change[0]();
+    };
+
+    it('exports to the picked Destination and not to the recently used one', async () => {
+      const view = harness(
+        {
+          list_destinations: () =>
+            ok({ destinations: [destination(), destination({ id: 'd2', name: 'Picked' })] }),
+          add_report: args => queuedReport(`r-${args.data_mart_id}`, `run-${args.data_mart_id}`),
+          get_report_run_status: finishedRuns,
+        },
+        memoryStore({ destination: 'd1' })
+      );
+      await view.open();
+      pick(view.panel(), 'd2');
+
+      expect(selectOf(view.panel()).value).toBe('d2');
+      await view.exportNow();
+      expect(view.callsOf('add_report').map(args => args.destination_id)).toEqual(['d2', 'd2']);
+    });
+
+    it('connects a new Destination when the viewer picked that', async () => {
+      const view = harness({
+        list_destinations: () => ok({ destinations: [destination()] }),
+        add_destination: () =>
+          ok({ authorization_url: 'https://owox.example/setup', setup_id: 'setup-1' }),
+      });
+      await view.open();
+      pick(view.panel(), '');
+
+      expect(selectOf(view.panel()).value).toBe('');
+      await view.exportNow();
+      expect(view.callsOf('add_report')).toEqual([]);
+      expect(view.callsOf('add_destination')).toHaveLength(1);
+      expect(view.lines()).toContain('Done, export now');
+    });
+
+    it('keeps the Export action in step with the pick and forgets the pick when the panel closes', async () => {
+      const listed = [destination({ id: 'd2', name: 'First' }), destination({ id: 'd3' })];
+      const view = harness({ list_destinations: () => ok({ destinations: listed }) });
+      await view.open();
+      pick(view.panel(), 'd2');
+      expect(view.action('Export').disabled).toBe(false);
+      pick(view.panel(), 'not-picked');
+      expect(view.action('Export').disabled).toBe(true);
+
+      pick(view.panel(), 'd2');
+      view.action('×').click();
+      listed[0] = destination({ id: 'd4', name: 'New' });
+      await view.open();
+      expect(selectOf(view.panel()).value).toBe('not-picked');
+      expect(view.action('Export').disabled).toBe(true);
+    });
+  });
+
   it('offers to connect Google when no Destination can be used', async () => {
     const view = harness({ list_destinations: () => ok({ destinations: [] }) });
     await view.open();

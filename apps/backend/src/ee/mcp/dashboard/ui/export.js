@@ -427,8 +427,10 @@ dashboardUi.createSheetsExport = function (ui) {
         remember();
         void run(c, dest);
       });
-      exportAction.disabled = mustPick;
+      if (state.picked !== undefined) select.value = state.picked;
+      exportAction.disabled = select.value === NOT_PICKED;
       select.addEventListener('change', () => {
+        state.picked = select.value;
         exportAction.disabled = select.value === NOT_PICKED;
       });
       row.append(el('span', null, 'Export to'), control, exportAction);
