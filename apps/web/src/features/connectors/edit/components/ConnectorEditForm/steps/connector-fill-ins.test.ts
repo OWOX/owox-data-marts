@@ -313,6 +313,40 @@ describe('applyFillIns: fills of picked options', () => {
     expect(result.configuration).toEqual({ AccountIDs: '3,1', CustomerID: '20' });
   });
 
+  it('keeps an adopted target while a pick is not in the list', () => {
+    const opened = applyFillIns({ CustomerId: '111,444', LoginCustomerId: '900' }, {}, [ads()]);
+
+    // 444 is not in the list, so it may need the saved manager.
+    expect(pick(opened, '444').configuration).toEqual({
+      CustomerId: '444',
+      LoginCustomerId: '900',
+    });
+    // Once every pick is listed and none fills the target, it is cleared as before.
+    expect(pick(opened, '333').configuration).toEqual({ CustomerId: '333' });
+  });
+
+  it('keeps an adopted target while the list is cut', () => {
+    const cut = ads({ state: state(customers, { truncated: true }) });
+    const opened = applyFillIns({ CustomerId: '111', LoginCustomerId: '900' }, {}, [cut]);
+
+    const result = applyFillIns({ ...opened.configuration, CustomerId: '333' }, opened.fillIns, [
+      cut,
+    ]);
+
+    expect(result.configuration).toEqual({ CustomerId: '333', LoginCustomerId: '900' });
+  });
+
+  it('keeps an adopted target when the list of a new Credential does not hold the pick', () => {
+    const opened = applyFillIns({ CustomerId: '111', LoginCustomerId: '900' }, {}, [ads()]);
+    const others = customers.filter(({ value }) => value !== '111');
+
+    const result = applyFillIns(opened.configuration, opened.fillIns, [
+      ads({ key: 'k2', state: state(others, { loadedKey: 'k2' }) }),
+    ]);
+
+    expect(result.configuration).toEqual({ CustomerId: '111', LoginCustomerId: '900' });
+  });
+
   it('keeps a filled target while the list reloads for the same key', () => {
     const filled = applyFillIns({ CustomerId: '111' }, {}, [ads()]);
 

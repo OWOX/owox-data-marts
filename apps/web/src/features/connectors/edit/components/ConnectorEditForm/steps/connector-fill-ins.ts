@@ -59,6 +59,16 @@ function pickedOptions(configuration: Configuration, list: FillInList) {
   );
 }
 
+/** A pick the loaded list does not hold, or a cut list: what the picks fill is not known. */
+function fillsUnknown(configuration: Configuration, list: FillInList): boolean {
+  const value = configuration[list.name];
+  if (!isLoaded(list) || typeof value !== 'string') return false;
+  return (
+    list.state?.truncated === true ||
+    splitListValue(value, list.multiple).length > pickedOptions(configuration, list).length
+  );
+}
+
 /** The values the picked options give each `fills` target, in pick order. */
 function pickedFills(configuration: Configuration, list: FillInList): Map<string, Set<string>> {
   const fills = new Map<string, Set<string>>();
@@ -126,11 +136,14 @@ export function applyFillIns(
     ]);
     // A list key is JSON, so it never holds a line break.
     const listPart = `${key}\n`;
+    const unknown = fillsUnknown(nextConfiguration, list);
     for (const target of targets) {
       const fillIn = nextFillIns[target];
       // A reload keeps the fill-in; the member's value also waits for a new key's list, as it can fail.
       if (!loaded && (fillIn?.adopted === true || fillIn?.key.startsWith(listPart))) continue;
       const value = fills.get(target)?.values().next().value;
+      // A pick the list does not show may need the member's value, so it stays.
+      if (fillIn?.adopted === true && value === undefined && unknown) continue;
       // Keyed by the value too, so a pick that gives the same value changes nothing.
       const targetKey = listPart + (value ?? '');
       settle(target, targetKey, loaded, { key: targetKey, value, source: name });
