@@ -38,6 +38,11 @@ import { ConnectorFieldOptionsPreviewService } from '../services/connector/conne
 import { ConnectorFieldOptionsPreviewRequestApiDto } from '../dto/presentation/connector-field-options-preview-request-api.dto';
 import { ConnectorFieldOptionResponseApiDto } from '../dto/presentation/connector-field-option-response-api.dto';
 import { ConnectSourceOAuthCredentialService } from '../use-cases/connect-source-oauth-credential.service';
+import { pluginAuthRejected } from '../../idp/decorators/reject-plugin-auth.decorator';
+
+/** The lists this route served to a plugin runtime token before it listed ad accounts. */
+const isPluginReadableList = (connectorName: string, field: string) =>
+  connectorName === 'GoogleSheets' && (field === 'SpreadsheetId' || field === 'SheetName');
 
 @Controller('connectors')
 @ApiTags('Connectors')
@@ -99,7 +104,6 @@ export class ConnectorController {
   }
 
   @Auth(Role.editor())
-  @RejectPluginAuth()
   @Post(':connectorName/options/preview')
   @PreviewConnectorFieldOptionsSpec()
   async previewConnectorFieldOptions(
@@ -108,6 +112,10 @@ export class ConnectorController {
     @Body() body: ConnectorFieldOptionsPreviewRequestApiDto,
     @Res({ passthrough: true }) response: Response
   ): Promise<ConnectorFieldOptionResponseApiDto[]> {
+    // The Data Explorer plugin reads the Google Sheets lists; the lists of ad accounts stay closed to a plugin.
+    if (context.authFlow === 'plugin' && !isPluginReadableList(connectorName, body.field)) {
+      throw pluginAuthRejected();
+    }
     // A dropped request stops the list; a list that holds the rotation lease runs to its end.
     const signal = abortOnClose(response);
     const { options, truncated } = await this.connectorFieldOptionsPreviewService.run(
