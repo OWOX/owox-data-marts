@@ -4,4 +4,5 @@ export enum ConnectorSpecificationAttribute {
   DEPRECATED = 'DEPRECATED',
   PINNED = 'PINNED',
   DYNAMIC_OPTIONS = 'DYNAMIC_OPTIONS',
+  MULTIPLE = 'MULTIPLE',
 }

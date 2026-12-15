@@ -1,14 +1,26 @@
 import {
+  BadGatewayException,
   BadRequestException,
   HttpException,
   Injectable,
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
-import { ConnectorFieldOptions } from '../../connector-types/connector-field-options';
+import {
+  ConnectorFieldOptions,
+  normalizeFieldOptionsResult,
+} from '../../connector-types/connector-field-options';
+import type { ConnectorSpecification } from '../../connector-types/connector-specification';
+import type { ConnectorDefinition } from '../../dto/schemas/data-mart-table-definitions/connector-definition.schema';
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
 import { AuthorizationContext } from '../../../idp';
-import { ConnectorPreviewCredentialsService } from './connector-preview-credentials.service';
+import { DataMartService } from '../data-mart.service';
+import {
+  ConnectorPreviewCredentialsService,
+  type PreviewCredentialConfig,
+} from './connector-preview-credentials.service';
+import { ConnectorDefinitionService } from './connector-definition.service';
+import { ConnectorTestService } from './connector-test.service';
 import { ConnectorService } from './connector.service';
 import {
   connectorSourceImplements,
@@ -24,6 +36,13 @@ const PREVIEW_ERROR_MESSAGES = {
   unexpected: 'Unable to preview connector field options',
   unexpectedLog: 'Unexpected connector field options preview failure',
 };
+
+const INVALID_OPTION_LIST = 'The connector returned an option list that is not valid.';
+
+export interface ConnectorFieldOptionsPreview {
+  options: ConnectorFieldOptions;
+  truncated: boolean;
+}
 
 /**
  * Resolves the allowed values of a configuration field declared with the
@@ -41,32 +60,46 @@ export class ConnectorFieldOptionsPreviewService {
 
   constructor(
     private readonly previewCredentials: ConnectorPreviewCredentialsService,
-    private readonly connectorService: ConnectorService
+    private readonly connectorService: ConnectorService,
+    private readonly connectorDefinitionService: ConnectorDefinitionService,
+    private readonly connectorTestService: ConnectorTestService,
+    private readonly dataMartService: DataMartService
   ) {}
 
+  /** A custom connector lists in a test process; a bundled one lists in this process. */
   async run(
     context: AuthorizationContext,
     connectorName: string,
     field: string,
     configuration: Record<string, unknown>,
-    dataMartId?: string
-  ): Promise<ConnectorFieldOptions> {
-    if (!connectorSourceImplements(connectorName, 'fetchFieldOptions')) {
-      throw new BadRequestException(
-        `Connector '${connectorName}' does not support dynamic field options`
-      );
-    }
-    await this.assertFieldDeclaresDynamicOptions(connectorName, field);
+    dataMartId?: string,
+    version?: number,
+    signal?: AbortSignal
+  ): Promise<ConnectorFieldOptionsPreview> {
+    // An empty field puts the test process into a normal run.
+    if (!field) throw new BadRequestException('Send the name of the field to list.');
+    const manifest = connectorSourceImplements(connectorName, 'fetchFieldOptions')
+      ? undefined
+      : await this.resolveCustomManifest(context.projectId, connectorName, dataMartId, version);
+    this.assertFieldDeclaresDynamicOptions(
+      manifest
+        ? this.connectorService.getSpecificationFromManifest(manifest)
+        : await this.connectorService.getConnectorSpecification(connectorName),
+      field
+    );
 
-    let configWithCredentials: Record<string, unknown>;
     try {
-      configWithCredentials = await this.previewCredentials.inject(
-        connectorName,
-        configuration,
-        context,
-        dataMartId
+      return await this.previewCredentials.inject(
+        { connectorName, config: configuration, context, dataMartId, manifest },
+        preview =>
+          this.mapListErrors(() =>
+            manifest
+              ? this.listInTestProcess(context.projectId, manifest, field, preview, signal)
+              : this.listInProcess(connectorName, field, preview)
+          )
       );
     } catch (error) {
+      // The list maps its own failures to HTTP errors, so only a Credential failure is left here.
       if (error instanceof HttpException || error instanceof BusinessViolationException) {
         throw error;
       }
@@ -78,23 +111,92 @@ export class ConnectorFieldOptionsPreviewService {
         'Unable to resolve credentials for field options preview'
       );
     }
+  }
 
+  /** The manifest a run would use: the given version, else the bound Data Mart's, else the active one. */
+  private async resolveCustomManifest(
+    projectId: string,
+    connectorName: string,
+    dataMartId: string | undefined,
+    version: number | undefined
+  ): Promise<Record<string, unknown>> {
+    const manifest = await this.connectorDefinitionService.tryResolveManifest(
+      projectId,
+      connectorName,
+      await this.resolveVersion(projectId, connectorName, dataMartId, version)
+    );
+    if (!manifest) {
+      throw new BadRequestException(
+        `Connector '${connectorName}' does not support dynamic field options`
+      );
+    }
+    return manifest;
+  }
+
+  /** The version a list reads: the given one, else the bound Data Mart's pin, else none (the active one). */
+  async resolveVersion(
+    projectId: string,
+    connectorName: string,
+    dataMartId: string | undefined,
+    version: number | undefined
+  ): Promise<number | undefined> {
+    if (version !== undefined || !dataMartId) return version;
+    const [dataMart] = await this.dataMartService.findByIdsAndProjectIdForSourceLookup(
+      [dataMartId],
+      projectId
+    );
+    const source = (dataMart?.definition as ConnectorDefinition | undefined)?.connector?.source;
+    return source?.name === connectorName ? source.version : undefined;
+  }
+
+  private async mapListErrors(
+    list: () => Promise<ConnectorFieldOptionsPreview>
+  ): Promise<ConnectorFieldOptionsPreview> {
     try {
-      const source = createConnectorPreviewSource(
-        connectorName,
-        configWithCredentials,
-        this.logger
-      );
-      const options = await withConnectorPreviewTimeout(
-        signal => source.fetchFieldOptions(field, signal),
-        PREVIEW_ERROR_MESSAGES.timeout
-      );
-      const parsed = ConnectorFieldOptions.parse(options);
-      this.warnAboutDroppedLinks(connectorName, field, options, parsed);
-      return parsed;
+      return await list();
     } catch (error) {
+      // A limit or a busy lease keeps its code, so the client can try again.
+      if (error instanceof BusinessViolationException) throw error;
       throw mapConnectorPreviewError(error, this.logger, PREVIEW_ERROR_MESSAGES);
     }
+  }
+
+  private async listInTestProcess(
+    projectId: string,
+    manifest: Record<string, unknown>,
+    field: string,
+    { config, credential }: PreviewCredentialConfig,
+    signal: AbortSignal | undefined
+  ): Promise<ConnectorFieldOptionsPreview> {
+    const { options, truncated } = await this.connectorTestService.runFieldOptions({
+      projectId,
+      manifest,
+      field,
+      configuration: config,
+      credential,
+      signal,
+    });
+    return { options, truncated };
+  }
+
+  private async listInProcess(
+    connectorName: string,
+    field: string,
+    { config, onRotated }: PreviewCredentialConfig
+  ): Promise<ConnectorFieldOptionsPreview> {
+    const source = createConnectorPreviewSource(connectorName, config, this.logger, onRotated);
+    const raw = await withConnectorPreviewTimeout(
+      signal => source.fetchFieldOptions(field, signal),
+      PREVIEW_ERROR_MESSAGES.timeout
+    );
+    let result: ConnectorFieldOptionsPreview;
+    try {
+      result = normalizeFieldOptionsResult(raw);
+    } catch {
+      throw new BadGatewayException(INVALID_OPTION_LIST);
+    }
+    this.warnAboutDroppedLinks(connectorName, field, raw, result.options);
+    return result;
   }
 
   /**
@@ -107,11 +209,12 @@ export class ConnectorFieldOptionsPreviewService {
     raw: unknown,
     parsed: ConnectorFieldOptions
   ): void {
-    if (!Array.isArray(raw)) return;
+    const rawOptions = Array.isArray(raw) ? raw : (raw as { options?: unknown } | null)?.options;
+    if (!Array.isArray(rawOptions)) return;
     const dropped = parsed.filter(
       (option, index) =>
         option.url === undefined &&
-        (raw[index] as { url?: unknown } | null | undefined)?.url !== undefined
+        (rawOptions[index] as { url?: unknown } | null | undefined)?.url !== undefined
     ).length;
     if (dropped > 0) {
       this.logger.warn(
@@ -125,11 +228,10 @@ export class ConnectorFieldOptionsPreviewService {
    * connector declares it with DYNAMIC_OPTIONS, regardless of what the source
    * method would accept.
    */
-  private async assertFieldDeclaresDynamicOptions(
-    connectorName: string,
+  private assertFieldDeclaresDynamicOptions(
+    specification: ConnectorSpecification,
     field: string
-  ): Promise<void> {
-    const specification = await this.connectorService.getConnectorSpecification(connectorName);
+  ): void {
     const item = specification.find(candidate => candidate.name === field);
 
     if (!item?.attributes?.includes(DYNAMIC_OPTIONS_ATTRIBUTE)) {

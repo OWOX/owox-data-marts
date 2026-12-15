@@ -9,6 +9,7 @@ import { AbstractSource } from '../../Core/AbstractSource.js';
 
 // Reddit rejects a request without a descriptive User-Agent
 const REDDIT_ADS_USER_AGENT = 'web:owox-data-marts:1.0';
+const REDDIT_ACCOUNT_OPTIONS_MAX = 2000;
 
 export class RedditAdsSource extends AbstractSource {
   constructor(context) {
@@ -146,6 +147,7 @@ export class RedditAdsSource extends AbstractSource {
         isRequired: true,
         label: 'Account IDs',
         description: 'Reddit Ads Account IDs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       StartDate: {
         requiredType: 'date',
@@ -208,6 +210,51 @@ export class RedditAdsSource extends AbstractSource {
     const accountIdsParam = context.getParameter('AccountIDs');
     if (!accountIdsParam?.value) return [null];
     return RedditAdsHelper.parseAccountIds(accountIdsParam.value).map(id => ({ id }));
+  }
+
+  /**
+   * Lists the ad accounts of every business the Credential can see.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AccountIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    signal?.throwIfAborted();
+    const accessToken = await this._refreshAccessToken(this._getOAuthConfig());
+    const baseUrl = 'https://ads-api.reddit.com/api/v3';
+    const options = {
+      signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': this.context.getParameter('UserAgent')?.value || REDDIT_ADS_USER_AGENT,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    };
+    const readPages = async function* (source, firstUrl) {
+      for (let url = firstUrl; url; ) {
+        signal?.throwIfAborted();
+        const page = await source.urlFetchJsonWithRetry(url, options);
+        yield* page.data ?? [];
+        url = page.pagination?.next_url;
+      }
+    };
+
+    const accounts = [];
+    for await (const business of readPages(this, `${baseUrl}/me/businesses?page.size=700`)) {
+      for await (const account of readPages(
+        this,
+        `${baseUrl}/businesses/${encodeURIComponent(business.id)}/ad_accounts?page.size=1000`
+      )) {
+        if (accounts.length >= REDDIT_ACCOUNT_OPTIONS_MAX) return { options: accounts, truncated: true };
+        accounts.push({ value: String(account.id), label: account.name || String(account.id) });
+      }
+    }
+    return { options: accounts, truncated: false };
   }
 
   parseFields(context) {

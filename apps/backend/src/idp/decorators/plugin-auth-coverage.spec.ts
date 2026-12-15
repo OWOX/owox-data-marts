@@ -134,6 +134,18 @@ describe('plugin runtime token coverage', () => {
     }
   );
 
+  // The list reads the ad accounts of a Credential: a plugin must not reach it.
+  it('refuses a plugin runtime token on the connector options preview', () => {
+    const lines = readFileSync(
+      join(SRC, 'data-marts', 'controllers', 'connector.controller.ts'),
+      'utf8'
+    ).split('\n');
+    const route = lines.findIndex(line => line.includes(":connectorName/options/preview'"));
+
+    expect(route).toBeGreaterThan(-1);
+    expect(lines.slice(Math.max(0, route - 6), route).join('\n')).toContain('@RejectPluginAuth()');
+  });
+
   // A new re-admission must be added here on purpose. Every form counts: the decorator, a
   // composite that wraps it, and the metadata set to false by hand.
   it('re-admits plugin runtime tokens only on the pinned handlers', () => {

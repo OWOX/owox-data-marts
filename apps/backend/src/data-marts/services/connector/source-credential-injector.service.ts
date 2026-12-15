@@ -378,12 +378,7 @@ function applyCredential(
     if (Object.hasOwn(values, field)) filled[parameter] = values[field];
   }
   const token = rotatedTokenOf(credential);
-  // A bound configuration never reads its old key rows.
-  const withoutOldKeys = JSON.parse(
-    JSON.stringify(config, (key, value: unknown) =>
-      key === '_secrets_id' || key === '_source_credential_id' ? undefined : value
-    )
-  ) as Record<string, unknown>;
+  const withoutOldKeys = withoutOldKeyReferences(config);
   // A value the configuration holds for a parameter the Credential lacks must not pair with its other values.
   const cleared = withoutKeyValues(withoutOldKeys, [
     {
@@ -399,6 +394,15 @@ function applyCredential(
     filled,
     token,
   };
+}
+
+/** The configuration without its old key references at any depth: a configuration on a Credential never reads its old key rows. */
+export function withoutOldKeyReferences(config: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(
+    JSON.stringify(config, (key, value: unknown) =>
+      key === '_secrets_id' || key === '_source_credential_id' ? undefined : value
+    )
+  ) as Record<string, unknown>;
 }
 
 /** OW_KEY_PARAMETERS: what the Credential filled, plus a token the run may rotate or receives. */

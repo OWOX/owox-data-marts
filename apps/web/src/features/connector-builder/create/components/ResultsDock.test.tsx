@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { trackEvent } from '../../../../utils/data-layer';
 import { BuilderProvider } from '../../shared/model/context/BuilderProvider';
 import { useBuilder } from '../../shared/model/hooks/useBuilder';
@@ -202,23 +202,81 @@ describe('ResultsDock test with a Credential', () => {
     expect(test.mock.calls[0][0]).toMatchObject({ credentialId: 'c2' });
   });
 
-  it('drops a created choice the refreshed list lacks and does not bring it back', async () => {
-    const { fitting } = renderDockWithLists(['c1'], ['c1'], ['c1', 'c2']);
+  // The Test node list and the whole-draft list (the one Load options fits) each serve their
+  // own lists in turn; the last list repeats.
+  const renderDockWithNodeAndDraftLists = (node: string[][], draft: string[][]) => {
+    const { fitting, test } = renderDockWithLists();
+    const served = { node: 0, draft: 0 };
+    fitting.mockImplementation(query => {
+      const [kind, lists] = query.node ? (['node', node] as const) : (['draft', draft] as const);
+      return Promise.resolve(lists[Math.min(served[kind]++, lists.length - 1)].map(item));
+    });
+    const calls = (kind: 'node' | 'draft') =>
+      fitting.mock.calls.filter(([query]) => Boolean(query.node) === (kind === 'node')).length;
+    return { calls, test };
+  };
+  const settle = () =>
+    act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+  it('drops a created choice both fresh lists lack and does not bring it back', async () => {
+    const { calls } = renderDockWithNodeAndDraftLists([['c1'], ['c1'], ['c1', 'c2']], [['c1']]);
     fireEvent.click(await screen.findByTestId('test-settings-gear'));
     fireEvent.click(screen.getByRole('tab', { name: 'Use a Credential' }));
     fireEvent.click(await screen.findByText('Create Credential'));
     await waitFor(() => {
-      expect(fitting).toHaveBeenCalledTimes(2);
+      expect(calls('node')).toBe(2);
+      expect(calls('draft')).toBe(1);
     });
-    // The third list holds c2, but the choice was cleared by the second one.
+    await settle();
+    // The third node list holds c2, but the choice was cleared by the second lists.
     fireEvent.click(screen.getByText('Refresh list'));
     await waitFor(() => {
-      expect(fitting).toHaveBeenCalledTimes(3);
+      expect(calls('node')).toBe(3);
     });
     // Nothing to await: the choice must stay cleared, so give a late restore time to show.
     await new Promise(resolve => setTimeout(resolve, 50));
+    // No choice left, so the whole-draft list is not asked again.
+    expect(calls('node')).toBe(3);
+    expect(calls('draft')).toBe(1);
     await closeSettings();
     expect(screen.getByTestId('run-test')).toBeDisabled();
+  });
+
+  it('keeps a created choice that only the node list lacks, and runs with it once that list holds it', async () => {
+    const { calls, test } = renderDockWithNodeAndDraftLists(
+      [['c1'], ['c1'], ['c1', 'c2']],
+      [['c1', 'c2']]
+    );
+    fireEvent.click(await screen.findByTestId('test-settings-gear'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Use a Credential' }));
+    fireEvent.click(await screen.findByText('Create Credential'));
+    await waitFor(() => {
+      expect(calls('node')).toBe(2);
+      expect(calls('draft')).toBe(1);
+    });
+    await settle();
+    // The Test sees no Credential, but the choice stays for Load options.
+    expect(screen.getByTestId('run-test-settings')).toBeDisabled();
+
+    fireEvent.click(screen.getByText('Refresh list'));
+    await waitFor(() => {
+      expect(calls('node')).toBe(3);
+      expect(calls('draft')).toBe(2);
+    });
+    await closeSettings();
+    const run = screen.getByTestId('run-test');
+    await waitFor(() => {
+      expect(run).toBeEnabled();
+    });
+    fireEvent.click(run);
+    await waitFor(() => {
+      expect(test).toHaveBeenCalledTimes(1);
+    });
+    expect(test.mock.calls[0][0]).toMatchObject({ credentialId: 'c2' });
+    expect(calls('node')).toBe(3);
+    expect(calls('draft')).toBe(2);
   });
 
   it('Enter values sends the typed values and no credentialId', async () => {

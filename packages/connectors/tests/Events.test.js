@@ -10,6 +10,7 @@ import {
   AnalyticsEvent,
   StateEvent,
   ControlEvent,
+  FieldOptionsEvent,
 } from '../src/Core/Events/index.js';
 
 describe('BaseEvent', () => {
@@ -384,5 +385,24 @@ describe('ControlEvent', () => {
       () => ControlEvent.fromJSON({ type: 'LOG', action: 'started' }),
       /Invalid event type for ControlEvent: expected "CONTROL", got "LOG"/
     );
+  });
+});
+
+describe('FieldOptionsEvent', () => {
+  test('serializes options, truncated and dropped', () => {
+    const e = new FieldOptionsEvent([{ value: 'a', label: 'A' }], true, 2);
+    assert.deepEqual(e.toJSON(), {
+      type: 'FIELD_OPTIONS',
+      timestamp: e.timestamp,
+      options: [{ value: 'a', label: 'A' }],
+      truncated: true,
+      dropped: 2,
+    });
+  });
+
+  test('round-trips through fromJSON and refuses another type', () => {
+    const e = new FieldOptionsEvent([{ value: 'a', label: 'A' }], false, 0);
+    assert.deepEqual(FieldOptionsEvent.fromJSON(e.toString()).toJSON(), e.toJSON());
+    assert.throws(() => FieldOptionsEvent.fromJSON({ type: 'LOG' }), /Invalid event type/);
   });
 });

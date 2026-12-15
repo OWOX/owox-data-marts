@@ -1,6 +1,8 @@
 import { ArgumentsHost } from '@nestjs/common';
+import { SourceCredentialBusyException } from '../../data-marts/exceptions/source-credential-busy.exception';
 import { BaseExceptionFilter } from './base-exception.filter';
 import { BusinessViolationException } from './business-violation.exception';
+import { ConcurrencyLimitExceededException } from './concurrency-limit-exceeded.exception';
 
 describe('BaseExceptionFilter', () => {
   const createHost = () => {
@@ -36,6 +38,28 @@ describe('BaseExceptionFilter', () => {
         code: 'PLUGIN_SUSPENDED',
         errorDetails: { pluginId: 'p1' },
       })
+    );
+  });
+
+  // The web retries a value list once on these codes, so they must reach it as a 400 body code.
+  it.each([
+    [new SourceCredentialBusyException(), 'SOURCE_CREDENTIAL_BUSY'],
+    [
+      new ConcurrencyLimitExceededException(
+        'This project already has 3 connector tests running.',
+        { scope: 'project', limit: 3, retryAfterSeconds: 60 },
+        'CONNECTOR_TEST_CONCURRENCY_LIMIT'
+      ),
+      'CONNECTOR_TEST_CONCURRENCY_LIMIT',
+    ],
+  ])('answers a list refusal with 400 and the code %#', (exception, code) => {
+    const { host, response } = createHost();
+
+    new BaseExceptionFilter().catch(exception, host);
+
+    expect(response.status).toHaveBeenCalledWith(400);
+    expect(response.json).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400, code, message: exception.message })
     );
   });
 

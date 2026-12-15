@@ -75,12 +75,15 @@ describe('Data Mart side-effect annotations through MCP SDK', () => {
     });
   });
 
-  it.each(['preview_connector_fields', 'preview_connector_field_options'])(
+  it.each([
+    ['preview_connector_fields', true],
+    ['preview_connector_field_options', false],
+  ])(
     'advertises %s as reading the external source without saving configuration',
-    async name => {
+    async (name, readOnlyHint) => {
       const listed = (await client.listTools()).tools.find(tool => tool.name === name);
       expect(listed?.annotations).toMatchObject({
-        readOnlyHint: true,
+        readOnlyHint,
         destructiveHint: false,
         openWorldHint: true,
       });

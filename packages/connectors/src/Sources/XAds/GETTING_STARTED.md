@@ -19,14 +19,13 @@ Before you start, verify:
 1. Select **Connector** as the definition type.
 2. Click **Set up connector** and choose **X Ads**.
 3. Fill in the required fields:
-   - **Consumer Key** and **Consumer Secret** – from the **Keys & Tokens** section of your X developer app.
-   - **Access Token** and **Access Token Secret** – final user tokens from the [Credentials Guide](CREDENTIALS.md).
-   - **Account ID** – find it in your [ads.x.com](https://ads.x.com/) URL. For example, in `https://ads.x.com/campaign_form/18ce55in6wt/campaign/new`, the **Account ID** is `18ce55in6wt`. To add multiple accounts, separate them with commas.
+   - **Credential** – select the Credential that holds your Consumer Key, Consumer Secret, Access Token and Access Token Secret from the [Credentials Guide](CREDENTIALS.md). If none fits, click **+ Create new Credential**.
+   - **Account ID** – after you select the Credential, the field lists the accounts that this Credential can see. Pick one or more. To use an ID that is not in the list, type it and choose `Use "<text>"`. You can also find the ID in your [ads.x.com](https://ads.x.com/) URL. For example, in `https://ads.x.com/campaign_form/18ce55in6wt/campaign/new`, the **Account ID** is `18ce55in6wt`.
 4. Leave all other fields as default.
 
 ![Data Setup page showing the Definition Type dropdown with Connector option highlighted](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/ddc42653-e722-407a-6c7f-78c19a15ac00/public)
 
-![Set Up Connector panel for X Ads showing fields for Consumer Key, Consumer Secret, Access Token, Access Token Secret, and Account ID](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/fdeac601-0146-4821-1357-2708adbfdc00/public)
+![Set Up Connector panel for X Ads with the Account ID field](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/fdeac601-0146-4821-1357-2708adbfdc00/public)
 
 ![X Ads Manager page showing the Account ID highlighted in the URL bar and in the account sidebar](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/301d5eb5-3594-4e47-ccb0-59dffe376900/public)
 

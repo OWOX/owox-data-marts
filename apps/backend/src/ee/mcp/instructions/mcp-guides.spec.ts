@@ -229,6 +229,26 @@ describe('MCP guides', () => {
     }
   });
 
+  it('leads a connector setup through value lists after the Credential', () => {
+    const guide = MCP_GUIDES.data_mart_setup;
+    for (const text of [
+      'preview_connector_field_options',
+      'DYNAMIC_OPTIONS',
+      'optionsDependsOn',
+      'fills',
+      'truncated',
+      'search',
+    ]) {
+      expect(guide).toContain(text);
+    }
+    expect(guide).toContain(
+      'If the value is not in the list after a search, the account can be past the values the list shows: ask the user to type it.'
+    );
+    expect(guide).not.toContain('only when a live source check is needed');
+    expect(MCP_GUIDES.custom_connectors).toContain('optionsFrom');
+    expect(MCP_GUIDES.custom_connectors).toContain('preview_connector_field_options');
+  });
+
   it('uses the exact saved Credential when creating a Google Sheets destination', () => {
     const guide = MCP_GUIDES.storages_destinations;
     expect(guide).toContain('add_destination returns setup_id');

@@ -29,7 +29,13 @@ import {
   AppWizardStepLoading,
 } from '@owox/ui/components/common/wizard';
 import { trackEvent } from '../../../../../utils';
-import { connectorSetupProperties } from '../../../shared/model/connector-setup-analytics';
+import { isMultipleField } from '../../../shared/utils/dynamic-options.utils';
+import {
+  connectorSetupProperties,
+  changedListFields,
+  trackFieldOptionsSet,
+  type ListValueCounts,
+} from '../../../shared/model/connector-setup-analytics';
 import { resolveEffectiveDataLevel } from '../../../shared/constants/connector-config';
 import { toast } from 'react-hot-toast';
 import { Button } from '@owox/ui/components/button';
@@ -133,6 +139,11 @@ export function ConnectorEditForm({
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [spreadsheetName, setSpreadsheetName] = useState<string | undefined>();
+  // Kept past the step's unmount: Save comes on a later step.
+  const listValueCountsRef = useRef<Record<string, ListValueCounts>>({});
+  const handleListValueCounts = useCallback((counts: Record<string, ListValueCounts>) => {
+    listValueCountsRef.current = counts;
+  }, []);
   const handleOptionLabelChange = useCallback((field: string, label: string | undefined) => {
     if (field === 'SpreadsheetId') setSpreadsheetName(label);
   }, []);
@@ -577,7 +588,7 @@ export function ConnectorEditForm({
           googleSheetsSourceKeyRef.current = sourceKey;
         }
       }
-      // A preselected Credential alone does not make the form dirty.
+      // A preselected Credential or a filled-in value alone does not make the form dirty.
       if (!automatic) setIsDirty(true);
     },
     [existingConnector, isGoogleSheetsConnector]
@@ -914,6 +925,7 @@ export function ConnectorEditForm({
           connectorSpecification={connectorSpecification}
           onConfigurationChange={handleConfigurationChange}
           onOptionLabelChange={handleOptionLabelChange}
+          onListValueCounts={handleListValueCounts}
           onValidationChange={handleConfigurationValidationChange}
           initialConfiguration={connectorConfiguration}
           loading={loadingSpecification}
@@ -1072,6 +1084,7 @@ export function ConnectorEditForm({
             connectorSpecification={connectorSpecification}
             onConfigurationChange={handleConfigurationChange}
             onOptionLabelChange={handleOptionLabelChange}
+            onListValueCounts={handleListValueCounts}
             onValidationChange={handleConfigurationValidationChange}
             initialConfiguration={connectorConfiguration}
             loading={loadingSpecification}
@@ -1203,6 +1216,18 @@ export function ConnectorEditForm({
           }
           runIsMainAction={isDraft}
           onFinish={runAfterSave => {
+            if (selectedConnector) {
+              const opened = existingConnector?.source.configuration[0] ?? {};
+              const fields = Object.keys(listValueCountsRef.current).map(name => ({
+                name,
+                multiple: Boolean(
+                  connectorSpecification?.find(spec => spec.name === name && isMultipleField(spec))
+                ),
+              }));
+              for (const field of changedListFields(fields, connectorConfiguration, opened)) {
+                trackFieldOptionsSet(selectedConnector, field, listValueCountsRef.current[field]);
+              }
+            }
             const submit = (connector: ConnectorConfig) => {
               onSubmit(
                 connector,

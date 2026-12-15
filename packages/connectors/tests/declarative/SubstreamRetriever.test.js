@@ -57,6 +57,24 @@ describe('SubstreamRetriever', () => {
     assert.deepStrictEqual(await r.run({}), []);
   });
 
+  it('stops at maxSlices before it reads a later parent record with an object key', async () => {
+    const requester = {
+      async send(requestSpec) {
+        if (requestSpec.path === '/campaigns') return { data: [{ id: 'A' }, { id: { bad: 1 } }] };
+        return { stats: [{ ok: true }] };
+      },
+    };
+    const r = new SubstreamRetriever({
+      requester,
+      partitionRouter,
+      childRequestSpec,
+      childRecordSelector,
+      maxSlices: 1,
+    });
+    assert.deepStrictEqual(await r.run({ parameters: {} }), [{ ok: true }]);
+    assert.strictEqual(r.stoppedAtLimit, true);
+  });
+
   it('caps the number of slices at maxSlices', async () => {
     const calls = [];
     const requester = {

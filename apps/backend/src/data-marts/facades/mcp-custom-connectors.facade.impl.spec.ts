@@ -11,6 +11,7 @@ import { DeleteCustomConnectorService } from '../use-cases/custom-connectors/del
 import { GetCustomConnectorSpecificationService } from '../use-cases/custom-connectors/get-custom-connector-specification.service';
 import { GetCustomConnectorFieldsService } from '../use-cases/custom-connectors/get-custom-connector-fields.service';
 import { TestCustomConnectorService } from '../use-cases/custom-connectors/test-custom-connector.service';
+import { SourceCredentialRotationLeaseService } from '../services/connector/source-credential-rotation-lease.service';
 import { ConnectorDefinitionMapper } from '../mappers/connector-definition.mapper';
 import { ConnectorMapper } from '../mappers/connector.mapper';
 import { McpCustomConnectorsFacadeImpl } from './mcp-custom-connectors.facade.impl';
@@ -95,6 +96,14 @@ describe('McpCustomConnectorsFacadeImpl', () => {
       checkConfigCredential: jest.fn().mockResolvedValue(undefined),
       resolveCredential: jest.fn().mockResolvedValue({ credentialId: 'credential-1' }),
     };
+    const injector = {
+      leaseRotation: jest.fn(async credential => ({ credential })),
+      testValues: jest.fn(() => ({
+        parameters: { Token: 'private-token' },
+        keyParameters: ['Token'],
+        values: ['private-token'],
+      })),
+    };
     facade = new McpCustomConnectorsFacadeImpl(
       new ListCustomConnectorsService(definitions as never, new ConnectorDefinitionMapper()),
       new GetCustomConnectorService(definitions as never, new ConnectorDefinitionMapper()),
@@ -124,15 +133,12 @@ describe('McpCustomConnectorsFacadeImpl', () => {
       new TestCustomConnectorService(
         tester as never,
         sourceCredentials as never,
-        {
-          leaseRotation: jest.fn(async credential => ({ credential })),
-          testValues: jest.fn(() => ({
-            parameters: { Token: 'private-token' },
-            keyParameters: ['Token'],
-            values: ['private-token'],
-          })),
-        } as never,
-        {} as never
+        injector as never,
+        new SourceCredentialRotationLeaseService(
+          sourceCredentials as never,
+          injector as never,
+          {} as never
+        )
       ),
       new ConnectorDefinitionMapper()
     );

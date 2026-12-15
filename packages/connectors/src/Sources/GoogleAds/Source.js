@@ -7,6 +7,9 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+const GOOGLE_ADS_CUSTOMER_OPTIONS_MAX = 2000;
+const GOOGLE_ADS_API_BASE_URL = 'https://googleads.googleapis.com/v25';
+
 export class GoogleAdsSource extends AbstractSource {
   constructor(context) {
     super(context);
@@ -18,6 +21,8 @@ export class GoogleAdsSource extends AbstractSource {
         label: 'Customer ID',
         description: 'Google Ads Customer ID (format: 123-456-7890 or 1234567890)',
         placeholder: 'Enter Customer ID',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
+        parse: { strip: '-' },
       },
       LoginCustomerId: {
         requiredType: 'string',
@@ -26,6 +31,7 @@ export class GoogleAdsSource extends AbstractSource {
           'Optional when authenticating as the same account. Provide the manager account ID (format: 123-456-7890 or 1234567890) when acting on behalf of other accounts.',
         placeholder: 'Enter Login Customer ID',
         attributes: [CONFIG_ATTRIBUTES.PINNED],
+        parse: { strip: '-' },
       },
       AuthType: {
         requiredType: 'object',
@@ -229,6 +235,104 @@ export class GoogleAdsSource extends AbstractSource {
     return FormatUtils.parseIds(customerIdParam.value, { stripCharacters: '-' }).map(id => ({
       id,
     }));
+  }
+
+  /**
+   * Lists the customers the Credential reaches: each accessible customer and its clients.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string, fills?: Record<string, string>}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'CustomerId') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    signal?.throwIfAborted();
+    const accessToken = await this.getAccessToken();
+    const headers = {
+      Authorization: `Bearer ${accessToken}`,
+      'developer-token': this._developerToken(),
+      'Content-Type': 'application/json',
+    };
+    const listed = await this.urlFetchJsonWithRetry(`${GOOGLE_ADS_API_BASE_URL}/customers:listAccessibleCustomers`, {
+      signal,
+      headers,
+    });
+    const query =
+      'SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager, ' +
+      'customer_client.status, customer_client.hidden, customer_client.test_account ' +
+      'FROM customer_client WHERE customer_client.level <= 1';
+
+    const found = new Map();
+    let lastError = null;
+    // Past the cap the list is truncated whatever the dedupe does later, so reading stops.
+    const capped = () => found.size > GOOGLE_ADS_CUSTOMER_OPTIONS_MAX;
+    for (const resourceName of listed.resourceNames ?? []) {
+      if (capped()) break;
+      signal?.throwIfAborted();
+      const accessibleId = resourceName.replace('customers/', '');
+      try {
+        let pageToken;
+        do {
+          signal?.throwIfAborted();
+          const response = await this.urlFetchWithRetry(
+            `${GOOGLE_ADS_API_BASE_URL}/customers/${accessibleId}/googleAds:search`,
+            { method: 'POST', signal, headers, body: JSON.stringify({ query, pageToken }) }
+          );
+          const page = await response.json();
+          for (const { customerClient: c } of page.results ?? []) {
+            if (c.hidden) continue;
+            const id = String(c.id);
+            const isDirect = id === accessibleId;
+            // A client reached both directly and through a manager stays the direct one.
+            if (!isDirect && found.has(id)) continue;
+            found.set(id, {
+              value: id,
+              name: c.descriptiveName || id,
+              manager: Boolean(c.manager),
+              status: c.status,
+              test: Boolean(c.testAccount),
+              via: isDirect ? null : accessibleId,
+            });
+          }
+          pageToken = page.nextPageToken;
+        } while (pageToken && !capped());
+      } catch (error) {
+        // A disabled customer fails its own query; the others stay listed.
+        if (signal?.aborted) throw error;
+        lastError = error;
+      }
+    }
+    if (found.size === 0 && lastError) throw lastError;
+
+    const rank = c => (c.manager ? 2 : 0) + (c.status === 'ENABLED' ? 0 : 1);
+    const options = [...found.values()]
+      .sort((a, b) => rank(a) - rank(b))
+      .map(c => {
+        const label = [
+          c.manager ? `${c.name} (manager)` : c.via ? `${c.name} (manager: ${c.via})` : c.name,
+          c.test ? '(test)' : '',
+          c.status === 'ENABLED' ? '' : `(${String(c.status).toLowerCase()})`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return c.via
+          ? { value: c.value, label, fills: { LoginCustomerId: c.via } }
+          : { value: c.value, label };
+      });
+    return options.length > GOOGLE_ADS_CUSTOMER_OPTIONS_MAX
+      ? { options: options.slice(0, GOOGLE_ADS_CUSTOMER_OPTIONS_MAX), truncated: true }
+      : { options, truncated: false };
+  }
+
+  /** The Credential's developer token, or the server one. */
+  _developerToken() {
+    return (
+      this.context.getParameter('AuthType')?.items?.DeveloperToken?.value ||
+      process.env.OAUTH_GOOGLE_ADS_DEVELOPER_TOKEN
+    );
   }
 
   async exchangeOauthCredentials(credentials, variables) {
@@ -452,7 +556,7 @@ export class GoogleAdsSource extends AbstractSource {
    */
   async makeRequest({ customerId, query, nodeName, fields }) {
     const accessToken = await this.getAccessToken();
-    const url = `https://googleads.googleapis.com/v25/customers/${customerId}/googleAds:search`;
+    const url = `${GOOGLE_ADS_API_BASE_URL}/customers/${customerId}/googleAds:search`;
 
     this.context.log(LOG_LEVEL.INFO, `Google Ads API Request URL: ${url}`);
     this.context.log(LOG_LEVEL.INFO, `GAQL Query: ${query}`);
@@ -482,8 +586,7 @@ export class GoogleAdsSource extends AbstractSource {
 
       const headers = {
         Authorization: `Bearer ${accessToken}`,
-        'developer-token':
-          authItems.DeveloperToken?.value || process.env.OAUTH_GOOGLE_ADS_DEVELOPER_TOKEN,
+        'developer-token': this._developerToken(),
         'Content-Type': 'application/json',
       };
 

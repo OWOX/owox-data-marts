@@ -9,8 +9,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Response } from 'express';
+import { abortOnClose } from '../../common/helpers/abort-on-close.helper';
 import { Auth, AuthorizationContext, AuthContext } from '../../idp';
 import { AllowPluginAuth, RejectPluginAuth } from '../../idp/decorators';
 import { Role } from '../../idp/types/role-config.types';
@@ -21,11 +24,13 @@ import {
   FittingCustomConnectorCredentialsRequestApiDto,
   ListCustomConnectorSummariesQueryApiDto,
   SaveDraftRequestApiDto,
+  TestConnectorOptionsRequestApiDto,
   TestConnectorRequestApiDto,
   UpdateCustomConnectorRequestApiDto,
 } from '../dto/presentation/custom-connector.dto';
 import {
   ActivateCustomConnectorVersionResponseApiDto,
+  ConnectorTestOptionsResponseApiDto,
   ConnectorTestResultResponseApiDto,
   CreateCustomConnectorResponseApiDto,
   CustomConnectorCredentialRequirementResponseApiDto,
@@ -53,6 +58,7 @@ import {
   ListFittingCustomConnectorCredentialsSpec,
   PublishCustomConnectorSpec,
   SaveCustomConnectorDraftSpec,
+  TestCustomConnectorOptionsSpec,
   TestCustomConnectorSpec,
   UpdateCustomConnectorSpec,
 } from './spec/connector-definition.api';
@@ -69,6 +75,7 @@ import { DeleteCustomConnectorService } from '../use-cases/custom-connectors/del
 import { GetCustomConnectorSpecificationService } from '../use-cases/custom-connectors/get-custom-connector-specification.service';
 import { GetCustomConnectorFieldsService } from '../use-cases/custom-connectors/get-custom-connector-fields.service';
 import { TestCustomConnectorService } from '../use-cases/custom-connectors/test-custom-connector.service';
+import { TestCustomConnectorOptionsService } from '../use-cases/custom-connectors/test-custom-connector-options.service';
 import { ListCustomConnectorSummariesService } from '../use-cases/custom-connectors/list-custom-connector-summaries.service';
 import { ConnectorMapper } from '../mappers/connector.mapper';
 import { ConnectorDefinitionMapper } from '../mappers/connector-definition.mapper';
@@ -107,7 +114,8 @@ export class ConnectorDefinitionController {
     private readonly mapper: ConnectorDefinitionMapper,
     private readonly connectorMapper: ConnectorMapper,
     private readonly listFittingCredentials: ListFittingCustomConnectorCredentialsService,
-    private readonly listCustomConnectorSummaries: ListCustomConnectorSummariesService
+    private readonly listCustomConnectorSummaries: ListCustomConnectorSummariesService,
+    private readonly testCustomConnectorOptions: TestCustomConnectorOptionsService
   ) {}
 
   /**
@@ -170,6 +178,22 @@ export class ConnectorDefinitionController {
       })
     );
     return this.mapper.toTestApiResponse(result);
+  }
+
+  @Auth(Role.editor())
+  @Post('test-options')
+  @TestCustomConnectorOptionsSpec()
+  async testOptions(
+    @AuthContext() ctx: AuthorizationContext,
+    @Body() body: TestConnectorOptionsRequestApiDto,
+    @Res({ passthrough: true }) response: Response
+  ): Promise<ConnectorTestOptionsResponseApiDto> {
+    // A dropped request stops the list; a list that holds the rotation lease runs to its end.
+    const result = await this.testCustomConnectorOptions.run(
+      this.mapper.toTestOptionsCommand(ctx, body),
+      abortOnClose(response)
+    );
+    return this.mapper.toTestOptionsApiResponse(result);
   }
 
   @Auth(Role.editor())

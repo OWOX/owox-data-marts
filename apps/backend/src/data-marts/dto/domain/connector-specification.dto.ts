@@ -10,6 +10,7 @@ export interface ConnectorSpecificationItemDto {
   minimum?: number;
   attributes?: string[];
   optionsDependsOn?: string[];
+  parse?: { strip?: string; prefix?: string };
 }
 
 export interface ConnectorSpecificationDto extends ConnectorSpecificationItemDto {

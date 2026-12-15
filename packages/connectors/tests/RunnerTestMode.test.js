@@ -1,4 +1,5 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
+import http from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { buildBundle, withBuildLockAsync } from './buildBundleOnce.js';
 
 const require = createRequire(import.meta.url);
 
-const spawnRunner = ({ manifest, sourceConfig = {}, env = {} }) => {
+const spawnRunner = ({ manifest, sourceConfig = {}, env = {}, noStorage = false }) => {
   const runnerPath = require.resolve('@owox/connectors/runner');
   const childEnv = {
     ...process.env,
@@ -20,7 +21,7 @@ const spawnRunner = ({ manifest, sourceConfig = {}, env = {} }) => {
     OW_MANIFEST: JSON.stringify(manifest),
     OW_CONFIG: JSON.stringify({
       source: { name: 'Smoke', config: sourceConfig },
-      storage: { name: 'NoSuch', config: {} },
+      ...(noStorage ? {} : { storage: { name: 'NoSuch', config: {} } }),
     }),
     OW_RUN_CONFIG: JSON.stringify({ type: 'INCREMENTAL', data: [], state: {} }),
     ...env,
@@ -97,4 +98,110 @@ test('fails the run when OW_KEY_PARAMETERS is not a JSON array of names', async 
     });
     assert.match(out, /OW_KEY_PARAMETERS must be a JSON array of parameter names/, value);
   }
+});
+
+const optionsManifest = () => ({
+  version: '1.0',
+  name: 'Picker',
+  baseUrl: 'http://127.0.0.1',
+  parameters: {
+    ApiKey: { requiredType: 'string' },
+    AccountId: {
+      requiredType: 'string',
+      optionsFrom: {
+        request: { method: 'GET', path: '/accounts' },
+        recordSelector: { recordPath: ['data'] },
+        value: '{{ record.id }}',
+        label: '{{ record.name }}',
+      },
+    },
+  },
+  nodes: {
+    items: {
+      request: { method: 'GET', path: '/x' },
+      recordSelector: { recordPath: ['data'] },
+      fields: { a: { type: 'string' } },
+    },
+  },
+});
+
+const servers = [];
+const serveAccounts = async data => {
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ data }));
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  servers.push(server);
+  return `http://127.0.0.1:${server.address().port}`;
+};
+after(() => servers.forEach(server => server.close()));
+
+// The helper merges stderr; the requester also emits TRACE lines.
+const eventsOf = out =>
+  out
+    .split('\n')
+    .filter(line => line.startsWith('{"type"'))
+    .map(line => JSON.parse(line))
+    .filter(event => event.type === 'FIELD_OPTIONS');
+
+const runOptions = async ({ data, env = {}, manifest = optionsManifest(), storage = false }) => {
+  manifest.baseUrl = await serveAccounts(data);
+  const out = await runRunner({
+    manifest,
+    sourceConfig: { ApiKey: { value: 'sk_live_4f2b9a' } },
+    env: { OW_ALLOW_LOCAL_EGRESS: '1', OW_FIELD_OPTIONS: 'AccountId', ...env },
+    ...(storage ? {} : { noStorage: true }),
+  });
+  return out;
+};
+
+test('OW_FIELD_OPTIONS emits one FIELD_OPTIONS event without a storage or a run', async () => {
+  const out = await runOptions({
+    data: [
+      { id: 'a1', name: 'First' },
+      { id: 'a2', name: 'Second' },
+    ],
+  });
+  const lines = eventsOf(out);
+  assert.equal(lines.length, 1, out);
+  assert.equal(lines[0].type, 'FIELD_OPTIONS');
+  assert.deepEqual(lines[0].options, [
+    { value: 'a1', label: 'First' },
+    { value: 'a2', label: 'Second' },
+  ]);
+  assert.equal(lines[0].truncated, false);
+  assert.equal(lines[0].dropped, 0);
+});
+
+test('OW_FIELD_OPTIONS drops a value that masking changes and keeps a masked label', async () => {
+  const out = await runOptions({
+    data: [
+      { id: 'ok', name: 'Plain' },
+      { id: 'acct_sk_live_4f2b9a_eu', name: 'Masked value' },
+      { id: 'b2', name: 'Name sk_live_4f2b9a' },
+    ],
+    env: { OW_KEY_PARAMETERS: '["ApiKey"]' },
+  });
+  const event = eventsOf(out)[0];
+  assert.equal(event.dropped, 1);
+  assert.deepEqual(event.options, [
+    { value: 'ok', label: 'Plain' },
+    { value: 'b2', label: 'Name ***' },
+  ]);
+  assert.doesNotMatch(out, /sk_live_4f2b9a/);
+});
+
+test('OW_FIELD_OPTIONS writes the failure envelope for a parameter without a list', async () => {
+  const out = await runOptions({ data: [], env: { OW_FIELD_OPTIONS: 'ApiKey' } });
+  assert.match(out, /does not list its values/);
+  assert.doesNotMatch(out, /FIELD_OPTIONS/);
+});
+
+test('OW_FIELD_OPTIONS is refused without OW_MANIFEST', async () => {
+  const out = await runRunner({
+    manifest: optionsManifest(),
+    env: { OW_MANIFEST: '', OW_FIELD_OPTIONS: 'AccountId' },
+  });
+  assert.match(out, /OW_FIELD_OPTIONS needs OW_MANIFEST/);
 });
