@@ -352,6 +352,19 @@ describe('ConfigurationDynamicOptionsField: single fields', () => {
     expect(screen.queryByRole('option', { name: /Beta/ })).not.toBeInTheDocument();
   });
 
+  it('clears an optional custom connector field, and shows no clear control on a required one', () => {
+    setState({ options: accounts });
+    const account = { name: 'Account', title: 'Account', attributes: ['DYNAMIC_OPTIONS'] };
+
+    const { onValueChange, unmount } = renderList({ spec: account, value: '1', custom: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onValueChange).toHaveBeenCalledWith('Account', '');
+    unmount();
+
+    renderList({ spec: { ...account, required: true }, value: '1', custom: true });
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+  });
+
   it('names the values of a custom connector options', () => {
     setState({ options: accounts });
     renderList({
