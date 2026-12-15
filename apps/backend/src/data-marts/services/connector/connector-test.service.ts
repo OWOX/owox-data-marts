@@ -15,6 +15,7 @@ import { castError } from '@owox/internal-helpers';
 import { ConcurrencyLimitExceededException } from '../../../common/exceptions/concurrency-limit-exceeded.exception';
 import { createSecretRedactor } from '../../../common/utils/secret-redaction';
 import { ConnectorFieldOptions } from '../../connector-types/connector-field-options';
+import { withoutOptionsFrom } from '../../connector-types/custom-connector-key-model';
 import { MAX_MANIFEST_SIZE_BYTES } from '../../connector-types/custom-connector-limits';
 import { createCapturedLineBuffer, inheritConnectorEnv } from './connector-process-spawner.service';
 
@@ -216,13 +217,16 @@ export class ConnectorTestService {
     return Object.fromEntries(Object.entries(configuration).map(([k, v]) => [k, { value: v }]));
   }
 
-  /** Reduce the manifest to a single node so the runner processes only that one. */
+  /**
+   * Reduce the manifest to a single node so the runner processes only that one. The
+   * `optionsFrom` blocks go too: a node run reads none, and Load options checks them.
+   */
   pruneToNode(manifest: Record<string, unknown>, node: string): Record<string, unknown> {
     const nodes = (manifest.nodes ?? {}) as Record<string, unknown>;
     if (!nodes[node]) {
       throw new BadRequestException(`Unknown node "${node}"`);
     }
-    return { ...manifest, nodes: { [node]: nodes[node] } };
+    return withoutOptionsFrom({ ...manifest, nodes: { [node]: nodes[node] } });
   }
 
   /**
@@ -573,7 +577,7 @@ export class ConnectorTestService {
     // an answer about it: an author iterating on the first node while the second is
     // half-written would otherwise be locked out of testing anything. The parser names the
     // offending node, so the note is actionable without being an obstacle.
-    const untestedNodeError = this.manifestParseError(args.manifest);
+    const untestedNodeError = this.manifestParseError(withoutOptionsFrom(args.manifest));
 
     // The connector only fetches nodes selected via the `Fields` config param
     // (`"node field, ..."`). On a real run the data-mart UI supplies it; the live

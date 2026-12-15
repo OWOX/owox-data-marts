@@ -3,6 +3,7 @@ import { Core } from '@owox/connectors';
 import { TestCustomConnectorCommand } from '../../dto/domain/test-custom-connector.command';
 import { SourceCredentialUnavailableException } from '../../exceptions/source-credential-unavailable.exception';
 import { ROTATION_LEASE_BUSY } from '../../services/connector/source-credential-injector.service';
+import { ConnectorTestService } from '../../services/connector/connector-test.service';
 import { SourceCredentialRotationLeaseService } from '../../services/connector/source-credential-rotation-lease.service';
 import { TestCustomConnectorService } from './test-custom-connector.service';
 
@@ -36,7 +37,7 @@ describe('TestCustomConnectorService', () => {
   const make = () => {
     const tests = {
       runTest: jest.fn(),
-      pruneToNode: jest.fn((m: Record<string, unknown>) => m),
+      pruneToNode: jest.fn((m: Record<string, unknown>, _node: string) => m),
     };
     const sourceCredentials = {
       checkConfigCredential: jest.fn().mockResolvedValue(undefined),
@@ -127,6 +128,34 @@ describe('TestCustomConnectorService', () => {
       })
     );
     expect(result.rows).toEqual([{ id: '1' }]);
+  });
+
+  it('runs on a Credential while a parameter holds an unfinished optionsFrom', async () => {
+    const { service, tests } = make();
+    tests.pruneToNode.mockImplementation((m: Record<string, unknown>, node: string) =>
+      new ConnectorTestService().pruneToNode(m, node)
+    );
+    tests.runTest.mockResolvedValue({ rows: [], logs: [] });
+    const draft = {
+      ...manifest,
+      parameters: {
+        ...manifest.parameters,
+        Region: {
+          requiredType: 'string',
+          optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+        },
+      },
+    };
+
+    await service.run(
+      new TestCustomConnectorCommand(
+        'proj-1',
+        { manifest: draft, node: 'items', configuration: {} },
+        { credentialId: 'cred-1', userId: 'user-1', roles: ['editor'] }
+      )
+    );
+
+    expect(tests.runTest).toHaveBeenCalledTimes(1);
   });
 
   it('refuses typed key parameters beside a Credential before any run', async () => {

@@ -60,6 +60,27 @@ describe('ConnectorTestService helpers', () => {
     expect(Object.keys((pruned as { nodes: Record<string, unknown> }).nodes)).toEqual(['b']);
   });
 
+  it('pruneToNode leaves out the optionsFrom blocks, which a node run never reads', () => {
+    const pruned = svc.pruneToNode(
+      {
+        name: 'X',
+        parameters: {
+          Account: {
+            requiredType: 'string',
+            optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+          },
+          Region: { requiredType: 'string' },
+        },
+        nodes: { a: {} },
+      },
+      'a'
+    );
+    expect(pruned.parameters).toEqual({
+      Account: { requiredType: 'string' },
+      Region: { requiredType: 'string' },
+    });
+  });
+
   it('pruneToNode throws on unknown node', () => {
     expect(() =>
       svc.pruneToNode({ name: 'X', nodes: { a: {} } } as Record<string, unknown>, 'z')
@@ -385,6 +406,31 @@ describe('ConnectorTestService.runTest (against a fake runner)', () => {
       expect(logs).toContain('orders');
       expect(logs).toContain('recordSelector');
       expect(logs).toMatch(/cannot be published/i);
+    });
+
+    // The row action writes the block before the author fills it in.
+    it('runs the node and says nothing while a parameter holds an unfinished optionsFrom', async () => {
+      const svc = makeService();
+
+      const res = await svc.runTest({
+        projectId: 'p',
+        manifest: {
+          ...manifest,
+          parameters: {
+            Account: {
+              requiredType: 'string',
+              optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+            },
+          },
+        },
+        node: 'items',
+        configuration: {},
+        maxRows: 3,
+      });
+
+      expect(res.rows.length).toBe(3);
+      expect(res.error).toBeNull();
+      expect(res.logs.join('\n')).not.toMatch(/cannot be published/i);
     });
 
     it('says nothing when every other node parses', async () => {

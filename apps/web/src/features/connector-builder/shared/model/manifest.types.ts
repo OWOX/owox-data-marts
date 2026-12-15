@@ -6,6 +6,8 @@ export interface ManifestParameter {
   /** Help text shown to whoever configures the connector. Maps to the spec's `description`. */
   description?: string;
   attributes?: string[];
+  /** A static list of values; a parameter with it cannot have `optionsFrom`. */
+  options?: unknown[];
   /** Lists this parameter's values from an API; mirrors the engine's `optionsFrom` block. */
   optionsFrom?: ManifestOptionsFrom;
 }

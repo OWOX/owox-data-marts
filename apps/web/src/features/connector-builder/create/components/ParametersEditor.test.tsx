@@ -447,6 +447,27 @@ describe('ParametersEditor — Options from API visibility', () => {
     expect(within(screen.getByTestId('param-B')).queryByLabelText('Options from API')).toBeNull();
   });
 
+  it('offers Options from API only for a string row that is not SECRET and has no static list', () => {
+    const rows: [ManifestParameter, number][] = [
+      [{ requiredType: 'string', isRequired: false }, 1],
+      [{ requiredType: 'number', isRequired: false }, 0],
+      [{ requiredType: 'string', isRequired: false, attributes: ['SECRET'] }, 0],
+      [{ requiredType: 'string', isRequired: false, options: ['eu', 'us'] }, 0],
+    ];
+    for (const [param, offered] of rows) {
+      const { unmount } = renderWithParameters({ P: param });
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for P' }));
+      expect(screen.queryAllByRole('menuitem', { name: 'Options from API' })).toHaveLength(offered);
+      unmount();
+    }
+  });
+
+  it('keeps Edit options from API on a row whose block the engine refuses, so it can be removed', () => {
+    renderWithParameters({ N: { ...withOptions, requiredType: 'number' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for N' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit options from API' })).toBeTruthy();
+  });
+
   it('labels the menu entry by whether the row has optionsFrom', () => {
     renderWithParameters({ A: withOptions, B: { requiredType: 'string', isRequired: false } });
     fireEvent.click(screen.getByRole('button', { name: 'Actions for A' }));
