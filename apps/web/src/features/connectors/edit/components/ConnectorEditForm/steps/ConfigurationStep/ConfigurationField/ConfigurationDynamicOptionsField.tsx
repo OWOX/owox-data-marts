@@ -349,6 +349,8 @@ export function ConfigurationDynamicOptionsField({
         }
         emptyMessage={isWaiting ? waitingText : isLoading ? loadingText : `No ${plural} found`}
         allowCustomValue={custom}
+        // An optional field can be emptied: a second pick does not unselect.
+        clearable={!specification.required}
         // A custom connector field takes a typed value while its list waits or loads.
         disabled={!custom && (isWaiting || isLoading)}
         ariaInvalid={isMissingValue}
