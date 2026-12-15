@@ -28,6 +28,8 @@ export interface CreditBalance {
   availableCredits: number;
   consumedCredits: number;
   creditUsagePercentage: number;
+  /** Unused top-up credits and the starting credits of the Free plan. Older backends omit it. */
+  remainingOneTimeCredits?: number;
 }
 
 export interface ConsumptionBranch {
@@ -67,6 +69,11 @@ export interface ConsumptionSummary {
   products: ConsumptionProduct[];
 }
 
+export interface RunPrice {
+  /** The highest rate of the project's run types. Null when its prices do not cover Data Marts runs. */
+  creditsPerRun: number | null;
+}
+
 type BillingLocalDate = [year: number, month: number, day: number];
 
 export interface SubscriptionDetails {
@@ -93,8 +100,10 @@ export interface SubscriptionDetails {
 type BillingEndpoint =
   | '/api/bi-projects/balance'
   | '/api/consumption/project-summary'
+  | '/api/consumption/run-price'
   | '/api/billing/subscription-details'
   | '/api/stripe/app-pricing'
+  | '/api/stripe/app-top-up'
   | `/api/stripe/app-checkout-sessions/${string}`;
 
 export function useCloudBillingQuery<T>(

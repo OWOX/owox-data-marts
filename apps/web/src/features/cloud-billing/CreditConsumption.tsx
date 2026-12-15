@@ -188,9 +188,9 @@ export function CreditConsumption({ origin }: { origin: string }) {
           <div className='flex flex-col gap-4 sm:flex-row sm:items-center'>
             <div className='min-w-0 flex-1'>
               {balance.data ? (
-                <dl className='grid gap-4 sm:grid-cols-3'>
+                <dl className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
                   <div>
-                    <dt className='text-muted-foreground text-sm'>Credits consumed</dt>
+                    <dt className='text-muted-foreground text-sm'>Consumed this month</dt>
                     <dd className='text-xl font-semibold tabular-nums'>
                       {number.format(balance.data.consumedCredits)}
                     </dd>
@@ -198,9 +198,20 @@ export function CreditConsumption({ origin }: { origin: string }) {
                   {balance.data.subscriptionPlanType !== 'NOT_PAID' && (
                     <>
                       <div>
-                        <dt className='text-muted-foreground text-sm'>Available credits</dt>
+                        <dt className='text-muted-foreground text-sm'>Available this month</dt>
                         <dd className='text-xl font-semibold tabular-nums'>
                           {number.format(balance.data.availableCredits)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className='text-muted-foreground text-sm'>Credits left</dt>
+                        <dd className='text-xl font-semibold tabular-nums'>
+                          {number.format(
+                            Math.max(
+                              balance.data.availableCredits - balance.data.consumedCredits,
+                              0
+                            )
+                          )}
                         </dd>
                       </div>
                       <div>

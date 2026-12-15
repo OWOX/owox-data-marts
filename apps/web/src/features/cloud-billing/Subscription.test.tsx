@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../../app/api/apiClient';
 import { useUser } from '../idp/hooks/useAuthState';
 import type { User } from '../idp/types';
 import { Subscription } from './Subscription';
-import type { SubscriptionDetails } from './cloud-billing';
+import type { CreditPacks } from './app-pricing';
+import type { CreditBalance, SubscriptionDetails } from './cloud-billing';
 
 vi.mock('../../app/api/apiClient', () => ({ default: { get: vi.fn() } }));
 vi.mock('../idp/hooks/useAuthState', () => ({
@@ -29,17 +30,32 @@ const freePlan: SubscriptionDetails = {
   subscribeReason: 'FIRST_INTERACTION',
 };
 
-function renderSubscription(subscription: SubscriptionDetails, user: Partial<User> = {}) {
+function renderSubscription(
+  subscription: SubscriptionDetails | Error,
+  user: Partial<User> = {},
+  {
+    balance = null,
+    packs = { available: true, offers: [] },
+    route = '/',
+  }: { balance?: CreditBalance | null | Error; packs?: CreditPacks; route?: string } = {}
+) {
   vi.mocked(useUser).mockReturnValue({
     id: 'user-1',
     projectId: 'project-1',
     roles: ['viewer'],
     ...user,
   });
-  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: subscription });
+  vi.mocked(apiClient.get).mockImplementation((url: string) => {
+    const data = url.endsWith('subscription-details')
+      ? subscription
+      : url.endsWith('balance')
+        ? balance
+        : packs;
+    return data instanceof Error ? Promise.reject(data) : Promise.resolve({ data });
+  });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[route]}>
         <Subscription origin={origin} />
       </MemoryRouter>
     </QueryClientProvider>
@@ -54,7 +70,7 @@ describe('Subscription notices', () => {
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.queryByText('Unpaid')).not.toBeInTheDocument();
     expect(screen.queryByText('Price')).not.toBeInTheDocument();
-    expect(screen.queryByText('Credits', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText('Starting credits')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Billing help' })).toHaveAttribute(
       'href',
       'https://support.owox.com/hc/en-us/sections/12401110143892'
@@ -118,7 +134,7 @@ it('renders the billing dates from the IB calendar date arrays', async () => {
 it('shows credits for a one-time plan with a positive credit allowance', async () => {
   renderSubscription({ ...freePlan, name: 'Internal', planType: 'NOT_PAID', credits: 250 });
 
-  expect(await screen.findByText('Credits', { exact: true })).toBeInTheDocument();
+  expect(await screen.findByText('Starting credits')).toBeInTheDocument();
   expect(screen.getByText('250')).toBeInTheDocument();
   expect(screen.queryByText('Price')).not.toBeInTheDocument();
 });
@@ -207,5 +223,118 @@ describe('Subscription pricing action', () => {
     expect(action).toHaveClass('text-primary');
     expect(action).not.toHaveClass('bg-primary');
     expect(screen.queryByRole('link', { name: 'Upgrade' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Subscription billing cycle', () => {
+  it.each(['FREE', 'NOT_PAID'] as const)('is hidden for a %s plan without one', async planType => {
+    renderSubscription({ ...freePlan, planType });
+
+    expect(await screen.findByText('Start date')).toBeInTheDocument();
+    expect(screen.queryByText('Billing cycle')).not.toBeInTheDocument();
+  });
+
+  it('is shown for a plan that renews', async () => {
+    renderSubscription({ ...freePlan, planType: 'PAID', billingCycle: 'YEARLY' });
+
+    expect(await screen.findByText('Billing cycle')).toBeInTheDocument();
+    expect(screen.getByText('Yearly')).toBeInTheDocument();
+  });
+});
+
+describe('Subscription with top-up credits', () => {
+  const cloud: SubscriptionDetails = {
+    ...freePlan,
+    name: 'Cloud',
+    planType: 'PAID',
+    billingCycle: 'MONTHLY',
+    credits: 100,
+    creditsPerMonth: 100,
+    price: 4900,
+  };
+  const balance: CreditBalance = {
+    subscriptionPlanType: 'PAID',
+    availableCredits: 150,
+    consumedCredits: 80,
+    creditUsagePercentage: 53.33,
+    remainingOneTimeCredits: 50,
+  };
+
+  beforeEach(() => {
+    vi.mocked(apiClient.get).mockClear();
+  });
+
+  it('shows the top-up credits left next to the plan credits', async () => {
+    renderSubscription(cloud, {}, { balance });
+
+    expect(await screen.findByText('Extra credits left')).toBeInTheDocument();
+    expect(screen.getByText('50')).toBeInTheDocument();
+    expect(screen.getByText('Credits per month')).toBeInTheDocument();
+  });
+
+  it.each([0, undefined])('hides top-up credits when there are none (%s)', async remaining => {
+    renderSubscription(cloud, {}, { balance: { ...balance, remainingOneTimeCredits: remaining } });
+
+    await screen.findByRole('heading', { name: 'Cloud' });
+    expect(screen.queryByText('Extra credits left')).not.toBeInTheDocument();
+  });
+
+  it('does not call the starting credits of the Free plan a top-up', async () => {
+    renderSubscription(
+      { ...freePlan, credits: 30 },
+      {},
+      { balance: { ...balance, subscriptionPlanType: 'FREE', remainingOneTimeCredits: 18 } }
+    );
+
+    expect(await screen.findByText('Credits left')).toBeInTheDocument();
+    expect(screen.getByText('18')).toBeInTheDocument();
+    expect(screen.queryByText('Extra credits left')).not.toBeInTheDocument();
+  });
+
+  it('lets users retry loading the top-up credits', async () => {
+    renderSubscription(cloud, {}, { balance: new Error('offline') });
+
+    expect(await screen.findByText('Could not load your credit balance')).toBeInTheDocument();
+    vi.mocked(apiClient.get).mockResolvedValue({ data: balance });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Extra credits left')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load your credit balance')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Cloud', cloud, 'used after your plan’s monthly credits'],
+    ['Free', freePlan, 'after payment and carry over'],
+    ['unknown', new Error('offline'), 'after payment and carry over'],
+  ])('offers credit packs to editors on the %s plan', async (_, plan, description) => {
+    renderSubscription(
+      plan,
+      { roles: ['editor'], email: 'billing@example.test' },
+      {
+        balance,
+        packs: {
+          available: true,
+          offers: [{ priceId: 'price_pack', currency: 'usd', amountMinor: 50000, credits: 500 }],
+        },
+      }
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Buy top-up credits' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Buy [\d,]+ credits for/ })).toBeEnabled();
+    expect(screen.getByText(new RegExp(description))).toBeInTheDocument();
+  });
+
+  it('does not offer credit packs to viewers', async () => {
+    renderSubscription(cloud, {}, { balance });
+
+    await screen.findByRole('heading', { name: 'Cloud' });
+    expect(screen.queryByRole('heading', { name: 'Buy top-up credits' })).not.toBeInTheDocument();
+    expect(apiClient.get).not.toHaveBeenCalledWith('/api/stripe/app-top-up', expect.anything());
+  });
+
+  it('confirms a canceled credit purchase', async () => {
+    renderSubscription(cloud, {}, { balance, route: '/?checkout=canceled' });
+
+    expect(await screen.findByText('Checkout canceled')).toBeInTheDocument();
   });
 });

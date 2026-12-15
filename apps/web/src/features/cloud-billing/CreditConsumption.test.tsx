@@ -254,8 +254,8 @@ it('shows operations immediately and renders paginated Process Run details on ro
   );
 
   const operation = await screen.findByRole('button', { name: 'Process Run' });
-  expect(screen.getByText('Credits consumed')).toBeInTheDocument();
-  expect(screen.queryByText('Available credits')).not.toBeInTheDocument();
+  expect(screen.getByText('Consumed this month')).toBeInTheDocument();
+  expect(screen.queryByText('Available this month')).not.toBeInTheDocument();
   expect(operation).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByText('Last calculated Nov 10, 2026, 01:12 PM')).toBeInTheDocument();
   expect(screen.queryByRole('table', { name: 'Process Run details' })).not.toBeInTheDocument();
@@ -419,6 +419,16 @@ describe('Credit balance card', () => {
     );
   });
 
+  it.each([
+    [120, '380'],
+    [620, '0'],
+  ])('shows the credits left after %d of 500 are consumed', async (consumed, left) => {
+    renderCredits([unit('DATA_MARTS_MCP_QUERY_RUN', consumed, [])], {});
+    expect((await screen.findByText('Credits left')).nextElementSibling).toHaveTextContent(
+      new RegExp(`^${left}$`)
+    );
+  });
+
   it('sends credits_link_clicked from the pricing action', async () => {
     renderCredits([], {});
     fireEvent.click(await screen.findByRole('link', { name: 'Manage' }));
@@ -439,7 +449,7 @@ describe('Credit balance card', () => {
 
   it('has no credits line while the project has credits', async () => {
     const client = renderCredits([], {});
-    await screen.findByText('Credits consumed');
+    await screen.findByText('Consumed this month');
     await waitFor(() => {
       const state = client
         .getQueryCache()
