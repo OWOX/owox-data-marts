@@ -501,12 +501,13 @@ export class DeclarativeSource extends AbstractSource {
           value === '' ||
           holdsSecret ||
           value.length > FIELD_OPTION_MAX_LENGTH ||
-          (multiple && /[,;]/.test(value)) ||
-          seen.has(value)
+          (multiple && /[,;]/.test(value))
         ) {
           dropped++;
           continue;
         }
+        // A copy is not counted: its value is in the list.
+        if (seen.has(value)) continue;
         seen.add(value);
         const label = block.label
           ? this.templateEngine.render(block.label, recordScope, { lenient: true })

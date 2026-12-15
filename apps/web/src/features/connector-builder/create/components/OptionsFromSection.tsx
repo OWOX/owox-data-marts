@@ -258,7 +258,7 @@ function LoadOptions({ name, parameter }: { name: string; parameter: ManifestPar
           />
           {loaded.status === 'loaded' && loaded.dropped > 0 && (
             <p className='text-muted-foreground mt-2 text-sm'>
-              {`${loaded.dropped.toLocaleString('en-US')} values were left out: they hold a comma or a Credential value.`}
+              {`${loaded.dropped.toLocaleString('en-US')} values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.`}
             </p>
           )}
         </div>

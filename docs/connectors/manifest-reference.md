@@ -177,7 +177,7 @@ A parameter with `optionsFrom` must have `requiredType` `string`. It cannot have
 
 A list keeps at most 2,000 options. The engine reads at most 100 pages, and at most 100 slices of a `partitionRouter`. When a limit ends the read, the form shows `Shows the first <count>. Type a value that is not in the list.`
 
-The engine drops a value that is empty, longer than 200 characters, or a copy of an earlier value. A label is cut at 200 characters. The Connector Builder counts the dropped values, as described below.
+The engine drops a value that is empty, longer than 200 characters, or a copy of an earlier value. A label is cut at 200 characters. The Connector Builder counts the dropped values, but not the copies, as described below.
 
 ### Several values: `accounts`
 
@@ -190,7 +190,7 @@ When `accounts.from` is exactly one parameter, such as `{{ parameters.Repository
 
 ### Test the list
 
-In the [Connector Builder](connector-builder.md), open the **⋮** menu of the parameter row and click **Options from API**. The row then shows **Edit options from API**. Set the block in the section card, select a test Credential in **Test settings**, and click **Load options**. The card shows the options. When the engine drops values for a comma or a Credential value, it shows `<n> values were left out: they hold a comma or a Credential value.`
+In the [Connector Builder](connector-builder.md), open the **⋮** menu of the parameter row and click **Options from API**. The row then shows **Edit options from API**. Set the block in the section card, select a test Credential in **Test settings**, and click **Load options**. The card shows the options. When the engine drops values, it shows `<n> values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.`
 
 An AI assistant that uses [MCP](../getting-started/setup-guide/mcp.md) reads a published list with `preview_connector_field_options`. It reads the list of a published version only, not of a draft.
 

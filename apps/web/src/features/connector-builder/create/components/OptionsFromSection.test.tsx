@@ -257,7 +257,9 @@ describe('OptionsFromSection — Load options', () => {
       await screen.findByText('Shows the first 1,500. Type a value that is not in the list.')
     ).toBeInTheDocument();
     expect(
-      screen.getByText('3 values were left out: they hold a comma or a Credential value.')
+      screen.getByText(
+        '3 values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.'
+      )
     ).toBeInTheDocument();
   });
 
