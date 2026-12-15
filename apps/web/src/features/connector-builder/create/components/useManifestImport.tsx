@@ -7,14 +7,14 @@ import type { BuilderManifest } from '../../shared/model/manifest.types';
 import { trackCustomConnectorEvent } from '../../shared/model/analytics';
 
 /** Where the import was started, for analytics. */
-export type ImportSource = 'menu' | 'code_tab';
+export type ImportSource = 'menu' | 'code_tab' | 'link';
 
 /**
  * Importing a manifest from a JSON file. The builder renders `elements` once and hands
  * `openFilePicker` to every place that offers the import, so they share one file input
  * and one confirmation.
  */
-export function useManifestImport() {
+export function useManifestImport(onImported?: () => void) {
   const { manifest, state, setManifest, setManifestOrigin } = useBuilder();
   const inputRef = useRef<HTMLInputElement>(null);
   const source = useRef<ImportSource>('menu');
@@ -25,6 +25,7 @@ export function useManifestImport() {
     const keepName = state.id !== null && imported.name !== manifest.name;
     const next = keepName ? { ...imported, name: manifest.name } : imported;
     setManifest(next);
+    onImported?.();
     toast.success(
       keepName
         ? `Manifest imported. The connector name stays "${manifest.name}".`

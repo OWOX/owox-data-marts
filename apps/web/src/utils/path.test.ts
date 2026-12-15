@@ -9,6 +9,14 @@ describe('resolveProjectPlaceholder', () => {
     );
   });
 
+  it('keeps the manifest address of a connector install link', () => {
+    const query =
+      '?url=https://raw.githubusercontent.com/OWOX/owox-community-connectors/refs/heads/main/connectors/stripe/manifest.json';
+    expect(resolveProjectPlaceholder(`/ui/none/connectors/builder/install${query}`, 'p1')).toBe(
+      `/ui/p1/connectors/builder/install${query}`
+    );
+  });
+
   it('handles the bare placeholder root', () => {
     expect(resolveProjectPlaceholder('/ui/none', '42')).toBe('/ui/42');
     expect(resolveProjectPlaceholder('/ui/none?x=1', '42')).toBe('/ui/42?x=1');
