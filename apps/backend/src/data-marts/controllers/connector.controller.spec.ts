@@ -10,6 +10,7 @@ jest.mock('../../idp', () => {
 });
 
 import { EventEmitter } from 'node:events';
+import { AuthorizationError } from '@owox/idp-protocol';
 import { ConnectorController } from './connector.controller';
 
 function createController(result: { options: unknown[]; truncated: boolean }) {
@@ -89,5 +90,57 @@ describe('ConnectorController.previewConnectorFieldOptions', () => {
     response.emit('close');
 
     expect((preview.run.mock.calls[0][6] as AbortSignal).aborted).toBe(false);
+  });
+
+  describe('with a plugin runtime token', () => {
+    const plugin = { projectId: 'project-1', authFlow: 'plugin' } as never;
+
+    it.each(['SpreadsheetId', 'SheetName'])('lists Google Sheets %s', async field => {
+      const { controller, preview, response } = createController({
+        options: [],
+        truncated: false,
+      });
+
+      await controller.previewConnectorFieldOptions(
+        plugin,
+        'GoogleSheets',
+        { ...body, field },
+        response as never
+      );
+
+      expect(preview.run).toHaveBeenCalledWith(
+        plugin,
+        'GoogleSheets',
+        field,
+        {},
+        'dm-1',
+        3,
+        expect.any(AbortSignal)
+      );
+    });
+
+    it.each([
+      ['FacebookMarketing', 'AccountIDs'],
+      ['AcmeApi', 'AccountId'],
+      ['GoogleSheets', 'Range'],
+    ])('refuses the %s %s list with the 403 of a refused plugin token', async (name, field) => {
+      const { controller, preview, response } = createController({
+        options: [],
+        truncated: false,
+      });
+
+      const call = controller.previewConnectorFieldOptions(
+        plugin,
+        name,
+        { ...body, field },
+        response as never
+      );
+
+      await expect(call).rejects.toBeInstanceOf(AuthorizationError);
+      await expect(call).rejects.toThrow(
+        'Plugin runtime authentication is not allowed for this endpoint'
+      );
+      expect(preview.run).not.toHaveBeenCalled();
+    });
   });
 });

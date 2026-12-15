@@ -221,4 +221,34 @@ describe('Custom Connectors refuse a plugin runtime token on every route except 
     expect(published.status).toBe(201);
     expect(published.body.status).toBe('published');
   });
+
+  // The shipped Data Explorer plugin finds the tab of a Google Sheets Data Mart through this
+  // route. Every other list, such as the ad accounts of a Credential, stays closed to it.
+  describe('POST /connectors/:name/options/preview', () => {
+    it('admits a plugin runtime token for the Google Sheets SheetName list', async () => {
+      const response = await agent
+        .post('/api/connectors/GoogleSheets/options/preview')
+        .set('x-owox-authorization', PLUGIN_TOKEN)
+        .send({ field: 'SheetName', configuration: {} });
+
+      // The list itself answers: the token passed, and the spreadsheet is missing.
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe('Spreadsheet ID or URL is required');
+    });
+
+    it.each([
+      ['an ad source list', 'FacebookMarketing', 'AccountIDs'],
+      ['a custom connector list', 'PluginAuthProbe', 'Token'],
+    ])('refuses a plugin runtime token for %s', async (_case, name, field) => {
+      const response = await agent
+        .post(`/api/connectors/${name}/options/preview`)
+        .set('x-owox-authorization', PLUGIN_TOKEN)
+        .send({ field, configuration: {} });
+
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).toContain(
+        'Plugin runtime authentication is not allowed for this endpoint'
+      );
+    });
+  });
 });

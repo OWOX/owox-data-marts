@@ -134,8 +134,9 @@ describe('plugin runtime token coverage', () => {
     }
   );
 
-  // The list reads the ad accounts of a Credential: a plugin must not reach it.
-  it('refuses a plugin runtime token on the connector options preview', () => {
+  // The Data Explorer plugin reads the Google Sheets lists with its token, so the route admits
+  // it and the handler refuses every other list: the ad accounts of a Credential stay closed.
+  it('refuses a plugin runtime token on the connector options preview except the Google Sheets lists', () => {
     const lines = readFileSync(
       join(SRC, 'data-marts', 'controllers', 'connector.controller.ts'),
       'utf8'
@@ -143,7 +144,12 @@ describe('plugin runtime token coverage', () => {
     const route = lines.findIndex(line => line.includes(":connectorName/options/preview'"));
 
     expect(route).toBeGreaterThan(-1);
-    expect(lines.slice(Math.max(0, route - 6), route).join('\n')).toContain('@RejectPluginAuth()');
+    expect(lines.slice(Math.max(0, route - 6), route).join('\n')).not.toContain(
+      '@RejectPluginAuth()'
+    );
+    expect(lines.slice(route, route + 16).join('\n')).toMatch(
+      /context\.authFlow === 'plugin' && !isPluginReadableList\(connectorName, body\.field\)\) \{\s*throw pluginAuthRejected\(\);/
+    );
   });
 
   // A new re-admission must be added here on purpose. Every form counts: the decorator, a
