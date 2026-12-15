@@ -336,6 +336,22 @@ describe('ConfigurationDynamicOptionsField: single fields', () => {
     }
   });
 
+  it('offers no option of the previous Credential while the new list loads', async () => {
+    // The hook keeps the previous options while it loads the list of a new Credential.
+    setState({ status: 'loading', options: accounts });
+    renderList({
+      spec: { name: 'Account', title: 'Account', attributes: ['DYNAMIC_OPTIONS'] },
+      value: '1',
+      custom: true,
+    });
+
+    const combobox = screen.getByRole('combobox', { name: 'Account' });
+    expect(combobox).toHaveTextContent('Alpha');
+    fireEvent.click(combobox);
+    expect((await listbox()).map(option => option.textContent)).toEqual(['Alpha (1)']);
+    expect(screen.queryByRole('option', { name: /Beta/ })).not.toBeInTheDocument();
+  });
+
   it('names the values of a custom connector options', () => {
     setState({ options: accounts });
     renderList({
@@ -573,6 +589,22 @@ describe('ConfigurationDynamicOptionsField: MULTIPLE fields', () => {
       'Could not load the list of accounts. Network down.'
     );
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('names the chips with the previous list but offers none of it while the new list loads', async () => {
+    // The hook keeps the previous options while it loads the list of a new Credential.
+    setState({ status: 'loading', options: accounts });
+    const { onValueChange } = renderList({ value: '1' });
+
+    expect(screen.getByText('Alpha')).toBeInTheDocument();
+    const input = screen.getByRole('combobox', { name: 'Account IDs' });
+    openList(input);
+    expect(await screen.findByText('Loading accounts...')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Beta/ })).not.toBeInTheDocument();
+
+    typeInto(input, '2');
+    expect((await listbox()).map(option => option.textContent)).toEqual(['Use "2"']);
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it('takes a typed value while the list waits or loads', async () => {
