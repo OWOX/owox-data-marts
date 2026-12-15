@@ -346,6 +346,7 @@ dashboardUi.createSheetsExport = function (ui) {
     box.append(b, el('span', 'xport__tip', label));
     return box;
   }
+  const NOT_PICKED = 'not-picked';
   const action = (label, onClick) => {
     const b = el('button', 'btn btn--sm', label);
     b.type = 'button';
@@ -395,9 +396,15 @@ dashboardUi.createSheetsExport = function (ui) {
       row.append(action('Connect a Google Sheets Destination', () => void connect(c)));
       p.append(row);
     } else if (state.choose) {
+      const mustPick = state.choose.length > 1 && !state.choose.some(d => d.id === state.last);
       const control = el('span', 'select-control');
       const select = el('select', 'select select--sm');
       select.setAttribute('aria-label', 'Google Sheets Destination');
+      if (mustPick) {
+        const none = el('option', null, 'Select a Destination…');
+        none.value = NOT_PICKED;
+        select.append(none);
+      }
       for (const d of state.choose) {
         const option = el(
           'option',
@@ -413,17 +420,18 @@ dashboardUi.createSheetsExport = function (ui) {
       other.value = '';
       select.append(other);
       control.append(select);
-      row.append(
-        el('span', null, 'Export to'),
-        control,
-        action('Export', () => {
-          const dest = state.choose.find(d => d.id === select.value);
-          if (!dest) return void connect(c);
-          recall().destination = dest.id;
-          remember();
-          void run(c, dest);
-        })
-      );
+      const exportAction = action('Export', () => {
+        const dest = state.choose.find(d => d.id === select.value);
+        if (!dest) return void connect(c);
+        recall().destination = dest.id;
+        remember();
+        void run(c, dest);
+      });
+      exportAction.disabled = mustPick;
+      select.addEventListener('change', () => {
+        exportAction.disabled = select.value === NOT_PICKED;
+      });
+      row.append(el('span', null, 'Export to'), control, exportAction);
       p.append(
         row,
         el(
