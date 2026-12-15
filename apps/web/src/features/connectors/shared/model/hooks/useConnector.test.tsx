@@ -182,6 +182,28 @@ describe('useConnector specification requests', () => {
     expect(result.current.loadingSpecification).toBe(false);
   });
 
+  it('drops the previous connector specification when the next one fails', async () => {
+    vi.spyOn(ConnectorApiService.prototype, 'getCustomConnectorSpecification').mockImplementation(
+      (_id, version) =>
+        version === 1
+          ? Promise.resolve(specification('v1 parameter'))
+          : Promise.reject(new Error('version 2 is gone'))
+    );
+    const { result } = renderHook(() => useConnector(), { wrapper });
+
+    await act(async () => {
+      await result.current.fetchConnectorSpecification(pinnedConnector(1));
+    });
+    expect(result.current.connectorSpecification?.[0]?.name).toBe('v1 parameter');
+
+    await act(async () => {
+      await result.current.fetchConnectorSpecification(pinnedConnector(2));
+    });
+
+    expect(result.current.connectorSpecification).toBeNull();
+    expect(result.current.error).toBe('version 2 is gone');
+  });
+
   it('ignores a superseded specification failure that rejects last', async () => {
     const active = deferred<ConnectorSpecificationResponseApiDto[]>();
     const pinned = deferred<ConnectorSpecificationResponseApiDto[]>();

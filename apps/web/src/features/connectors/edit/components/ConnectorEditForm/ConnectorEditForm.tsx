@@ -76,6 +76,10 @@ interface ConnectorEditFormProps {
   preselectedConnector?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
   isOpen?: boolean;
+  /** Offers no Save & Run and no "Schedule updates" section; the caller schedules runs. */
+  hideRunAfterSave?: boolean;
+  /** Keeps the preselected connector: no way back to Select Connector. */
+  lockConnector?: boolean;
 }
 
 export function ConnectorEditForm({
@@ -89,6 +93,8 @@ export function ConnectorEditForm({
   preselectedConnector,
   onDirtyChange,
   isOpen = true,
+  hideRunAfterSave = false,
+  lockConnector = false,
 }: ConnectorEditFormProps) {
   const { navigate } = useProjectRoute();
   const { canEdit } = usePermissions();
@@ -103,7 +109,7 @@ export function ConnectorEditForm({
   const setsUpNewConnector = mode === 'full' && !configurationOnly && !existingConnector;
   // The sheet shows the Data Mart's connector run schedules, so a repeated setup edits them.
   useEffect(() => {
-    if (!isOpen || !dataMartId || !canScheduleAfterSave) return;
+    if (!isOpen || !dataMartId || !canScheduleAfterSave || hideRunAfterSave) return;
     let cancelled = false;
     fetchScheduleItems(dataMartId, t => t.type === ScheduledTriggerType.CONNECTOR_RUN, {
       skipErrorToast: true,
@@ -119,7 +125,7 @@ export function ConnectorEditForm({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, dataMartId, canScheduleAfterSave, setsUpNewConnector]);
+  }, [isOpen, dataMartId, canScheduleAfterSave, hideRunAfterSave, setsUpNewConnector]);
   const [customConnectors, setCustomConnectors] = useState<CustomConnectorListItemDto[]>([]);
   const [isDirty, setIsDirty] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState<ConnectorListItem | null>(null);
@@ -165,14 +171,19 @@ export function ConnectorEditForm({
   // A failure is shown, not swallowed: without the list a saved custom connector cannot be
   // found, and the form had nothing to show and no way to change the configuration.
   const [customConnectorsError, setCustomConnectorsError] = useState<string | null>(null);
+  const [customConnectorsSettled, setCustomConnectorsSettled] = useState(false);
   const loadCustomConnectors = useCallback(() => {
     setCustomConnectorsError(null);
+    setCustomConnectorsSettled(false);
     new ConnectorBuilderApiService()
       .list()
       .then(setCustomConnectors)
       .catch((error: unknown) => {
         setCustomConnectors([]);
         setCustomConnectorsError(apiErrorMessage(error, 'The request failed'));
+      })
+      .finally(() => {
+        setCustomConnectorsSettled(true);
       });
   }, []);
   useEffect(() => {
@@ -275,6 +286,8 @@ export function ConnectorEditForm({
 
   useEffect(() => {
     if (!preselectedConnector) return;
+    // An existing connector is hydrated by the effect below, which also applies initialStep.
+    if (existingConnector) return;
     if (selectedConnector) return;
     if (allConnectors.length === 0) return;
 
@@ -299,6 +312,7 @@ export function ConnectorEditForm({
     }
   }, [
     preselectedConnector,
+    existingConnector,
     allConnectors,
     selectedConnector,
     initialStep,
@@ -308,15 +322,30 @@ export function ConnectorEditForm({
     loadFieldsSafely,
   ]);
 
+  const [connectorsRequested, setConnectorsRequested] = useState(false);
+  const bundledSettled = (connectors.length > 0 || connectorsRequested) && !loading;
+  const bundledListFailed = connectors.length === 0 && bundledSettled && Boolean(error);
+
   // Regular modes initialization
   useEffect(() => {
     // Load connectors if needed
-    if (connectors.length === 0 && !loading) {
+    // Once per mount: a failed list is retried when the sheet opens again, never in a loop.
+    if (connectors.length === 0 && !loading && !connectorsRequested) {
+      setConnectorsRequested(true);
       void fetchAvailableConnectors();
     }
 
     // Setup existing connector
-    if (existingConnector && connectors.length > 0 && !selectedConnector) {
+    // A pinned custom connector does not wait for the bundled list; an unpinned name does,
+    // unless that list failed, so a bundled connector of the same name is not passed over.
+    if (
+      existingConnector &&
+      allConnectors.length > 0 &&
+      (connectors.length > 0 ||
+        bundledListFailed ||
+        existingConnector.source.version !== undefined) &&
+      !selectedConnector
+    ) {
       const { source, storage } = existingConnector;
 
       setSelectedNode(source.node);
@@ -338,6 +367,9 @@ export function ConnectorEditForm({
             : matchedConnectorDef;
         setSelectedConnector(matchedConnectorDef);
         setPinnedVersion(source.version);
+        const lockedFullSetup = lockConnector && mode === 'full' && !configurationOnly;
+        const step = initialStep ?? (preselectedConnector || lockedFullSetup ? 2 : undefined);
+        if (step !== undefined) setCurrentStep(step);
 
         void loadSpecificationSafely(existingConnectorDef);
         if (existingConnectorDef.name !== GOOGLE_SHEETS_CONNECTOR_NAME) {
@@ -368,6 +400,8 @@ export function ConnectorEditForm({
     mode,
     existingConnector,
     connectors,
+    connectorsRequested,
+    bundledListFailed,
     allConnectors,
     configurationOnly,
     loading,
@@ -376,6 +410,8 @@ export function ConnectorEditForm({
     loadFieldsSafely,
     selectedConnector,
     preselectedConnector,
+    initialStep,
+    lockConnector,
   ]);
 
   const effectiveDataLevel = useMemo(
@@ -436,13 +472,12 @@ export function ConnectorEditForm({
     setConnectorConfiguration({});
     setSpreadsheetName(undefined);
     setConfigurationIsValid(false);
-    if (
-      !existingConnector &&
-      (!selectedConnector || connectorKey(selectedConnector) !== connectorKey(connector))
-    ) {
-      // A target seeded for the previous connector (or its sheet) must not survive a
-      // connector change; the target step re-seeds from the new connector. Re-clicking
+    if (!selectedConnector || connectorKey(selectedConnector) !== connectorKey(connector)) {
+      // The node, fields and target of the previous connector (or its sheet) must not
+      // survive a connector change; the steps re-seed from the new connector. Re-clicking
       // the selected connector keeps whatever the user typed there.
+      setSelectedNode('');
+      setSelectedFields([]);
       setTarget(null);
       googleSheetsSourceKeyRef.current = null;
     }
@@ -768,6 +803,7 @@ export function ConnectorEditForm({
   };
 
   const canGoBack = () => {
+    if (lockConnector && mode === 'full' && !configurationOnly && currentStep === 2) return false;
     return currentStep > 1;
   };
 
@@ -813,6 +849,44 @@ export function ConnectorEditForm({
     );
   };
 
+  const retryConnectors = () => {
+    void fetchAvailableConnectors();
+  };
+
+  const renderLoadError = (message: string, testId?: string) => (
+    <div
+      role='alert'
+      data-testid={testId}
+      className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'
+    >
+      <p className='text-destructive text-sm'>{message}</p>
+      {bundledListFailed && (
+        <Button type='button' size='sm' variant='outline' onClick={retryConnectors}>
+          <RefreshCw className='h-4 w-4' />
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+
+  // Both lists have answered and none holds the connector this form was opened for.
+  const targetName = preselectedConnector ?? existingConnector?.source.name;
+  const targetIsListed = allConnectors.some(
+    c =>
+      c.name === targetName &&
+      (Boolean(preselectedConnector) ||
+        existingConnector?.source.version === undefined ||
+        c.isCustom)
+  );
+  const connectorNotFound =
+    !selectedConnector &&
+    bundledSettled &&
+    customConnectorsSettled &&
+    (targetName ? !targetIsListed : allConnectors.length === 0);
+
+  const renderPendingOrError = (pending: boolean, fallback: string) =>
+    pending ? <AppWizardStepLoading /> : renderLoadError(error ?? fallback);
+
   const renderCurrentStep = () => {
     if (configurationOnly && currentStep === 1) {
       if (isUnpublishedConnector) {
@@ -821,7 +895,20 @@ export function ConnectorEditForm({
       // Editing a saved configuration may re-pick the source's version; adding another
       // configuration to the source may not.
       const isEditingExisting = Boolean(existingConnector?.source.configuration.length);
-      return connectorSpecification && selectedConnector ? (
+      if (!connectorSpecification || !selectedConnector) {
+        if (connectorNotFound) {
+          return renderLoadError(error ?? customConnectorsError ?? 'Connector not found.');
+        }
+        return renderPendingOrError(
+          loading ||
+            loadingSpecification ||
+            (selectedConnector
+              ? !loadedSpecifications.has(connectorKey(selectedConnector))
+              : !error),
+          'Could not load the connector settings.'
+        );
+      }
+      return (
         <ConfigurationStep
           connector={selectedConnector}
           connectorSpecification={connectorSpecification}
@@ -835,7 +922,7 @@ export function ConnectorEditForm({
           pinnedVersion={pinnedVersion}
           onChangeVersion={isEditingExisting ? handleChangeVersion : undefined}
         />
-      ) : null;
+      );
     }
 
     if (configurationOnly && currentStep === 2 && isGoogleSheetsConnector) {
@@ -851,7 +938,9 @@ export function ConnectorEditForm({
           searchPlaceholder='Search column'
           autoSelectDefaultFields={autoSelectPreviewDefaults}
         />
-      ) : null;
+      ) : (
+        renderPendingOrError(loadingFields, 'Could not load the sheet columns.')
+      );
     }
 
     if (mode === 'fields-only') {
@@ -909,7 +998,18 @@ export function ConnectorEditForm({
                 Retry
               </Button>
             </div>
-          ) : null;
+          ) : isGoogleSheetsConnector ? (
+            <AppWizardStepLoading variant='list' />
+          ) : connectorNotFound ? (
+            renderLoadError(error ?? customConnectorsError ?? 'Connector not found.')
+          ) : (
+            renderPendingOrError(
+              loading ||
+                loadingFields ||
+                (selectedConnector ? !loadedFields.has(connectorKey(selectedConnector)) : !error),
+              'Could not load the connector fields.'
+            )
+          );
         default:
           return null;
       }
@@ -917,12 +1017,22 @@ export function ConnectorEditForm({
 
     switch (currentStep) {
       case 1:
+        if (lockConnector) {
+          const lockedError =
+            error ?? (connectorNotFound ? (customConnectorsError ?? 'Connector not found.') : null);
+          return lockedError ? (
+            renderLoadError(lockedError, 'locked-connector-error')
+          ) : (
+            <AppWizardStepLoading variant='list' />
+          );
+        }
         return (
           <ConnectorSelectionStep
             connectors={connectors}
             selectedConnector={selectedConnector}
             loading={loading}
             error={error}
+            onRetry={bundledListFailed ? retryConnectors : undefined}
             onConnectorSelect={handleConnectorSelect}
             onConnectorDoubleClick={() => {
               setCurrentStep(prev => (prev < totalSteps ? prev + 1 : prev));
@@ -951,7 +1061,12 @@ export function ConnectorEditForm({
         if (isUnpublishedConnector) {
           return renderUnpublishedNotice();
         }
-        return selectedConnector && connectorSpecification ? (
+        if (!connectorSpecification) {
+          if (loadingSpecification) return <AppWizardStepLoading />;
+          // A later successful fetch clears the shared error; the step still must not go blank.
+          return renderLoadError(error ?? 'Could not load the connector settings.');
+        }
+        return selectedConnector ? (
           <ConfigurationStep
             connector={selectedConnector}
             connectorSpecification={connectorSpecification}
@@ -1010,6 +1125,7 @@ export function ConnectorEditForm({
               schedules={schedules}
               onSchedulesChange={setSchedules}
               schedulesWaitForPublish={isDraft}
+              hideSchedule={hideRunAfterSave}
               connectorName={selectedConnector.displayName}
               target={target}
               onTargetChange={handleTargetChange}
@@ -1043,6 +1159,7 @@ export function ConnectorEditForm({
             schedules={schedules}
             onSchedulesChange={setSchedules}
             schedulesWaitForPublish={isDraft}
+            hideSchedule={hideRunAfterSave}
           />
         ) : null;
       default:
@@ -1081,7 +1198,9 @@ export function ConnectorEditForm({
           }}
           onBack={handleBack}
           // Each run replaces a conflicting table, so Save & Run waits for a clear answer.
-          canRunAfterSave={canRunAfterSave && !isConflictPending && !conflict?.conflict}
+          canRunAfterSave={
+            canRunAfterSave && !hideRunAfterSave && !isConflictPending && !conflict?.conflict
+          }
           runIsMainAction={isDraft}
           onFinish={runAfterSave => {
             const submit = (connector: ConnectorConfig) => {

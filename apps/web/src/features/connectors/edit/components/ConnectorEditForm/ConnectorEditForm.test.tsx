@@ -20,6 +20,8 @@ interface RecordedFieldsProps {
 }
 
 interface RecordedNavigationProps {
+  currentStep: number;
+  totalSteps: number;
   canGoNext: boolean;
   canRunAfterSave?: boolean;
   runIsMainAction?: boolean;
@@ -322,7 +324,8 @@ describe('ConnectorEditForm configuration echo', () => {
       onSubmit = vi.fn(),
       hasActiveRuns = false,
       status = DataMartStatus.PUBLISHED,
-      configurationOnly = false
+      configurationOnly = false,
+      hideRunAfterSave?: boolean
     ) => {
       render(
         <MemoryRouter>
@@ -342,6 +345,7 @@ describe('ConnectorEditForm configuration echo', () => {
               onSubmit={onSubmit}
               dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
               configurationOnly={configurationOnly}
+              hideRunAfterSave={hideRunAfterSave}
             />
           </DataMartContext.Provider>
         </MemoryRouter>
@@ -381,6 +385,49 @@ describe('ConnectorEditForm configuration echo', () => {
       renderInDataMart({ projectId: 'project', location: 'US' });
 
       expect(recordedNavigation.at(-1)?.canRunAfterSave).toBe(offered);
+    });
+
+    it.each([
+      [undefined, true],
+      [true, false],
+    ])(
+      'is offered on the last step of a draft with hideRunAfterSave=%s: %s',
+      (hideRunAfterSave, offered) => {
+        renderInDataMart(
+          { projectId: 'project', location: 'US' },
+          vi.fn(),
+          false,
+          DataMartStatus.DRAFT,
+          true,
+          hideRunAfterSave
+        );
+
+        const navigation = recordedNavigation.at(-1);
+        expect(navigation?.currentStep).toBe(navigation?.totalSteps);
+        expect(navigation?.canRunAfterSave).toBe(offered);
+      }
+    );
+
+    it('loads no connector run schedules and submits none with hideRunAfterSave', async () => {
+      vi.mocked(scheduledTriggerService.getScheduledTriggers).mockClear();
+      const onSubmit = renderInDataMart(
+        { projectId: 'project', location: 'US' },
+        vi.fn(),
+        false,
+        DataMartStatus.DRAFT,
+        true,
+        true
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      act(() => {
+        recordedNavigation.at(-1)?.onFinish(false);
+      });
+
+      expect(scheduledTriggerService.getScheduledTriggers).not.toHaveBeenCalled();
+      expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), false, undefined);
     });
 
     it('is not offered when the Storage is not configured', () => {

@@ -46,6 +46,27 @@ function renderStep(customConnectors: ConnectorListItem[], { canCreate = true } 
 }
 
 describe('ConnectorSelectionStep', () => {
+  it('offers a retry when the connector list fails', () => {
+    const onRetry = vi.fn();
+    render(
+      <MemoryRouter>
+        <ConnectorSelectionStep
+          connectors={[]}
+          customConnectors={[]}
+          selectedConnector={null}
+          loading={false}
+          error='Connectors are unavailable'
+          onRetry={onRetry}
+          onConnectorSelect={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    screen.getByRole('button', { name: 'Try again' }).click();
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('puts the invite-teammates row at the bottom, below the custom connectors', () => {
     renderStep([customConnector('c1', 'npm downloads', null)]);
 

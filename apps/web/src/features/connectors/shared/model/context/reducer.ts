@@ -43,7 +43,12 @@ export function reducer(state: ConnectorState, action: ConnectorAction): Connect
         error: null,
       };
     case ConnectorActionType.FETCH_CONNECTOR_SPECIFICATION_ERROR:
-      return { ...state, loadingSpecification: false, error: action.payload };
+      return {
+        ...state,
+        connectorSpecification: null,
+        loadingSpecification: false,
+        error: action.payload,
+      };
     case ConnectorActionType.FETCH_CONNECTOR_SPECIFICATION_RESET:
       return { ...state, loadingSpecification: false };
     case ConnectorActionType.FETCH_CONNECTOR_FIELDS_START:

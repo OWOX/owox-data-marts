@@ -6,11 +6,15 @@ import type { ConnectorConfig } from '../../../../data-marts/edit';
 import { ConnectorEditSheet } from './ConnectorEditSheet';
 
 type Submit = (connector: ConnectorConfig, runAfterSave: boolean) => void;
-const form = vi.hoisted(() => ({ onSubmit: null as Submit | null }));
+const form = vi.hoisted(() => ({
+  onSubmit: null as Submit | null,
+  props: {} as Record<string, unknown>,
+}));
 
 vi.mock('../ConnectorEditForm/ConnectorEditForm', () => ({
-  ConnectorEditForm: ({ onSubmit }: { onSubmit: Submit }) => {
-    form.onSubmit = onSubmit;
+  ConnectorEditForm: (props: { onSubmit: Submit }) => {
+    form.onSubmit = props.onSubmit;
+    form.props = props;
     return null;
   },
 }));
@@ -52,5 +56,20 @@ describe('ConnectorEditSheet', () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(connector, true, undefined);
+  });
+
+  it('passes hideRunAfterSave and lockConnector on to the form', () => {
+    render(
+      <ConnectorEditSheet
+        isOpen
+        onClose={vi.fn()}
+        dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+        onSubmit={vi.fn()}
+        hideRunAfterSave
+        lockConnector
+      />
+    );
+
+    expect(form.props).toMatchObject({ hideRunAfterSave: true, lockConnector: true });
   });
 });

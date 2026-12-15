@@ -27,6 +27,8 @@ interface ConnectorEditSheetProps {
   mode?: 'full' | 'configuration-only' | 'fields-only';
   initialStep?: number;
   preselectedConnector?: string | null;
+  hideRunAfterSave?: boolean;
+  lockConnector?: boolean;
 }
 
 export function ConnectorEditSheet({
@@ -40,6 +42,8 @@ export function ConnectorEditSheet({
   mode = 'full',
   initialStep,
   preselectedConnector,
+  hideRunAfterSave,
+  lockConnector,
 }: ConnectorEditSheetProps) {
   const {
     showUnsavedDialog,
@@ -94,6 +98,8 @@ export function ConnectorEditSheet({
           preselectedConnector={preselectedConnector}
           onDirtyChange={handleFormDirtyChange}
           isOpen={isOpen}
+          hideRunAfterSave={hideRunAfterSave}
+          lockConnector={lockConnector}
         />
         <UnsavedChangesConfirmationDialog
           open={showUnsavedDialog}
