@@ -223,6 +223,9 @@ describe('MCP transport (e2e)', () => {
         expect(guide.content).toEqual([{ type: 'text', text: dashboardGuide(integration) }]);
         const { resources } = await client.listResources();
         expect(resources.map(resource => resource.uri)).toContain(uri);
+        const pageDate = resources.find(resource => resource.uri === uri)?.annotations
+          ?.lastModified;
+        expect(Date.parse(pageDate ?? '')).toBeLessThanOrEqual(Date.now());
         if (integration === 'chatgpt')
           expect(resources.map(resource => resource.uri)).toEqual([uri]);
         const { contents } = await client.readResource({ uri });

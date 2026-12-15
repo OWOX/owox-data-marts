@@ -19,9 +19,11 @@ const periods = (${dashboardPeriods.toString()})(config.periods);
 const dashboardToday = (${makeDashboardToday.toString()})(config.time_zone);
 const dateFilters = ${dateFilters.toString()};
 const utf8 = new TextEncoder();
-// The two bounds repeat the configured date field in the request.
+// The date bounds repeat each configured date field in the request.
 const maxInputBytes = 1024 + Math.max(...queries.map(({label, ...query}) =>
-  utf8.encode(JSON.stringify([query, query.date_field])).byteLength
+  utf8.encode(
+    JSON.stringify([query, query.date_field, query.acquired_field, query.ordered_field])
+  ).byteLength
 ));
 const privateHeaders = {
   'Cache-Control': 'private, no-store',
@@ -88,11 +90,30 @@ function periodStart(period, end) {
   }
 }
 
+function monthIndex(time) {
+  const date = new Date(time);
+  return date.getUTCFullYear() * 12 + date.getUTCMonth();
+}
+
+// A forecast query starts on the first day of a month. A source in forecast.source_dates can end
+// up to 24 months before the anchor.
+function allowsForecastDates(q, start, end) {
+  if (new Date(start).getUTCDate() !== 1) return false;
+  const monthEnd = new Date(end + day).getUTCDate() === 1;
+  const span = monthIndex(end) - monthIndex(start);
+  if (q.scope === 'cohort') return span === 35;
+  if (q.months === 12) return monthEnd && span === 11;
+  const fullMonths = monthEnd ? span : span - 1;
+  const lag = config.forecast?.source_dates?.length ? 24 : 0;
+  return fullMonths >= 23 && fullMonths <= 23 + lag;
+}
+
 function allowsDates(q, from, until) {
   const start = parseDay(from);
   const end = parseDay(until) - day;
   const today = parseDay(dashboardToday());
   if (!(start <= end && end < today)) return false;
+  if (q.scope === 'trailing' || q.scope === 'cohort') return allowsForecastDates(q, start, end);
   if (q.scope === 'range') {
     const daily = q.input.date_buckets.some(bucket => bucket.unit === 'DAY');
     return (
@@ -126,7 +147,11 @@ function approvedQuery(input) {
       const from = input.filters.at(-2)?.value;
       const until = input.filters.at(-1)?.value;
       if (!allowsDates(q, from, until)) continue;
-      args.filters = [...(q.input.filters ?? []), ...dateFilters(q.date_field, from, until)];
+      const fields = q.scope === 'cohort' ? [q.acquired_field, q.ordered_field] : [q.date_field];
+      args.filters = [
+        ...(q.input.filters ?? []),
+        ...fields.flatMap(field => dateFilters(field, from, until)),
+      ];
     }
     if (sameJson(input, args)) return structuredClone(args);
   }

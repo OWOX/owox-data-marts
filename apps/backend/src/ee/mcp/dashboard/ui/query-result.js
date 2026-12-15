@@ -37,7 +37,7 @@ function toDay(v) {
   return null;
 }
 
-function extractTable(result, martId, expected) {
+function extractTable(result, martId, expected, allowTruncated = false) {
   const text = result.content?.find(item => item.type === 'text')?.text;
   let data = result.structuredContent;
   if (!data && text) {
@@ -51,15 +51,22 @@ function extractTable(result, martId, expected) {
     if (data?.error_code === 'permission_denied' && data.error_scope === 'data_mart')
       throw Object.assign(Error('Your current OWOX connection cannot read this Data Mart.'), {
         deniedDataMart: martId,
+        reason: data.error_code,
       });
     if (!data?.error_code || isAccessError(data))
-      throw connectionError('The current OWOX connection did not authorize this request.');
-    throw Error(String(data?.message || text || 'The host declined the query.').slice(0, 240));
+      throw Object.assign(
+        connectionError('The current OWOX connection did not authorize this request.'),
+        { reason: data?.error_code }
+      );
+    throw Object.assign(
+      Error(String(data?.message || text || 'The host declined the query.').slice(0, 240)),
+      { reason: data.error_code }
+    );
   }
   if (data?.source?.data_mart?.id !== martId)
     throw connectionError('The result came from a different or unidentified Data Mart.');
   if (typeof data.truncated !== 'boolean') throw Error('OWOX did not report result completeness.');
-  if (data.truncated)
+  if (data.truncated && !allowTruncated)
     throw Error('OWOX returned an incomplete result. Narrow this query before using its numbers.');
   const cols = data.column_metadata;
   if (
@@ -110,6 +117,8 @@ function extractTable(result, martId, expected) {
   return {
     rows,
     totals,
+    columns: cols.map(col => col.name),
+    truncated: data.truncated,
     updated: data.data_last_updated?.data_last_updated_at || null,
     coverage: data.data_last_updated?.coverage || null,
     mart: data.source.data_mart,

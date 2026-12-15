@@ -8,6 +8,7 @@ import type { McpAuthContext } from '../auth/mcp-auth-context';
 import { dashboardConfigSchema } from '../dashboard/dashboard-config';
 import { DashboardDefinitionService } from '../dashboard/dashboard-definition.service';
 import { McpDashboardDefinition } from '../dashboard/entities/mcp-dashboard-definition.entity';
+import { DASHBOARD_FORECAST_GUIDE } from '../instructions/dashboard-guides';
 import { RenderDashboardTool } from './render-dashboard.tool';
 
 jest.mock('../../../common/helpers/safe-url.helper', () => ({ fetchPublicUrl: jest.fn() }));
@@ -160,14 +161,44 @@ describe('render_dashboard', () => {
       expect(tool.zodSchema.safeParse({ ...base, ...extra }).success).toBe(false);
   });
 
-  it('gives ChatGPT a definition without the ask_claude key', () => {
-    const { description, zodSchema } = tool.chatgptDefinition;
-    expect(description + JSON.stringify(z.toJSONSchema(zodSchema))).not.toMatch(/claude/i);
-    expect(zodSchema.safeParse({ config }).success).toBe(true);
-    expect(zodSchema.safeParse({ config: { ...config, ask_claude: false } }).success).toBe(false);
-    expect(zodSchema.safeParse({ config, part: 1 }).success).toBe(false);
+  it('warns when the text of a forecast quotes a figure', async () => {
+    const example = JSON.parse(DASHBOARD_FORECAST_GUIDE.match(/```json\n([\s\S]*?)\n```/)![1]);
+    const forecastContext = { ...context, projectId: example.project.id };
+    const text = async (definition: object) =>
+      (await tool.handler({ config: definition }, forecastContext)).content[0];
+    expect(await text(example)).toEqual({
+      type: 'text',
+      text: expect.not.stringContaining('Warnings:'),
+    });
+    expect(await text({ ...example, lede: 'Revenue grows 12% next year.' })).toEqual({
+      type: 'text',
+      text: expect.stringMatching(
+        /connector\. Warnings: lede quotes a figure \(“Revenue grows 12% next year\.”\)\. Let the page show the numbers\.$/
+      ),
+    });
+  });
+
+  it('gives each host one definition that does not name a host', () => {
+    expect(tool).not.toHaveProperty('chatgptDefinition');
+    expect(tool.description + JSON.stringify(z.toJSONSchema(tool.zodSchema))).not.toMatch(
+      /claude/i
+    );
+    expect(tool.zodSchema.safeParse({ config: { ...config, ask_agent: false } }).success).toBe(
+      true
+    );
+  });
+
+  it('reads the ask_claude key of OWOX 0.48.0 as ask_agent', async () => {
+    const result = await tool.handler({ config: { ...config, ask_claude: false } }, context);
+    expect(result._meta?.dashboard_config).toMatchObject({ ask_agent: false });
+    expect(result._meta?.dashboard_config).not.toHaveProperty('ask_claude');
+    const current = await tool.handler({ config: { ...config, ask_agent: false } }, context);
+    expect(result.structuredContent).toEqual(current.structuredContent);
     expect(tool.zodSchema.safeParse({ config: { ...config, ask_claude: false } }).success).toBe(
       true
+    );
+    expect(tool.zodSchema.safeParse({ config: { ...config, ask_claude: true } }).success).toBe(
+      false
     );
   });
 

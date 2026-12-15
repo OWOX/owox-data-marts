@@ -9,6 +9,7 @@ import {
   validateDashboard,
   type DashboardConfig,
 } from './dashboard-config';
+import { renameAskClaude } from './dashboard-config.schema';
 import { buildDashboardExport, sha256, type DashboardExportFile } from './dashboard-export';
 import type { DashboardExportTarget } from './dashboard-resource';
 import { stringifySortedJson } from './dashboard-rules';
@@ -87,7 +88,7 @@ export class DashboardDefinitionService {
     if (!row || row.lastUsedAt.getTime() < Date.now() - DEFINITION_RETENTION_MS)
       throw new DashboardNotFoundError();
     await this.definitions.update({ id }, { lastUsedAt: new Date() });
-    return { id, config: JSON.parse(row.config) as DashboardConfig };
+    return { id, config: renameAskClaude(JSON.parse(row.config)) as DashboardConfig };
   }
 
   exportFile(

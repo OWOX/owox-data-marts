@@ -22,7 +22,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-/* global dashboardUi, dateFilters, makeDashboardToday, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown */
+/* global dashboardUi, dashboardForecast, dateFilters, makeDashboardToday, stringifySortedJson, seriesDateUnit, dashboardPeriods, scorecardStatus, closingPlanValue, compareBreakdown */
 
 async function withDashboardDeadline(signal, call) {
   signal.throwIfAborted();
@@ -45,7 +45,100 @@ async function withDashboardDeadline(signal, call) {
   }
 }
 
-async function readDashboardCalls(calls, active, read) {
+// Resolves after the time or when the signal aborts.
+function dashboardPause(milliseconds, signal) {
+  return new Promise(resolve => {
+    if (!(milliseconds > 0) || signal.aborted) return void resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, milliseconds);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+// Each person who can change the page can write to its shared run log, so the page reads the
+// document of a viewer as untrusted data: known fields only, each with its type and a size limit.
+function cleanDashboardRuns(doc) {
+  const text = (value, max = 300) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const number = value => (typeof value === 'number' && isFinite(value) ? value : undefined);
+  const by = text(doc?.by, 200);
+  if (!by || !Array.isArray(doc.runs)) return [];
+  return doc.runs.slice(0, 10).flatMap(run => {
+    const at = Date.parse(text(run?.at, 40));
+    if (isNaN(at) || !Array.isArray(run.calls)) return [];
+    return {
+      at: new Date(at).toISOString(),
+      trigger: text(run.trigger, 40),
+      by,
+      calls: run.calls.slice(0, 300).flatMap(call =>
+        ['ok', 'error', 'cache'].includes(call?.status)
+          ? {
+              key: text(call.key),
+              label: text(call.label),
+              server: text(call.server),
+              tool: text(call.tool),
+              status: call.status,
+              code: text(call.code, 64),
+              message: text(call.message),
+              rows: number(call.rows),
+              ms: number(call.ms),
+              retried: call.retried === true,
+              sourceUpdatedAt: text(call.sourceUpdatedAt, 40),
+              input: text(call.input, 20000),
+            }
+          : []
+      ),
+    };
+  });
+}
+
+// Reads go out a few at a time. A failure that can pass usually shows that the connector path is
+// overloaded for a short time. The queue then waits, goes on two at a time and widens again after
+// four answers.
+function createDashboardPace(max) {
+  let limit = max;
+  let gate = Promise.resolve();
+  let streak = 0;
+  let busy = 0;
+  const waiting = [];
+  const wake = () => {
+    while (busy < limit && waiting.length) {
+      busy++;
+      waiting.shift()();
+    }
+  };
+  return {
+    async enter() {
+      await new Promise(resolve => {
+        waiting.push(resolve);
+        wake();
+      });
+      for (let seen; seen !== gate; ) {
+        seen = gate;
+        await seen;
+      }
+    },
+    leave(answered) {
+      busy--;
+      if (answered && ++streak >= 4 && limit < max) {
+        limit++;
+        streak = 0;
+      }
+      wake();
+    },
+    slow(wait, signal) {
+      streak = 0;
+      limit = Math.min(limit, 2);
+      const pause = dashboardPause(Math.min(Math.max(4000, wait || 0), 60000), signal);
+      gate = Promise.all([gate, pause]);
+    },
+  };
+}
+
+async function readDashboardCalls(calls, active, read, parallel = 4) {
   const pending = calls.entries();
   async function readNext() {
     while (active()) {
@@ -55,8 +148,30 @@ async function readDashboardCalls(calls, active, read) {
       await read(key, call);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(4, calls.size) }, readNext));
+  await Promise.all(Array.from({ length: Math.min(parallel, calls.size) }, readNext));
 }
+
+// The viewer's own storage. A sandboxed host frame can block it, so each call can fail.
+dashboardUi.browserStore = function (key) {
+  return {
+    read() {
+      try {
+        return JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      } catch {
+        return null;
+      }
+    },
+    write(value) {
+      try {
+        if (value === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+};
 
 const isSnap = m => m.kind === 'snapshot';
 const flat = m => m.kind === 'ratio' || isSnap(m);
@@ -114,6 +229,29 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     today: makeDashboardToday(TZ),
   };
   const { toDay } = dashboardUi;
+  // ---------- forecast ----------
+  const FCFG = CFG.forecast;
+  const forecastCore = dashboardForecast(toDay);
+  const forecastTypes = new Set([
+    'forecast_levers',
+    'forecast_cards',
+    'forecast_chart',
+    'forecast_assumptions',
+  ]);
+  const forecastQueryIds = FCFG
+    ? [
+        ...new Set([
+          ...Object.values(FCFG.baselines).flatMap(baseline => baseline.query ?? []),
+          ...(FCFG.source_dates ?? []).map(source => source.query),
+        ]),
+      ]
+    : [];
+  const forecastOnly =
+    Boolean(FCFG) &&
+    !Object.keys(METRICS).length &&
+    PAGES.every(p =>
+      p.components.every(c => forecastTypes.has(c.type) || c.type === 'data' || c.type === 'notes')
+    );
   // ---------- periods ----------
   const PERIODS = {
     ytd: {
@@ -360,6 +498,12 @@ function createDashboardReader(CFG, app, session, onChange, log) {
         case 'table':
           add(COMPONENTS[c.from], true);
           break;
+        case 'forecast_levers':
+        case 'forecast_cards':
+        case 'forecast_chart':
+        case 'forecast_assumptions':
+          for (const query of forecastQueryIds) add({ query });
+          break;
         case 'drivers':
           for (const id of c.from) {
             const b = COMPONENTS[id];
@@ -380,7 +524,44 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     if (need.size) add(CFG.anchor);
     return need;
   }
-  function plannedCalls() {
+  // The last complete day of a date column. A day from today on is still being written.
+  function lastCompleteDay(table, field) {
+    let max = null;
+    for (const row of table.rows) {
+      const day = toDay(row[field]);
+      if (day && (!max || day > max)) max = day;
+    }
+    if (!max) return null;
+    const today = D.today();
+    return max >= today ? D.add(today, -1) : max;
+  }
+  // One entry for each forecast source: undefined before its query returns, null without a usable date.
+  function forecastSourceDays() {
+    return (FCFG.source_dates ?? []).map(source => {
+      const table = store[source.query]?.table;
+      return table ? lastCompleteDay(table, source.value) : undefined;
+    });
+  }
+  function forecastWindow() {
+    if (!FCFG || !anchor) return null;
+    const days = forecastSourceDays();
+    if (days.includes(undefined)) return null;
+    return forecastCore.forecastWindow(anchor, days.filter(Boolean));
+  }
+  // trailing: 24 months to the anchor, or the 12-month window itself. cohort: 36 months to the
+  // anchor on both the acquisition date and the order date.
+  function forecastInput(q, base, win) {
+    if (q.scope === 'trailing') {
+      const months = q.months ?? 24;
+      const from = forecastCore.addMonths(win.to, 1 - months) + '-01';
+      const to = months === 12 ? D.ymd(+win.to.slice(0, 4), +win.to.slice(5, 7), 31) : anchor;
+      return withDateFilter(base, q.date_field, [from, to]);
+    }
+    const range = [forecastCore.cohortStart(anchor) + '-01', anchor];
+    return withDateFilter(withDateFilter(base, q.acquired_field, range), q.ordered_field, range);
+  }
+  // With estimate, a forecast call gets an approximate window before its sources return.
+  function plannedCalls(estimate = false) {
     const calls = [];
     const need = neededQueries();
     Object.entries(QUERIES).forEach(([qid, q]) => {
@@ -398,6 +579,16 @@ function createDashboardReader(CFG, app, session, onChange, log) {
             input: withDateFilter(base, q.date_field, w),
           })
         );
+      } else if (scope === 'trailing' || scope === 'cohort') {
+        const win = forecastWindow();
+        if (win) calls.push({ key: qid, qid, input: forecastInput(q, base, win) });
+        else if (estimate)
+          calls.push({
+            key: qid,
+            qid,
+            input: forecastInput(q, base, forecastCore.forecastWindow(anchor)),
+            estimated: true,
+          });
       } else if (scope === 'window') {
         const w = winOf(period, anchor);
         calls.push({
@@ -417,9 +608,40 @@ function createDashboardReader(CFG, app, session, onChange, log) {
   }
 
   const cache = new Map();
+  // The copy of the last load stays in this browser for cache_hours, under the ID of the viewer.
+  // The page opens it only after the host confirms the connection and names the viewer.
+  const copyAge = (CFG.cache_hours ?? 12) * 3600e3;
+  const inCopy = record => Array.isArray(record?.table?.rows) && Date.now() - record.at < copyAge;
+  let viewer;
+  const viewerStore = name =>
+    viewer
+      ? dashboardUi.browserStore(`owox-dashboard:${viewer}:${CFG.project.id}:${CFG.title}:${name}`)
+      : null;
+  function saveCopy() {
+    const reads = [...cache].filter(([, record]) => inCopy(record));
+    viewerStore('rows')?.write(
+      reads.length
+        ? { reads: Object.fromEntries(reads.map(([key, { table, at }]) => [key, { table, at }])) }
+        : null
+    );
+  }
+  function openCopy(id) {
+    if (viewer || typeof id !== 'string' || !id) return;
+    viewer = id;
+    if (!copyAge) viewerStore('advice').write(null);
+    for (const [key, record] of Object.entries(viewerStore('rows').read()?.reads || {}))
+      if (inCopy(record) && !cache.has(key))
+        cache.set(key, { table: record.table, error: null, at: record.at, copied: true });
+    saveCopy();
+  }
+  async function connect(signal = session.signal) {
+    if (app.beforeLoad)
+      openCopy(await withDashboardDeadline(signal, options => app.beforeLoad(options.signal)));
+  }
   const deniedMarts = new Map();
   const cachedRead = (key, call) => deniedMarts.get(call.input.data_mart_id) || cache.get(key);
-  const activity = { busy: false, refreshing: false, completed: 0 };
+  const activity = { busy: false, refreshing: false, started: 0, total: 0, answered: 0 };
+  let run;
   let pauseReason, problem;
   const distinct = calls => new Map(calls.map(call => [stringifySortedJson(call.input), call]));
   function expectedFields(qid) {
@@ -440,15 +662,26 @@ function createDashboardReader(CFG, app, session, onChange, log) {
           .forEach(field => expected.add(field));
     }
     if (CFG.anchor?.query === qid) expected.add(CFG.anchor.value || CFG.anchor.date_field);
+    for (const ref of [...Object.values(FCFG?.baselines ?? {}), ...(FCFG?.source_dates ?? [])]) {
+      if (ref.query !== qid) continue;
+      if (ref.date) expected.add(ref.date);
+      if (typeof ref.value === 'string') expected.add(ref.value);
+    }
     return expected;
   }
 
   function syncView() {
     for (const key of Object.keys(store)) delete store[key];
-    for (const call of plannedCalls()) {
-      const response = cachedRead(stringifySortedJson(call.input), call);
-      if (response) store[call.key] = response;
-    }
+    const fill = () => {
+      for (const call of plannedCalls()) {
+        const response = cachedRead(stringifySortedJson(call.input), call);
+        if (response) store[call.key] = response;
+      }
+    };
+    fill();
+    // The anchor and the forecast window come from the static queries of the first pass.
+    if (!anchor) computeAnchor();
+    fill();
     onChange();
   }
 
@@ -458,15 +691,18 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     let raw;
     if (unset) anchor = D.today();
     try {
-      raw = plannedCalls();
+      raw = plannedCalls(true);
     } finally {
       if (unset) anchor = null;
     }
     const calls = distinct(raw);
     const missing = [...calls].filter(([key, call]) => !cachedRead(key, call)?.table);
+    // An estimated call waits for its sources. The sources decide if a read is necessary.
     const untried = missing.some(
       ([key, call]) =>
-        !cachedRead(key, call) && (!unset || (QUERIES[call.qid].scope ?? 'static') === 'static')
+        !call.estimated &&
+        !cachedRead(key, call) &&
+        (!unset || (QUERIES[call.qid].scope ?? 'static') === 'static')
     );
     return {
       n: unset ? raw.length : missing.length || calls.size,
@@ -476,59 +712,126 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     };
   }
 
-  async function callHost(signal, call) {
+  const pace = createDashboardPace(CFG.max_parallel_queries ?? 4);
+  const canPass = error => error?.soft === true && !error.clearRows;
+  async function callHost(signal, call, firstTry = false) {
     try {
       return await withDashboardDeadline(signal, call);
     } catch (error) {
-      if (!signal.aborted)
+      if (!signal.aborted && !(firstTry && canPass(error)))
         pauseReason ??= error?.message ? error : Error('The host did not confirm the request.');
       throw error;
     }
   }
 
-  async function readCall(call, signal) {
+  function logCall(call, entry) {
+    const which = call.key.split('@')[1];
+    run.calls.push({
+      key: call.key,
+      label:
+        (QUERIES[call.qid].label || call.qid) +
+        (which ? (which === 'cur' ? ' · this period' : ' · comparison') : ''),
+      server: CFG.connector || 'OWOX',
+      tool: TOOL,
+      input: JSON.stringify(call.input, null, 2),
+      afterMs: Date.now() - run.startedAt,
+      ...entry,
+    });
+  }
+
+  async function readCall(call, signal, wanted = () => !pauseReason) {
     const martId = call.input.data_mart_id;
     const key = stringifySortedJson(call.input);
     if (cache.get(key)?.table) return cache.get(key);
-    const label = QUERIES[call.qid].label || call.qid;
-    const item = log.start(label, call.input);
+    let took;
+    let retried = false;
+    const note = entry => {
+      activity.answered++;
+      logCall(call, { ms: took, ...(retried && { retried }), ...entry });
+    };
+    const send = firstTry => {
+      const started = Date.now();
+      return callHost(
+        signal,
+        options => app.callServerTool({ name: TOOL, arguments: call.input }, options),
+        firstTry
+      ).finally(() => (took = Date.now() - started));
+    };
+    let answered = false;
+    let stored = false;
+    await pace.enter();
     try {
-      const result = await callHost(signal, options =>
-        app.callServerTool({ name: TOOL, arguments: call.input }, options)
-      );
+      if (!wanted()) return;
+      let result;
+      try {
+        result = await send(true);
+      } catch (error) {
+        if (signal.aborted || !canPass(error)) throw error;
+        // The page sends a read that failed this way one more time, later.
+        pace.slow(error.retryAfterMs, signal);
+        pace.leave(false);
+        await dashboardPause(5000 + Math.random() * 3000, signal);
+        await pace.enter();
+        // During the wait the page can pause and OWOX can deny the Data Mart. When the viewer
+        // opens another tab, the read stays untried.
+        if (pauseReason || deniedMarts.has(martId)) throw error;
+        if (!wanted()) return;
+        retried = true;
+        result = await send(false);
+      }
       if (signal.aborted) return;
+      answered = true;
       const table = dashboardUi.extractTable(
         result,
         call.input.data_mart_id,
-        expectedFields(call.qid)
+        expectedFields(call.qid),
+        QUERIES[call.qid].scope === 'cohort'
       );
-      if (deniedMarts.has(martId)) return deniedMarts.get(martId);
-      const record = { table, error: null };
+      if (deniedMarts.has(martId)) {
+        activity.total--;
+        return deniedMarts.get(martId);
+      }
+      const record = { table, error: null, at: Date.now() };
       cache.set(key, record);
-      log.update(item, label + ' · ' + table.rows.length + ' rows');
-      activity.completed++;
+      stored = true;
+      note({ status: 'ok', rows: table.rows.length, sourceUpdatedAt: table.updated });
       return record;
     } catch (error) {
       if (signal.aborted) return;
       const message = String(error?.message || 'The host declined the request.').slice(0, 240);
-      const failed = { table: null, error: { message } };
+      // A request that the host did not answer can succeed on the next try.
+      const failed = { table: null, error: { message, retry: !answered && !error?.clearRows } };
       if (error?.deniedDataMart === martId) {
         deniedMarts.set(martId, failed);
         for (const [readKey, record] of cache)
           if (record.table?.mart.id === martId) cache.delete(readKey);
-        log.clear(martId, item);
         if (CFG.anchor && QUERIES[CFG.anchor.query].data_mart_id === martId) anchor = null;
       }
       cache.set(key, failed);
-      log.update(item, label + ' · ' + message);
+      const code = typeof error?.reason === 'string' && error.reason.slice(0, 64);
+      note({ status: 'error', ...(code && { code }), message });
       throw error;
+    } finally {
+      pace.leave(stored);
     }
   }
 
-  async function loadPage(refresh = false) {
+  function dropRows(error) {
+    cache.clear();
+    viewerStore('rows')?.write(null);
+    deniedMarts.clear();
+    anchor = null;
+    log.clear();
+    pauseReason = error;
+  }
+
+  let copyOpened = !copyAge || !app.beforeLoad;
+  async function loadPage(refresh = false, trigger = 'open') {
     if (activity.busy || session.signal.aborted || !app.getHostCapabilities()?.serverTools) return;
     const cost = budget();
-    if (!cost.n || (!refresh && (!cost.untried || pauseReason))) return;
+    if (!cost.n || (copyOpened && !refresh && (!cost.untried || pauseReason))) return;
+    if (refresh) trigger = cost.missing ? 'retry' : 'refresh';
+    copyOpened = true;
     const page = activePage;
     const batch = new AbortController();
     const signal = batch.signal;
@@ -538,7 +841,8 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     activity.refreshing = refresh;
     pauseReason = undefined;
     problem = undefined;
-    activity.completed = 0;
+    run = { trigger, startedAt: Date.now(), calls: [] };
+    Object.assign(activity, { started: run.startedAt, total: 0, answered: 0, loaded: undefined });
     const reload = refresh && !cost.missing;
     if (refresh)
       for (const qid of neededQueries().keys()) deniedMarts.delete(QUERIES[qid].data_mart_id);
@@ -551,11 +855,7 @@ function createDashboardReader(CFG, app, session, onChange, log) {
       if (error?.clearRows || dashboardUi.isAccessError(error)) {
         // Ignore late successes from this batch after the viewer loses access.
         batch.abort();
-        cache.clear();
-        deniedMarts.clear();
-        anchor = null;
-        log.clear();
-        pauseReason = error;
+        dropRows(error);
       } else if (page === activePage) {
         problem ??= error;
       }
@@ -563,14 +863,17 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     }
     syncView();
     try {
-      if (app.beforeLoad) await callHost(signal, options => app.beforeLoad(options.signal));
+      if (app.beforeLoad)
+        openCopy(await callHost(signal, options => app.beforeLoad(options.signal)));
       if (signal.aborted || page !== activePage) return;
+      syncView();
       let anchorKey;
       if (CFG.anchor && !anchor) {
         const call = plannedCalls().find(call => call.qid === CFG.anchor.query);
         if (!call) throw Error('The dashboard date anchor needs a static query.');
         anchorKey = stringifySortedJson(call.input);
         if (refresh || !cachedRead(anchorKey, call)?.error) {
+          activity.total++;
           try {
             const response = await readCall(call, signal);
             if (signal.aborted) return;
@@ -589,64 +892,114 @@ function createDashboardReader(CFG, app, session, onChange, log) {
         }
       }
       if (signal.aborted || page !== activePage) return;
-      const calls = distinct(plannedCalls());
-      await readDashboardCalls(
-        calls,
-        () => !pauseReason && !signal.aborted && page === activePage,
-        async (key, call) => {
-          if (key === anchorKey || deniedMarts.has(call.input.data_mart_id)) return;
-          if (!anchor && !isStatic(call.qid)) return;
-          const record = cache.get(key);
-          if (!reload && record && (!refresh || record.table)) return;
-          if (reload) cache.delete(key);
-          try {
-            await readCall(call, signal);
-            if (!signal.aborted) syncView();
-          } catch (error) {
-            fail(error);
-          }
+      const active = () => !pauseReason && !signal.aborted && page === activePage;
+      const tried = new Set();
+      // The forecast queries get their dates from the static queries of an earlier round.
+      while (active()) {
+        const planned = [...distinct(plannedCalls())].filter(([key]) => !tried.has(key));
+        if (!planned.length) break;
+        for (const [key, call] of planned) {
+          tried.add(key);
+          const { table, copied } = cache.get(key) ?? {};
+          if (copied && table && !reload)
+            logCall(call, {
+              status: 'cache',
+              rows: table.rows.length,
+              sourceUpdatedAt: table.updated,
+            });
         }
-      );
+        const calls = new Map(
+          planned.filter(([key, call]) => {
+            if (key === anchorKey || (!anchor && !isStatic(call.qid))) return false;
+            const record = cache.get(key);
+            return reload || !record || (refresh && !record.table);
+          })
+        );
+        activity.total += calls.size;
+        await readDashboardCalls(
+          calls,
+          active,
+          async (key, call) => {
+            if (deniedMarts.has(call.input.data_mart_id)) {
+              activity.total--;
+              return;
+            }
+            if (reload) cache.delete(key);
+            try {
+              await readCall(call, signal, active);
+              if (!signal.aborted) syncView();
+            } catch (error) {
+              fail(error);
+            }
+          },
+          CFG.max_parallel_queries
+        );
+      }
     } catch (error) {
       fail(error);
     } finally {
       session.signal.removeEventListener('abort', closeBatch);
       if (!session.signal.aborted) {
+        saveCopy();
         activity.busy = false;
         activity.refreshing = false;
+        const runs = run.calls.filter(call => call.status !== 'cache').length;
+        if (runs) {
+          activity.loaded = {
+            at: Date.now(),
+            secs: Math.round((Date.now() - run.startedAt) / 1000),
+            runs,
+          };
+          log.add({
+            at: new Date(run.startedAt).toISOString(),
+            trigger: run.trigger,
+            by: viewer ?? null,
+            calls: run.calls,
+          });
+        }
         if (!signal.aborted && page !== activePage) await select();
         else syncView();
       }
     }
   }
 
+  let waiting;
   function select({
     page = activePage,
     period: nextPeriod = period,
     compare: nextCompare = compare,
   } = {}) {
+    const trigger =
+      page !== activePage
+        ? 'tab'
+        : nextPeriod !== period || nextCompare !== compare
+          ? 'period'
+          : (waiting ?? 'open');
     activePage = page;
     period = nextPeriod;
     compare = nextCompare;
+    waiting = activity.busy ? trigger : undefined;
     if (!activity.busy) problem = undefined;
     syncView();
-    return loadPage();
+    return loadPage(false, trigger);
+  }
+
+  function inputOf(qid, which) {
+    const q = QUERIES[qid];
+    const scope = q.scope ?? 'static';
+    if (scope === 'static') return q.input;
+    if (!anchor) return null;
+    if (scope === 'range') return withDateFilter(q.input, q.date_field, rangeOf(anchor));
+    if (scope === 'window')
+      return withDateFilter(q.input, q.date_field, winOf(period, anchor)[which], q.as_of);
+    const win = forecastWindow();
+    return win && forecastInput(q, q.input, win);
   }
 
   function computeAnchor() {
-    if (!CFG.anchor) return;
-    const t = store[CFG.anchor.query] && store[CFG.anchor.query].table;
-    if (!t || !t.rows.length) return;
-    const field = CFG.anchor.value || CFG.anchor.date_field;
-    let max = null;
-    t.rows.forEach(r => {
-      const d = toDay(r[field]);
-      if (d && (!max || d > max)) max = d;
-    });
-    if (!max) return;
-    // The last complete day: a day equal to (or after) today is still being written.
-    const today = D.today();
-    anchor = max >= today ? D.add(today, -1) : max;
+    const table = CFG.anchor && store[CFG.anchor.query]?.table;
+    const day = table && lastCompleteDay(table, CFG.anchor.value || CFG.anchor.date_field);
+    if (day) anchor = day;
   }
 
   return {
@@ -663,6 +1016,17 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     budget,
     select,
     loadPage,
+    connect,
+    viewerStore,
+    inputOf,
+    forecast: {
+      core: forecastCore,
+      types: forecastTypes,
+      queryIds: forecastQueryIds,
+      only: forecastOnly,
+      window: forecastWindow,
+      sourceDays: forecastSourceDays,
+    },
     get anchor() {
       return anchor;
     },
@@ -674,6 +1038,10 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     },
     get cachedReads() {
       return cache.values();
+    },
+    get copiedAt() {
+      const times = Object.values(store).flatMap(record => (record.copied ? record.at : []));
+      return times.length ? Math.min(...times) : null;
     },
     get error() {
       return (
@@ -718,35 +1086,163 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   };
   const isNum = v => typeof v === 'number' && isFinite(v);
 
+  // ---------- run log: who loaded the data, when, and the exact queries ----------
+  // On a Claude Artifact the viewers of the page share the log. The storage of the page has a
+  // document limit, so each viewer keeps their last runs in one document. A viewer who cannot
+  // write to it keeps a local log.
+  let localRuns = [];
+  let sharedRuns = [];
+  let sharedReady = false;
+  let unsaved = false;
+  let saving = Promise.resolve();
+  let logNote = '';
+  let republished;
+  let logTurn = 0;
+  function saveRuns() {
+    const shared = extras.runs;
+    // The first answer of the storage brings the runs of my earlier visits. A write before it
+    // would delete them.
+    if (!shared?.save || !sharedReady || !unsaved) return;
+    unsaved = false;
+    const local = new Set(localRuns.map(run => run.at));
+    const runs = [
+      ...localRuns,
+      ...sharedRuns.filter(run => run.by === shared.me && !local.has(run.at)),
+    ].sort((a, b) => b.at.localeCompare(a.at));
+    const mine = cleanDashboardRuns({ by: shared.me, runs }).map(run => ({
+      at: run.at,
+      trigger: run.trigger,
+      calls: run.calls,
+    }));
+    const fits = () => JSON.stringify(mine).length <= 60000;
+    while (mine.length > 1 && !fits()) mine.pop();
+    if (mine.length && !fits()) mine[0].calls = mine[0].calls.map(call => ({ ...call, input: '' }));
+    // A run that is still too large for one document stays in the local log.
+    if (!mine.length || !fits()) return;
+    saving = saving
+      .then(() => shared.save(mine))
+      .catch(error => {
+        logNote = String(error?.message ?? '').slice(0, 300);
+        void renderLog();
+      });
+  }
   const log = {
-    start(label, input) {
-      const list = $('query-log');
-      $('log').hidden = false;
-      const item = el('li', null, label + ' · reading');
-      item.dataset.mart = input.data_mart_id;
-      const exact = el('details');
-      exact.append(
-        el('summary', null, 'query_data_mart arguments'),
-        el('pre', 'cfg', JSON.stringify(input, null, 2))
-      );
-      item.append(exact);
-      list.append(item);
-      return item;
+    add(run) {
+      localRuns.unshift(run);
+      unsaved = true;
+      saveRuns();
+      void renderLog();
     },
-    update(item, text) {
-      item.firstChild.textContent = text;
-    },
-    clear(martId, keep) {
-      const list = $('query-log');
-      if (martId === undefined) {
-        list.replaceChildren();
-        $('log').hidden = true;
-      } else {
-        for (const entry of [...list.children])
-          if (entry !== keep && entry.dataset.mart === martId) entry.remove();
-      }
+    clear() {
+      localRuns = [];
+      void renderLog();
+      // The reader dropped all rows. The advice came from those rows.
+      clearAdvice();
     },
   };
+  const TRIGGERS = {
+    open: 'Page open',
+    refresh: 'Manual refresh',
+    retry: 'Retry of failed queries',
+    period: 'Period change',
+    tab: 'Tab opened',
+  };
+  async function renderLog() {
+    const turn = ++logTurn;
+    const me = extras.runs?.me;
+    const seen = new Set(sharedRuns.map(run => run.at + run.by));
+    const runs = [
+      ...sharedRuns,
+      ...localRuns
+        .map(run => ({ ...run, by: me || run.by, local: true }))
+        .filter(run => !seen.has(run.at + (run.by || ''))),
+    ]
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 20);
+    const ids = [...new Set(runs.flatMap(run => run.by || []))];
+    const names = (ids.length && (await extras.runs?.names(ids).catch(() => null))) || {};
+    if (turn !== logTurn) return;
+    const body = $('log-body');
+    body.replaceChildren();
+    if (logNote) body.append(el('p', 'soft', logNote));
+    if (!runs.length) return void body.append(el('p', 'empty', 'No runs recorded yet.'));
+    for (const run of runs) {
+      const { calls } = run;
+      const fresh = calls.filter(call => call.status === 'ok').length;
+      const failed = calls.filter(call => call.status === 'error').length;
+      const name = Object.hasOwn(names, run.by) && names[run.by]?.name;
+      const mine = run.local || (me && run.by === me);
+      const box = el('div', 'run');
+      const head = el('div', 'run__head');
+      head.append(
+        el('span', 'num', fmtStamp(run.at)),
+        el(
+          'span',
+          'mono-label',
+          Object.hasOwn(TRIGGERS, run.trigger) ? TRIGGERS[run.trigger] : run.trigger
+        ),
+        el('span', 'mono', name ? String(name).slice(0, 300) : mine ? 'you' : 'a viewer'),
+        el(
+          'span',
+          'mono ' + (failed ? 'bad' : 'ok'),
+          `${fresh} fresh · ${calls.length - fresh - failed} cached · ${failed} failed`
+        )
+      );
+      box.append(head);
+      for (const call of calls) {
+        const item = el('div', 'call');
+        item.dataset.key = call.key;
+        const line = el('div', 'call__line');
+        const status =
+          call.status === 'error'
+            ? 'error' + (call.code ? ' · ' + call.code : '')
+            : call.status === 'cache'
+              ? 'cached'
+              : 'ok';
+        line.append(
+          el(
+            'span',
+            'mono ' + (call.status === 'error' ? 'bad' : call.status === 'cache' ? 'warn' : 'ok'),
+            status
+          ),
+          el('span', null, call.label),
+          el('span', 'mono', `${call.server} → ${call.tool}`)
+        );
+        if (isNum(call.rows))
+          line.append(el('span', 'mono', `${call.rows} row${call.rows === 1 ? '' : 's'}`));
+        if (isNum(call.ms))
+          line.append(
+            el(
+              'span',
+              'mono',
+              `${(call.ms / 1000).toFixed(1)} s${call.retried ? ' · second try' : ''}`
+            )
+          );
+        if (call.sourceUpdatedAt)
+          line.append(el('span', 'mono', `source updated ${fmtStamp(call.sourceUpdatedAt)}`));
+        item.append(line);
+        if (call.message) item.append(el('p', 'desc', call.message));
+        item.append(el('pre', 'cfg', call.input));
+        box.append(item);
+      }
+      body.append(box);
+    }
+  }
+  function openLog(queries) {
+    const box = $('log');
+    box.open = true;
+    for (const item of box.querySelectorAll('.call.is-target')) item.classList.remove('is-target');
+    // The last run of another tab does not have the queries of this block.
+    const behind = item => queries.includes(item.dataset.key.split(/[@~]/)[0]);
+    const runs = [...box.querySelectorAll('.run')];
+    const first = runs.find(run => [...run.querySelectorAll('.call')].some(behind)) ?? runs[0];
+    for (const item of first?.querySelectorAll('.call') ?? [])
+      if (behind(item)) item.classList.add('is-target');
+    (first || box).scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }
   const reader = createDashboardReader(CFG, app, session, renderAll, log);
   const {
     D,
@@ -761,6 +1257,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     winOf,
   } = reader;
   const { toDay } = dashboardUi;
+  const forecastOnly = reader.forecast.only;
+  // What the host adds after the page opens: Claude's answers, file downloads, shared scenarios.
+  const extras = {};
   $('title').textContent = CFG.title;
   const fmtDay = (s, opts) =>
     s
@@ -836,35 +1335,74 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${nf({ maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 }).format(Math.abs(v) * 100)}%`;
   const arrow = v => (!isNum(v) || v === 0 ? '' : v > 0 ? '↑ ' : '↓ ');
 
+  let tick;
+  const stopTick = () => {
+    window.clearInterval(tick);
+    tick = undefined;
+  };
+  session.signal.addEventListener('abort', stopTick);
   function renderControls() {
     const cost = reader.budget();
     refreshButton.textContent = activity.refreshing
       ? refreshButton.dataset.refreshing
       : refreshLabel;
     refreshButton.disabled = activity.busy || !cost.n || !app.getHostCapabilities()?.serverTools;
+    // During a load: the seconds that passed and how many runs of the load have an answer.
+    if (activity.busy && !session.signal.aborted) tick ??= window.setInterval(renderControls, 1000);
+    else if (tick) {
+      stopTick();
+      window.setTimeout(renderControls, 6000);
+    }
+    const loaded = activity.loaded && Date.now() - activity.loaded.at < 6000 && activity.loaded;
     const progress = $('progress');
     progress.hidden = false;
     progress.setAttribute('role', 'status');
+    // A screen reader must not read the seconds of a load one by one.
+    progress.setAttribute('aria-live', activity.busy ? 'off' : 'polite');
     progress.textContent = activity.busy
-      ? activity.completed + ' queries completed in this load.'
-      : !app.getHostCapabilities()?.serverTools
-        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
-        : cost.n
-          ? 'Next ' +
-            (cost.missing && !cost.untried ? 'retry' : 'refresh') +
-            ': ' +
-            (cost.unset ? 'up to ' : '') +
-            cost.n +
-            ' MCP Query Run' +
-            (cost.n === 1 ? '' : 's') +
-            ' if successful.'
-          : 'This page has no data queries.';
-    const parts = ['OWOX project · ' + (PROJECT.title || PROJECT.id)];
-    if (reader.anchor) {
+      ? `${Math.round((Date.now() - activity.started) / 1000)} s` +
+        (activity.total ? ` (${activity.answered}/${activity.total} runs)` : '')
+      : loaded
+        ? `Loaded in ${loaded.secs} s (${loaded.runs} run${loaded.runs === 1 ? '' : 's'})`
+        : !app.getHostCapabilities()?.serverTools
+          ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
+          : cost.n
+            ? 'Next ' +
+              (cost.missing && !cost.untried ? 'retry' : 'refresh') +
+              ': ' +
+              (cost.unset ? 'up to ' : '') +
+              cost.n +
+              ' MCP Query Run' +
+              (cost.n === 1 ? '' : 's') +
+              ' if successful.'
+            : 'This page has no data queries.';
+    const stamps = [...reader.cachedReads].flatMap(record => record.table?.updated || []).sort();
+    const through = reader.anchor ? ['Data through ' + fmtDay(reader.anchor)] : [];
+    const parts = [...through];
+    if (stamps.length)
+      parts.push(
+        'source tables updated ' +
+          fmtStamp(stamps[0]) +
+          (stamps[0] === stamps.at(-1) ? '' : ' – ' + fmtStamp(stamps.at(-1)))
+      );
+    if (reader.anchor && !forecastOnly) {
       const w = winOf(reader.period, reader.anchor);
       parts.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
     }
-    $('asof').textContent = parts.join(' · ');
+    const copy = reader.copiedAt && fmtStamp(new Date(reader.copiedAt).toISOString());
+    const project = 'OWOX project · ' + (PROJECT.title || PROJECT.id);
+    const asof = $('asof');
+    if (forecastOnly) {
+      const short = [...through, ...(copy ? ['your copy from ' + copy] : [])];
+      asof.textContent = short.length ? short.join(' · ') : project;
+      asof.title = [project, ...parts].join(' · ');
+    } else {
+      asof.textContent = [
+        ...(copy ? [`Your copy from ${copy}: Refresh data for live numbers`] : []),
+        project,
+        ...parts,
+      ].join(' · ');
+    }
     const state = $('page-state');
     const activeProblem = reader.error;
     state.hidden = !activeProblem;
@@ -1139,6 +1677,12 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   }
 
   // ---------- shared UI pieces ----------
+  function placePop(h, pop) {
+    const place = () =>
+      pop.classList.toggle('pop--right', h.getBoundingClientRect().left > window.innerWidth / 2);
+    h.addEventListener('mouseenter', place);
+    h.addEventListener('focusin', place);
+  }
   function help(lines) {
     const h = el('span', 'help');
     const b = el('button', 'help__btn', 'i');
@@ -1148,6 +1692,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     pop.setAttribute('role', 'tooltip');
     lines.filter(Boolean).forEach(t => pop.append(el('p', null, t)));
     h.append(b, pop);
+    placePop(h, pop);
     return h;
   }
   function martLink(id, label, field) {
@@ -1159,7 +1704,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     return link;
   }
   // "Source": which Data Marts and fields a block is built on. Collapsed: business readers rarely need it.
-  function sourceBlock(sources, description, tags) {
+  function sourceBlock(sources, description, tags, component) {
     const d = el('details', 'src');
     const sm = el('summary');
     sm.append(document.createTextNode('Source'));
@@ -1167,6 +1712,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     if (description) d.append(el('p', 'src__text', description));
     // What each kind of number on the block is, said once, inside Source.
     const KIND = {
+      Assumption:
+        'computed in the page from OWOX values by a fixed rule; a calculated field would make it a Fact',
+      'Your input': 'a value you gave; OWOX does not hold it',
       Fact: 'the value OWOX returned from the Data Mart',
       Estimate:
         'a forecast the page projects from OWOX values, such as month to date ÷ days elapsed × days in the month',
@@ -1208,11 +1756,26 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       grid.append(box);
     });
     d.append(grid);
-
+    const queries = component ? sheets.queries(component) : [];
+    if (queries.length) {
+      const open = el('button', 'linkbtn', 'Log of the run behind this block →');
+      open.type = 'button';
+      open.addEventListener('click', () => openLog(queries));
+      d.append(open);
+    }
     return d;
   }
 
-  const failNote = error => el('p', 'state state--bad', error.message);
+  function failNote(error) {
+    if (!error.retry) return el('p', 'state state--bad', error.message);
+    const note = el('p', 'soft', error.message);
+    const again = el('button', null, 'Retry');
+    again.type = 'button';
+    again.disabled = activity.busy;
+    again.addEventListener('click', () => void reader.loadPage(true));
+    note.append(again);
+    return note;
+  }
   function stateBox(keys, emptyText) {
     const err = errorOf(keys);
     if (err) return failNote(err);
@@ -1228,10 +1791,13 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     art.id = `c-${c.id}`;
     const head = el('p', 'block__head');
     head.append(el('span', 'mono-label block__title', titleText));
+    if (sheets.exportable(c)) head.append(sheets.button(c));
     if (opts && opts.help) head.append(help(opts.help));
     art.append(head);
     const body = el('div', 'block__body');
     art.append(body);
+    const exportPanel = sheets.panel(c);
+    if (exportPanel) body.append(exportPanel);
     return { art, body };
   }
 
@@ -1254,6 +1820,10 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     }
   });
   session.signal.addEventListener('abort', () => chartObserver.disconnect(), { once: true });
+  function plot(host, component, draw) {
+    plots.set(host, { draw, component });
+    chartObserver.observe(host);
+  }
   function niceMax(v) {
     if (!(v > 0)) return 1;
     const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -1993,6 +2563,186 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     return out.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, c.top || 5);
   }
 
+  // The assistant writes the recommendations and hypotheses for the drivers on screen from the same
+  // numbers, one time for each period and data load. The answers stay in this browser with the copy.
+  const adviceAge = (CFG.cache_hours ?? 12) * 3600e3;
+  const adviceStore = () => (adviceAge ? reader.viewerStore('advice') : null);
+  const advice = Object.create(null);
+  const noAdvice = { status: 'idle', data: {} };
+  const adviceLines = value =>
+    (Array.isArray(value) ? value : []).slice(0, 2).map(line => String(line).slice(0, 400));
+  function clearAdvice() {
+    for (const id of Object.keys(advice)) delete advice[id];
+    adviceStore()?.write(null);
+  }
+  function moversText() {
+    return Object.values(COMPONENTS)
+      .filter(b => b.type === 'breakdown')
+      .map(b => {
+        const data = breakdownData(b);
+        if (!data) return null;
+        const m = METRICS[b.metric] || { format: b.format, label: breakdownLabel(b) };
+        const rows = [...data.rows]
+          .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta))
+          .slice(0, 8)
+          .map(
+            r => `  ${r.key}: ${fmt(r.cur, m.format)} vs ${fmt(r.cmp, m.format)} (${fmtPct(r.pct)})`
+          )
+          .join('\n');
+        return `${breakdownLabel(b)} (${m.label}, by ${b.dimension_label || b.dimension}):\n${rows}`;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  function kpiText() {
+    return Object.keys(METRICS)
+      .map(id => {
+        const e = evaluate(id);
+        if (!isNum(e.fact)) return null;
+        const plan = isNum(e.plan)
+          ? `; plan ${fmt(e.plan, e.m.format)}, ${fmtPct(e.variance / Math.abs(e.plan || 1))} vs plan`
+          : '';
+        return `${e.m.label}: ${fmt(e.fact, e.m.format)} (${fmtPct(e.changePct)} vs comparison${plan})`;
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  const driverLine = (d, m, w, id) =>
+    `${id}: ${m.label} from ${d.key} (${d.b.dimension_label || d.b.dimension}) went from ${fmt(d.cmp, m.format)} to ${fmt(d.cur, m.format)} (${fmtPct(d.pct)}, ${fmtDelta(d.delta, m.format)}) in ${winLabel(w.cur)} against ${winLabel(w.cmp)}`;
+  // The advice for the drivers on screen. A new period or new data starts a new request.
+  function adviceFor(c, list, w) {
+    if (CFG.ask_agent === false || c.ask_agent === false) return noAdvice;
+    const sig = [
+      winLabel(w.cur),
+      winLabel(w.cmp),
+      ...list.map(d => `${d.b.id}:${d.key}:${Math.round(d.delta)}`),
+    ].join('|');
+    if (advice[c.id]?.sig === sig) return advice[c.id];
+    const saved = adviceStore()?.read()?.[c.id];
+    if (saved?.sig === sig && saved.data && Date.now() - saved.at < adviceAge)
+      return (advice[c.id] = { sig, data: saved.data, by: String(saved.by), status: 'done' });
+    if (!extras.sample) return noAdvice;
+    const { ask, by } = extras.sample;
+    advice[c.id] = { sig, by, status: 'loading', data: {} };
+    const ids = list.map((_, i) => `${c.code || 'TOP'}-${i + 1}`);
+    const lines = list
+      .map((d, i) => {
+        const m = METRICS[d.b.metric] || { format: d.b.format, label: breakdownLabel(d.b) };
+        return `${driverLine(d, m, w, ids[i])}; the total changed by ${fmtDelta(d.totalChange, m.format)}.`;
+      })
+      .join('\n');
+    const prompt = [
+      `You are the data partner of the business behind the OWOX project "${PROJECT.title}". ${CFG.lede || ''}`,
+      `Period: ${winLabel(w.cur)}, compared with ${winLabel(w.cmp)}.`,
+      `The drivers to explain:\n${lines}`,
+      `Headline numbers for the same period:\n${kpiText()}`,
+      `Biggest moves in each breakdown on the page:\n${moversText()}`,
+      `For every driver write exactly two recommendations ("do") and exactly two hypotheses to check ("check"). Each item is one plain sentence under 22 words, specific to that driver and these numbers. Use only the numbers above; never invent a number, a campaign or a cause you cannot point to in them; when the numbers cannot tell, make the check the query that would. Answer JSON only: {"drivers":[{"id":"${ids[0]}","do":["…","…"],"check":["…","…"]}, …]} with the ids ${ids.join(', ')}.`,
+    ].join('\n\n');
+    const settle = next => {
+      if (advice[c.id]?.sig !== sig || session.signal.aborted) return;
+      advice[c.id] = { sig, by, ...next };
+      if (next.status === 'done')
+        adviceStore()?.write(
+          Object.fromEntries(
+            Object.entries(advice)
+              .filter(([, item]) => item.status === 'done')
+              .map(([id, { sig, data, by }]) => [id, { sig, data, by, at: Date.now() }])
+          )
+        );
+      renderAll();
+    };
+    ask(prompt).then(
+      answer => {
+        const data = {};
+        for (const item of Array.isArray(answer?.drivers) ? answer.drivers : [])
+          if (ids.includes(item?.id))
+            data[item.id] = { do: adviceLines(item.do), check: adviceLines(item.check) };
+        settle({ status: 'done', data });
+      },
+      error => settle({ status: 'error', data: {}, code: error?.code })
+    );
+    return advice[c.id];
+  }
+  function adviceNote(state) {
+    const { by } = state;
+    if (state.status === 'loading')
+      return el('p', 'loading', `${by} is writing them from these numbers…`);
+    if (state.status === 'error')
+      return el(
+        'p',
+        'desc',
+        state.code === 'not_granted'
+          ? `Allow ${by} for this page to get recommendations.`
+          : `${by} did not answer. Select Refresh data to ask again.`
+      );
+    return el('p', 'desc', `${by} gave none for this driver. Select Refresh data to ask again.`);
+  }
+  function digDeeper(d, m, w, id) {
+    const idle = 'Copy a prompt to dig deeper';
+    const box = el('span', 'xport');
+    const b = el('button', 'xport__btn dig');
+    b.type = 'button';
+    b.setAttribute('aria-label', idle);
+    const icon = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    icon.append(
+      svgEl('circle', {
+        cx: 10.5,
+        cy: 10.5,
+        r: 6,
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': 2,
+      }),
+      svgEl('path', {
+        d: 'M15 15l5.5 5.5',
+        stroke: 'currentColor',
+        'stroke-width': 2,
+        'stroke-linecap': 'round',
+      })
+    );
+    b.append(icon);
+    const tip = el('span', 'xport__tip', idle);
+    b.addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const marts = (d.b.sources || [])
+        .filter(source => source.data_mart_id)
+        .map(source => {
+          const url = publicOrigin
+            ? ` (${dashboardSourceUrl(publicOrigin, PROJECT.id, source.data_mart_id)})`
+            : '';
+          return `${source.title || source.data_mart_id}${url}${source.via ? ', ' + source.via : ''}`;
+        })
+        .join('; ')
+        .replace(/\.$/, '');
+      const text = [
+        `Use my ${SERVER} connection (project "${PROJECT.title}") to dig into this finding from the dashboard "${CFG.title}":`,
+        `${driverLine(d, m, w, id)}; data through ${fmtDay(reader.anchor)}.`,
+        `Data Marts behind it: ${marts || "see the block's Source"}.`,
+        'Re-query the same two periods. Split the change into volume, rate and value where the data allows. Go one dimension deeper (channel, category, country, segment or device, whichever the data model joins), and rank the drivers until at least 80% of the change is explained. Confirm or reject each hypothesis with numbers. Separate facts, estimates and hypotheses, and invent no metrics.',
+      ].join('\n\n');
+      try {
+        await window.navigator.clipboard.writeText(text);
+        tip.textContent = 'Copied. Paste it into a chat with the OWOX connection';
+      } catch {
+        const field = el('textarea', 'dig__fallback');
+        field.value = text;
+        const body = box.closest('details').querySelector('.ins__body');
+        body.querySelector('.dig__fallback')?.remove();
+        body.prepend(field);
+        box.closest('details').open = true;
+        field.select();
+        tip.textContent = 'Select and copy the prompt below';
+      }
+      setTimeout(() => {
+        tip.textContent = idle;
+      }, 4000);
+    });
+    box.append(b, tip);
+    return box;
+  }
+
   function driversBlock(host, c) {
     const keys = (c.from || []).flatMap(bid =>
       COMPONENTS[bid] ? [`${COMPONENTS[bid].query}@cur`, `${COMPONENTS[bid].query}@cmp`] : []
@@ -2007,6 +2757,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       return;
     }
     const w = winOf(reader.period, reader.anchor);
+    const answers = loadingOf(keys) ? noAdvice : adviceFor(c, list, w);
 
     const bar = el('div', 'drivers__bar');
     const openAll = el('button', 'linkbtn', 'Expand all');
@@ -2041,7 +2792,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       sum.append(
         el('span', 'mono', isNum(shareOfChange) ? `${pctFmt(shareOfChange)} of change` : '')
       );
-
+      sum.append(digDeeper(d, m, w, id));
       det.append(sum);
       const body = el('div', 'ins__body');
       const sec = (h, tag, content) => {
@@ -2110,18 +2861,28 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
         (c.playbook && c.playbook[d.b.id] && c.playbook[d.b.id][d.delta > 0 ? 'up' : 'down']) ||
         null;
 
-      if (pb) {
-        for (const [key, title] of [
-          ['do', 'What to do'],
-          ['check', 'What to check'],
-        ]) {
-          if (pb[key]?.length) {
-            const ul = el('ul');
-            for (const line of pb[key]) ul.append(el('li', null, line));
-            body.append(sec(title, 'Hypothesis', ul));
-          }
+      const written = answers.status === 'done' && answers.data[id];
+      for (const [key, title] of [
+        ['do', 'What to do'],
+        ['check', 'What to check'],
+      ]) {
+        const lines = (written?.[key]?.length ? written : pb)?.[key];
+        if (lines?.length) {
+          const ul = el('ul');
+          for (const line of lines) ul.append(el('li', null, line));
+          body.append(sec(title, 'Hypothesis', ul));
+        } else if (answers !== noAdvice) {
+          body.append(sec(title, 'Hypothesis', adviceNote(answers)));
         }
       }
+      if (written)
+        body.append(
+          el(
+            'p',
+            'desc',
+            `${answers.by} wrote this for ${winLabel(w.cur)} from the numbers on this page. A change of data or period gives new text.`
+          )
+        );
       det.append(body);
       wrap.append(det);
     });
@@ -2216,7 +2977,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   }
 
   // ---------- scorecards ----------
-  function scorecard(id) {
+  function scorecard(id, parent) {
     const ev = evaluate(id);
     const m = ev.m;
     const card = el('article', 'card card--' + ev.status);
@@ -2246,7 +3007,18 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       )
     );
     row.append(st);
+    // The card exports like a chart: the series of the metric, its period values and its plan.
+    const exported = {
+      id: `card-${id}`,
+      type: 'trend',
+      metric: id,
+      title: m.label,
+      export: parent.export,
+    };
+    if (sheets.exportable(exported)) row.append(sheets.button(exported));
     card.append(row, name);
+    const exportPanel = sheets.panel(exported);
+    if (exportPanel) card.append(exportPanel);
     const err = errorOf(metricKeys(m));
     const big = isNum(ev.fact) && Math.abs(ev.fact) >= 1e6;
     const factEl = el(
@@ -2295,7 +3067,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     card.append(sparkline(m, ev));
     if (lines.childNodes.length) card.append(lines);
     if (err) card.append(failNote(err));
-    card.append(sourceBlock(m.sources));
+    card.append(sourceBlock(m.sources, undefined, undefined, { type: 'trend', metric: id }));
     return card;
   }
 
@@ -2304,6 +3076,12 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const box = $('summary');
     const ids = CFG.summary_metrics || [];
     box.replaceChildren();
+    const forecastLine = forecastUi?.summary();
+    if (forecastLine) {
+      box.append(forecastLine);
+      box.hidden = false;
+      return;
+    }
     if (!ids.length || !reader.anchor) {
       box.hidden = true;
       return;
@@ -2363,7 +3141,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
           x => x.data_mart_id && marts.set(x.data_mart_id, x.title || x.data_mart_id)
         );
       (p.components || []).forEach(k => {
-        add(k.sources);
+        add(k.sources || (reader.forecast.types.has(k.type) ? forecastUi.sources() : null));
         if (k.metric && METRICS[k.metric]) add(METRICS[k.metric].sources);
         (k.metrics || []).forEach(mid => METRICS[mid] && add(METRICS[mid].sources));
         if (k.from) [].concat(k.from).forEach(b => COMPONENTS[b] && add(COMPONENTS[b].sources));
@@ -2461,11 +3239,12 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     waterfall: waterfallChart,
   };
   function renderComponent(c) {
+    if (reader.forecast.types.has(c.type)) return forecastUi.render(c);
     if (c.type === 'scorecards') {
       const wrap = el('section', 'cards span-6');
       wrap.id = `c-${c.id}`;
       wrap.setAttribute('aria-label', c.title || 'Key numbers');
-      (c.metrics || []).forEach(id => METRICS[id] && wrap.append(scorecard(id)));
+      (c.metrics || []).forEach(id => METRICS[id] && wrap.append(scorecard(id, c)));
       return wrap;
     }
     if (c.type === 'notes') return null;
@@ -2477,8 +3256,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const { art, body } = block(c, title, { help: m ? [m.about] : null });
     const host = el('div', 'chart');
     if (Object.hasOwn(chartTypes, c.type)) {
-      plots.set(host, { draw: chartTypes[c.type], component: c });
-      chartObserver.observe(host);
+      plot(host, c, chartTypes[c.type]);
     } else if (c.type === 'drivers') {
       driversBlock(host, c);
     } else if (c.type === 'table') {
@@ -2492,8 +3270,15 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
         ? (c.from || []).flatMap(b => (COMPONENTS[b] && COMPONENTS[b].sources) || [])
         : null) ||
       (m && m.sources);
-    body.append(sourceBlock(sources, c.description, c.tags));
+    body.append(sourceBlock(sources, c.description, c.tags, c));
     return art;
+  }
+  // A lever redraws the other forecast blocks in place.
+  function replaceComponent(c) {
+    const old = $(`c-${c.id}`);
+    if (!old) return;
+    for (const host of old.querySelectorAll('.chart')) chartObserver.unobserve(host);
+    old.replaceWith(renderComponent(c));
   }
   function renderAll() {
     chartObserver.disconnect();
@@ -2529,6 +3314,70 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     renderControls();
   }
 
+  const ui = {
+    CFG,
+    PROJECT,
+    QUERIES,
+    METRICS,
+    PAGES,
+    COMPONENTS,
+    app,
+    session,
+    reader,
+    publicOrigin,
+    el,
+    svgEl,
+    isNum,
+    nf,
+    fmt,
+    fmtPct,
+    fmtDay,
+    fmtMonth,
+    find: $,
+    martLink,
+    placePop,
+    stateBox,
+    block,
+    sourceBlock,
+    niceMax,
+    tooltip,
+    plot,
+    replaceComponent,
+    renderSummary,
+    renderAll,
+    winLabel,
+    extras: () => extras,
+    connect: reader.connect,
+  };
+  const sheets = dashboardUi.createSheetsExport(ui);
+  const forecastUi = CFG.forecast ? dashboardUi.createForecast(ui) : null;
+  const wantsAdvice =
+    CFG.ask_agent !== false &&
+    PAGES.some(p => p.components.some(c => c.type === 'drivers' && c.ask_agent !== false));
+  app.connectExtras?.({ forecast: Boolean(forecastUi), advice: wantsAdvice }, (name, value) => {
+    if (session.signal.aborted) return;
+    extras[name] = value;
+    if (name === 'runs') {
+      const stop = value.subscribe(docs => {
+        sharedRuns = (Array.isArray(docs) ? docs : []).flatMap(cleanDashboardRuns);
+        sharedReady = true;
+        // Another tab of this viewer can write the document at the same time. The page writes
+        // one more time when the last run of this tab is not in the document.
+        const last = localRuns[0]?.at;
+        const stored = sharedRuns.some(run => run.by === value.me && run.at === last);
+        if (last && last !== republished && !stored) {
+          republished = last;
+          unsaved = true;
+        }
+        saveRuns();
+        void renderLog();
+      });
+      if (typeof stop === 'function')
+        session.signal.addEventListener('abort', stop, { once: true });
+    }
+    renderAll();
+  });
+
   $('kicker').textContent = CFG.kicker || [PROJECT.title, CFG.context].filter(Boolean).join(' · ');
   (function about() {
     if (PAGES.some(p => (p.components || []).some(k => k.type === 'data'))) {
@@ -2547,7 +3396,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     appendNotesAndImprovements(body);
   })();
   const sel = $('period');
-  if (!CFG.anchor) sel.hidden = true;
+  if (!CFG.anchor || forecastOnly) sel.hidden = true;
   periodKeys.forEach(k => {
     const o = el('option', null, PERIODS[k].label);
     o.value = k;
@@ -2557,7 +3406,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   const cmpSel = $('compare');
   const showCompare = () => {
     const w = winOf(reader.period, reader.anchor || D.today());
-    cmpSel.hidden = !CFG.anchor;
+    cmpSel.hidden = !CFG.anchor || forecastOnly;
     cmpSel.title = hasBoth(reader.period)
       ? ''
       : 'This period always compares with the same dates one year earlier.';
@@ -2590,6 +3439,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     });
   }
 
-  refreshButton.addEventListener('click', () => void reader.loadPage(true));
+  refreshButton.addEventListener('click', () => {
+    clearAdvice();
+    void reader.loadPage(true);
+  });
   void reader.select();
 };

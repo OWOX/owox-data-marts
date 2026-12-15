@@ -87,7 +87,7 @@ describe('get_dashboard_file', () => {
       .object({ sha256: z.string(), size_bytes: z.number() })
       .parse(receipt);
     expect(instructions).toBe(
-      `The next text block is the complete dashboard.html. Use that text exactly. Do not change or shorten it. If you can run code, check that its SHA-256 digest is ${sha256}. Publish this exact HTML as a Claude Artifact. Give the publisher the returned MCP capabilities and open the published link.`
+      `The next text block is the complete dashboard.html. Use that text exactly. Do not change or shorten it. If you can run code, check that its SHA-256 digest is ${sha256}. Publish this exact HTML as a Claude Artifact. Give the publisher all returned capabilities without changes and open the published link.`
     );
     expect(receipt).toEqual({
       dashboard_id: dashboardId,

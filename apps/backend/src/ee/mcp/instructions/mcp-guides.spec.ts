@@ -97,6 +97,43 @@ describe('MCP guides', () => {
     );
   });
 
+  it('leads forecast authors from the dashboards guide to a usable forecast definition', () => {
+    const guide = MCP_GUIDES.dashboard_forecast;
+    expect(MCP_GUIDES.dashboards).toContain('get_owox_guide({topic: "dashboard_forecast"})');
+    expect(guide).toContain('get_owox_guide({topic: "dashboards"})');
+    expect(guide).toContain('get_owox_guide({topic: "data_mart_setup"})');
+    expect(guide).toMatch(/Ask question 1 alone and wait for the reply/);
+    expect(guide).toContain('approve the test budget');
+    expect(guide).toContain("Write nothing without the user's explicit yes.");
+    expect(guide).not.toMatch(/claude|chatgpt|AskUserQuestion/i);
+    const json = guide.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    if (!json) throw new Error('The forecast guide must contain a complete JSON definition.');
+    const example = validateDashboard(JSON.parse(json), 'example-project');
+    expect(example.pages.map(page => page.title)).toEqual(['Forecast', 'Data']);
+    expect(example.pages[0].components.map(block => block.type)).toEqual([
+      'forecast_levers',
+      'forecast_cards',
+      'forecast_chart',
+      'forecast_assumptions',
+    ]);
+    expect(Object.keys(example.queries)).toHaveLength(8);
+    expect(guide).toContain('Opening the page uses eight MCP Query Runs.');
+  });
+
+  it('describes where rows stay, who writes driver advice and where the Sheets export shows', () => {
+    const guide = MCP_GUIDES.dashboards;
+    expect(guide).toMatch(/copy of the loaded rows in the viewer's browser for cache_hours/);
+    expect(guide).toContain('Set cache_hours to 0 to keep no copy.');
+    expect(guide).toContain('Set max_parallel_queries from 1 to 4');
+    expect(guide).toMatch(/Export to Google Sheets icon[\s\S]*?A private Site has no icon\./);
+    expect(guide).toContain('Set export=false in the definition or in a block');
+    expect(dashboardGuide('claude')).toContain('set ask_agent=false in the definition');
+    expect(dashboardGuide('claude')).toMatch(
+      /Export to Google Sheets, the page creates OWOX Reports and starts Report Runs for that viewer/
+    );
+    expect(guide).toContain('grid=true');
+  });
+
   it('shows a usable dashboard for a project without dates, contexts or plans', () => {
     const json = MCP_GUIDES.dashboard_reference.match(/```json\n([\s\S]*?)\n```/)?.[1];
     if (!json) throw new Error('The undated example needs a complete definition.');

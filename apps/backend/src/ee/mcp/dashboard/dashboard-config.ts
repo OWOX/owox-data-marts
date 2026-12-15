@@ -3,7 +3,9 @@ import { aggregatedColumnLabel } from '../../../data-marts/dto/schemas/aggregati
 import { MAX_LIMIT } from '../tools/query-data-mart.input';
 import {
   dashboardConfigSchema,
+  FORECAST_COMPONENT_TYPES,
   MAX_RANGE_MONTHS,
+  MAX_TRAILING_MONTHS,
   type DashboardConfig,
 } from './dashboard-config.schema';
 import { monthlySeriesError, seriesDateUnit } from './dashboard-rules';
@@ -67,9 +69,58 @@ function queryColumns(issues: string[], id: string, query: Query): Set<string> {
   const scope = query.scope ?? 'static';
   requireValue(
     issues,
-    scope === 'static' || query.date_field,
+    scope === 'static' || scope === 'cohort' || query.date_field,
     `${location}: a dated query needs date_field.`
   );
+  requireValue(
+    issues,
+    query.months === undefined || scope === 'trailing',
+    `${location}: months needs trailing scope.`
+  );
+  requireValue(
+    issues,
+    scope === 'cohort' || (!query.acquired_field && !query.ordered_field),
+    `${location}: acquired_field and ordered_field need cohort scope.`
+  );
+  const monthly = (field?: string) =>
+    date_buckets.some(rule => rule.field === field && rule.unit === 'MONTH');
+  if (scope === 'trailing' && (query.months ?? 24) === 24) {
+    requireValue(
+      issues,
+      monthly(query.date_field),
+      `${location}: a 24-month trailing query needs a MONTH bucket on date_field.`
+    );
+    query.input.limit ??= MAX_TRAILING_MONTHS;
+    requireValue(
+      issues,
+      query.input.limit >= MAX_TRAILING_MONTHS,
+      `${location}: a 24-month trailing query needs a limit of at least ${MAX_TRAILING_MONTHS}.`
+    );
+  }
+  if (scope === 'trailing' && query.months === 12) {
+    requireValue(
+      issues,
+      !date_buckets.length,
+      `${location}: a 12-month trailing query returns one total. Remove its date buckets.`
+    );
+  }
+  if (scope === 'cohort') {
+    requireValue(
+      issues,
+      monthly(query.acquired_field) && monthly(query.ordered_field),
+      `${location}: a cohort query needs acquired_field and ordered_field, each with a MONTH bucket.`
+    );
+    requireValue(
+      issues,
+      aggregations.length === 1 && columns.size === 3,
+      `${location}: a cohort query selects its two dates and one aggregated value.`
+    );
+    requireValue(
+      issues,
+      limit === MAX_LIMIT,
+      `${location}: a cohort query needs a limit of ${MAX_LIMIT}.`
+    );
+  }
   requireValue(
     issues,
     !query.as_of || scope === 'window',
@@ -247,8 +298,164 @@ function collectComponents(issues: string[], config: DashboardConfig) {
   return components;
 }
 
-function validateComponents(issues: string[], config: DashboardConfig, readQuery: QueryReference) {
-  const components = collectComponents(issues, config);
+const isForecastBlock = (block: Component) =>
+  (FORECAST_COMPONENT_TYPES as readonly string[]).includes(block.type);
+// A joined field keeps the name of its own Data Mart after the last "__".
+const nativeName = (field?: string) => field?.split('__').at(-1);
+const literal = /^\d{4}-\d{2}(?:-\d{2})?/;
+
+function validateForecast(
+  issues: string[],
+  config: DashboardConfig,
+  readQuery: QueryReference,
+  components: Map<string, Component>
+) {
+  const blocks = [...components].filter(([, block]) => isForecastBlock(block));
+  const forecast = config.forecast;
+  if (!forecast) {
+    requireValue(issues, !blocks.length, 'Forecast blocks need a forecast section.');
+    return;
+  }
+  requireValue(issues, blocks.length, 'forecast: add at least one forecast block.');
+  const queries = new Set<string>();
+  for (const [index, source] of (forecast.source_dates ?? []).entries()) {
+    readQuery(source.query, ['static'], [source.value], `forecast.source_dates.${index}`);
+    queries.add(source.query);
+  }
+  const baselines = forecast.baselines;
+  const op = (key: string) => (Object.hasOwn(baselines, key) ? baselines[key].op : undefined);
+  for (const [key, baseline] of Object.entries(baselines)) {
+    const location = `forecast.baselines.${key}`;
+    if ('query' in baseline) queries.add(baseline.query);
+    switch (baseline.op) {
+      case 'series': {
+        const query = readQuery(
+          baseline.query,
+          ['trailing'],
+          [baseline.date, baseline.value],
+          location
+        );
+        requireValue(
+          issues,
+          !query || (query.months ?? 24) === 24,
+          `${location}: a series needs a trailing query of 24 months.`
+        );
+        break;
+      }
+      case 'field': {
+        const query = readQuery(baseline.query, ['trailing'], [baseline.value], location);
+        requireValue(
+          issues,
+          !query || query.months === 12,
+          `${location}: a field needs a trailing query with months set to 12.`
+        );
+        break;
+      }
+      case 'ratio':
+        for (const part of ['numerator', 'denominator'] as const) {
+          const source = op(baseline[part]);
+          requireValue(
+            issues,
+            source === 'series' || source === 'field',
+            `${location}.${part}: name a series or field baseline.`
+          );
+        }
+        break;
+      case 'cohort_curve': {
+        const query = readQuery(baseline.query, ['cohort'], [], location);
+        const sizes = Object.hasOwn(baselines, baseline.sizes)
+          ? baselines[baseline.sizes]
+          : undefined;
+        if (sizes?.op !== 'series') {
+          report(issues, `${location}.sizes: name the new-customers series baseline.`);
+        } else if (query) {
+          requireValue(
+            issues,
+            nativeName(query.acquired_field) === nativeName(sizes.date),
+            `${location}: the cohort query and the new-customers series must use the same acquisition date field.`
+          );
+        }
+        break;
+      }
+      case 'seasonality':
+        requireValue(
+          issues,
+          op(baseline.of) === 'series',
+          `${location}.of: name a series baseline.`
+        );
+        break;
+      case 'input':
+        requireValue(
+          issues,
+          baseline.value === null || baseline.quote?.trim(),
+          `${location}: an input with a value needs the user's words in quote.`
+        );
+        break;
+    }
+  }
+  requireValue(
+    issues,
+    op('revenue') === 'series',
+    'forecast.baselines.revenue: a revenue series is required.'
+  );
+  const aov = op('aov');
+  requireValue(
+    issues,
+    aov === 'field' || aov === 'ratio',
+    'forecast.baselines.aov: add the average order value as a field or ratio baseline. The page uses it for the first month of a new customer.'
+  );
+  const cac = op('cac');
+  requireValue(
+    issues,
+    !op('spend') || cac === 'field' || cac === 'ratio',
+    'forecast.baselines.cac: with a spend baseline, add the blended CAC as a field or ratio baseline. The page uses it to forecast new customers.'
+  );
+  const margin = Object.hasOwn(baselines, 'margin') ? baselines.margin : undefined;
+  requireValue(
+    issues,
+    margin &&
+      (margin.op === 'field' ||
+        margin.op === 'ratio' ||
+        (margin.op === 'input' && margin.value !== null)),
+    "forecast.baselines.margin: add the gross margin as a field, a ratio or the user's number."
+  );
+  const fixedCosts = op('fixed_costs');
+  requireValue(
+    issues,
+    !fixedCosts || ['field', 'ratio', 'input'].includes(fixedCosts),
+    "forecast.baselines.fixed_costs: use a field, a ratio or the user's number."
+  );
+  if (Object.values(baselines).some(baseline => baseline.op === 'cohort_curve')) {
+    requireValue(
+      issues,
+      op('customer_base') === 'field',
+      'forecast.baselines.customer_base: a cohort_curve needs the customer_base field baseline. The page uses it when the acquisition date is not valid.'
+    );
+  }
+  for (const id of queries) {
+    if (!Object.hasOwn(config.queries, id)) continue;
+    const { filters = [], slices = [] } = config.queries[id].input;
+    const typed = [...filters, ...slices].flatMap(({ value }) =>
+      Array.isArray(value)
+        ? value
+        : value && typeof value === 'object'
+          ? Object.values(value)
+          : [value]
+    );
+    requireValue(
+      issues,
+      !typed.some(value => typeof value === 'number' || literal.test(String(value))),
+      `queries.${id}: keep numbers and dates out of forecast filters. The viewer sets the window.`
+    );
+  }
+}
+
+function validateComponents(
+  issues: string[],
+  config: DashboardConfig,
+  readQuery: QueryReference,
+  components: Map<string, Component>
+) {
   for (const [id, block] of components) {
     const location = `components.${id}`;
     switch (block.type) {
@@ -326,6 +533,36 @@ function validateComponents(issues: string[], config: DashboardConfig, readQuery
   }
 }
 
+const PROSE_FIGURE = /[$€£]\s?\d|\d+(\.\d+)?\s?%/;
+
+// The numbers of a forecast come from OWOX, so the text of a forecast dashboard must not repeat
+// them. Next to review blocks, only the forecast blocks follow this rule. The other text can quote
+// a documented target.
+export function forecastProseWarnings(config: DashboardConfig): string[] {
+  if (!config.forecast) return [];
+  const components = config.pages.flatMap(page => page.components);
+  const hasReview = components.some(
+    component =>
+      !isForecastBlock(component) && component.type !== 'notes' && component.type !== 'data'
+  );
+  const texts: [string, string | undefined][] = hasReview ? [] : [['lede', config.lede]];
+  for (const component of components) {
+    if (hasReview && !isForecastBlock(component)) continue;
+    const name = `component ${component.title ?? component.type}`;
+    texts.push([`${name}.description`, component.description]);
+    if (component.type === 'notes')
+      for (const item of component.items) texts.push([`${name}.items`, item]);
+  }
+  if (!hasReview)
+    for (const item of config.improvements ?? [])
+      texts.push(['improvements', typeof item === 'string' ? item : item.text]);
+  return texts.flatMap(([where, text]) =>
+    text && PROSE_FIGURE.test(text)
+      ? `${where} quotes a figure (“${text}”). Let the page show the numbers.`
+      : []
+  );
+}
+
 export function validateDashboard(input: unknown, projectId: string): DashboardConfig {
   const parsed = dashboardConfigSchema.safeParse(input);
   if (!parsed.success) {
@@ -381,7 +618,9 @@ export function validateDashboard(input: unknown, projectId: string): DashboardC
     'The opening period must be one of the period options.'
   );
   validateMetrics(issues, config, readQuery);
-  validateComponents(issues, config, readQuery);
+  const components = collectComponents(issues, config);
+  validateComponents(issues, config, readQuery, components);
+  validateForecast(issues, config, readQuery, components);
   if (issues.length) throw new DashboardValidationError(issues);
   return config;
 }

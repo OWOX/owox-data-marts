@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   dashboardTestDate,
+  dashboardTestRow,
   dashboardTestTable,
   createTestDashboard,
 } from '../../../../test/utils/dashboard-reader';
@@ -536,5 +537,264 @@ describe('exported ChatGPT Sites Worker', () => {
     const noBinding = await worker.fetch(post(args), { CONNECTORS: viewer(project) }, {});
     expect(noBinding.status).toBe(503);
     expect(await noBinding.json()).toMatchObject({ status: 'binding_unavailable' });
+  });
+
+  describe('forecast queries', () => {
+    const now = '2026-12-11T12:00:00Z';
+    const forecastConfig: DashboardConfig = {
+      version: 1,
+      title: 'Forecast',
+      project: config.project,
+      anchor: { query: 'latest', value: 'latest' },
+      queries: {
+        latest: { data_mart_id: 'dates', input: { fields: ['latest'] } },
+        src: { data_mart_id: 'src', input: { fields: ['srcday'] } },
+        t24: {
+          data_mart_id: 't24',
+          scope: 'trailing',
+          date_field: 'd',
+          input: { fields: ['d', 'v'], filters: query.input.filters, limit: 36 },
+        },
+        t12: {
+          data_mart_id: 't12',
+          scope: 'trailing',
+          months: 12,
+          date_field: 'od',
+          input: { fields: ['p'], limit: 1 },
+        },
+        cohort: {
+          data_mart_id: 'cohort',
+          scope: 'cohort',
+          acquired_field: 'a',
+          ordered_field: 'o',
+          input: { fields: ['a', 'o', 'c'], limit: 1000 },
+        },
+      },
+      metrics: {},
+      forecast: {
+        horizon: 'next_12_months',
+        source_dates: [{ query: 'src', value: 'srcday' }],
+        baselines: {
+          revenue: { op: 'series', label: 'Revenue', query: 't24', date: 'd', value: 'v' },
+          profit: { op: 'field', label: 'Profit', query: 't12', value: 'p' },
+          curve: {
+            op: 'cohort_curve',
+            label: 'Curve',
+            query: 'cohort',
+            sizes: 'revenue',
+            suggest: { data_mart_id: 'dm', name: 'n', formula: 'f', description: 'd' },
+          },
+        },
+      },
+      pages: [{ title: 'Forecast', components: [{ type: 'forecast_cards' }] }],
+    };
+    const clauses = (field: string, from: string, until: string) => [
+      { field, operator: 'gte', value: from },
+      { field, operator: 'lt', value: until },
+    ];
+    const t24 = (from: string, until: string) => ({
+      ...forecastConfig.queries.t24.input,
+      data_mart_id: 't24',
+      filters: [...query.input.filters, ...clauses('d', from, until)],
+    });
+    const t12 = (from: string, until: string) => ({
+      ...forecastConfig.queries.t12.input,
+      data_mart_id: 't12',
+      filters: clauses('od', from, until),
+    });
+    const cohort = (from: string, until: string, orderedFrom = from, orderedUntil = until) => ({
+      ...forecastConfig.queries.cohort.input,
+      data_mart_id: 'cohort',
+      filters: [...clauses('a', from, until), ...clauses('o', orderedFrom, orderedUntil)],
+    });
+    let instance: typeof worker;
+    beforeAll(() => {
+      instance = loadWorker('forecast.js', forecastConfig, now);
+    });
+
+    function forecastTable(input: QueryInput, anchor: string, sourceDay: string) {
+      const id = input.data_mart_id;
+      switch (input.fields[0]) {
+        case 'latest':
+          return dashboardTestRow(id, [['latest', 'DATE']], [anchor]);
+        case 'srcday':
+          return dashboardTestRow(id, [['srcday', 'DATE']], [sourceDay]);
+        case 'd':
+          return dashboardTestRow(
+            id,
+            [
+              ['d', 'DATE'],
+              ['v', 'INT64'],
+            ],
+            ['2026-01-01', '5']
+          );
+        case 'p':
+          return dashboardTestRow(id, [['p', 'INT64']], ['5']);
+        default:
+          return dashboardTestRow(
+            id,
+            [
+              ['a', 'DATE'],
+              ['o', 'DATE'],
+              ['c', 'INT64'],
+            ],
+            ['2026-01-01', '2026-02-01', '5']
+          );
+      }
+    }
+
+    it.each([
+      ['an anchor mid-month and a source that ends mid-month', '2026-12-08', '2026-10-30'],
+      ['a source that ends on the last day of its month', '2026-12-08', '2026-10-31'],
+      ['a source 24 months before the anchor', '2026-12-08', '2024-11-30'],
+      ['an anchor on the last day of a month', '2026-11-30', '2026-11-30'],
+    ])('forwards every query the viewer sends for %s', async (_name, anchor, sourceDay) => {
+      const inputs: QueryInput[] = [];
+      const { reader } = createTestDashboard(
+        forecastConfig,
+        input => {
+          inputs.push(input);
+          return forecastTable(input, anchor, sourceDay);
+        },
+        { now }
+      );
+      await reader.select();
+      expect(inputs.map(input => input.data_mart_id).sort()).toEqual(
+        ['cohort', 'dates', 'src', 't12', 't24'].sort()
+      );
+      const account = viewer(project, ...inputs.map(() => success(0)));
+      for (const input of inputs) {
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(200);
+        expect(account.props.CONNECTORS.invoke).toHaveBeenLastCalledWith(
+          connector,
+          'query_data_mart',
+          input
+        );
+      }
+    });
+
+    it('forwards the trailing, 12-month and cohort date clauses it can produce', async () => {
+      const allowed = [
+        t24('2024-10-01', '2026-12-09'),
+        t24('2024-12-01', '2026-12-01'),
+        t24('2022-12-01', '2026-12-09'),
+        t12('2025-10-01', '2026-10-01'),
+        t12('2024-01-01', '2025-01-01'),
+        cohort('2024-01-01', '2026-12-09'),
+        cohort('2023-12-01', '2026-12-01'),
+      ];
+      for (const input of allowed) {
+        const account = viewer(project, success(0));
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(200);
+        expect(account.props.CONNECTORS.invoke).toHaveBeenLastCalledWith(
+          connector,
+          'query_data_mart',
+          input
+        );
+      }
+    });
+
+    it('rejects a start that is not the first day of a month', async () => {
+      const blocked = [
+        t24('2024-10-02', '2026-12-09'),
+        t12('2025-10-15', '2026-10-01'),
+        cohort('2024-01-15', '2026-12-09'),
+      ];
+      const account = viewer(project);
+      for (const input of blocked)
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(400);
+      expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+    });
+
+    it('rejects a window that is longer or shorter than its scope allows', async () => {
+      const blocked = [
+        t24('2022-11-01', '2026-12-09'),
+        t24('2025-02-01', '2026-12-09'),
+        t24('2025-01-01', '2026-12-01'),
+        t12('2025-09-01', '2026-10-01'),
+        t12('2025-11-01', '2026-10-01'),
+        t12('2025-10-01', '2026-09-16'),
+        cohort('2024-02-01', '2026-12-09'),
+        cohort('2023-12-01', '2026-12-09'),
+        t24('2024-10-01', '2027-01-01'),
+        t12('2025-12-01', '2026-12-02'),
+      ];
+      const account = viewer(project);
+      for (const input of blocked)
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(400);
+      expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+    });
+
+    it('accepts only the 24 months to the anchor when the definition has no source dates', async () => {
+      const exact = loadWorker(
+        'forecast-exact.js',
+        { ...forecastConfig, forecast: { ...forecastConfig.forecast!, source_dates: undefined } },
+        now
+      );
+      for (const input of [t24('2024-12-01', '2026-12-09'), t24('2024-12-01', '2026-12-01')])
+        expect((await exact.fetch(post(input), {}, viewer(project, success(0)))).status).toBe(200);
+      const account = viewer(project);
+      for (const input of [t24('2024-11-01', '2026-12-09'), t24('2022-12-01', '2026-12-09')])
+        expect((await exact.fetch(post(input), {}, account)).status).toBe(400);
+      expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+    });
+
+    it('rejects a cohort request that carries the dates on one field only or on different ranges', async () => {
+      const both = cohort('2024-01-01', '2026-12-09');
+      const blocked = [
+        { ...both, filters: clauses('a', '2024-01-01', '2026-12-09') },
+        { ...both, filters: clauses('o', '2024-01-01', '2026-12-09') },
+        { ...both, filters: clauses('a', '2024-01-01', '2026-12-09').slice(0, 1) },
+        cohort('2024-01-01', '2026-12-09', '2024-02-01', '2026-12-09'),
+        { ...both, filters: [...both.filters.slice(2), ...both.filters.slice(0, 2)] },
+        { ...both, filters: [...both.filters, ...clauses('o', '2024-01-01', '2026-12-09')] },
+      ];
+      const account = viewer(project);
+      for (const input of blocked)
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(400);
+      expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+    });
+
+    it('rejects a forecast query that changes the authored filters, limit or fields', async () => {
+      const valid = t24('2024-10-01', '2026-12-09');
+      const blocked = [
+        { ...valid, filters: valid.filters.slice(1) },
+        { ...valid, limit: 1000 },
+        { ...valid, fields: ['d'] },
+        { ...cohort('2024-01-01', '2026-12-09'), limit: 36 },
+        { ...t12('2025-10-01', '2026-10-01'), data_mart_id: 't24' },
+      ];
+      const account = viewer(project);
+      for (const input of blocked)
+        expect((await instance.fetch(post(input), {}, account)).status).toBe(400);
+      expect(account.props.CONNECTORS.invoke).not.toHaveBeenCalled();
+    });
+
+    it('keeps the request limit large enough for the date clauses of both cohort fields', async () => {
+      const long = 'f'.repeat(900);
+      const wide: DashboardConfig = {
+        ...forecastConfig,
+        queries: {
+          cohort: {
+            data_mart_id: 'cohort',
+            scope: 'cohort',
+            acquired_field: 'a' + long,
+            ordered_field: 'o' + long,
+            input: { fields: ['a' + long, 'o' + long, 'c'], limit: 1000 },
+          },
+        },
+      };
+      const wideWorker = loadWorker('forecast-wide.js', wide, now);
+      const input = {
+        ...wide.queries.cohort.input,
+        data_mart_id: 'cohort',
+        filters: [
+          ...clauses('a' + long, '2024-01-01', '2026-12-09'),
+          ...clauses('o' + long, '2024-01-01', '2026-12-09'),
+        ],
+      };
+      const account = viewer(project, success(0));
+      expect((await wideWorker.fetch(post(input), {}, account)).status).toBe(200);
+    });
   });
 });

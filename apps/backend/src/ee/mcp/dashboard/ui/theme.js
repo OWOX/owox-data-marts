@@ -48,7 +48,7 @@ dashboardUi.applyDashboardTheme = function (theme = {}, header, signal) {
   );
   applyPalette();
   if (Number.isFinite(theme.radius)) set('--radius', theme.radius + 'px');
-  document.body.classList.toggle('grid-bg', theme.grid !== false);
+  document.body.classList.toggle('grid-bg', theme.grid === true);
 
   if (theme.logo !== false) {
     const custom = theme.logo;
