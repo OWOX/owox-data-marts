@@ -313,28 +313,7 @@ export class AbstractSource {
    * @private
    */
   async _urlFetchWithRetry(url, options = {}, validate, parseJson = false) {
-    let maxRetries = this._getRetryParam('MaxFetchRetries', 3);
-    let initialDelay = this._getRetryParam('InitialRetryDelay', 5000);
-
-    // In a live "Test" run (OW_TEST), keep retries snappy: full exponential
-    // backoff (e.g. 5s→10s→20s) easily exceeds the test timeout, so the user/AI
-    // sees "timed out" instead of the real cause. Cap to one short retry so a
-    // genuine failure surfaces fast WITH its diagnostic. Real runs keep the budget.
-    // `maxRetries` is now a TOTAL-attempts count (see below), so "one retry"
-    // means 2 total attempts, not 1.
-    if (process.env.OW_TEST) {
-      maxRetries = Math.min(maxRetries, 2);
-      initialDelay = Math.min(initialDelay, 500);
-    }
-
-    // `MaxFetchRetries` is main-parity: it's the TOTAL number of HTTP attempts
-    // (initial try + retries), not the retry count on top of an initial try.
-    // main's loop was `for (attempt = 1; attempt <= MaxFetchRetries; attempt++)`
-    // with `_shouldRetry` bailing once `attempt >= MaxFetchRetries` — i.e. for
-    // MaxFetchRetries=3, exactly 3 total attempts (2 retries). Floor at 1 so a
-    // misconfigured `MaxFetchRetries: 0` still makes a single attempt instead
-    // of silently making zero requests and resolving `undefined`.
-    const totalAttempts = Math.max(maxRetries, 1);
+    const { maxAttempts: totalAttempts, initialDelay } = this._retryBudget();
 
     for (let attempt = 0; attempt < totalAttempts; attempt++) {
       try {
@@ -664,6 +643,40 @@ export class AbstractSource {
     }
     const num = Number(param.value);
     return Number.isFinite(num) ? num : defaultVal;
+  }
+
+  /**
+   * How many times a failed request is attempted, and how long the first wait is, from the
+   * connector's `MaxFetchRetries` and `InitialRetryDelay` settings.
+   *
+   * `urlFetchWithRetry` reads its budget here. A source that sends its requests another way
+   * (TikTok Ads) reads it here too, so every source follows one rule.
+   *
+   * @returns {{ maxAttempts: number, initialDelay: number }}
+   */
+  _retryBudget() {
+    let maxRetries = this._getRetryParam('MaxFetchRetries', 3);
+    let initialDelay = this._getRetryParam('InitialRetryDelay', 5000);
+
+    // In a live "Test" run (OW_TEST), keep retries snappy: full exponential
+    // backoff (e.g. 5s→10s→20s) easily exceeds the test timeout, so the user/AI
+    // sees "timed out" instead of the real cause. Cap to one short retry so a
+    // genuine failure surfaces fast WITH its diagnostic. Real runs keep the budget.
+    // `maxRetries` is a TOTAL-attempts count (see below), so "one retry"
+    // means 2 total attempts, not 1.
+    if (process.env.OW_TEST) {
+      maxRetries = Math.min(maxRetries, 2);
+      initialDelay = Math.min(initialDelay, 500);
+    }
+
+    // `MaxFetchRetries` is main-parity: it's the TOTAL number of HTTP attempts
+    // (initial try + retries), not the retry count on top of an initial try.
+    // main's loop was `for (attempt = 1; attempt <= MaxFetchRetries; attempt++)`
+    // with `_shouldRetry` bailing once `attempt >= MaxFetchRetries` — i.e. for
+    // MaxFetchRetries=3, exactly 3 total attempts (2 retries). Floor at 1 so a
+    // misconfigured `MaxFetchRetries: 0` still makes a single attempt instead
+    // of silently making zero requests and resolving `undefined`.
+    return { maxAttempts: Math.max(maxRetries, 1), initialDelay };
   }
 
   /**

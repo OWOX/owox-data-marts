@@ -20,9 +20,9 @@ Before you change credentials or app settings, check these items:
 
 If these checks look correct, match the **Run history** error with the cases below.
 
-A TikTok API error ends with TikTok's return code, for example `(code 50002)`. **Run history**
-also lists the request ID of the failed call in an information line. Quote the request ID when
-you contact TikTok support.
+A TikTok API error ends with TikTok's return code, for example `(code 50002)`. For a failed
+advertiser, **Run history** also lists the request ID of the failed call in an information
+line. Quote the request ID when you contact TikTok support.
 
 ## Common Import Errors
 
@@ -95,8 +95,8 @@ The connector retries a request in three cases:
 
 - TikTok answers with a server error: a return code of `50000` or higher, or an HTTP `5xx`
   status.
-- TikTok throttles your app with `code: 40100`.
-- TikTok does not answer at all.
+- TikTok throttles your app: `code: 40100`, or an HTTP `429` status.
+- TikTok does not answer in time: no answer at all, or an HTTP `408` status.
 
 **Max Fetch Retries** sets the total number of attempts, `3` by default. **Initial Retry
 Delay** sets the wait before the first retry, 5 seconds by default. Each retry doubles the

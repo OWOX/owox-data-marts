@@ -1,7 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import vm from 'vm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { loadGasClass } from '../../support/loadGasClass.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,11 +25,12 @@ const SERVICE_ERROR = {
   message: 'Service Error: RPCError{Method:[GetAdByIds]}',
   request_id: '20261215033033ABC',
 };
+const THROTTLED = { code: 40100, message: 'Requests made too frequently' };
 const OK = { code: 0, message: 'OK', data: { list: [{ ad_id: '1' }] } };
 
-const answer = (json, status = 200) => ({
+const answer = (body, status = 200) => ({
   status,
-  text: async () => (typeof json === 'string' ? json : JSON.stringify(json)),
+  text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
 });
 
 /** Answers each call with the next item; the last one repeats. An Error is thrown. */
@@ -44,13 +45,11 @@ const stubFetch = (...answers) => {
   return () => calls;
 };
 
-const providerWith = (parameters = {}) => {
+/** @param {{maxAttempts?: number, initialDelay?: number}} [retry] what the source passes in */
+const providerWith = retry => {
   const logs = [];
-  const context = {
-    log: (level, message) => logs.push({ level, message }),
-    getParameter: name => (name in parameters ? { value: parameters[name] } : undefined),
-  };
-  const provider = new TiktokMarketingApiProvider('app', 'token', 'secret', false, context);
+  const context = { log: (level, message) => logs.push({ level, message }) };
+  const provider = new TiktokMarketingApiProvider('app', 'token', 'secret', false, context, retry);
   return { provider, logs };
 };
 
@@ -61,13 +60,9 @@ describe('makeRequest retries', () => {
     delays.length = 0;
   });
 
-  afterEach(() => {
-    delete process.env.OW_TEST;
-  });
-
   it('retries a TikTok service error and returns the next successful answer', async () => {
     const calls = stubFetch(answer(SERVICE_ERROR), answer(OK));
-    const { provider } = providerWith({ MaxFetchRetries: 3, InitialRetryDelay: 5000 });
+    const { provider } = providerWith({ maxAttempts: 3, initialDelay: 5000 });
 
     const result = await request(provider);
 
@@ -76,20 +71,25 @@ describe('makeRequest retries', () => {
     expect(delays).toEqual([5000]);
   });
 
-  it('logs a retry as information, not as a warning of the run', async () => {
+  it('logs a retry as information, with the request ID and the advertiser', async () => {
     stubFetch(answer(SERVICE_ERROR), answer(OK));
-    const { provider, logs } = providerWith();
+    const { provider, logs } = providerWith({ maxAttempts: 3, initialDelay: 5000 });
 
-    await request(provider);
+    await provider.getAds('777', ['ad_id']);
 
-    expect(logs).toHaveLength(1);
-    expect(logs[0].level).toBe('INFO');
-    expect(logs[0].message).toContain('attempt 1/3');
+    expect(logs).toEqual([
+      {
+        level: 'INFO',
+        message:
+          'TikTok API error: Service Error: RPCError{Method:[GetAdByIds]} (code 50002), ' +
+          'request ID 20261215033033ABC. Retrying for advertiser 777 in 5000ms (attempt 1/3)',
+      },
+    ]);
   });
 
-  it('gives up after MaxFetchRetries attempts and reports the code and the request ID', async () => {
+  it('gives up after the allowed attempts and hands the request ID to the caller', async () => {
     const calls = stubFetch(answer(SERVICE_ERROR));
-    const { provider, logs } = providerWith({ MaxFetchRetries: 3, InitialRetryDelay: 5000 });
+    const { provider, logs } = providerWith({ maxAttempts: 3, initialDelay: 5000 });
 
     const error = await request(provider).catch(e => e);
 
@@ -98,16 +98,15 @@ describe('makeRequest retries', () => {
     expect(error.message).toBe(
       'TikTok API error: Service Error: RPCError{Method:[GetAdByIds]} (code 50002)'
     );
+    expect(error.requestId).toBe('20261215033033ABC');
     expect(error.isWarning).toBe(false);
-    expect(logs.at(-1)).toEqual({
-      level: 'INFO',
-      message: 'TikTok request ID of the failed call: 20261215033033ABC',
-    });
+    // Only the two retries: the caller knows the advertiser, so it reports the final failure.
+    expect(logs).toHaveLength(2);
   });
 
   // AbstractConnector._keepsFailing compares messages to let a failing account sit out.
   it('keeps the error message the same when only the request ID differs', async () => {
-    const { provider } = providerWith({ MaxFetchRetries: 1 });
+    const { provider } = providerWith({ maxAttempts: 1 });
 
     stubFetch(answer({ ...SERVICE_ERROR, request_id: 'first' }));
     const first = await request(provider).catch(e => e);
@@ -117,9 +116,9 @@ describe('makeRequest retries', () => {
     expect(second.message).toBe(first.message);
   });
 
-  it('makes a single attempt when MaxFetchRetries is 0, as other sources do', async () => {
+  it('makes a single attempt when the caller allows one', async () => {
     const calls = stubFetch(answer(SERVICE_ERROR));
-    const { provider } = providerWith({ MaxFetchRetries: 0 });
+    const { provider } = providerWith({ maxAttempts: 1 });
 
     await request(provider).catch(e => e);
 
@@ -127,17 +126,7 @@ describe('makeRequest retries', () => {
     expect(delays).toEqual([]);
   });
 
-  it('takes the number of attempts and the delay from the connector settings', async () => {
-    const calls = stubFetch(answer(SERVICE_ERROR));
-    const { provider } = providerWith({ MaxFetchRetries: 2, InitialRetryDelay: 100 });
-
-    await request(provider).catch(e => e);
-
-    expect(calls()).toBe(2);
-    expect(delays).toEqual([100]);
-  });
-
-  it('keeps its own defaults when it has no context', async () => {
+  it('keeps its own defaults when the caller passes no retry budget', async () => {
     const calls = stubFetch(answer(SERVICE_ERROR));
     const provider = new TiktokMarketingApiProvider('app', 'token', 'secret');
 
@@ -145,17 +134,6 @@ describe('makeRequest retries', () => {
 
     expect(calls()).toBe(3);
     expect(delays).toEqual([1000, 2000]);
-  });
-
-  it('keeps retries short in a Test run', async () => {
-    process.env.OW_TEST = '1';
-    const calls = stubFetch(answer(SERVICE_ERROR));
-    const { provider } = providerWith({ MaxFetchRetries: 5, InitialRetryDelay: 5000 });
-
-    await request(provider).catch(e => e);
-
-    expect(calls()).toBe(2);
-    expect(delays).toEqual([500]);
   });
 
   it('does not retry a request that TikTok rejected', async () => {
@@ -166,16 +144,12 @@ describe('makeRequest retries', () => {
 
     expect(calls()).toBe(1);
     expect(delays).toEqual([]);
-    expect(error.message).toContain('code 40002');
+    expect(error.message).toBe('TikTok API error: Missing required field(s) (code 40002)');
   });
 
   it('does not retry a permission error and keeps it a warning', async () => {
     const calls = stubFetch(
-      answer({
-        code: 40001,
-        message: 'No permission to operate advertiser: 123',
-        request_id: 'skipped',
-      })
+      answer({ code: 40001, message: 'No permission to operate advertiser: 123' })
     );
     const { provider, logs } = providerWith();
 
@@ -196,8 +170,46 @@ describe('makeRequest retries', () => {
     expect(calls()).toBe(2);
   });
 
-  it('retries an HTTP 5xx answer', async () => {
-    const calls = stubFetch(answer('Bad Gateway', 502), answer(OK));
+  it('fails with the rate-limit error when every attempt was throttled', async () => {
+    const calls = stubFetch(answer(THROTTLED));
+    const { provider } = providerWith();
+
+    const error = await request(provider).catch(e => e);
+
+    expect(calls()).toBe(3);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('code 40100');
+  });
+
+  it('throws at once an error that is not about the answer', async () => {
+    const calls = stubFetch(answer(OK));
+    const { provider } = providerWith();
+    const circular = {};
+    circular.self = circular;
+
+    const error = await provider
+      .makeRequest({ url: 'x', method: 'POST', data: circular })
+      .catch(e => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(calls()).toBe(0);
+    expect(delays).toEqual([]);
+  });
+});
+
+describe('makeRequest with an answer that is not HTTP 200', () => {
+  beforeEach(() => {
+    delays.length = 0;
+  });
+
+  it.each([
+    ['a server error', answer('Bad Gateway', 502)],
+    ['a throttled request that carries the TikTok code', answer(THROTTLED, 429)],
+    ['a throttled request without a TikTok body', answer('Too Many Requests', 429)],
+    ['a request that timed out', answer('Request Timeout', 408)],
+    ['a service error sent with a client status', answer(SERVICE_ERROR, 400)],
+  ])('retries %s', async (_name, failure) => {
+    const calls = stubFetch(failure, answer(OK));
     const { provider } = providerWith();
 
     const result = await request(provider);
@@ -206,24 +218,62 @@ describe('makeRequest retries', () => {
     expect(calls()).toBe(2);
   });
 
-  it('does not retry an HTTP 4xx answer', async () => {
+  it('does not retry a client error and names the status', async () => {
     const calls = stubFetch(answer('404 page not found', 404));
     const { provider } = providerWith();
 
     const error = await request(provider).catch(e => e);
 
     expect(calls()).toBe(1);
-    expect(error.message).toBe('TikTok API error: 404 page not found');
+    expect(error.message).toBe('TikTok API error: HTTP 404: 404 page not found');
   });
 
-  it('fails with the rate-limit error when every attempt was throttled', async () => {
-    const calls = stubFetch(answer({ code: 40100, message: 'Requests made too frequently' }));
+  it('builds the message from the TikTok code when the body has one', async () => {
+    const calls = stubFetch(
+      answer({ code: 40002, message: 'Missing required field(s)', request_id: 'R1' }, 400)
+    );
+    const { provider } = providerWith();
+
+    const error = await request(provider).catch(e => e);
+
+    expect(calls()).toBe(1);
+    expect(error.message).toBe('TikTok API error: Missing required field(s) (code 40002)');
+    expect(error.requestId).toBe('R1');
+  });
+
+  it('keeps only the start of a long body in the message', async () => {
+    stubFetch(answer('x'.repeat(5000), 502));
+    const { provider } = providerWith({ maxAttempts: 1 });
+
+    const error = await request(provider).catch(e => e);
+
+    expect(error.message).toBe(`TikTok API error: HTTP 502: ${'x'.repeat(300)}`);
+  });
+});
+
+describe('makeRequest with an HTTP 200 answer that is not a TikTok answer', () => {
+  beforeEach(() => {
+    delays.length = 0;
+  });
+
+  it('retries a body that was cut off', async () => {
+    const calls = stubFetch(answer('{"code":0,"da'), answer(OK));
+    const { provider } = providerWith();
+
+    const result = await request(provider);
+
+    expect(result.code).toBe(0);
+    expect(calls()).toBe(2);
+  });
+
+  it('fails with a TikTok error, not a TypeError, when the body is null', async () => {
+    const calls = stubFetch(answer('null'));
     const { provider } = providerWith();
 
     const error = await request(provider).catch(e => e);
 
     expect(calls()).toBe(3);
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toContain('code 40100');
+    expect(error).not.toBeInstanceOf(TypeError);
+    expect(error.message).toBe('TikTok API error: HTTP 200: null');
   });
 });

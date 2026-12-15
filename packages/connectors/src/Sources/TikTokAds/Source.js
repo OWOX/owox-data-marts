@@ -189,13 +189,6 @@ export class TikTokAdsSource extends AbstractSource {
 
     this.fieldsSchema = TikTokAdsFieldsSchema;
     this.apiVersion = 'v1.3';
-
-    // Per-advertiser tracking for onImportComplete error aggregation.
-    // Mirrors the legacy Connector.js _checkAndReportErrors() behavior so that
-    // partial failures emit a warning while a total wipeout (every advertiser
-    // failed) still throws and triggers ControlEvent failed.
-    this.advertiserErrors = new Map(); // advertiserId -> [errors]
-    this.advertiserSuccesses = new Map(); // advertiserId -> boolean
   }
 
   /**
@@ -224,70 +217,31 @@ export class TikTokAdsSource extends AbstractSource {
   }
 
   /**
-   * Track that this advertiser had at least one successful fetch.
-   * Called by the host AbstractConnector after each fetch completes — but
-   * AbstractConnector doesn't currently expose per-fetch success hooks. We
-   * therefore mark on-success inline in fetchData() and on-failure via
-   * onAccountError() (which the connector calls when an account-level loop
-   * throws). For partial-success tracking within an account, we mark
-   * `successes[id] = true` whenever fetchData() returns without throwing.
+   * Names the TikTok request behind an advertiser's failure, which TikTok support asks for.
+   *
+   * Logged here and not by the provider: the engine calls this hook only for a failure that
+   * ended the advertiser's import, and it knows the advertiser. The request ID is not part of
+   * the error text, which has to stay the same between calls (see
+   * TiktokMarketingApiProvider._apiError). A skipped advertiser is not a failure to report.
    */
   onAccountError(account, error) {
-    if (!account?.id) return;
-    if (!this.advertiserErrors.has(account.id)) {
-      this.advertiserErrors.set(account.id, []);
-    }
-    this.advertiserErrors.get(account.id).push(error);
+    if (!error?.requestId || error.isWarning === true) return;
+    const advertiser = account?.id ? ` for advertiser ${account.id}` : '';
+    this.context.log(
+      LOG_LEVEL.INFO,
+      `TikTok request ID of the failed call${advertiser}: ${error.requestId}`
+    );
   }
 
   /**
-   * Aggregate post-import status. Equivalent to legacy _checkAndReportErrors() +
-   * cleanUpExpiredData(): if every advertiser failed → throw (escalates to
-   * ControlEvent failed via AbstractConnector); if some failed → emit warn log;
-   * if all OK → silent.
+   * Failed and skipped advertisers are reported by the engine
+   * (AbstractConnector._reportAccountOutcomes), so nothing is summarised here.
    */
   onImportComplete(context) {
     // Cleanup hook — preserved as no-op shape for parity with legacy behavior.
     // Original implementation only logged for now (cleanup is not actually
     // wired to current storages); we keep it as a placeholder.
     this._cleanUpExpiredData(context);
-
-    const advertiserIds = this.getAccounts(context)
-      .map(a => a?.id)
-      .filter(Boolean);
-    const total = advertiserIds.length;
-    if (total === 0) return;
-
-    const failed = [];
-    const succeeded = [];
-
-    for (const id of advertiserIds) {
-      const hasErrors = this.advertiserErrors.has(id) && this.advertiserErrors.get(id).length > 0;
-      const hasSuccess = this.advertiserSuccesses.get(id) === true;
-
-      if (hasErrors && !hasSuccess) {
-        failed.push(id);
-      } else {
-        succeeded.push(id);
-      }
-    }
-
-    if (failed.length === total) {
-      const messages = failed.map(id => {
-        const errs = this.advertiserErrors.get(id) || [];
-        return errs[0] ? `Advertiser ${id}: ${errs[0].message}` : `Advertiser ${id}`;
-      });
-      throw new Error(`All advertisers failed to import data. Errors: ${messages.join('; ')}`);
-    }
-
-    if (failed.length > 0 && succeeded.length > 0) {
-      context.log(
-        LOG_LEVEL.WARN,
-        `Warning: ${failed.length} out of ${total} advertisers had errors. ` +
-          `Failed advertisers: ${failed.join(', ')}. ` +
-          `Successful advertisers: ${succeeded.join(', ')}`
-      );
-    }
   }
 
   /**
@@ -337,12 +291,15 @@ export class TikTokAdsSource extends AbstractSource {
         throw new OauthFlowException({ message: 'Missing access_token in exchange response' });
       }
 
+      // One attempt: the lookup below only fetches a display name and has a fallback, and a
+      // person is waiting in the browser for this exchange to finish.
       const provider = new TiktokMarketingApiProvider(
         variables.AppId,
         data.access_token,
         variables.AppSecret,
         false,
-        this.context
+        this.context,
+        { maxAttempts: 1 }
       );
 
       let userName = 'TikTok Ads User';
@@ -589,7 +546,8 @@ export class TikTokAdsSource extends AbstractSource {
       this._getAccessToken(),
       this._getAppSecret(),
       sandboxMode,
-      this.context
+      this.context,
+      this._retryBudget()
     );
 
     // Store the current advertiser ID so castFields can patch missing values
@@ -687,12 +645,7 @@ export class TikTokAdsSource extends AbstractSource {
           );
       }
 
-      allData = allData.map(record => this.castFields(nodeName, record, this.fieldsSchema));
-
-      // Mark this advertiser as having had at least one successful fetch.
-      this.advertiserSuccesses.set(advertiserId, true);
-
-      return allData;
+      return allData.map(record => this.castFields(nodeName, record, this.fieldsSchema));
     } catch (error) {
       // TikTok returns a list of valid fields in the error body when params are bad.
       // Retry once with that filtered list.

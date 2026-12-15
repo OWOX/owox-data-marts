@@ -6,7 +6,17 @@
  */
 
 class TiktokMarketingApiProvider {
-  constructor(appId, accessToken, appSecret, isSandbox = false, context = null) {
+  /**
+   * @param {string} appId
+   * @param {string} accessToken
+   * @param {string} appSecret
+   * @param {boolean} [isSandbox]
+   * @param {object|null} [context] - Run context, for the retry notices.
+   * @param {{maxAttempts?: number, initialDelay?: number}} [retry] - Total attempts for a
+   *   failed request and the wait before the first retry, in milliseconds. The source passes
+   *   the connector's settings; the provider's own defaults apply when it passes none.
+   */
+  constructor(appId, accessToken, appSecret, isSandbox = false, context = null, retry = {}) {
     // Constants
     this.BASE_URL = 'https://business-api.tiktok.com/open_api/';
     this.SANDBOX_BASE_URL = 'https://sandbox-ads.tiktok.com/open_api/';
@@ -20,14 +30,18 @@ class TiktokMarketingApiProvider {
     this.SERVICE_ERROR_MIN_CODE = 50000;
     this.SUCCESS_RESPONSE_CODE = 200;
     this.SERVER_ERROR_MIN_STATUS = 500;
-    this.TEST_RUN_MAX_ATTEMPTS = 2;
-    this.TEST_RUN_MAX_BACKOFF = 500;
+    // Request Timeout and Too Many Requests: the two client statuses a retry can fix.
+    this.RETRYABLE_CLIENT_STATUSES = [408, 429];
+    // As AbstractSource keeps of an error body: enough to read the reason, not a whole page.
+    this.MAX_ERROR_BODY_LENGTH = 300;
 
     this.appId = appId;
     this.accessToken = accessToken;
     this.appSecret = appSecret;
     this.isSandbox = isSandbox;
     this.context = context;
+    this.maxAttempts = retry.maxAttempts ?? this.MAX_RETRIES;
+    this.initialDelay = retry.initialDelay ?? this.INITIAL_BACKOFF;
     this.currentAdvertiserId = null;
   }
 
@@ -47,22 +61,6 @@ class TiktokMarketingApiProvider {
     }
   }
 
-  /**
-   * Reads a retry setting (MaxFetchRetries, InitialRetryDelay) from the run's
-   * configuration, by the rule of AbstractSource._getRetryParam; the provider's
-   * own default applies when it has no context.
-   *
-   * @param {string} name - Parameter name.
-   * @param {number} fallback - Value to use when the parameter is not set.
-   * @returns {number}
-   */
-  _retrySetting(name, fallback) {
-    const value = this.context?.getParameter?.(name)?.value;
-    if (value === undefined || value === null || value === '') return fallback;
-    const number = Number(value);
-    return Number.isFinite(number) ? number : fallback;
-  }
-
   getBaseUrl() {
     return this.isSandbox ? this.SANDBOX_BASE_URL : this.BASE_URL;
   }
@@ -72,76 +70,113 @@ class TiktokMarketingApiProvider {
   }
 
   /**
-   * Sends one request, repeating it when the failure is on TikTok's side: a
+   * Sends a request, repeating it when the failure is on TikTok's side: a
    * throttled call, a service error, an HTTP 5xx, or no answer at all. An error
    * that a retry cannot fix (a wrong parameter, a missing permission) is thrown
    * at once.
    */
   async makeRequest(options) {
     const { url, method, data } = options;
-    const headers = {
-      'Access-Token': this.accessToken,
-      'Content-Type': 'application/json',
+    const request = {
+      method: method,
+      headers: {
+        'Access-Token': this.accessToken,
+        'Content-Type': 'application/json',
+      },
+      body: data ? JSON.stringify(data) : null,
     };
-
-    let maxAttempts = Math.max(this._retrySetting('MaxFetchRetries', this.MAX_RETRIES), 1);
-    let initialDelay = this._retrySetting('InitialRetryDelay', this.INITIAL_BACKOFF);
-    // A live "Test" run must show the real cause before its own timeout, as in AbstractSource.
-    if (process.env.OW_TEST) {
-      maxAttempts = Math.min(maxAttempts, this.TEST_RUN_MAX_ATTEMPTS);
-      initialDelay = Math.min(initialDelay, this.TEST_RUN_MAX_BACKOFF);
-    }
 
     for (let attempt = 1; ; attempt++) {
       try {
-        const response = await fetch(url, {
-          method: method,
-          headers: headers,
-          body: data ? JSON.stringify(data) : null,
-        });
-        const text = await response.text();
-
-        if (response.status !== this.SUCCESS_RESPONSE_CODE) {
-          const error = new Error(`TikTok API error: ${text}`);
-          error.isRetryable = response.status >= this.SERVER_ERROR_MIN_STATUS;
-          throw error;
-        }
-
-        const jsonData = JSON.parse(text);
-        if (jsonData.code === this.SUCCESS_CODE) return jsonData;
-
-        // The request ID stays out of the message: it differs on every call, and the engine
-        // recognises an account that keeps failing by the text of its error.
-        const error = new Error(`TikTok API error: ${jsonData.message} (code ${jsonData.code})`);
-        error.requestId = jsonData.request_id;
-        // Matched on message text because TikTok's Business API docs don't publish
-        // reliable numeric codes for these; switch to jsonData.code if they ever do
-        error.isWarning =
-          /No permission to operate advertiser|doesn't exist or has been deleted/.test(
-            jsonData.message
-          );
-        error.isRetryable =
-          jsonData.code === this.RATE_LIMIT_CODE || jsonData.code >= this.SERVICE_ERROR_MIN_CODE;
-        throw error;
+        return await this._sendOnce(url, request);
       } catch (error) {
-        // An error not built above came from fetch or from reading the body: no answer arrived.
-        const isRetryable = error.isRetryable ?? true;
-        if (!isRetryable || attempt >= maxAttempts) {
-          // TikTok support asks for it. A skipped advertiser is not a failure to report.
-          if (error.requestId && error.isWarning !== true) {
-            this._logInfo(`TikTok request ID of the failed call: ${error.requestId}`);
-          }
-          throw error;
-        }
+        // The final failure is not logged here: the caller knows whether it ends the import
+        // and for which advertiser (TikTokAdsSource.onAccountError).
+        if (error.isRetryable !== true || attempt >= this.maxAttempts) throw error;
 
-        const delay = Math.round(AsyncUtils.backoffDelay(initialDelay, attempt));
+        const delay = Math.round(AsyncUtils.backoffDelay(this.initialDelay, attempt));
         const requestId = error.requestId ? `, request ID ${error.requestId}` : '';
+        const advertiser = this.currentAdvertiserId
+          ? ` for advertiser ${this.currentAdvertiserId}`
+          : '';
         this._logInfo(
-          `${error.message}${requestId}. Retrying in ${delay}ms (attempt ${attempt}/${maxAttempts})`
+          `${error.message}${requestId}. Retrying${advertiser} in ${delay}ms ` +
+            `(attempt ${attempt}/${this.maxAttempts})`
         );
         await AsyncUtils.delay(delay);
       }
     }
+  }
+
+  /**
+   * Sends the request once and returns TikTok's answer when it reports success.
+   * Any other outcome is thrown as an error whose `isRetryable` says whether
+   * repeating the request can help.
+   *
+   * @param {string} url
+   * @param {object} request - fetch options.
+   * @returns {Promise<object>} TikTok's answer, `code` 0.
+   */
+  async _sendOnce(url, request) {
+    let status;
+    let text;
+    try {
+      const response = await fetch(url, request);
+      status = response.status;
+      text = await response.text();
+    } catch (error) {
+      // No answer arrived, or it broke off while being read.
+      error.isRetryable = true;
+      throw error;
+    }
+
+    let answer = null;
+    try {
+      const parsed = JSON.parse(text);
+      // TikTok wraps every answer, also a failed one, in an object with a return code.
+      if (parsed !== null && typeof parsed === 'object' && parsed.code !== undefined) {
+        answer = parsed;
+      }
+    } catch {
+      // Not JSON: a gateway page or a body that was cut off. _apiError reports it by status.
+    }
+
+    if (status === this.SUCCESS_RESPONSE_CODE && answer?.code === this.SUCCESS_CODE) return answer;
+    throw this._apiError(status, text, answer);
+  }
+
+  /**
+   * Builds the error for an answer that is not a success.
+   *
+   * The text has to stay the same from one call to the next: the engine recognises an
+   * account that keeps failing by the text of its error. So TikTok's request ID, which
+   * differs on every call, goes to `requestId`, and a body without a TikTok code is cut short.
+   *
+   * @param {number} status - HTTP status.
+   * @param {string} text - Raw body.
+   * @param {object|null} answer - The parsed body when it carries a TikTok return code.
+   * @returns {Error}
+   */
+  _apiError(status, text, answer) {
+    const reason = answer
+      ? `${answer.message} (code ${answer.code})`
+      : `HTTP ${status}: ${text.slice(0, this.MAX_ERROR_BODY_LENGTH)}`;
+    const error = new Error(`TikTok API error: ${reason}`);
+    error.requestId = answer?.request_id;
+    // Matched on message text because TikTok's Business API docs don't publish
+    // reliable numeric codes for these; switch to the code if they ever do
+    error.isWarning = /No permission to operate advertiser|doesn't exist or has been deleted/.test(
+      answer?.message ?? ''
+    );
+
+    const isRetryableStatus =
+      status >= this.SERVER_ERROR_MIN_STATUS || this.RETRYABLE_CLIENT_STATUSES.includes(status);
+    const isRetryableAnswer = answer
+      ? answer.code === this.RATE_LIMIT_CODE || answer.code >= this.SERVICE_ERROR_MIN_CODE
+      : // HTTP 200 without TikTok's wrapper is a broken answer, not a refusal.
+        status === this.SUCCESS_RESPONSE_CODE;
+    error.isRetryable = isRetryableStatus || isRetryableAnswer;
+    return error;
   }
 
   async handlePagination(endpoint, params = {}) {
