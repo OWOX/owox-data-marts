@@ -48,7 +48,7 @@ export const destinationSummaryOutput = {
     .boolean()
     .nullable()
     .describe(
-      'True when the Destination is shared for use with other members. Its owners can use it when this is false.'
+      'True when the Destination is shared for use with other members. This is a sharing setting, not a permission check: the caller can use every Destination that this tool returns.'
     ),
   available_for_maintenance: z.boolean().nullable(),
   credential: z

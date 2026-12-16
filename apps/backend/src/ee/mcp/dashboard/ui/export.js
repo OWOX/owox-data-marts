@@ -396,7 +396,7 @@ dashboardUi.createSheetsExport = function (ui) {
       row.append(action('Connect a Google Sheets Destination', () => void connect(c)));
       p.append(row);
     } else if (state.choose) {
-      const mustPick = state.choose.length > 1 && !state.choose.some(d => d.id === state.last);
+      const mustPick = !state.choose.some(d => d.id === state.last);
       const control = el('span', 'select-control');
       const select = el('select', 'select select--sm');
       select.setAttribute('aria-label', 'Google Sheets Destination');

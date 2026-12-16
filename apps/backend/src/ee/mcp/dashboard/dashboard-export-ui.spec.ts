@@ -181,6 +181,11 @@ function harness(replies: Record<string, (args: Args) => Result>, store = memory
     await idle();
   }
   async function exportNow() {
+    const select = panel().find(node => node.tag === 'select');
+    if (select?.value === 'not-picked') {
+      select.value = select.children[1].value;
+      select.handlers.change[0]();
+    }
     action('Export').click();
     await idle();
   }
@@ -827,10 +832,11 @@ describe('Google Sheets export panel', () => {
     await view.open();
     const select = view.panel().find(node => node.tag === 'select');
     expect(select?.children.map(option => option.textContent)).toEqual([
+      'Select a Destination…',
       'No account',
       'Connect your own Google Sheets Destination…',
     ]);
-    expect(select?.children[0].value).toBe('d2');
+    expect(select?.children[1].value).toBe('d2');
   });
 
   it('lists the own Destination of the viewer that is not shared with other members', async () => {
@@ -841,10 +847,11 @@ describe('Google Sheets export panel', () => {
     await view.open();
     const select = view.panel().find(node => node.tag === 'select');
     expect(select?.children.map(option => option.textContent)).toEqual([
+      'Select a Destination…',
       'Own · owner@example.com',
       'Connect your own Google Sheets Destination…',
     ]);
-    expect(select?.children[0].value).toBe('d5');
+    expect(select?.children[1].value).toBe('d5');
   });
 
   it('asks the viewer to pick when several Destinations are listed and none was used lately', async () => {
@@ -889,11 +896,17 @@ describe('Google Sheets export panel', () => {
     expect(view.store.value).toMatchObject({ destination: 'd3' });
   });
 
-  it('keeps the Export action enabled with one Destination or with a recently used one', async () => {
-    const one = harness({ list_destinations: () => ok({ destinations: [destination()] }) });
-    await one.open();
-    expect(one.action('Export').disabled).toBe(false);
+  it('asks the viewer to pick the only Destination, which can belong to another member', async () => {
+    const view = harness({
+      list_destinations: () =>
+        ok({ destinations: [destination({ name: 'Other member', available_for_use: false })] }),
+    });
+    await view.open();
+    expect(view.panel().find(node => node.tag === 'select')?.value).toBe('not-picked');
+    expect(view.action('Export').disabled).toBe(true);
+  });
 
+  it('keeps the Export action enabled with a recently used Destination', async () => {
     const recent = harness(
       {
         list_destinations: () =>
