@@ -741,6 +741,25 @@ describe('run log and load progress', () => {
     expect(runs()).toHaveLength(1);
   });
 
+  it('counts the loaded and the missing queries of the page for its status line', async () => {
+    const fields = ['a', 'b', 'c'];
+    const config = definition(Object.fromEntries(fields.map(f => [f, 'sales'])), fields);
+    view = createTestDashboard(config, ({ data_mart_id, fields: [field] }) => {
+      if (field === 'c') throw Object.assign(Error('busy'), { code: 'binding_unavailable' });
+      return dashboardTestTable(data_mart_id, field, '1');
+    });
+    expect(view.reader.budget()).toMatchObject({ n: 3, total: 3, loaded: 0, missing: true });
+
+    await view.reader.select();
+    expect(view.reader.budget()).toMatchObject({
+      n: 1,
+      total: 3,
+      loaded: 2,
+      missing: true,
+      untried: false,
+    });
+  });
+
   it('records no run when the page shows the copy of the viewer', async () => {
     const config = definition({ orders: 'sales' }, ['orders']);
     const items = new Map<string, string>();

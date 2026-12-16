@@ -24,6 +24,14 @@ type Reader = {
     answered: number;
     loaded?: { secs: number; runs: number };
   };
+  budget(): {
+    n: number;
+    total: number;
+    loaded: number;
+    missing: boolean;
+    untried: boolean;
+    unset: boolean;
+  };
   select(selection?: { page?: number; period?: string }): Promise<void>;
   loadPage(refresh?: boolean): Promise<void>;
   connect(): Promise<void>;

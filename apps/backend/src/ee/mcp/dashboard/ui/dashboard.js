@@ -706,6 +706,8 @@ function createDashboardReader(CFG, app, session, onChange, log) {
     );
     return {
       n: unset ? raw.length : missing.length || calls.size,
+      total: calls.size,
+      loaded: calls.size - missing.length,
       missing: missing.length > 0,
       untried,
       unset,
@@ -1341,6 +1343,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     tick = undefined;
   };
   session.signal.addEventListener('abort', stopTick);
+  // "cached 12 min ago" must not stay at "just now" while the page is open.
+  const ageTick = window.setInterval(() => activity.busy || renderControls(), 60000);
+  session.signal.addEventListener('abort', () => window.clearInterval(ageTick));
   function renderControls() {
     const cost = reader.budget();
     refreshButton.textContent = activity.refreshing
@@ -1354,55 +1359,69 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       window.setTimeout(renderControls, 6000);
     }
     const loaded = activity.loaded && Date.now() - activity.loaded.at < 6000 && activity.loaded;
+    const serverTools = app.getHostCapabilities()?.serverTools;
+    const queries = n => `${n} quer${n === 1 ? 'y' : 'ies'}`;
+    const runs = n => `${n} MCP Query Run${n === 1 ? '' : 's'}`;
+    // The cost of the next refresh stays on the button. The status line shows it only when a
+    // retry is waiting.
+    const nextCost = cost.n
+      ? `Next ${cost.missing && !cost.untried ? 'retry' : 'refresh'}: ${cost.unset ? 'up to ' : ''}${runs(cost.n)} if successful.`
+      : '';
+    refreshButton.title = nextCost;
     const progress = $('progress');
     progress.hidden = false;
     progress.setAttribute('role', 'status');
     // A screen reader must not read the seconds of a load one by one.
     progress.setAttribute('aria-live', activity.busy ? 'off' : 'polite');
+    progress.title = nextCost;
     progress.textContent = activity.busy
-      ? `${Math.round((Date.now() - activity.started) / 1000)} s` +
-        (activity.total ? ` (${activity.answered}/${activity.total} runs)` : '')
-      : loaded
-        ? `Loaded in ${loaded.secs} s (${loaded.runs} run${loaded.runs === 1 ? '' : 's'})`
-        : !app.getHostCapabilities()?.serverTools
-          ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
-          : cost.n
-            ? 'Next ' +
-              (cost.missing && !cost.untried ? 'retry' : 'refresh') +
-              ': ' +
-              (cost.unset ? 'up to ' : '') +
-              cost.n +
-              ' MCP Query Run' +
-              (cost.n === 1 ? '' : 's') +
-              ' if successful.'
-            : 'This page has no data queries.';
-    const stamps = [...reader.cachedReads].flatMap(record => record.table?.updated || []).sort();
-    const through = reader.anchor ? ['Data through ' + fmtDay(reader.anchor)] : [];
-    const parts = [...through];
+      ? `Loading${activity.total ? ` ${activity.answered} of ${queries(activity.total)}` : '…'} · ${Math.round((Date.now() - activity.started) / 1000)} s`
+      : !serverTools
+        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
+        : !cost.n
+          ? 'This page has no data queries.'
+          : cost.unset || !cost.loaded
+            ? `Not loaded yet · up to ${queries(cost.n)}`
+            : `${cost.loaded} of ${queries(cost.total)} loaded` +
+              (loaded ? ` in ${loaded.secs} s` : '') +
+              (cost.missing && !cost.untried ? ` · retry uses ${runs(cost.n)}` : '');
+    const reads = [...reader.cachedReads];
+    const stamps = reads.flatMap(record => record.table?.updated || []).sort();
+    const loadedAt = Math.max(0, ...reads.map(record => record.at || 0));
+    const copiedAt = reader.copiedAt;
+    const ago = t => {
+      const min = Math.round((Date.now() - t) / 60000);
+      if (min < 1) return 'just now';
+      if (min < 60) return `${min} min ago`;
+      if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+      return fmtStamp(new Date(t).toISOString());
+    };
+    // Line one answers "how fresh is this": the last day with data and the age of the rows.
+    // Everything else goes to the tooltip.
+    const through = reader.anchor ? 'Data through ' + fmtDay(reader.anchor) : '';
+    const age = copiedAt ? `cached ${ago(copiedAt)}` : loadedAt ? `loaded ${ago(loadedAt)}` : '';
+    const project = 'OWOX project · ' + (PROJECT.title || PROJECT.id);
+    const details = [project];
+    if (through) details.push(through);
+    if (copiedAt)
+      details.push(
+        `Your copy from ${fmtStamp(new Date(copiedAt).toISOString())}: Refresh data for live numbers`
+      );
+    else if (loadedAt) details.push('Loaded ' + fmtStamp(new Date(loadedAt).toISOString()));
     if (stamps.length)
-      parts.push(
-        'source tables updated ' +
+      details.push(
+        'Source tables updated ' +
           fmtStamp(stamps[0]) +
           (stamps[0] === stamps.at(-1) ? '' : ' – ' + fmtStamp(stamps.at(-1)))
       );
     if (reader.anchor && !forecastOnly) {
       const w = winOf(reader.period, reader.anchor);
-      parts.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
+      details.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
     }
-    const copy = reader.copiedAt && fmtStamp(new Date(reader.copiedAt).toISOString());
-    const project = 'OWOX project · ' + (PROJECT.title || PROJECT.id);
     const asof = $('asof');
-    if (forecastOnly) {
-      const short = [...through, ...(copy ? ['your copy from ' + copy] : [])];
-      asof.textContent = short.length ? short.join(' · ') : project;
-      asof.title = [project, ...parts].join(' · ');
-    } else {
-      asof.textContent = [
-        ...(copy ? [`Your copy from ${copy}: Refresh data for live numbers`] : []),
-        project,
-        ...parts,
-      ].join(' · ');
-    }
+    const line = [through, age].filter(Boolean);
+    asof.textContent = line.length ? line.join(' · ') : project;
+    asof.title = details.join('\n');
     const state = $('page-state');
     const activeProblem = reader.error;
     state.hidden = !activeProblem;

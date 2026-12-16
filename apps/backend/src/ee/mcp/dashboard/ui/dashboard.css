@@ -262,6 +262,9 @@ body.grid-bg {
   color: var(--text-muted);
   max-width: 70ch;
 }
+.asof[title]:not([title='']) {
+  cursor: help;
+}
 .select:disabled {
   cursor: default;
 }
