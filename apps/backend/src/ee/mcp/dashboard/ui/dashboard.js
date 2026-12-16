@@ -95,6 +95,18 @@ function cleanDashboardRuns(doc) {
   });
 }
 
+// Line two of the header: how many queries of the page loaded and what the next click costs.
+// The cost is always shown: on a reopened copy, Refresh data is the first action that uses runs.
+function dashboardProgressText(cost, loadedSecs) {
+  const queries = n => `${n} quer${n === 1 ? 'y' : 'ies'}`;
+  const runs = n => `${cost.unset ? 'up to ' : ''}${n} MCP Query Run${n === 1 ? '' : 's'}`;
+  const status = cost.tried
+    ? `${cost.loaded} of ${queries(cost.total)} loaded` +
+      (loadedSecs === undefined ? '' : ` in ${loadedSecs} s`)
+    : 'Not loaded yet';
+  return `${status} · ${cost.tried && cost.missing ? 'retry' : 'refresh'} uses ${runs(cost.n)}`;
+}
+
 // Reads go out a few at a time. A failure that can pass usually shows that the connector path is
 // overloaded for a short time. The queue then waits, goes on two at a time and widens again after
 // four answers.
@@ -708,6 +720,8 @@ function createDashboardReader(CFG, app, session, onChange, log) {
       n: unset ? raw.length : missing.length || calls.size,
       total: calls.size,
       loaded: calls.size - missing.length,
+      // A load of this page already ran: a missing read now needs a retry.
+      tried: [...calls].some(([key, call]) => cachedRead(key, call)),
       missing: missing.length > 0,
       untried,
       unset,
@@ -1045,6 +1059,13 @@ function createDashboardReader(CFG, app, session, onChange, log) {
       const times = Object.values(store).flatMap(record => (record.copied ? record.at : []));
       return times.length ? Math.min(...times) : null;
     },
+    // The age of the page is the age of its oldest read, not of the newest read in the view.
+    get loadedAt() {
+      const times = Object.values(store).flatMap(record =>
+        record.table && !record.copied && record.at ? record.at : []
+      );
+      return times.length ? Math.min(...times) : null;
+    },
     get error() {
       return (
         pauseReason ||
@@ -1343,51 +1364,21 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     tick = undefined;
   };
   session.signal.addEventListener('abort', stopTick);
-  // "cached 12 min ago" must not stay at "just now" while the page is open.
-  const ageTick = window.setInterval(() => activity.busy || renderControls(), 60000);
+  // Line one of the header: the last day with data and the age of the rows of this page. The
+  // details sit behind a help button, which opens on hover, keyboard focus and touch.
+  const asof = $('asof');
+  const asofText = el('span', null, asof.textContent);
+  const asofHelp = help([]);
+  asofHelp.classList.add('help--anchor');
+  asofHelp.querySelector('.help__btn').setAttribute('aria-label', 'About the data freshness');
+  asof.replaceChildren(asofText, asofHelp);
+  // "cached 12 min ago" must not stay at "just now" while the page is open. The timer updates only
+  // line one, so the rest of the header keeps its keyboard focus.
+  const ageTick = window.setInterval(() => activity.busy || renderFreshness(), 60000);
   session.signal.addEventListener('abort', () => window.clearInterval(ageTick));
-  function renderControls() {
-    const cost = reader.budget();
-    refreshButton.textContent = activity.refreshing
-      ? refreshButton.dataset.refreshing
-      : refreshLabel;
-    refreshButton.disabled = activity.busy || !cost.n || !app.getHostCapabilities()?.serverTools;
-    // During a load: the seconds that passed and how many runs of the load have an answer.
-    if (activity.busy && !session.signal.aborted) tick ??= window.setInterval(renderControls, 1000);
-    else if (tick) {
-      stopTick();
-      window.setTimeout(renderControls, 6000);
-    }
-    const loaded = activity.loaded && Date.now() - activity.loaded.at < 6000 && activity.loaded;
-    const serverTools = app.getHostCapabilities()?.serverTools;
-    const queries = n => `${n} quer${n === 1 ? 'y' : 'ies'}`;
-    const runs = n => `${n} MCP Query Run${n === 1 ? '' : 's'}`;
-    // The cost of the next refresh stays on the button. The status line shows it only when a
-    // retry is waiting.
-    const nextCost = cost.n
-      ? `Next ${cost.missing && !cost.untried ? 'retry' : 'refresh'}: ${cost.unset ? 'up to ' : ''}${runs(cost.n)} if successful.`
-      : '';
-    refreshButton.title = nextCost;
-    const progress = $('progress');
-    progress.hidden = false;
-    progress.setAttribute('role', 'status');
-    // A screen reader must not read the seconds of a load one by one.
-    progress.setAttribute('aria-live', activity.busy ? 'off' : 'polite');
-    progress.title = nextCost;
-    progress.textContent = activity.busy
-      ? `Loading${activity.total ? ` ${activity.answered} of ${queries(activity.total)}` : '…'} · ${Math.round((Date.now() - activity.started) / 1000)} s`
-      : !serverTools
-        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
-        : !cost.n
-          ? 'This page has no data queries.'
-          : cost.unset || !cost.loaded
-            ? `Not loaded yet · up to ${queries(cost.n)}`
-            : `${cost.loaded} of ${queries(cost.total)} loaded` +
-              (loaded ? ` in ${loaded.secs} s` : '') +
-              (cost.missing && !cost.untried ? ` · retry uses ${runs(cost.n)}` : '');
-    const reads = [...reader.cachedReads];
-    const stamps = reads.flatMap(record => record.table?.updated || []).sort();
-    const loadedAt = Math.max(0, ...reads.map(record => record.at || 0));
+  function renderFreshness() {
+    const stamps = [...reader.cachedReads].flatMap(record => record.table?.updated || []).sort();
+    const loadedAt = reader.loadedAt;
     const copiedAt = reader.copiedAt;
     const ago = t => {
       const min = Math.round((Date.now() - t) / 60000);
@@ -1396,8 +1387,6 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
       return fmtStamp(new Date(t).toISOString());
     };
-    // Line one answers "how fresh is this": the last day with data and the age of the rows.
-    // Everything else goes to the tooltip.
     const through = reader.anchor ? 'Data through ' + fmtDay(reader.anchor) : '';
     const age = copiedAt ? `cached ${ago(copiedAt)}` : loadedAt ? `loaded ${ago(loadedAt)}` : '';
     const project = 'OWOX project · ' + (PROJECT.title || PROJECT.id);
@@ -1418,10 +1407,36 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       const w = winOf(reader.period, reader.anchor);
       details.push(winLabel(w.cur) + ' vs ' + winLabel(w.cmp));
     }
-    const asof = $('asof');
     const line = [through, age].filter(Boolean);
-    asof.textContent = line.length ? line.join(' · ') : project;
-    asof.title = details.join('\n');
+    asofText.textContent = line.length ? line.join(' · ') : project;
+    asofHelp.querySelector('.help__pop').replaceChildren(...details.map(t => el('p', null, t)));
+  }
+  function renderControls() {
+    const cost = reader.budget();
+    refreshButton.textContent = activity.refreshing
+      ? refreshButton.dataset.refreshing
+      : refreshLabel;
+    refreshButton.disabled = activity.busy || !cost.n || !app.getHostCapabilities()?.serverTools;
+    // During a load: the seconds that passed and how many runs of the load have an answer.
+    if (activity.busy && !session.signal.aborted) tick ??= window.setInterval(renderControls, 1000);
+    else if (tick) {
+      stopTick();
+      window.setTimeout(renderControls, 6000);
+    }
+    const loaded = activity.loaded && Date.now() - activity.loaded.at < 6000 && activity.loaded;
+    const progress = $('progress');
+    progress.hidden = false;
+    progress.setAttribute('role', 'status');
+    // A screen reader must not read the seconds of a load one by one.
+    progress.setAttribute('aria-live', activity.busy ? 'off' : 'polite');
+    progress.textContent = activity.busy
+      ? `Loading${activity.total ? ` ${activity.answered} of ${activity.total} quer${activity.total === 1 ? 'y' : 'ies'}` : '…'} · ${Math.round((Date.now() - activity.started) / 1000)} s`
+      : !app.getHostCapabilities()?.serverTools
+        ? (app.unavailableMessage ?? 'This host does not allow OWOX tool calls.')
+        : !cost.n
+          ? 'This page has no data queries.'
+          : dashboardProgressText(cost, loaded ? loaded.secs : undefined);
+    renderFreshness();
     const state = $('page-state');
     const activeProblem = reader.error;
     state.hidden = !activeProblem;

@@ -1,7 +1,7 @@
 ---
-'owox': patch
+'owox': minor
 ---
 
-**Show data freshness and query status in two short lines in AI-built dashboards**
+**See at a glance how fresh an AI-built dashboard is and what a refresh costs**
 
 <!-- markdownlint-disable-file MD041 MD036 -->

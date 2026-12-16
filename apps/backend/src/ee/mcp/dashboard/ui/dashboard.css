@@ -262,8 +262,12 @@ body.grid-bg {
   color: var(--text-muted);
   max-width: 70ch;
 }
-.asof[title]:not([title='']) {
-  cursor: help;
+.asof .help {
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
+.asof .help__pop {
+  text-align: start;
 }
 .select:disabled {
   cursor: default;

@@ -24,10 +24,12 @@ type Reader = {
     answered: number;
     loaded?: { secs: number; runs: number };
   };
+  readonly loadedAt: number | null;
   budget(): {
     n: number;
     total: number;
     loaded: number;
+    tried: boolean;
     missing: boolean;
     untried: boolean;
     unset: boolean;
@@ -132,7 +134,9 @@ export function createTestDashboard(
       },
     },
   });
-  if (options.now) runInContext('Date = ' + dashboardTestDate(options.now), context);
+  // Moves the clock of the page, for example to open another tab hours later.
+  const setNow = (now: string) => runInContext('Date = ' + dashboardTestDate(now), context);
+  if (options.now) setNow(options.now);
   runInContext('Object.assign(globalThis, (' + dashboardRules.toString() + ')())', context);
   runInContext('globalThis.dashboardForecast = ' + dashboardForecast.toString(), context);
   for (const name of [
@@ -146,5 +150,7 @@ export function createTestDashboard(
   const createReader = runInContext('createDashboardReader', context);
   const reader: Reader = createReader(definitionConfig, app, session, onChange, log);
   const cleanRuns: (doc: unknown) => unknown[] = runInContext('cleanDashboardRuns', context);
-  return { reader, log, session, onChange, cleanRuns };
+  const progressText: (cost: ReturnType<Reader['budget']>, loadedSecs?: number) => string =
+    runInContext('dashboardProgressText', context);
+  return { reader, log, session, onChange, cleanRuns, progressText, setNow };
 }
