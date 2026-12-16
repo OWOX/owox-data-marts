@@ -492,7 +492,7 @@ export class AbstractSource {
 
         // A native fetch failure is a TypeError("fetch failed") whose real reason
         // (DNS/connection) hides in error.cause — surface it in logs and the thrown error.
-        const detail = this._describeFetchError(error);
+        const detail = AbstractSource.describeFetchError(error);
         if (attempt >= totalAttempts - 1) {
           if (error && typeof error === 'object') {
             error.message = detail;
@@ -610,8 +610,10 @@ export class AbstractSource {
    * (the DNS/connection detail native fetch stashes there). "fetch failed" alone
    * is useless for diagnosis — this turns it into e.g.
    * "fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND api.example.com)".
+   *
+   * Static, because a provider that calls fetch itself needs it without a source instance.
    */
-  _describeFetchError(error) {
+  static describeFetchError(error) {
     let msg = error && error.message ? error.message : String(error);
     const cause = error && error.cause;
     if (cause) {

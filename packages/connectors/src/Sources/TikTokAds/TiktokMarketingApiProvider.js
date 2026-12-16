@@ -125,18 +125,18 @@ class TiktokMarketingApiProvider {
       status = response.status;
       text = await response.text();
     } catch (error) {
-      // No answer arrived, or it broke off while being read.
-      error.isRetryable = true;
+      // No answer arrived, or it broke off while being read. fetch puts the network reason in
+      // `cause`; without one it refused to send the request, for example for an invalid header.
+      error.isRetryable = Boolean(error.cause);
+      error.message = AbstractSource.describeFetchError(error);
       throw error;
     }
 
     let answer = null;
     try {
       const parsed = JSON.parse(text);
-      // TikTok wraps every answer, also a failed one, in an object with a return code.
-      if (parsed !== null && typeof parsed === 'object' && parsed.code !== undefined) {
-        answer = parsed;
-      }
+      // TikTok wraps every answer, also a failed one, in an object with a numeric return code.
+      if (typeof parsed?.code === 'number') answer = parsed;
     } catch {
       // Not JSON: a gateway page or a body that was cut off. _apiError reports it by status.
     }
@@ -282,6 +282,7 @@ class TiktokMarketingApiProvider {
       throw new Error('To fetch advertiser data, both AppId and AppSecret must be provided.');
     }
 
+    this.currentAdvertiserId = typeof advertiserIds === 'string' ? advertiserIds : null;
     const params = {
       advertiser_ids: advertiserIds,
       app_id: this.appId,

@@ -2,6 +2,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import vm from 'vm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AbstractSource } from '../../../src/Core/AbstractSource.js';
 import { loadGasClass } from '../../support/loadGasClass.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,7 @@ loadGasClass(path.join(__dirname, '../../../src/Sources/TikTokAds/TiktokMarketin
     backoffDelay: (initialDelayMs, attemptNumber) => initialDelayMs * 2 ** (attemptNumber - 1),
   },
   LOG_LEVEL: { INFO: 'INFO', WARN: 'WARN', ERROR: 'ERROR' },
+  AbstractSource,
 });
 
 const TiktokMarketingApiProvider = vm.runInThisContext('TiktokMarketingApiProvider');
@@ -27,6 +29,12 @@ const SERVICE_ERROR = {
 };
 const THROTTLED = { code: 40100, message: 'Requests made too frequently' };
 const OK = { code: 0, message: 'OK', data: { list: [{ ad_id: '1' }] } };
+
+/** As Node's fetch reports a network failure: the reason is only in `cause`. */
+const networkError = () =>
+  new TypeError('fetch failed', {
+    cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+  });
 
 const answer = (body, status = 200) => ({
   status,
@@ -161,13 +169,59 @@ describe('makeRequest retries', () => {
   });
 
   it('retries a request that never got an answer', async () => {
-    const calls = stubFetch(new TypeError('fetch failed'), answer(OK));
+    const calls = stubFetch(networkError(), answer(OK));
     const { provider } = providerWith();
 
     const result = await request(provider);
 
     expect(result.code).toBe(0);
     expect(calls()).toBe(2);
+  });
+
+  it('names the network reason in the retry notice and in the final error', async () => {
+    stubFetch(networkError());
+    const { provider, logs } = providerWith({ maxAttempts: 2, initialDelay: 5000 });
+
+    const error = await request(provider).catch(e => e);
+
+    expect(error.message).toBe('fetch failed (ECONNRESET: read ECONNRESET)');
+    expect(logs.map(log => log.message)).toEqual([
+      'fetch failed (ECONNRESET: read ECONNRESET). Retrying in 5000ms (attempt 1/2)',
+    ]);
+  });
+
+  it('does not retry a request that fetch refused to send', async () => {
+    // Node's own rejection of a header value, so the test follows what fetch really throws.
+    let calls = 0;
+    globalThis.fetch = async (_url, options) => {
+      calls++;
+      new Headers(options.headers);
+    };
+    const provider = new TiktokMarketingApiProvider('app', 'to\nken', 'secret');
+
+    const error = await request(provider).catch(e => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(calls).toBe(1);
+    expect(delays).toEqual([]);
+  });
+
+  it('names the advertiser when the advertiser itself is requested', async () => {
+    stubFetch(answer(SERVICE_ERROR), answer(OK));
+    const { provider, logs } = providerWith();
+
+    await provider.getAdvertisers('777');
+
+    expect(logs[0].message).toContain('Retrying for advertiser 777 in');
+  });
+
+  it('names no advertiser when a list of them is requested', async () => {
+    stubFetch(answer(SERVICE_ERROR), answer(OK));
+    const { provider, logs } = providerWith();
+
+    await provider.getAdvertisers(['777', '888']);
+
+    expect(logs[0].message).toContain('Retrying in');
   });
 
   it('fails with the rate-limit error when every attempt was throttled', async () => {
@@ -276,4 +330,17 @@ describe('makeRequest with an HTTP 200 answer that is not a TikTok answer', () =
     expect(error).not.toBeInstanceOf(TypeError);
     expect(error.message).toBe('TikTok API error: HTTP 200: null');
   });
+
+  it.each(['{"code":null}', '{"code":"INTERNAL_ERROR"}'])(
+    'treats %s as a broken answer: a TikTok code is a number',
+    async body => {
+      const calls = stubFetch(answer(body));
+      const { provider } = providerWith();
+
+      const error = await request(provider).catch(e => e);
+
+      expect(calls()).toBe(3);
+      expect(error.message).toBe(`TikTok API error: HTTP 200: ${body}`);
+    }
+  );
 });
