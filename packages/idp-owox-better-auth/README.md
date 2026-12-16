@@ -209,7 +209,7 @@ Entry point (OwoxBetterAuthIdp)
 - Pages: `pages/sign-in.ejs` (email+password + Google), `pages/sign-up.ejs` (email only → magic link), `pages/forgot-password.ejs`, `pages/magic-link-confirm.ejs`, `pages/password-setup.ejs`, `pages/password-success.ejs`.
 - Partials:
   - `head.ejs` — `<head>`, Tailwind include, color palette.
-  - `brand-panel.ejs` — left panel with background and logo.
+  - `brand-panel.ejs` — right panel (desktop only) with the animated background, tagline, slide carousel and ratings.
   - `footer.ejs` — terms and privacy links.
 - Email template: `resources/templates/email/action-email.ejs` (magic link, password reset and project invitation).
 
@@ -221,7 +221,7 @@ Entry point (OwoxBetterAuthIdp)
 - Provider visibility in the UI is controlled by `IDP_BETTER_AUTH_PROVIDERS` (comma-separated: `google,email,microsoft`; Google is always enabled).
 - Magic-link / password reset UI and copy: in `pages/forgot-password.ejs`, `pages/magic-link-confirm.ejs`, `pages/password-setup.ejs`, `pages/password-success.ejs`.
 - Styles/colors: tweak the Tailwind config in `partials/head.ejs` or utility classes in each section.
-- Branding (background, logo, tagline): in `partials/brand-panel.ejs`.
+- Brand panel (tagline, carousel slides and their images, ratings): in `partials/brand-panel.ejs`. The animated background and slide transitions are styled in `partials/head.ejs`; the logo is in `layouts/auth.ejs`.
 
 ### Quick steps
 
