@@ -124,9 +124,7 @@ dashboardUi.createSheetsExport = function (ui) {
     if (!(await begin(c, 'Finding your Google Sheets Destinations…'))) return;
     const result = await call('list_destinations', { destination_type: 'google_sheets' });
     if (!result.ok) return show(c, { error: problem(result) });
-    const choose = (result.value.destinations ?? []).filter(
-      d => d.type === 'google_sheets' && d.available_for_use !== false
-    );
+    const choose = (result.value.destinations ?? []).filter(d => d.type === 'google_sheets');
     if (!choose.length) return show(c, { offerConnect: true });
     const last = recall().destination;
     choose.sort((a, b) => (b.id === last) - (a.id === last));
@@ -348,6 +346,7 @@ dashboardUi.createSheetsExport = function (ui) {
     box.append(b, el('span', 'xport__tip', label));
     return box;
   }
+  const NOT_PICKED = 'not-picked';
   const action = (label, onClick) => {
     const b = el('button', 'btn btn--sm', label);
     b.type = 'button';
@@ -397,9 +396,15 @@ dashboardUi.createSheetsExport = function (ui) {
       row.append(action('Connect a Google Sheets Destination', () => void connect(c)));
       p.append(row);
     } else if (state.choose) {
+      const mustPick = !state.choose.some(d => d.id === state.last);
       const control = el('span', 'select-control');
       const select = el('select', 'select select--sm');
       select.setAttribute('aria-label', 'Google Sheets Destination');
+      if (mustPick) {
+        const none = el('option', null, 'Select a Destination…');
+        none.value = NOT_PICKED;
+        select.append(none);
+      }
       for (const d of state.choose) {
         const option = el(
           'option',
@@ -415,17 +420,20 @@ dashboardUi.createSheetsExport = function (ui) {
       other.value = '';
       select.append(other);
       control.append(select);
-      row.append(
-        el('span', null, 'Export to'),
-        control,
-        action('Export', () => {
-          const dest = state.choose.find(d => d.id === select.value);
-          if (!dest) return void connect(c);
-          recall().destination = dest.id;
-          remember();
-          void run(c, dest);
-        })
-      );
+      const exportAction = action('Export', () => {
+        const dest = state.choose.find(d => d.id === select.value);
+        if (!dest) return void connect(c);
+        recall().destination = dest.id;
+        remember();
+        void run(c, dest);
+      });
+      if (state.picked !== undefined) select.value = state.picked;
+      exportAction.disabled = select.value === NOT_PICKED;
+      select.addEventListener('change', () => {
+        state.picked = select.value;
+        exportAction.disabled = select.value === NOT_PICKED;
+      });
+      row.append(el('span', null, 'Export to'), control, exportAction);
       p.append(
         row,
         el(

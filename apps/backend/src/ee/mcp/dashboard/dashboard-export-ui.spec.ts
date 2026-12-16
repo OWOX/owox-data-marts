@@ -16,6 +16,7 @@ class FakeNode {
   target = '';
   rel = '';
   type = '';
+  disabled = false;
   private chosen: string | undefined;
   constructor(
     readonly tag: string,
@@ -180,6 +181,11 @@ function harness(replies: Record<string, (args: Args) => Result>, store = memory
     await idle();
   }
   async function exportNow() {
+    const select = panel().find(node => node.tag === 'select');
+    if (select?.value === 'not-picked') {
+      select.value = select.children[1].value;
+      select.handlers.change[0]();
+    }
     action('Export').click();
     await idle();
   }
@@ -813,13 +819,12 @@ describe('Google Sheets export panel', () => {
     expect(reportsOf(odd.store)).toEqual({ 'dm-s:s': 'r-dm-s', 'dm-p:p': 'r-dm-p' });
   });
 
-  it('lists a Destination without a connected Google account and leaves out the unusable ones', async () => {
+  it('lists a Destination without a connected Google account and leaves out other types', async () => {
     const view = harness({
       list_destinations: () =>
         ok({
           destinations: [
             destination({ id: 'd2', name: 'No account', connectedGoogleAccount: undefined }),
-            destination({ id: 'd3', name: 'Unavailable', available_for_use: false }),
             destination({ id: 'd4', name: 'Looker', type: 'looker_studio' }),
           ],
         }),
@@ -827,10 +832,173 @@ describe('Google Sheets export panel', () => {
     await view.open();
     const select = view.panel().find(node => node.tag === 'select');
     expect(select?.children.map(option => option.textContent)).toEqual([
+      'Select a Destination…',
       'No account',
       'Connect your own Google Sheets Destination…',
     ]);
-    expect(select?.children[0].value).toBe('d2');
+    expect(select?.children[1].value).toBe('d2');
+  });
+
+  it('lists the own Destination of the viewer that is not shared with other members', async () => {
+    const view = harness({
+      list_destinations: () =>
+        ok({ destinations: [destination({ id: 'd5', name: 'Own', available_for_use: false })] }),
+    });
+    await view.open();
+    const select = view.panel().find(node => node.tag === 'select');
+    expect(select?.children.map(option => option.textContent)).toEqual([
+      'Select a Destination…',
+      'Own · owner@example.com',
+      'Connect your own Google Sheets Destination…',
+    ]);
+    expect(select?.children[1].value).toBe('d5');
+  });
+
+  it('asks the viewer to pick when several Destinations are listed and none was used lately', async () => {
+    const added: Result[] = [queuedReport('r1', 'run1'), queuedReport('r2', 'run2')];
+    const view = harness({
+      list_destinations: () =>
+        ok({
+          destinations: [
+            destination({ id: 'd2', name: 'Other member', available_for_use: false }),
+            destination({ id: 'd3', name: 'Mine' }),
+          ],
+        }),
+      add_report: () => added.shift() as Result,
+      get_report_run_status: finishedRuns,
+    });
+    await view.open();
+    const panel = view.panel();
+    const select = panel.find(node => node.tag === 'select');
+    const exportAction = panel.find(node => node.tag === 'button' && node.textContent === 'Export');
+    expect(select?.children.map(option => option.textContent)).toEqual([
+      'Select a Destination…',
+      'Other member · owner@example.com',
+      'Mine · owner@example.com',
+      'Connect your own Google Sheets Destination…',
+    ]);
+    expect(select?.value).toBe('not-picked');
+    expect(exportAction?.disabled).toBe(true);
+
+    if (select) select.value = '';
+    select?.handlers.change[0]();
+    expect(exportAction?.disabled).toBe(false);
+    if (select) select.value = 'not-picked';
+    select?.handlers.change[0]();
+    expect(exportAction?.disabled).toBe(true);
+
+    if (select) select.value = 'd3';
+    select?.handlers.change[0]();
+    expect(exportAction?.disabled).toBe(false);
+    exportAction?.click();
+    await view.idle();
+    expect(view.callsOf('add_report')).toHaveLength(2);
+    expect(view.store.value).toMatchObject({ destination: 'd3' });
+  });
+
+  it('asks the viewer to pick the only Destination, which can belong to another member', async () => {
+    const view = harness({
+      list_destinations: () =>
+        ok({ destinations: [destination({ name: 'Other member', available_for_use: false })] }),
+    });
+    await view.open();
+    expect(view.panel().find(node => node.tag === 'select')?.value).toBe('not-picked');
+    expect(view.action('Export').disabled).toBe(true);
+  });
+
+  it('keeps the Export action enabled with a recently used Destination', async () => {
+    const recent = harness(
+      {
+        list_destinations: () =>
+          ok({ destinations: [destination({ id: 'd2', name: 'First' }), destination()] }),
+      },
+      memoryStore({ destination: 'd1' })
+    );
+    await recent.open();
+    const select = recent.panel().find(node => node.tag === 'select');
+    expect(select?.children.map(option => option.textContent)).toEqual([
+      'Main · owner@example.com · recently used',
+      'First · owner@example.com',
+      'Connect your own Google Sheets Destination…',
+    ]);
+    expect(recent.action('Export').disabled).toBe(false);
+
+    const gone = harness(
+      {
+        list_destinations: () =>
+          ok({ destinations: [destination({ id: 'd2', name: 'First' }), destination()] }),
+      },
+      memoryStore({ destination: 'deleted' })
+    );
+    await gone.open();
+    expect(gone.panel().find(node => node.tag === 'select')?.children[0].textContent).toBe(
+      'Select a Destination…'
+    );
+    expect(gone.action('Export').disabled).toBe(true);
+  });
+
+  describe('when the page redraws after the viewer picks in the list', () => {
+    const selectOf = (panel: FakeNode) => {
+      const select = panel.find(node => node.tag === 'select');
+      if (!select) throw new Error('The panel has no list of Destinations.');
+      return select;
+    };
+    const pick = (panel: FakeNode, value: string) => {
+      const select = selectOf(panel);
+      select.value = value;
+      select.handlers.change[0]();
+    };
+
+    it('exports to the picked Destination and not to the recently used one', async () => {
+      const view = harness(
+        {
+          list_destinations: () =>
+            ok({ destinations: [destination(), destination({ id: 'd2', name: 'Picked' })] }),
+          add_report: args => queuedReport(`r-${args.data_mart_id}`, `run-${args.data_mart_id}`),
+          get_report_run_status: finishedRuns,
+        },
+        memoryStore({ destination: 'd1' })
+      );
+      await view.open();
+      pick(view.panel(), 'd2');
+
+      expect(selectOf(view.panel()).value).toBe('d2');
+      await view.exportNow();
+      expect(view.callsOf('add_report').map(args => args.destination_id)).toEqual(['d2', 'd2']);
+    });
+
+    it('connects a new Destination when the viewer picked that', async () => {
+      const view = harness({
+        list_destinations: () => ok({ destinations: [destination()] }),
+        add_destination: () =>
+          ok({ authorization_url: 'https://owox.example/setup', setup_id: 'setup-1' }),
+      });
+      await view.open();
+      pick(view.panel(), '');
+
+      expect(selectOf(view.panel()).value).toBe('');
+      await view.exportNow();
+      expect(view.callsOf('add_report')).toEqual([]);
+      expect(view.callsOf('add_destination')).toHaveLength(1);
+      expect(view.lines()).toContain('Done, export now');
+    });
+
+    it('keeps the Export action in step with the pick and forgets the pick when the panel closes', async () => {
+      const listed = [destination({ id: 'd2', name: 'First' }), destination({ id: 'd3' })];
+      const view = harness({ list_destinations: () => ok({ destinations: listed }) });
+      await view.open();
+      pick(view.panel(), 'd2');
+      expect(view.action('Export').disabled).toBe(false);
+      pick(view.panel(), 'not-picked');
+      expect(view.action('Export').disabled).toBe(true);
+
+      pick(view.panel(), 'd2');
+      view.action('×').click();
+      listed[0] = destination({ id: 'd4', name: 'New' });
+      await view.open();
+      expect(selectOf(view.panel()).value).toBe('not-picked');
+      expect(view.action('Export').disabled).toBe(true);
+    });
   });
 
   it('offers to connect Google when no Destination can be used', async () => {

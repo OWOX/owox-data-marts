@@ -44,7 +44,12 @@ export const destinationSummaryOutput = {
   contexts: z.array(
     z.object({ context_id: z.string(), name: z.string(), icon: z.string().nullable() })
   ),
-  available_for_use: z.boolean().nullable(),
+  available_for_use: z
+    .boolean()
+    .nullable()
+    .describe(
+      'True when the Destination is shared for use with other members. This is a sharing setting, not a permission check: the caller can use every Destination that this tool returns.'
+    ),
   available_for_maintenance: z.boolean().nullable(),
   credential: z
     .object({
