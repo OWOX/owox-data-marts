@@ -741,6 +741,70 @@ describe('run log and load progress', () => {
     expect(runs()).toHaveLength(1);
   });
 
+  it('shows the cost of the next refresh after a full load and before any load', async () => {
+    const fields = ['a', 'b', 'c'];
+    const config = definition(Object.fromEntries(fields.map(f => [f, 'sales'])), fields);
+    view = createTestDashboard(config, ({ data_mart_id, fields: [field] }) =>
+      dashboardTestTable(data_mart_id, field, '1')
+    );
+    expect(view.progressText(view.reader.budget())).toBe(
+      'Not loaded yet · refresh uses 3 MCP Query Runs'
+    );
+
+    await view.reader.select();
+    expect(view.progressText(view.reader.budget(), 2)).toBe(
+      '3 of 3 queries loaded in 2 s · refresh uses 3 MCP Query Runs'
+    );
+    expect(view.progressText(view.reader.budget())).toBe(
+      '3 of 3 queries loaded · refresh uses 3 MCP Query Runs'
+    );
+  });
+
+  it('shows the cost of a retry after a paused load', async () => {
+    const fields = ['a', 'b', 'c', 'd'];
+    const config = definition(Object.fromEntries(fields.map(f => [f, 'sales'])), fields);
+    config.max_parallel_queries = 1;
+    view = createTestDashboard(config, ({ data_mart_id, fields: [field] }) => {
+      if (field === 'b') throw Error('Connection interrupted');
+      return dashboardTestTable(data_mart_id, field, '1');
+    });
+    await view.reader.select();
+
+    expect(view.reader.error).toBeDefined();
+    expect(view.reader.budget()).toMatchObject({ total: 4, loaded: 1, untried: true });
+    expect(view.progressText(view.reader.budget())).toBe(
+      '1 of 4 queries loaded · retry uses 3 MCP Query Runs'
+    );
+  });
+
+  it('shows the cost of a retry when every query of the page fails', async () => {
+    const config = definition({ a: 'sales', b: 'sales' }, ['a', 'b']);
+    view = createTestDashboard(config, () => {
+      throw Object.assign(Error('busy'), { code: 'binding_unavailable' });
+    });
+    await view.reader.select();
+
+    expect(view.progressText(view.reader.budget())).toBe(
+      '0 of 2 queries loaded · retry uses 2 MCP Query Runs'
+    );
+  });
+
+  it('dates a page by its oldest read, not by a newer read of another tab', async () => {
+    const config = definition({ orders: 'sales', visits: 'web' }, ['orders'], ['visits']);
+    view = createTestDashboard(
+      config,
+      ({ data_mart_id, fields: [field] }) => dashboardTestTable(data_mart_id, field, '5'),
+      { now: '2026-12-11T08:00:00Z' }
+    );
+    await view.reader.select();
+    view.setNow('2026-12-11T12:00:00Z');
+    await view.reader.select({ page: 1 });
+    expect(view.reader.loadedAt).toBe(Date.parse('2026-12-11T12:00:00Z'));
+
+    await view.reader.select({ page: 0 });
+    expect(view.reader.loadedAt).toBe(Date.parse('2026-12-11T08:00:00Z'));
+  });
+
   it('records no run when the page shows the copy of the viewer', async () => {
     const config = definition({ orders: 'sales' }, ['orders']);
     const items = new Map<string, string>();
