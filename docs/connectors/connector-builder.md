@@ -8,6 +8,8 @@ Project Admins and Data Owners can build and edit connectors. Anyone who sets up
 
 The steps below use the public npm downloads API as an example: a connector that loads the daily downloads of an npm package.
 
+Before you build, check whether the API is already in [Community Connectors](https://github.com/OWOX/owox-community-connectors), the public catalog of custom connectors their authors chose to share.
+
 ## Open the builder
 
 - Go to **Connectors** in the main menu and click **New connector**. To change a connector, open the menu in its row and choose **Open in builder**.
@@ -143,3 +145,5 @@ In the builder, choose **⋮** → **Delete connector**, or choose **Delete** in
 - [Connector Manifest Reference →](manifest-reference.md)
 - [Connector-based Data Mart →](../getting-started/setup-guide/connector-data-mart.md)
 - [Roles and Permissions →](../project/roles-and-permissions.md)
+- [Community Connectors →](https://github.com/OWOX/owox-community-connectors)
+- [Custom Connectors on owox.com →](https://www.owox.com/features/custom-connectors)

@@ -4,6 +4,8 @@ A custom connector loads data from an HTTP API into your storage without any cod
 
 Your team can build a custom connector for any API that has no built-in OWOX connector. Once published, it is used in Data Marts like any other connector: it runs on a schedule or manually, supports backfills, and loads rows into the Data Mart's table.
 
+[Community Connectors](https://github.com/OWOX/owox-community-connectors) are custom connectors their authors chose to share. Reuse one as it is, or build your own in the [Connector Builder](connector-builder.md) without writing code.
+
 ## When to use one
 
 A custom connector fits when:
