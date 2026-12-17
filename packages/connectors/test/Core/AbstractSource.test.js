@@ -1,6 +1,6 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadGasClass } from '../support/loadGasClass.js';
 import { AbstractSource } from '../../src/Core/AbstractSource.js';
 
@@ -227,5 +227,54 @@ describe('urlFetchJsonWithRetry', () => {
     expect(response.ok).toBe(true);
     expect(reads).toBe(0);
     await expect(response.text()).resolves.toBe('{"data":[]}');
+  });
+});
+
+// A source that sends its requests outside urlFetchWithRetry (TikTok Ads) reads the same budget.
+describe('_retryBudget', () => {
+  const budgetOf = parameters =>
+    proto._retryBudget.call(
+      Object.assign(Object.create(proto), {
+        context: {
+          getParameter: name => (name in parameters ? { value: parameters[name] } : undefined),
+        },
+      })
+    );
+
+  afterEach(() => {
+    delete process.env.OW_TEST;
+  });
+
+  it('uses the defaults of the settings when none is set', () => {
+    expect(budgetOf({})).toEqual({ maxAttempts: 3, initialDelay: 5000 });
+  });
+
+  it('reads the connector settings', () => {
+    expect(budgetOf({ MaxFetchRetries: 5, InitialRetryDelay: 100 })).toEqual({
+      maxAttempts: 5,
+      initialDelay: 100,
+    });
+  });
+
+  it('still makes one attempt when MaxFetchRetries is 0', () => {
+    expect(budgetOf({ MaxFetchRetries: 0 }).maxAttempts).toBe(1);
+  });
+
+  it('keeps a Test run to two attempts and half a second', () => {
+    process.env.OW_TEST = '1';
+
+    expect(budgetOf({ MaxFetchRetries: 5, InitialRetryDelay: 5000 })).toEqual({
+      maxAttempts: 2,
+      initialDelay: 500,
+    });
+  });
+
+  it('does not raise a budget that is already below the Test run limits', () => {
+    process.env.OW_TEST = '1';
+
+    expect(budgetOf({ MaxFetchRetries: 1, InitialRetryDelay: 100 })).toEqual({
+      maxAttempts: 1,
+      initialDelay: 100,
+    });
   });
 });

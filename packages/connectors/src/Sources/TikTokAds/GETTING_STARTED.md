@@ -110,6 +110,8 @@ Open **Advanced settings** to reach these options. The defaults suit most import
 | **Sandbox Mode** | Off | Sends requests to TikTok's test environment. Use it only to test an integration. |
 | **Process Short Links** | On | Resolves short links in `landing_page_url` and `landing_page_urls` into their `_parsed` fields. See [Resolve Short Links](#resolve-short-links). |
 | **Create Empty Tables** | On | Creates the destination table with every selected column, even when TikTok returns no rows. |
+| **Max Fetch Retries** | `3` | Total attempts for a failed request, including the first one. See [Retries](TROUBLESHOOTING.md#retries). |
+| **Initial Retry Delay (ms)** | `5000` | Wait before the first retry, in milliseconds. Each retry doubles the wait. |
 
 > Keep **Create Empty Tables** on. When you turn it off and TikTok returns no rows, the connector
 > creates no table. Later runs then fail with `Not found: Table`. See [Troubleshooting](TROUBLESHOOTING.md#destination-table-errors).

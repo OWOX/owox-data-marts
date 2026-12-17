@@ -6,7 +6,10 @@ import { loadGasClass } from '../../support/loadGasClass.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-loadGasClass(path.join(__dirname, '../../../src/Sources/TikTokAds/TiktokMarketingApiProvider.js'));
+// A service error is retried before it is classified; these tests do not wait for that.
+loadGasClass(path.join(__dirname, '../../../src/Sources/TikTokAds/TiktokMarketingApiProvider.js'), {
+  AsyncUtils: { delay: async () => {}, backoffDelay: () => 0 },
+});
 
 // Upstream this file also covered TikTokAdsConnector's per-advertiser failure
 // reporting and its "every advertiser failed with a warning" aggregation. There

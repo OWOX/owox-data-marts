@@ -1,6 +1,6 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadGasClass } from '../../support/loadGasClass.js';
 import { TikTokAdsSource } from '../../../src/Sources/TikTokAds/Source.js';
 
@@ -155,7 +155,7 @@ describe('fetchData unique-key validation', () => {
     populateDimensions: proto.populateDimensions,
     getFilteredMetrics: proto.getFilteredMetrics,
     castFields: (nodeName, record) => record,
-    advertiserSuccesses: new Map(),
+    _retryBudget: () => ({ maxAttempts: 2, initialDelay: 7 }),
     _getAppId: () => '',
     _getAccessToken: () => '',
     _getAppSecret: () => '',
@@ -186,6 +186,32 @@ describe('fetchData unique-key validation', () => {
     }
   });
 
+  it('gives the provider the retry budget of the connector settings', async () => {
+    const originalProvider = globalThis.TiktokMarketingApiProvider;
+    let providerArguments;
+    globalThis.TiktokMarketingApiProvider = class {
+      constructor(...args) {
+        providerArguments = args;
+      }
+
+      async getAds() {
+        return [];
+      }
+    };
+
+    try {
+      await proto.fetchData.call(createSource(), {
+        nodeName: 'ads',
+        accountId: 'advertiser-1',
+        fields: ['ad_id'],
+      });
+    } finally {
+      globalThis.TiktokMarketingApiProvider = originalProvider;
+    }
+
+    expect(providerArguments.at(-1)).toEqual({ maxAttempts: 2, initialDelay: 7 });
+  });
+
   it('still rejects unique keys that must be returned by the API', async () => {
     await expect(
       proto.fetchData.call(createSource(), {
@@ -196,5 +222,110 @@ describe('fetchData unique-key validation', () => {
     ).rejects.toThrow(
       "Missing required unique fields for endpoint 'ad_insights'. Missing fields: ad_id"
     );
+  });
+});
+
+describe('onAccountError', () => {
+  const failWith = (account, error) => {
+    const logs = [];
+    globalThis.LOG_LEVEL = { INFO: 'INFO' };
+    proto.onAccountError.call(
+      { context: { log: (level, message) => logs.push({ level, message }) } },
+      account,
+      error
+    );
+    return logs;
+  };
+
+  afterEach(() => {
+    delete globalThis.LOG_LEVEL;
+  });
+
+  it('names the TikTok request and the advertiser behind a failure', () => {
+    const error = Object.assign(new Error('TikTok API error: x (code 50002)'), {
+      requestId: 'R1',
+      isWarning: false,
+    });
+
+    expect(failWith({ id: '123' }, error)).toEqual([
+      { level: 'INFO', message: 'TikTok request ID of the failed call for advertiser 123: R1' },
+    ]);
+  });
+
+  it('stays silent for a skipped advertiser', () => {
+    const error = Object.assign(new Error('No permission'), { requestId: 'R1', isWarning: true });
+
+    expect(failWith({ id: '123' }, error)).toEqual([]);
+  });
+
+  it('stays silent when the failure has no TikTok request behind it', () => {
+    expect(failWith({ id: '123' }, new TypeError('fetch failed'))).toEqual([]);
+  });
+});
+
+describe('onImportComplete', () => {
+  // The engine reports failed and skipped accounts itself (_reportAccountOutcomes).
+  it('adds no summary of its own to a run with a failed advertiser', () => {
+    const logs = [];
+    const source = {
+      context: { getParameter: () => undefined },
+      _cleanUpExpiredData: proto._cleanUpExpiredData,
+    };
+    proto.onAccountError.call(source, { id: '1' }, new Error('TikTok API error: x'));
+
+    proto.onImportComplete.call(source, {
+      getParameter: () => undefined,
+      log: (level, message) => logs.push({ level, message }),
+    });
+
+    expect(logs).toEqual([]);
+  });
+});
+
+describe('exchangeOauthCredentials', () => {
+  // The advertiser lookup only fetches a display name and has a fallback, so the
+  // person waiting in the browser must not sit through retries.
+  it('looks the advertiser name up with a single attempt', async () => {
+    const originals = {
+      fetch: globalThis.fetch,
+      provider: globalThis.TiktokMarketingApiProvider,
+      dto: globalThis.OauthCredentialsDto,
+    };
+    let providerArguments;
+    globalThis.fetch = async () => ({
+      json: async () => ({ code: 0, data: { access_token: 'token', advertiser_ids: ['9'] } }),
+    });
+    globalThis.TiktokMarketingApiProvider = class {
+      constructor(...args) {
+        providerArguments = args;
+      }
+
+      async getAdvertisers() {
+        throw new Error('TikTok API error: System error (code 50000)');
+      }
+    };
+    const built = {};
+    const builder = {
+      withUser: user => Object.assign(built, { user }) && builder,
+      withSecret: secret => Object.assign(built, { secret }) && builder,
+      withExpiresIn: () => builder,
+      build: () => ({ toObject: () => built }),
+    };
+    globalThis.OauthCredentialsDto = { builder: () => builder };
+
+    try {
+      const result = await proto.exchangeOauthCredentials.call(
+        { context: {} },
+        { authCode: 'code' },
+        { AppId: 'app', AppSecret: 'secret' }
+      );
+
+      expect(providerArguments.at(-1)).toEqual({ maxAttempts: 1 });
+      expect(result.user).toEqual({ id: '9', name: 'TikTok Ads User' });
+    } finally {
+      globalThis.fetch = originals.fetch;
+      globalThis.TiktokMarketingApiProvider = originals.provider;
+      globalThis.OauthCredentialsDto = originals.dto;
+    }
   });
 });
