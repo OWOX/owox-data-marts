@@ -5,8 +5,8 @@ import { ExpandAllButton } from '@owox/ui/components/common/expand-all-button';
 import { ExpandButton } from '@owox/ui/components/common/expand-button';
 import { SortableTableRow } from '@owox/ui/components/common/sortable-table-row';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
+import { cn } from '@owox/ui/lib/utils';
 import type { Row, Table } from '@tanstack/react-table';
-import { EyeOff } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { DataStorageType } from '../../../../../data-storage';
 import type { BigQuerySchemaField } from '../../../../shared/types/data-mart-schema.types';
@@ -249,17 +249,12 @@ export function BigQuerySchemaTable({
             placeholder={'Field name is required'}
             isBold={true}
             // Only as wide as the name, so the mark stands right after it.
-            className={failedChecks.length > 0 ? 'w-auto min-w-0' : undefined}
-            trailingContent={
-              level === 0 && row.original.isHiddenForReporting ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <EyeOff className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
-                  </TooltipTrigger>
-                  <TooltipContent>Hidden from reports</TooltipContent>
-                </Tooltip>
-              ) : undefined
-            }
+            className={cn(
+              failedChecks.length > 0 && 'w-auto min-w-0',
+              // Only the name is muted: dimmed inputs would read as disabled, and a hidden field
+              // stays editable. The crossed eye in the row's actions says why.
+              level === 0 && row.original.isHiddenForReporting && 'text-muted-foreground/50'
+            )}
           />
           {/* Beside the editor, not inside it: the editor trigger is itself a button. */}
           <DataQualityFieldMark checks={failedChecks} />
@@ -435,6 +430,8 @@ export function BigQuerySchemaTable({
         aliasColumnCell={aliasColumnCell}
         descriptionColumnCell={descriptionColumnCell}
         actionsColumnCell={actionsColumnCell}
+        // A RECORD row adds "Add nested field" to Hide and Delete: three icons.
+        actionsColumnSize={112}
         aiHelper={aiHelper}
         schemaToolbar={schemaToolbar}
         storageType={DataStorageType.GOOGLE_BIGQUERY}

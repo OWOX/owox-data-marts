@@ -359,7 +359,6 @@ export function SchemaTable<T extends BaseSchemaField>({
                         // The cells below are painted `dark:bg-muted`, on which the ordinary
                         // `border` colour is invisible in the dark theme — see `--border-on-muted`.
                         'border-border-on-muted',
-                        row.original.isHiddenForReporting && 'opacity-70',
                         isReferenced && 'scroll-mt-16'
                       )}
                     >

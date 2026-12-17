@@ -1,13 +1,8 @@
 import { Button } from '@owox/ui/components/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@owox/ui/components/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
+import { cn } from '@owox/ui/lib/utils';
 import { type Row } from '@tanstack/react-table';
-import { Eye, EyeOff, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Plus, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmationDialog } from '../../../../../../../shared/components/ConfirmationDialog';
 
@@ -29,8 +24,111 @@ interface SchemaFieldActionsButtonProps<TData> {
   onToggleHiddenForReporting?: (index: number) => void;
 }
 
+interface RowActionProps {
+  label: string;
+  /** Tooltip text, when it says more than the label. */
+  tooltip?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  destructive?: boolean;
+  /** Makes the button a toggle: `aria-pressed` carries its state, the label stays the same. */
+  pressed?: boolean;
+  /** Shown without hovering the row — for a state worth seeing at a glance. */
+  alwaysVisible?: boolean;
+}
+
+// Hidden until the row is hovered or the button has keyboard focus.
+const REVEAL_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+
+function RowAction({
+  label,
+  tooltip,
+  icon: Icon,
+  onClick,
+  destructive,
+  pressed,
+  alwaysVisible,
+}: RowActionProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type='button'
+          variant='ghost'
+          size='icon-sm'
+          className={cn(
+            'dm-card-table-body-row-actionbtn transition-opacity',
+            !alwaysVisible && REVEAL_ON_HOVER
+          )}
+          aria-label={label}
+          aria-pressed={pressed}
+          onClick={onClick}
+        >
+          <Icon
+            // The `dm-*` icon class is unlayered CSS, so it would beat `text-destructive`.
+            className={
+              destructive ? 'text-destructive h-4 w-4' : 'dm-card-table-body-row-actionbtn-icon'
+            }
+            aria-hidden='true'
+          />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip ?? label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+interface ReportVisibilityToggleProps {
+  hidden: boolean;
+  /** Omit where the field cannot be changed: a hidden field then shows a plain mark. */
+  onToggle?: () => void;
+}
+
 /**
- * Component that provides a dropdown menu for schema field row actions
+ * A field's report visibility as an eye that shows its state, not the action — an open eye for a
+ * field shown in reports, a crossed one for a hidden field — the way design tools show a layer's
+ * visibility. The open eye waits for the row to be hovered; the crossed one stays in sight, as the
+ * row's only hidden mark. Where the field cannot be changed, a hidden one shows the same mark as a
+ * plain icon. Rows using it carry the `group` class.
+ */
+export function ReportVisibilityToggle({ hidden, onToggle }: ReportVisibilityToggleProps) {
+  if (onToggle) {
+    return (
+      <RowAction
+        label='Hide from reports'
+        pressed={hidden}
+        tooltip={hidden ? 'Hidden from reports. Click to show' : 'Shown in reports. Click to hide'}
+        icon={hidden ? EyeOff : Eye}
+        alwaysVisible={hidden}
+        onClick={onToggle}
+      />
+    );
+  }
+  if (!hidden) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* Same box as a button, so the mark lines up with editable rows' eyes. */}
+        <span
+          role='img'
+          aria-label='Hidden from reports'
+          className='inline-flex size-8 items-center justify-center'
+        >
+          <EyeOff className='dm-card-table-body-row-actionbtn-icon' aria-hidden='true' />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>Hidden from reports</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A schema field row's actions as icon buttons, shown while the row is hovered or one of them
+ * has keyboard focus. They used to sit behind a kebab menu of two or three items, so hiding a
+ * field took two clicks per field — on a schema of dozens of fields, the clicks added up.
+ * Hide is a single click because it is undone the same way; Delete still asks first, since the
+ * only other way back is Discard, which also drops every other unsaved edit.
+ * The eye is a {@link ReportVisibilityToggle}.
  */
 export function SchemaFieldActionsButton<TData>({
   row,
@@ -50,70 +148,40 @@ export function SchemaFieldActionsButton<TData>({
   };
 
   const showAddNestedField = isRecordType && onAddNestedField && isRecordType(row.index);
-  const showHideToggle = !!onToggleHiddenForReporting;
-  const showDeleteField = !!onDeleteRow;
-  const showSeparator = (Boolean(showAddNestedField) || showHideToggle) && showDeleteField;
 
   return (
-    <div className='px-3 text-right'>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant='ghost'
-            className='dm-card-table-body-row-actionbtn opacity-0 transition-opacity group-hover:opacity-100 data-[state=open]:opacity-100'
-            aria-label='Row actions'
-          >
-            <MoreHorizontal className='dm-card-table-body-row-actionbtn-icon' />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align='end'>
-          {showAddNestedField && (
-            <DropdownMenuItem
-              className='cursor-pointer'
-              onClick={() => {
-                onAddNestedField(row.index);
-              }}
-            >
-              <Plus className='mr-2 h-4 w-4' />
-              Add nested field
-            </DropdownMenuItem>
-          )}
+    <div className='flex items-center justify-end gap-0.5 px-1'>
+      {showAddNestedField && (
+        <RowAction
+          label='Add nested field'
+          icon={Plus}
+          onClick={() => {
+            onAddNestedField(row.index);
+          }}
+        />
+      )}
 
-          {onToggleHiddenForReporting && (
-            <DropdownMenuItem
-              className='cursor-pointer'
-              onClick={() => {
+      <ReportVisibilityToggle
+        hidden={!!isHiddenForReporting}
+        onToggle={
+          onToggleHiddenForReporting
+            ? () => {
                 onToggleHiddenForReporting(row.index);
-              }}
-            >
-              {isHiddenForReporting ? (
-                <>
-                  <Eye className='mr-2 h-4 w-4' />
-                  Show in reports
-                </>
-              ) : (
-                <>
-                  <EyeOff className='mr-2 h-4 w-4' />
-                  Hide from reports
-                </>
-              )}
-            </DropdownMenuItem>
-          )}
+              }
+            : undefined
+        }
+      />
 
-          {showSeparator && <DropdownMenuSeparator />}
-
-          {showDeleteField && (
-            <DropdownMenuItem
-              onClick={() => {
-                setIsDeleteConfirmOpen(true);
-              }}
-            >
-              <Trash2 className='h-4 w-4 text-red-600' aria-hidden='true' />
-              <span className='text-red-600'>Delete field</span>
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {onDeleteRow && (
+        <RowAction
+          label='Delete field'
+          icon={Trash2}
+          destructive
+          onClick={() => {
+            setIsDeleteConfirmOpen(true);
+          }}
+        />
+      )}
 
       <ConfirmationDialog
         open={isDeleteConfirmOpen}

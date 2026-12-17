@@ -95,7 +95,12 @@ export function CollapsibleCard({
             isCollapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
           )}
         >
-          <div className='overflow-hidden' inert={isCollapsed}>
+          {/* `overflow-clip`, not `overflow-hidden`: it clips the collapse animation the same way
+            but is not a scroll container, so `sticky` content inside the card (the Output Schema's
+            save bar) sticks to the page as it scrolls instead of to this box. Not being a scroll
+            container, it also keeps the grid item's automatic minimum height at its content's,
+            so `min-h-0` is what lets the `0fr` row collapse it. */}
+          <div className='min-h-0 overflow-clip' inert={isCollapsed}>
             {content}
             {footer}
           </div>

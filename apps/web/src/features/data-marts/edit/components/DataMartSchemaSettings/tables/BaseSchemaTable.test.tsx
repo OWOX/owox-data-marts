@@ -581,7 +581,9 @@ describe('BaseSchemaTable — row separators', () => {
     expect(addCalculated).toHaveClass('border-l', 'border-border-on-muted');
   });
 
-  it('a field hidden from reports is still dimmed, alongside its separator', () => {
+  // Dimming the row dimmed its bottom border with it, so the separator under a hidden field all
+  // but disappeared. A muted name and the crossed eye in the row's actions tell it apart instead.
+  it('a field hidden from reports mutes its name only, so its separator stays as visible as any other', () => {
     const fields = [
       buildAthenaField({ name: 'clicks' }),
       buildAthenaField({ name: 'internal_id', isHiddenForReporting: true }),
@@ -595,8 +597,12 @@ describe('BaseSchemaTable — row separators', () => {
     );
 
     const [, visibleRow, hiddenRow] = screen.getAllByRole('row');
-    expect(hiddenRow).toHaveClass('opacity-70', 'border-border-on-muted');
-    expect(visibleRow).not.toHaveClass('opacity-70');
+    expect(hiddenRow.className).toBe(visibleRow.className);
+    expect(hiddenRow).toHaveClass('border-border-on-muted');
+    expect(hiddenRow).not.toHaveClass('opacity-70');
+
+    expect(within(hiddenRow).getByText('internal_id')).toHaveClass('text-muted-foreground/50');
+    expect(within(visibleRow).getByText('clicks')).not.toHaveClass('text-muted-foreground/50');
   });
 });
 

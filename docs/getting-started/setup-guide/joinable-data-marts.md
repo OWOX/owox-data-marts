@@ -107,9 +107,7 @@ Each row in the fields table lets you override:
 | **Dedup**       | How the field collapses to one value per join key before the join. See [Dedup](#dedup) below.                                                                                                                                                                    |
 | **Σ available** | The aggregations a report may apply to the field after the join. The list follows the type the Dedup produces.                                                                                                                                                   |
 
-To hide a field from reports, open its **⋯** action menu and click **Hide from reports**. Hidden fields stay configurable in this tab but no longer appear in the Report Columns picker on any report. Use it for fields business users don't need.
-
-![Hide from reports action in the field row menu](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/3b030d5c-2b7c-461a-b931-725e3eab6e00/public)
+To hide a field from reports, hover its row and click the eye icon at the end of the row. A hidden field keeps a crossed-out eye there and shows its name muted; click the eye again to show it in reports. Hidden fields stay configurable in this tab but no longer appear in the Report Columns picker on any report. Use it for fields business users don't need.
 
 To hide every field of a joined Data Mart in one go, toggle off **Allow for reporting** on the relationship row in the Joinable Data Marts block. The relationship stays in place — only the joined fields disappear from the column picker until you turn the switch back on.
 
