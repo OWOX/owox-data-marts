@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTHING_HIDDEN } from '../../../shared/canvas/object-labels';
 import { DataMartDefinitionType } from '../../../shared/enums/data-mart-definition-type.enum';
@@ -772,13 +772,27 @@ describe('RelationshipCanvas view settings', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Show join fields' }));
     expect(props.onShowJoinFieldsChange).toHaveBeenCalledWith(true);
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Reports/ }));
+    // Two checkboxes for the card; a draft is named by the warning above it, so it has none.
+    expect(
+      within(screen.getByRole('group', { name: 'Card content' }))
+        .getAllByRole('checkbox')
+        .map(box => box.closest('label')?.textContent)
+    ).toEqual(['Data Mart details', 'Data Quality']);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Data Mart details' }));
     expect(props.onObjectLabelsChange).toHaveBeenCalledWith({
       ...NOTHING_HIDDEN,
+      source: true,
+      fields: true,
+      triggers: true,
       reports: true,
+      relationships: true,
     });
-    // A draft is named by the warning above its card, so there is no draft option.
-    expect(screen.queryByRole('checkbox', { name: /^Status|^Draft/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Data Quality' }));
+    expect(props.onObjectLabelsChange).toHaveBeenLastCalledWith({
+      ...NOTHING_HIDDEN,
+      footer: true,
+    });
   });
 
   it('sizes ERD cards to their collapsed field rows', async () => {

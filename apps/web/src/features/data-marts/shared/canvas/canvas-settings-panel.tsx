@@ -9,7 +9,8 @@ import {
   ALL_HIDDEN,
   FIELD_ROW_PARTS,
   NOTHING_HIDDEN,
-  toggleObjectLabelPart,
+  areObjectLabelPartsHidden,
+  toggleObjectLabelParts,
   type ObjectLabelOption,
   type ObjectLabelsHidden,
 } from './object-labels';
@@ -125,8 +126,8 @@ function SectionHeading({ children, muted }: { children: ReactNode; muted?: bool
 /**
  * The gear-popover content shared by the Models canvas and the Joinable Data
  * Marts diagram: view density, layout algorithm, join-field edge labels, what
- * each card shows and what each field row shows. Every checkbox hides exactly
- * one thing. Purely presentational — persistence stays with the owning canvas.
+ * each card shows and what each field row shows. Purely presentational —
+ * persistence stays with the owning canvas.
  */
 export function CanvasSettingsPanel({
   viewMode,
@@ -140,10 +141,9 @@ export function CanvasSettingsPanel({
   onObjectLabelsChange,
   objectLabelOptions,
 }: CanvasSettingsPanelProps) {
-  const cardOptions = objectLabelOptions.filter(option => !FIELD_ROW_PARTS.includes(option.part));
-  const fieldRowOptions = objectLabelOptions.filter(option =>
-    FIELD_ROW_PARTS.includes(option.part)
-  );
+  const isFieldRowOption = (option: ObjectLabelOption) => FIELD_ROW_PARTS.includes(option.parts[0]);
+  const cardOptions = objectLabelOptions.filter(option => !isFieldRowOption(option));
+  const fieldRowOptions = objectLabelOptions.filter(isFieldRowOption);
   // Field rows exist only in the ERD view, so their options wait for it.
   const fieldRowsDisabled = viewMode !== 'erd';
 
@@ -338,11 +338,11 @@ function ObjectLabelChecklist({
       {heading}
       {/* A checked box means the part is VISIBLE — unchecking hides it.
           The stored state is the hidden set, hence the inversion here. */}
-      {options.map(({ part, label: optionLabel, helper }) => {
-        const id = `${idPrefix}-${part}`;
+      {options.map(({ parts, label: optionLabel, helper }) => {
+        const id = `${idPrefix}-${parts[0]}`;
         return (
           <div
-            key={part}
+            key={parts[0]}
             className={`group/row -mx-1.5 flex min-h-[34px] items-center rounded-md pr-0.5 pl-1.5 transition-colors ${
               disabled ? '' : 'hover:bg-muted/60'
             }`}
@@ -357,10 +357,10 @@ function ObjectLabelChecklist({
             >
               <Checkbox
                 id={id}
-                checked={!objectLabels[part]}
+                checked={!areObjectLabelPartsHidden(objectLabels, parts)}
                 disabled={disabled}
                 onCheckedChange={() => {
-                  onObjectLabelsChange(toggleObjectLabelPart(objectLabels, part));
+                  onObjectLabelsChange(toggleObjectLabelParts(objectLabels, parts));
                 }}
               />
               <span className='min-w-0 truncate'>{optionLabel}</span>

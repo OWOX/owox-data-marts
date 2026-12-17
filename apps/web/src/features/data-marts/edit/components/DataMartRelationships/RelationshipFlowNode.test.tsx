@@ -190,12 +190,19 @@ describe('RelationshipFlowNode', () => {
     expect(screen.queryByText('field_0')).not.toBeInTheDocument();
   });
 
-  it('hides the object labels when all are unchecked but keeps the alias badge', () => {
-    renderNode(vi.fn(), { objectLabels: ALL_HIDDEN });
+  it('leaves only the title when every object label is unticked', () => {
+    renderNode(vi.fn(), {
+      objectLabels: ALL_HIDDEN,
+      definitionType: DataMartDefinitionType.VIEW,
+      details: { relationshipCount: 4, availableForReporting: true },
+    });
 
-    // The alias badge is join configuration, not an object label — it stays.
-    expect(screen.getByText('customers')).toBeInTheDocument();
+    expect(screen.getByText('Customers')).toBeInTheDocument();
+    expect(screen.queryByText('customers')).not.toBeInTheDocument();
+    expect(screen.queryByText('View')).not.toBeInTheDocument();
     expect(screen.queryByText('3 fields')).not.toBeInTheDocument();
+    expect(screen.queryByText('4 relationships')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Shared for reporting' })).not.toBeInTheDocument();
   });
 
   it('shows the field count when the fields object label is checked', () => {

@@ -4,7 +4,10 @@ import type { DataMartDefinitionType } from '../../../shared/enums/data-mart-def
 import type { DataMartIconValue } from '../../../shared/enums/data-mart-icon.enum';
 import { DataMartDefinitionTypeModel } from '../../../shared/types/data-mart-definition-type.model';
 import type { CanvasViewMode } from '../../../shared/canvas/view-mode';
-import type { ObjectLabelsHidden } from '../../../shared/canvas/object-labels';
+import {
+  areObjectLabelPartsHidden,
+  type ObjectLabelsHidden,
+} from '../../../shared/canvas/object-labels';
 import { erdFieldsBodyHeight, type ErdCardField } from '../../../shared/canvas/erd-fields';
 import { measureBadgeText } from '../../../shared/canvas/measure-badge-text';
 import {
@@ -14,6 +17,7 @@ import {
   type CardBadgeKind,
   type TextMeasure,
 } from '../../../model-canvas/model/erd-node';
+import { CARD_DETAILS_PARTS } from './relationship-canvas-object-label-options';
 
 /**
  * What a Joinable Data Marts card shows besides the relationship itself: the
@@ -65,17 +69,16 @@ export function aliasBadgeTitle(alias: string): string {
 /**
  * The pills a card shows, in display order: input source, alias, fields,
  * triggers, reports, relationships. As on the Models canvas, a count of zero
- * or an unknown count shows no pill, and each pill but the alias has its own
- * object label. The alias is join configuration, not an object label, so it
- * always shows.
+ * or an unknown count shows no pill. The Data Mart details checkbox hides them
+ * all together, the alias included, so a card can be reduced to its title.
  */
 export function relationshipCardBadgeList(
   input: RelationshipCardBadgeInput,
   labels: ObjectLabelsHidden
 ): RelationshipCardBadge[] {
+  if (areObjectLabelPartsHidden(labels, CARD_DETAILS_PARTS)) return [];
   const list: RelationshipCardBadge[] = [];
   if (
-    !labels.source &&
     input.definitionType &&
     DataMartDefinitionTypeModel.getInfo(input.definitionType).type !== null
   ) {
@@ -95,14 +98,14 @@ export function relationshipCardBadgeList(
       title: aliasBadgeTitle(alias),
     });
   }
-  const counts: [CardBadgeKind, number | undefined, boolean, string][] = [
-    ['fields', input.fieldCount, labels.fields, 'field'],
-    ['triggers', input.triggersCount, labels.triggers, 'trigger'],
-    ['reports', input.reportsCount, labels.reports, 'report'],
-    ['relationships', input.relationshipCount, labels.relationships, 'relationship'],
+  const counts: [CardBadgeKind, number | undefined, string][] = [
+    ['fields', input.fieldCount, 'field'],
+    ['triggers', input.triggersCount, 'trigger'],
+    ['reports', input.reportsCount, 'report'],
+    ['relationships', input.relationshipCount, 'relationship'],
   ];
-  for (const [kind, count, hidden, singular] of counts) {
-    if (!hidden && count !== undefined && count > 0) {
+  for (const [kind, count, singular] of counts) {
+    if (count !== undefined && count > 0) {
       list.push({ kind, label: pluralizeCount(count, singular) });
     }
   }

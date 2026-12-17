@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CanvasSettingsPanel, type CanvasSettingsPanelProps } from './canvas-settings-panel';
 import {
@@ -10,15 +10,20 @@ import {
 import type { CanvasViewMode } from './view-mode';
 
 const OPTIONS: readonly ObjectLabelOption[] = [
-  { part: 'source', label: 'Input source', helper: 'Source badge' },
-  { part: 'triggers', label: 'Triggers', helper: 'Trigger count' },
-  { part: 'fieldAlias', label: 'Field aliases', helper: 'Alias in place of the name' },
-  { part: 'fieldDescription', label: 'Field descriptions', helper: 'Description under the field' },
+  { parts: ['source'], label: 'Input source', helper: 'Source badge' },
+  { parts: ['triggers'], label: 'Triggers', helper: 'Trigger count' },
+  { parts: ['fieldAlias'], label: 'Field aliases', helper: 'Alias in place of the name' },
+  {
+    parts: ['fieldDescription'],
+    label: 'Field descriptions',
+    helper: 'Description under the field',
+  },
 ];
 
 function renderPanel(
   objectLabels: ObjectLabelsHidden = NOTHING_HIDDEN,
-  viewMode: CanvasViewMode = 'erd'
+  viewMode: CanvasViewMode = 'erd',
+  objectLabelOptions: readonly ObjectLabelOption[] = OPTIONS
 ) {
   const props: CanvasSettingsPanelProps = {
     viewMode,
@@ -30,7 +35,7 @@ function renderPanel(
     joinFieldsSwitchId: 'join-fields',
     objectLabels,
     onObjectLabelsChange: vi.fn(),
-    objectLabelOptions: OPTIONS,
+    objectLabelOptions,
   };
   render(<CanvasSettingsPanel {...props} />);
   return props;
@@ -58,6 +63,31 @@ describe('CanvasSettingsPanel object labels', () => {
       ...NOTHING_HIDDEN,
       fieldDescription: true,
     });
+  });
+
+  it('hides and shows every part of a checkbox that covers several', () => {
+    const options: readonly ObjectLabelOption[] = [
+      { parts: ['source', 'triggers'], label: 'Details', helper: 'Source and triggers' },
+    ];
+    const allHidden = { ...NOTHING_HIDDEN, source: true, triggers: true };
+
+    const shown = renderPanel(NOTHING_HIDDEN, 'erd', options);
+    expect(screen.getByRole('checkbox', { name: 'Details' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Details' }));
+    expect(shown.onObjectLabelsChange).toHaveBeenLastCalledWith(allHidden);
+    cleanup();
+
+    const hidden = renderPanel(allHidden, 'erd', options);
+    expect(screen.getByRole('checkbox', { name: 'Details' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Details' }));
+    expect(hidden.onObjectLabelsChange).toHaveBeenLastCalledWith(NOTHING_HIDDEN);
+    cleanup();
+
+    // A stored preference may hide only some of the parts: the box stays ticked, one click hides all.
+    const partly = renderPanel({ ...NOTHING_HIDDEN, triggers: true }, 'erd', options);
+    expect(screen.getByRole('checkbox', { name: 'Details' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Details' }));
+    expect(partly.onObjectLabelsChange).toHaveBeenLastCalledWith(allHidden);
   });
 
   it('reflects each part in its checkbox state', () => {

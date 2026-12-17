@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTHING_HIDDEN } from '../../../shared/canvas/object-labels';
+import { ALL_HIDDEN, NOTHING_HIDDEN } from '../../../shared/canvas/object-labels';
 import { DataMartDefinitionType } from '../../../shared/enums/data-mart-definition-type.enum';
 import {
   CARD_FOOTER_HEIGHT,
@@ -49,7 +49,7 @@ describe('relationshipCardBadgeList', () => {
     ]);
   });
 
-  it('drops a count of zero, an unknown count and every pill its object label hides', () => {
+  it('drops a count of zero and an unknown count', () => {
     const badges = relationshipCardBadgeList(
       {
         definitionType: DataMartDefinitionType.TABLE,
@@ -59,19 +59,44 @@ describe('relationshipCardBadgeList', () => {
         reportsCount: 4,
         relationshipCount: 2,
       },
-      { ...NOTHING_HIDDEN, source: true, relationships: true }
+      NOTHING_HIDDEN
     );
 
-    expect(badges.map(badge => badge.kind)).toEqual(['alias', 'reports']);
+    expect(badges.map(badge => badge.kind)).toEqual([
+      'definition',
+      'alias',
+      'reports',
+      'relationships',
+    ]);
   });
 
-  it('keeps the alias, the join configuration, whatever the object labels say', () => {
+  it('hides every pill, the SQL Alias included, when Data Mart details is unticked', () => {
+    const input = {
+      definitionType: DataMartDefinitionType.SQL,
+      targetAlias: 'orders',
+      fieldCount: 5,
+      relationshipCount: 2,
+    };
+    const detailsHidden = {
+      ...NOTHING_HIDDEN,
+      source: true,
+      fields: true,
+      triggers: true,
+      reports: true,
+      relationships: true,
+    };
+
+    expect(relationshipCardBadgeList(input, detailsHidden)).toEqual([]);
+    expect(relationshipCardBadgeList(input, ALL_HIDDEN)).toEqual([]);
+  });
+
+  it('shows every pill for a stored preference that hid only some of them', () => {
     const badges = relationshipCardBadgeList(
-      { definitionType: null, targetAlias: 'orders', fieldCount: 5 },
+      { definitionType: DataMartDefinitionType.SQL, targetAlias: 'orders', fieldCount: 5 },
       { ...NOTHING_HIDDEN, source: true, fields: true }
     );
 
-    expect(badges.map(badge => badge.kind)).toEqual(['alias']);
+    expect(badges.map(badge => badge.kind)).toEqual(['definition', 'alias', 'fields']);
   });
 
   it('cuts a long alias to the card width and keeps it whole in the tooltip', () => {
