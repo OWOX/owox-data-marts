@@ -1980,7 +1980,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     }, 4000);
   }
   // The page cannot read the address of a saved Artifact: it runs in a frame of claude.ai. The icon
-  // puts the block into the address, which the Artifact's address bar and Share → Copy link follow.
+  // puts the block into the address, which the Artifact's address bar follows. A private Artifact
+  // has no Copy link in its Share menu, so the note points to the address bar.
   // A page opened at its own address, such as a private Site, copies the full link.
   let ownHash = null;
   async function copyLink(id) {
@@ -1990,7 +1991,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       window.location.hash = name;
     }
     const own = window.parent === window && /^https?:$/.test(window.location.protocol);
-    if (!own) return showNote(id, 'Share → Copy link now opens this block');
+    if (!own) return showNote(id, "Copy this block's link from the address bar");
     try {
       await window.navigator.clipboard.writeText(window.location.href);
       showNote(id, 'Link copied');
