@@ -1502,3 +1502,75 @@ describe('forecast reads and the browser copy', () => {
     });
   });
 });
+
+describe('links to tabs and blocks, and table order', () => {
+  let view: ReturnType<typeof createTestDashboard>;
+  afterEach(() => view?.session.abort());
+  const open = (startPage?: number) =>
+    (view = createTestDashboard(
+      definition({ orders: 'sales', visits: 'web' }, ['orders'], ['visits']),
+      ({ data_mart_id, fields: [field] }) => dashboardTestTable(data_mart_id, field, '5'),
+      { startPage }
+    ));
+
+  it('names tabs and blocks with the plain #name a Claude Artifact URL passes', () => {
+    const { links } = open();
+    expect(links.slug('Paid traffic & spend')).toBe('paid-traffic-spend');
+    expect(links.slug('Café — Übersicht')).toBe('cafe-ubersicht');
+    expect(links.slug('Звіт')).toBe('');
+    const anchors = links.anchors([
+      {
+        title: 'Overview',
+        components: [
+          { type: 'trend', id: 'orders_trend', metric: 'm' },
+          { type: 'trend', metric: 'm' },
+        ],
+      },
+      { title: 'Overview', components: [{ type: 'notes', id: 'Нотатки', items: ['x'] }] },
+      { title: 'Звіт', components: [] },
+      { title: 'Settings', components: [] },
+    ] as DashboardConfig['pages']);
+    expect(anchors).toEqual([
+      {
+        tab: 'overview',
+        blocks: { orders_trend: 'overview--orders-trend', 'Overview-1': 'overview--block-2' },
+      },
+      { tab: 'overview-2', blocks: { Нотатки: 'overview-2--block-1' } },
+      { tab: 'tab-3', blocks: {} },
+      { tab: 'tab-settings', blocks: {} },
+    ]);
+    for (const { tab, blocks } of anchors)
+      for (const name of [tab, ...Object.values(blocks)]) expect(name).toMatch(/^[a-z0-9-]+$/);
+    expect(links.find(anchors, '#overview-2')).toEqual({ page: 1, block: null });
+    expect(links.find(anchors, '#overview--block-2')).toEqual({ page: 0, block: 'Overview-1' });
+    expect(links.find(anchors, '#fail')).toBeNull();
+    expect(links.find(anchors, '')).toBeNull();
+  });
+
+  it('opens on the tab of a link and ignores a tab that does not exist', async () => {
+    open(1);
+    expect(view.reader.activePage).toBe(1);
+    await view.reader.select();
+    expect(view.log.add.mock.calls.map(([run]) => run.trigger)).toEqual(['open']);
+    expect(Object.keys(view.reader.store)).toEqual(['visits']);
+    view.session.abort();
+    expect(open(7).reader.activePage).toBe(0);
+  });
+
+  it('sorts any column with empty cells last in both directions', () => {
+    const { links } = open();
+    const rows = [
+      { name: 'Item 10', v: 3 },
+      { name: 'Item 9', v: null },
+      { name: 'item 2', v: 3 },
+      { name: '', v: -1 },
+      { name: 'Item 1', v: Number.NaN },
+    ];
+    const names = (by: 'name' | 'v', dir: 1 | -1) =>
+      links.sortRows(rows, row => row[by], dir).map(row => row.name);
+    expect(names('v', -1)).toEqual(['Item 10', 'item 2', '', 'Item 9', 'Item 1']);
+    expect(names('v', 1)).toEqual(['', 'Item 10', 'item 2', 'Item 9', 'Item 1']);
+    expect(names('name', 1)).toEqual(['Item 1', 'item 2', 'Item 9', 'Item 10', '']);
+    expect(names('name', -1)).toEqual(['Item 10', 'Item 9', 'item 2', 'Item 1', '']);
+  });
+});

@@ -651,6 +651,106 @@ body.grid-bg {
   color: var(--text-primary);
 }
 
+/* Full screen and a link to the block: icons in its head, shown like the Export icon. */
+.bact {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.bact svg {
+  width: 15px;
+  height: 15px;
+}
+.block:hover .bact,
+.block:focus-within .bact,
+.block--full .bact {
+  opacity: 1;
+}
+.bact:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+@media (hover: none) {
+  .bact {
+    opacity: 1;
+  }
+}
+.bact__note {
+  position: absolute;
+  inset-inline-end: 16px;
+  top: calc(100% + 6px);
+  max-width: min(320px, 80vw);
+  padding: 4px 8px;
+  background: var(--bg-nested);
+  border: 1px solid var(--border-default);
+  font: 400 12px/1.4 var(--font-body);
+  color: var(--text-primary);
+  z-index: 6;
+}
+.bact__note:empty {
+  display: none;
+}
+.block {
+  scroll-margin-top: 12px;
+}
+/* A block opened from a link is outlined for a moment. */
+.block--target {
+  animation: block-target 2.5s ease-out;
+}
+@keyframes block-target {
+  0%,
+  60% {
+    border-color: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
+/* Full screen covers the frame with one block under a bar that names the mode. */
+body.has-full-block {
+  overflow: hidden;
+}
+.block--full {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border-radius: 0;
+  overflow: auto;
+}
+.block--full .block__head {
+  border-radius: 0;
+}
+.fsbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px 8px 20px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-default);
+}
+.fsbar__exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fsbar__exit svg {
+  width: 14px;
+  height: 14px;
+}
+
 /* Export to Google Sheets: an icon in the head of a block, shown on hover or keyboard focus. */
 .xport {
   position: relative;
@@ -1369,8 +1469,52 @@ th {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
-  cursor: pointer;
   user-select: none;
+}
+/* Every column head is a sort button; the arrow marks the sorted column. */
+.th-sort {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.th-sort:hover {
+  color: var(--text-primary);
+}
+.th-sort:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.th-sort__arrow {
+  min-width: 0.8em;
+}
+th[aria-sort] {
+  color: var(--text-primary);
+}
+/* A long table scrolls inside its block: the head stays on top, the totals row at the bottom. */
+.table-scroll {
+  max-height: min(70vh, 560px);
+  overflow: auto;
+}
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-surface);
+  box-shadow: inset 0 -1px 0 var(--border-default);
+}
+.table-scroll tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--bg-nested);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--border-default);
+}
+.block--full .table-scroll {
+  max-height: calc(100vh - 150px);
 }
 td.num {
   font-size: 12.5px;
@@ -1441,7 +1585,8 @@ pre.cfg {
 }
 @media (prefers-reduced-motion: reduce) {
   .block,
-  .help__pop {
+  .help__pop,
+  .bact {
     transition: none;
   }
 }

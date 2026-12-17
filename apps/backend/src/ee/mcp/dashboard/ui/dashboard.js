@@ -107,6 +107,68 @@ function dashboardProgressText(cost, loadedSecs) {
   return `${status} · ${cost.tried && cost.missing ? 'retry' : 'refresh'} uses ${runs(cost.n)}`;
 }
 
+// Links into the page. Only a plain #name of ASCII letters, digits and hyphens passes between the
+// URL of a Claude Artifact and the page, so a tab is #<tab> and a block is #<tab>--<block>.
+// claude.ai keeps a few names for itself; a tab with one of them gets a tab- prefix.
+const reservedAnchor = /^(settings|sidebar|customize|upgrade|downloads|comment-.*)$/;
+function dashboardSlug(text) {
+  return String(text ?? '')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 48)
+    .replace(/^-+|-+$/g, '');
+}
+// A block without its own ID is named by its place on the tab, as the page names it.
+function dashboardAnchors(pages) {
+  const used = new Set();
+  const claim = name => {
+    let out = name;
+    for (let n = 2; used.has(out); n++) out = `${name}-${n}`;
+    used.add(out);
+    return out;
+  };
+  return pages.map((p, i) => {
+    let tab = dashboardSlug(p.title) || `tab-${i + 1}`;
+    if (reservedAnchor.test(tab)) tab = `tab-${tab}`;
+    tab = claim(tab);
+    const blocks = Object.create(null);
+    (p.components || []).forEach((c, j) => {
+      const id = c.id || `${p.id || p.title}-${j}`;
+      blocks[id] = claim(`${tab}--${(c.id && dashboardSlug(c.id)) || `block-${j + 1}`}`);
+    });
+    return { tab, blocks };
+  });
+}
+function dashboardFindAnchor(anchors, hash) {
+  const name = String(hash || '').replace(/^#/, '');
+  if (!name) return null;
+  for (let page = 0; page < anchors.length; page++) {
+    if (anchors[page].tab === name) return { page, block: null };
+    for (const [block, anchor] of Object.entries(anchors[page].blocks))
+      if (anchor === name) return { page, block };
+  }
+  return null;
+}
+
+// Table rows in the chosen order. Empty cells stay at the bottom in both directions, equal values
+// keep their order, and text compares the numbers inside it as numbers.
+function dashboardSortRows(rows, value, dir) {
+  const empty = v => v == null || v === '' || (typeof v === 'number' && !isFinite(v));
+  return rows
+    .map((row, i) => ({ row, i, v: value(row) }))
+    .sort((a, b) => {
+      if (empty(a.v) || empty(b.v)) return empty(a.v) - empty(b.v) || a.i - b.i;
+      const d =
+        typeof a.v === 'number' && typeof b.v === 'number'
+          ? a.v - b.v
+          : String(a.v).localeCompare(String(b.v), undefined, { numeric: true });
+      return dir * d || a.i - b.i;
+    })
+    .map(x => x.row);
+}
+
 // Reads go out a few at a time. A failure that can pass usually shows that the connector path is
 // overloaded for a short time. The queue then waits, goes on two at a time and widens again after
 // four answers.
@@ -188,13 +250,14 @@ dashboardUi.browserStore = function (key) {
 const isSnap = m => m.kind === 'snapshot';
 const flat = m => m.kind === 'ratio' || isSnap(m);
 
-function createDashboardReader(CFG, app, session, onChange, log) {
+function createDashboardReader(CFG, app, session, onChange, log, startPage = 0) {
   const TOOL = 'query_data_mart';
   const TZ = CFG.time_zone || 'UTC';
   const QUERIES = CFG.queries || {};
   const METRICS = CFG.metrics || {};
   const PAGES = CFG.pages || [];
-  let activePage = 0;
+  // A link to a tab or a block opens on its tab.
+  let activePage = startPage > 0 && startPage < PAGES.length ? startPage : 0;
   const isStatic = qid => ((QUERIES[qid] || {}).scope || 'static') === 'static';
   const COMPONENTS = Object.create(null);
   PAGES.forEach(p =>
@@ -1266,7 +1329,9 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       block: 'start',
     });
   }
-  const reader = createDashboardReader(CFG, app, session, renderAll, log);
+  const ANCHORS = dashboardAnchors(PAGES);
+  const start = dashboardFindAnchor(ANCHORS, window.location.hash);
+  const reader = createDashboardReader(CFG, app, session, renderAll, log, start?.page);
   const {
     D,
     PERIODS,
@@ -1826,7 +1891,13 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const head = el('p', 'block__head');
     head.append(el('span', 'mono-label block__title', titleText));
     if (sheets.exportable(c)) head.append(sheets.button(c));
+    head.append(...blockActions(c));
     if (opts && opts.help) head.append(help(opts.help));
+    if (c.id === fullId) {
+      art.classList.add('block--full');
+      art.append(fullBar());
+    }
+    if (held && held.id === c.id && Date.now() < held.flash) art.classList.add('block--target');
     art.append(head);
     const body = el('div', 'block__body');
     art.append(body);
@@ -1834,6 +1905,183 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     if (exportPanel) body.append(exportPanel);
     return { art, body };
   }
+
+  // ---------- block links and full screen ----------
+  // Each block head has two icons, shown on hover, on keyboard focus and always on touch screens:
+  // full screen and a link to the block. The icons carry no tooltip: their names are for screen
+  // readers, and a click answers in a short status line.
+  const ICONS = {
+    full: ['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'],
+    exit: ['M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'],
+    link: [
+      'M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5',
+      'M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5',
+    ],
+  };
+  function icon(name) {
+    const svg = svgEl('svg', {
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    });
+    for (const d of ICONS[name]) svg.append(svgEl('path', { d }));
+    return svg;
+  }
+  const anchorOf = Object.assign(Object.create(null), ...ANCHORS.map(a => a.blocks));
+  let fullId = null;
+  // In full screen a line or bar chart takes the height of the frame under the bars.
+  const chartHeight = (c, base) =>
+    c.id === fullId ? Math.max(base, Math.round(window.innerHeight - 190)) : base;
+  let linkNote = null;
+  function actionButton(cls, label, name, onClick) {
+    const b = el('button', 'bact ' + cls);
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.append(icon(name));
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function blockActions(c) {
+    const on = c.id === fullId;
+    const out = [
+      actionButton(
+        'bact--full',
+        on ? 'Exit full screen' : 'Expand to full screen',
+        on ? 'exit' : 'full',
+        () => (on ? exitFull() : enterFull(c.id))
+      ),
+    ];
+    const name = anchorOf[c.id];
+    if (name) {
+      out.push(
+        actionButton('bact--link', 'Copy a link to this block', 'link', () => copyLink(c.id))
+      );
+      const note = el('span', 'bact__note', linkNote?.id === c.id ? linkNote.text : '');
+      note.setAttribute('role', 'status');
+      note.dataset.block = c.id;
+      out.push(note);
+    }
+    return out;
+  }
+  function showNote(id, text) {
+    const stamp = {};
+    linkNote = { id, text, stamp };
+    const note = $(`c-${id}`)?.querySelector('.bact__note');
+    if (note) note.textContent = text;
+    window.setTimeout(() => {
+      if (linkNote?.stamp !== stamp) return;
+      linkNote = null;
+      const now = $(`c-${id}`)?.querySelector('.bact__note');
+      if (now) now.textContent = '';
+    }, 4000);
+  }
+  // The page cannot read the address of a saved Artifact: it runs in a frame of claude.ai. The icon
+  // puts the block into the address, which the Artifact's address bar and Share → Copy link follow.
+  // A page opened at its own address, such as a private Site, copies the full link.
+  let ownHash = null;
+  async function copyLink(id) {
+    const name = anchorOf[id];
+    if (window.location.hash !== '#' + name) {
+      ownHash = name;
+      window.location.hash = name;
+    }
+    const own = window.parent === window && /^https?:$/.test(window.location.protocol);
+    if (!own) return showNote(id, 'Share → Copy link now opens this block');
+    try {
+      await window.navigator.clipboard.writeText(window.location.href);
+      showNote(id, 'Link copied');
+    } catch {
+      showNote(id, 'Copy the link from the address bar');
+    }
+  }
+  // Full screen keeps the block in the page: it covers the frame under a bar that names it, and
+  // Esc, the bar's button or the same icon bring it back. Charts redraw at the new width.
+  function fullBar() {
+    const bar = el('div', 'fsbar');
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Full screen');
+    bar.append(el('span', 'mono-label', 'Full screen'));
+    const x = el('button', 'btn btn--sm fsbar__exit');
+    x.type = 'button';
+    x.append(icon('exit'), el('span', null, 'Exit full screen · Esc'));
+    x.addEventListener('click', exitFull);
+    bar.append(x);
+    return bar;
+  }
+  function enterFull(id) {
+    fullId = id;
+    document.body.classList.add('has-full-block');
+    renderAll();
+    $(`c-${id}`)?.querySelector('.fsbar__exit')?.focus();
+  }
+  function exitFull() {
+    if (!fullId) return;
+    const id = fullId;
+    fullId = null;
+    document.body.classList.remove('has-full-block');
+    renderAll();
+    const node = $(`c-${id}`);
+    node?.scrollIntoView({ block: 'start' });
+    node?.querySelector('.bact--full')?.focus();
+  }
+  window.addEventListener(
+    'keydown',
+    e => {
+      if (e.key !== 'Escape' || !fullId) return;
+      e.preventDefault();
+      exitFull();
+    },
+    { signal: session.signal }
+  );
+  session.signal.addEventListener('abort', () => document.body.classList.remove('has-full-block'), {
+    once: true,
+  });
+
+  // Opening #<tab>--<block> shows the tab, scrolls to the block and marks it for a moment. Answers
+  // that arrive later grow the blocks above it, so the block stays at the top until the viewer
+  // scrolls, clicks or types, or for 20 seconds.
+  let held = start?.block ? holdFor(start.block) : null;
+  function holdFor(id) {
+    return { id, until: Date.now() + 20000, flash: Date.now() + 2500 };
+  }
+  function keepHeld() {
+    if (!held) return;
+    if (Date.now() > held.until) {
+      held = null;
+      return;
+    }
+    $(`c-${held.id}`)?.scrollIntoView({ block: 'start' });
+  }
+  const holdObserver = new window.ResizeObserver(keepHeld);
+  // The summary and the header above the blocks grow too, so the observer watches the whole page.
+  holdObserver.observe(mount);
+  session.signal.addEventListener('abort', () => holdObserver.disconnect(), { once: true });
+  for (const type of ['wheel', 'touchstart', 'keydown', 'mousedown'])
+    window.addEventListener(type, () => (held = null), { passive: true, signal: session.signal });
+  function markTabs(page) {
+    $('tabs')
+      .querySelectorAll('.tab')
+      .forEach((t, j) => t.setAttribute('aria-selected', j === page ? 'true' : 'false'));
+  }
+  function route() {
+    if (window.location.hash === '#' + ownHash) return;
+    ownHash = null;
+    const target = dashboardFindAnchor(ANCHORS, window.location.hash);
+    if (!target) return;
+    held = target.block ? holdFor(target.block) : null;
+    if (fullId) exitFull();
+    if (target.page !== reader.activePage) {
+      markTabs(target.page);
+      void reader.select({ page: target.page });
+    } else if (held) {
+      renderAll();
+    }
+  }
+  window.addEventListener('hashchange', route, { signal: session.signal });
 
   // ---------- charts ----------
   const plots = new WeakMap();
@@ -2048,7 +2296,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const step = niceMax(max - min) / 4;
     const firstTick = Math.floor(min / step),
       lastTick = min < 0 ? Math.ceil(max / step) : 4;
-    const H = 260,
+    const H = chartHeight(c, 260),
       L = 56,
       R = 10,
       T = 12,
@@ -2242,7 +2490,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.15;
     lo = lo < 0 ? lo - pad : Math.max(0, lo - pad);
     hi = hi + pad;
-    const H = 230,
+    const H = chartHeight(c, 230),
       L = 56,
       R = 10,
       T = 12,
@@ -2533,7 +2781,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     });
     const [yMin, yMax] = barDomain(segs.flatMap(s => [s.y0 * 1.05, s.y1 * 1.05]));
     const W = Math.max(width, 66 + segs.length * 86),
-      H = 260,
+      H = chartHeight(c, 260),
       L = 56,
       R = 10,
       T = 12,
@@ -2927,7 +3175,56 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       wrap.querySelectorAll('details').forEach(x => (x.open = false))
     );
   }
+  // ---------- tables ----------
+  // A click on a column head sorts the rows by it; a second click reverses the order. The choice
+  // stays through re-renders. The head and the totals row stay in view while the rows scroll.
   const sortState = Object.create(null);
+  function sortableTable(id, cols, rows, opts = {}) {
+    const st = sortState[id] || opts.sort || null;
+    const wrap = el('div', 'table-wrap table-scroll');
+    const t = el('table');
+    if (opts.label) t.setAttribute('aria-label', opts.label);
+    const thead = el('thead');
+    const tr = el('tr');
+    cols.forEach(col => {
+      const th = el('th', col.num ? 'num' : null);
+      th.scope = 'col';
+      const on = st && st.by === col.key;
+      if (on) th.setAttribute('aria-sort', st.dir < 0 ? 'descending' : 'ascending');
+      const b = el('button', 'th-sort', col.label);
+      b.type = 'button';
+      b.dataset.key = col.key;
+      const arrow = el('span', 'th-sort__arrow', on ? (st.dir < 0 ? '↓' : '↑') : '');
+      arrow.setAttribute('aria-hidden', 'true');
+      b.append(arrow);
+      b.addEventListener('click', () => {
+        sortState[id] = { by: col.key, dir: on ? -st.dir : col.num ? -1 : 1 };
+        const next = sortableTable(id, cols, rows, opts);
+        wrap.replaceWith(next);
+        next.querySelector(`.th-sort[data-key="${CSS.escape(col.key)}"]`)?.focus();
+      });
+      th.append(b);
+      tr.append(th);
+    });
+    thead.append(tr);
+    t.append(thead);
+    const tb = el('tbody');
+    for (const r of st ? dashboardSortRows(rows, x => x.v[st.by], st.dir) : rows) {
+      const row = el('tr');
+      row.append(...r.cells());
+      tb.append(row);
+    }
+    t.append(tb);
+    if (opts.foot) {
+      const tf = el('tfoot');
+      const row = el('tr');
+      row.append(...opts.foot());
+      tf.append(row);
+      t.append(tf);
+    }
+    wrap.append(t);
+    return wrap;
+  }
   function tableBlock(host, c) {
     const src = COMPONENTS[c.from];
     const keys = bdKeys(src);
@@ -2939,75 +3236,51 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     }
     const up = (m.direction || 'up') !== 'down';
     const cols = [
-      ['key', src.dimension_label || 'Value'],
-      ['cur', 'This period'],
-      ['cmp', 'Comparison'],
-      ['delta', 'Change'],
-      ['pct', 'Change %'],
+      { key: 'key', label: src.dimension_label || 'Value' },
+      { key: 'cur', label: 'This period', num: true },
+      { key: 'cmp', label: 'Comparison', num: true },
+      { key: 'delta', label: 'Change', num: true },
+      { key: 'pct', label: 'Change %', num: true },
     ];
-    if (data.additive) cols.push(['share', 'Share']);
-    const st = sortState[c.id] || { by: 'cur', dir: -1 };
-    const rows = [...data.rows].sort((a, b) => {
-      const x = a[st.by],
-        y = b[st.by];
-      if (typeof x === 'string') return st.dir * String(x).localeCompare(String(y));
-      return st.dir * ((x ?? -Infinity) - (y ?? -Infinity));
-    });
-    const wrap = el('div', 'table-wrap'),
-      t = el('table'),
-      thead = el('thead'),
-      tr = el('tr');
-    cols.forEach(([k, label]) => {
-      const th = el('th', null, label + (st.by === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''));
-      th.addEventListener('click', () => {
-        sortState[c.id] = { by: k, dir: st.by === k ? -st.dir : -1 };
-        renderAll();
-      });
-      tr.append(th);
-    });
-    thead.append(tr);
-    t.append(thead);
-    const tb = el('tbody');
-    rows.forEach(r => {
-      const row = el('tr');
-      row.append(el('td', null, r.key));
-      row.append(el('td', 'num', fmt(r.cur, m.format)));
-      row.append(el('td', 'num', fmt(r.cmp, m.format)));
-      const good = r.delta ? r.delta > 0 === up : null;
-      row.append(
+    if (data.additive) cols.push({ key: 'share', label: 'Share', num: true });
+    const share = v =>
+      v == null ? '—' : nf({ style: 'percent', maximumFractionDigits: 1 }).format(v);
+    const cells = (r, total) => {
+      const good = !total && r.delta ? r.delta > 0 === up : null;
+      const out = [
+        el('td', null, r.key),
+        el('td', 'num', fmt(r.cur, m.format)),
+        el('td', 'num', fmt(r.cmp, m.format)),
         el(
           'td',
           'num ' + (good == null ? '' : good ? 'up-good' : 'down-bad'),
-          arrow(r.delta) + fmtDelta(r.delta, m.format)
-        )
-      );
-      row.append(el('td', 'num', fmtPct(r.pct)));
-      if (data.additive)
-        row.append(
-          el(
-            'td',
-            'num',
-            r.share == null
-              ? '—'
-              : nf({ style: 'percent', maximumFractionDigits: 1 }).format(r.share)
-          )
-        );
-      tb.append(row);
-    });
-    const tot = el('tr');
-    tot.append(el('td', null, 'Total'));
-    tot.append(el('td', 'num', fmt(data.totCur, m.format)));
-    tot.append(el('td', 'num', fmt(data.totCmp, m.format)));
+          (total ? '' : arrow(r.delta)) + fmtDelta(r.delta, m.format)
+        ),
+        el('td', 'num', fmtPct(r.pct)),
+      ];
+      if (data.additive) out.push(el('td', 'num', total ? (r.cur ? '100%' : '—') : share(r.share)));
+      return out;
+    };
     const delta = isNum(data.totCur) && isNum(data.totCmp) ? data.totCur - data.totCmp : null;
-    tot.append(el('td', 'num', fmtDelta(delta, m.format)));
-    tot.append(
-      el('td', 'num', fmtPct(delta !== null && data.totCmp ? delta / Math.abs(data.totCmp) : null))
+    const total = {
+      key: 'Total',
+      cur: data.totCur,
+      cmp: data.totCmp,
+      delta,
+      pct: delta !== null && data.totCmp ? delta / Math.abs(data.totCmp) : null,
+    };
+    host.append(
+      sortableTable(
+        c.id,
+        cols,
+        data.rows.map(r => ({ v: r, cells: () => cells(r) })),
+        {
+          label: c.title || breakdownLabel(src),
+          sort: { by: 'cur', dir: -1 },
+          foot: () => cells(total, true),
+        }
+      )
     );
-    if (data.additive) tot.append(el('td', 'num', data.totCur ? '100%' : '—'));
-    tb.append(tot);
-    t.append(tb);
-    wrap.append(t);
-    host.append(wrap);
   }
 
   // ---------- scorecards ----------
@@ -3161,13 +3434,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     const h = t => el('p', 'mono-label data__h', t);
     // Data Marts per tab, from the Source of every block on it.
     body.append(h("Where each tab's numbers come from"));
-    const t1 = el('table');
-    const hr = el('tr');
-    ['Tab', 'Data Marts'].forEach(x => hr.append(el('th', null, x)));
-    const th1 = el('thead');
-    th1.append(hr);
-    t1.append(th1);
-    const tb1 = el('tbody');
+    const tabRows = [];
     PAGES.forEach(p => {
       const marts = new Map();
       const add = list =>
@@ -3181,20 +3448,29 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
         if (k.from) [].concat(k.from).forEach(b => COMPONENTS[b] && add(COMPONENTS[b].sources));
       });
       if (!marts.size) return;
-      const tr = el('tr');
-      tr.append(el('td', null, p.title));
-      const td = el('td');
-      [...marts].forEach(([id, title], i) => {
-        if (i) td.append(document.createTextNode(' · '));
-        td.append(martLink(id, title));
+      tabRows.push({
+        v: { tab: p.title, marts: [...marts.values()].join(' · ') },
+        cells: () => {
+          const td = el('td');
+          [...marts].forEach(([id, title], i) => {
+            if (i) td.append(document.createTextNode(' · '));
+            td.append(martLink(id, title));
+          });
+          return [el('td', null, p.title), td];
+        },
       });
-      tr.append(td);
-      tb1.append(tr);
     });
-    t1.append(tb1);
-    const w1 = el('div', 'table-wrap');
-    w1.append(t1);
-    body.append(w1);
+    body.append(
+      sortableTable(
+        `${c.id}:tabs`,
+        [
+          { key: 'tab', label: 'Tab' },
+          { key: 'marts', label: 'Data Marts' },
+        ],
+        tabRows,
+        { label: "Where each tab's numbers come from" }
+      )
+    );
     // Freshness of the Data Marts loaded in this view.
     const fresh = new Map();
     for (const { table: t } of reader.cachedReads) {
@@ -3206,33 +3482,29 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     }
     if (fresh.size) {
       body.append(h('Freshness: when the source tables were last written'));
-      const t2 = el('table');
-      const r2 = el('tr');
-      ['Data Mart', 'Source tables updated'].forEach(x => r2.append(el('th', null, x)));
-      const th2 = el('thead');
-      th2.append(r2);
-      t2.append(th2);
-      const tb2 = el('tbody');
-      [...fresh]
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .forEach(([title, f]) => {
-          const tr = el('tr');
-          tr.append(el('td', null, title));
-          tr.append(
-            el(
-              'td',
-              'num',
-              f.updated
-                ? fmtStamp(f.updated) + (f.coverage === 'partial' ? ' (at least)' : '')
-                : 'not reported'
-            )
-          );
-          tb2.append(tr);
-        });
-      t2.append(tb2);
-      const w2 = el('div', 'table-wrap');
-      w2.append(t2);
-      body.append(w2);
+      body.append(
+        sortableTable(
+          `${c.id}:fresh`,
+          [
+            { key: 'mart', label: 'Data Mart' },
+            { key: 'updated', label: 'Source tables updated', num: true },
+          ],
+          [...fresh].map(([title, f]) => ({
+            v: { mart: title, updated: f.updated },
+            cells: () => [
+              el('td', null, title),
+              el(
+                'td',
+                'num',
+                f.updated
+                  ? fmtStamp(f.updated) + (f.coverage === 'partial' ? ' (at least)' : '')
+                  : 'not reported'
+              ),
+            ],
+          })),
+          { label: 'Freshness of the Data Marts', sort: { by: 'mart', dir: 1 } }
+        )
+      );
       body.append(el('p', 'desc', 'Data Marts appear here after you load their data.'));
     }
     appendNotesAndImprovements(body, true);
@@ -3344,6 +3616,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       if (host && openIds.has(host.id + '|' + [...d.parentNode.children].indexOf(d))) d.open = true;
     });
     window.scrollTo(0, scroll);
+    keepHeld();
     renderSummary();
     renderControls();
   }
@@ -3376,6 +3649,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     niceMax,
     tooltip,
     plot,
+    chartHeight,
     replaceComponent,
     renderSummary,
     renderAll,
@@ -3464,9 +3738,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       b.setAttribute('aria-selected', i === reader.activePage ? 'true' : 'false');
       b.addEventListener('click', () => {
         if (i === reader.activePage) return;
-        tabs
-          .querySelectorAll('.tab')
-          .forEach((t, j) => t.setAttribute('aria-selected', j === i ? 'true' : 'false'));
+        markTabs(i);
+        held = null;
+        // The tab goes into the address, so a link opens it and Back returns to the previous tab.
+        ownHash = ANCHORS[i].tab;
+        window.location.hash = ownHash;
         void reader.select({ page: i });
       });
       tabs.append(b);
