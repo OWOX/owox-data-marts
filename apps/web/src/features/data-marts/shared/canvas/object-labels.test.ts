@@ -5,7 +5,7 @@ import {
   parseObjectLabelsHidden,
   serializeObjectLabelsHidden,
   toFieldRowLabels,
-  toggleObjectLabelPart,
+  toggleObjectLabelParts,
 } from './object-labels';
 
 describe('object labels state', () => {
@@ -50,9 +50,9 @@ describe('object labels state', () => {
   });
 
   it('toggles a single part without touching the others', () => {
-    const next = toggleObjectLabelPart(NOTHING_HIDDEN, 'fields');
+    const next = toggleObjectLabelParts(NOTHING_HIDDEN, ['fields']);
     expect(next).toEqual({ ...NOTHING_HIDDEN, fields: true });
-    expect(toggleObjectLabelPart(next, 'fields')).toEqual(NOTHING_HIDDEN);
+    expect(toggleObjectLabelParts(next, ['fields'])).toEqual(NOTHING_HIDDEN);
   });
 
   it('maps the field-row parts to the shape the rows consume', () => {

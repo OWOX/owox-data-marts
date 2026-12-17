@@ -4,10 +4,10 @@ import type { ErdFieldRowLabels } from './erd-fields';
  * What each card shows on a canvas. A per-browser view preference (not model
  * data), ported from the standalone OWOX Model Canvas (owox/models).
  *
- * Each part hides exactly one thing on the card, so any combination is
- * expressible. Stored as the set of HIDDEN parts: the empty set means "show
- * everything", and a part added later defaults to visible for everyone who
- * already has a preference stored.
+ * Each part hides exactly one thing on the card; a canvas may hide several
+ * with one checkbox (see {@link ObjectLabelOption}). Stored as the set of
+ * HIDDEN parts: the empty set means "show everything", and a part added later
+ * defaults to visible for everyone who already has a preference stored.
  *
  * Every canvas offers only the parts its cards have (see
  * {@link ObjectLabelOption}); `fieldAlias` and `fieldDescription` are the
@@ -40,9 +40,9 @@ export const OBJECT_LABEL_PARTS: readonly ObjectLabelPart[] = [
 /** The parts that change the field rows — offered in the ERD view only. */
 export const FIELD_ROW_PARTS: readonly ObjectLabelPart[] = ['fieldAlias', 'fieldDescription'];
 
-/** One checkbox of a canvas's settings: the part it hides, and how the menu names it. */
+/** One checkbox of a canvas's settings: the parts it hides together, and how the menu names it. */
 export interface ObjectLabelOption {
-  part: ObjectLabelPart;
+  parts: readonly [ObjectLabelPart, ...ObjectLabelPart[]];
   label: string;
   helper: string;
 }
@@ -107,11 +107,24 @@ export function serializeObjectLabelsHidden(hidden: ObjectLabelsHidden): string 
   return [VERSION_TOKEN, ...OBJECT_LABEL_PARTS.filter(part => hidden[part])].join(',');
 }
 
-export function toggleObjectLabelPart(
+/**
+ * Whether a checkbox's parts are hidden: only when all of them are, so a stored
+ * preference that hid some of them one by one reads as shown.
+ */
+export function areObjectLabelPartsHidden(
   hidden: ObjectLabelsHidden,
-  part: ObjectLabelPart
+  parts: readonly ObjectLabelPart[]
+): boolean {
+  return parts.every(part => hidden[part]);
+}
+
+/** Hides or shows a checkbox's parts together. */
+export function toggleObjectLabelParts(
+  hidden: ObjectLabelsHidden,
+  parts: readonly ObjectLabelPart[]
 ): ObjectLabelsHidden {
-  return { ...hidden, [part]: !hidden[part] };
+  const next = !areObjectLabelPartsHidden(hidden, parts);
+  return { ...hidden, ...Object.fromEntries(parts.map(part => [part, next])) };
 }
 
 /** The ERD-view half of the preference, in the shape the field rows consume. */
