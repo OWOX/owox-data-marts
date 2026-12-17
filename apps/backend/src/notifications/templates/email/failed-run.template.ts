@@ -42,7 +42,7 @@ ${emailHeader}
 
                 {{#if creditConsumptionUrl}}
                 <div style="margin:16px 0 0 0;padding:12px 16px;background-color:#fffbeb;border:1px solid #fde68a;border-radius:6px;font-size:14px;line-height:1.5;color:#92400e;">
-                  <strong>This project used all its credits.</strong><br>
+                  <strong>This project has no credits left.</strong><br>
                   Because of this, some runs below did not run. To get more credits, open <a href="{{creditConsumptionUrl}}" target="_blank" rel="noopener noreferrer" style="color:#92400e;text-decoration:underline;">Credit consumption</a>.
                 </div>
                 {{/if}}

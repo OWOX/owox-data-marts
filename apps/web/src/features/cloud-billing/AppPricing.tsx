@@ -31,13 +31,20 @@ import {
   getMaxYearlySavings,
   getRuns,
   looksCheaper,
+  topUpLinkState,
+  useIsTopUpOnSale,
   useStartCheckout,
-  type CreditPacks,
   type PricingOffer,
   type PricingPlan,
 } from './app-pricing';
 import { BillingLoadState } from './BillingLoadState';
-import { useCloudBillingQuery, type RunPrice, type SubscriptionDetails } from './cloud-billing';
+import {
+  cycleNames,
+  useCloudBillingQuery,
+  type RunPrice,
+  type SubscriptionDetails,
+} from './cloud-billing';
+import { ApproximateSign, Runs } from './Runs';
 
 const planCopy: Record<string, { name: string; recommended?: boolean }> = {
   individual_2026_10: { name: 'Individual' },
@@ -46,7 +53,7 @@ const planCopy: Record<string, { name: string; recommended?: boolean }> = {
 
 const pricingCardClass =
   'dm-card flex min-w-0 flex-col gap-6 px-0! py-8! lg:row-span-3 lg:grid lg:grid-rows-subgrid lg:py-9!';
-const bigNumberClass = 'text-4xl leading-tight font-semibold tabular-nums';
+const bigNumberClass = 'text-4xl leading-tight font-semibold';
 const supportEmailUrl = 'mailto:bi@owox.com';
 
 // Support answers in the Intercom messenger. Where it has not booted (Intercom is not
@@ -67,14 +74,16 @@ const contactSupportLink = (
 const packageKey = (offer: PricingOffer) => `${offer.currency}:${String(offer.creditsPerMonth)}`;
 const offerKey = (offer: PricingOffer) => `${offer.priceId}:${packageKey(offer)}`;
 
-/** What a package gives each month: runs, or credits when the price of a run is unknown. */
-function getVolume(offer: PricingOffer, creditsPerRun?: number | null) {
-  const runs = creditsPerRun ? getRuns(offer, creditsPerRun) : null;
-  return {
-    runPrice: runs?.price,
-    amount: (runs?.perMonth ?? offer.creditsPerMonth).toLocaleString(),
-    unit: runs ? 'runs' : 'credits',
-  };
+/** Such as "Cloud · 60 credits / month · billed monthly". */
+function describePlan({ name, creditsPerMonth, billingCycle }: SubscriptionDetails): string {
+  if (billingCycle === 'NON_RECURRING') return name;
+  return [
+    name,
+    creditsPerMonth > 0 && `${creditsPerMonth.toLocaleString()} credits / month`,
+    `billed ${cycleNames[billingCycle].toLowerCase()}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function OfferSummary({
@@ -86,12 +95,10 @@ function OfferSummary({
   monthly?: PricingOffer;
   runPrice?: string;
 }) {
-  const details = [
-    runPrice && `${runPrice} per run`,
-    runPrice && `${offer.creditsPerMonth.toLocaleString()} credits`,
-    offer.seats !== null &&
-      `Up to ${String(offer.seats)} ${offer.seats === 1 ? 'account' : 'accounts'}`,
-  ].filter(Boolean);
+  const seats =
+    offer.seats === null
+      ? null
+      : `Up to ${String(offer.seats)} ${offer.seats === 1 ? 'account' : 'accounts'}`;
   return (
     <>
       <p className='flex flex-wrap items-baseline gap-x-1'>
@@ -105,9 +112,21 @@ function OfferSummary({
         <span className='text-muted-foreground text-sm'>/ month</span>
       </p>
       <div className='text-muted-foreground text-sm'>
-        {details.length > 0 && <p>{details.join(' · ')}</p>}
+        {(runPrice ?? seats) && (
+          <p>
+            {runPrice && (
+              <>
+                <ApproximateSign /> {runPrice} per run
+              </>
+            )}
+            {runPrice && seats && ' · '}
+            {seats}
+          </p>
+        )}
         <p className='min-h-lh'>
-          {offer.billingCycle === 'yearly' && `${formatAmount(offer)} billed yearly`}
+          {/* The quantity in Checkout is the credits for the whole billing period. */}
+          {offer.billingCycle === 'yearly' &&
+            `${formatAmount(offer)} billed yearly for ${(offer.creditsPerMonth * offer.billingPeriodMonths).toLocaleString()} credits`}
         </p>
       </div>
     </>
@@ -141,12 +160,7 @@ export function AppPricing({ origin }: { origin: string }) {
   );
   const checkout = useStartCheckout(origin);
   const canManageBilling = canEdit && !user?.viewOnly;
-  const topUp = useCloudBillingQuery<CreditPacks>(
-    origin,
-    '/api/stripe/app-top-up',
-    undefined,
-    canManageBilling
-  );
+  const isTopUpOnSale = useIsTopUpOnSale(origin);
   const paidSubscription = subscription.data?.planType === 'PAID' ? subscription.data : null;
   const outstandingInvoice =
     paidSubscription === null &&
@@ -292,6 +306,14 @@ export function AppPricing({ origin }: { origin: string }) {
             </AlertDescription>
           </Alert>
         )}
+        {paidSubscription && (
+          <p className='text-muted-foreground text-sm'>
+            Current plan:{' '}
+            <Button asChild variant='link' className='h-auto p-0 text-left whitespace-normal'>
+              <Link to={subscriptionUrl}>{describePlan(paidSubscription)}</Link>
+            </Button>
+          </p>
+        )}
         {plans.isPending ? (
           <Skeleton className='h-20 w-full' aria-label='Loading plans' />
         ) : plans.isError ? (
@@ -347,8 +369,6 @@ export function AppPricing({ origin }: { origin: string }) {
                   ? planCopy[plan.internalName]
                   : undefined;
                 const name = copy?.name ?? plan.name;
-                const isCurrentPlan =
-                  paidSubscription?.name === name || paidSubscription?.name === plan.name;
                 const offers = plan.offers.filter(offer => offer.billingCycle === cycle);
                 const chosen = selectedOffers[plan.productId];
                 const firstOffer =
@@ -356,11 +376,22 @@ export function AppPricing({ origin }: { origin: string }) {
                   offers.find(offer => chosen?.endsWith(`:${packageKey(offer)}`)) ??
                   offers.at(0);
                 const creditsPerRun = runPrice.data?.creditsPerRun;
-                const volume = firstOffer && getVolume(firstOffer, creditsPerRun);
-                const volumeText = volume && (
-                  <span className='flex flex-wrap items-baseline gap-x-1'>
-                    <span className={bigNumberClass}>{volume.amount}</span>{' '}
-                    <span className='text-muted-foreground text-sm'>{volume.unit} / month</span>
+                const runs =
+                  firstOffer && creditsPerRun ? getRuns(firstOffer, creditsPerRun) : null;
+                const volume = firstOffer && (
+                  <span className='block text-left'>
+                    <span className='flex flex-wrap items-baseline gap-x-1'>
+                      <span className={bigNumberClass}>
+                        {firstOffer.creditsPerMonth.toLocaleString()}
+                      </span>{' '}
+                      <span className='text-muted-foreground text-sm'>credits / month</span>
+                    </span>
+                    {/* The line keeps its place while the price of a run loads. */}
+                    {(runs ?? runPrice.isPending) && (
+                      <span className='block min-h-lh pl-px text-sm'>
+                        {runs && <Runs count={runs.perMonth} />}
+                      </span>
+                    )}
                   </span>
                 );
                 const showRecoveryOnCard = outstandingInvoice?.previousProductId === plan.productId;
@@ -388,32 +419,46 @@ export function AppPricing({ origin }: { origin: string }) {
                               }}
                             >
                               <SelectTrigger
-                                aria-label={
-                                  volume?.unit === 'runs' ? 'Runs per month' : 'Credits per month'
-                                }
-                                className='w-full data-[size=default]:h-auto'
+                                aria-label='Credits per month'
+                                className='w-full data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none'
                               >
-                                <SelectValue>{volumeText}</SelectValue>
+                                <SelectValue>{volume}</SelectValue>
                               </SelectTrigger>
                               <SelectContent>
                                 {offers.map(offer => {
-                                  const { amount, unit } = getVolume(offer, creditsPerRun);
+                                  const offerRuns = creditsPerRun
+                                    ? getRuns(offer, creditsPerRun)
+                                    : null;
                                   return (
-                                    <SelectItem key={offerKey(offer)} value={offerKey(offer)}>
-                                      {amount} {unit} ·{' '}
-                                      {formatAmount(offer, offer.billingPeriodMonths)} / month
+                                    <SelectItem
+                                      key={offerKey(offer)}
+                                      value={offerKey(offer)}
+                                      className='*:[span]:last:justify-between'
+                                    >
+                                      <span>
+                                        {offer.creditsPerMonth.toLocaleString()} credits{' '}
+                                        {offerRuns && (
+                                          <span className='text-muted-foreground'>
+                                            <Runs count={offerRuns.perMonth} />
+                                          </span>
+                                        )}
+                                      </span>{' '}
+                                      <span className='tabular-nums'>
+                                        {formatAmount(offer, offer.billingPeriodMonths)}{' '}
+                                        <span className='text-muted-foreground'>/ month</span>
+                                      </span>
                                     </SelectItem>
                                   );
                                 })}
                               </SelectContent>
                             </Select>
                           ) : (
-                            <p>{volumeText}</p>
+                            <p>{volume}</p>
                           )}
                           <OfferSummary
                             offer={firstOffer}
                             monthly={findPricierMonthlyOffer(plan.offers, firstOffer)}
-                            runPrice={volume?.runPrice}
+                            runPrice={runs?.price}
                           />
                         </>
                       ) : (
@@ -438,11 +483,7 @@ export function AppPricing({ origin }: { origin: string }) {
                           )}
                         {paidSubscription && (
                           <Button asChild variant='outline' size='lg' className='w-full'>
-                            {isCurrentPlan ? (
-                              <Link to={subscriptionUrl}>View current plan</Link>
-                            ) : (
-                              contactSupportLink
-                            )}
+                            {contactSupportLink}
                           </Button>
                         )}
                       </CardFooter>
@@ -472,11 +513,13 @@ export function AppPricing({ origin }: { origin: string }) {
           </>
         )}
         {/* Links for projects out of credits lead here, so this page must show the way to a top-up. */}
-        {canManageBilling && topUp.data?.available && topUp.data.offers.length > 0 && (
+        {isTopUpOnSale && (
           <p className='text-muted-foreground text-sm'>
             Need more credits this month?{' '}
             <Button asChild variant='link' className='h-auto p-0'>
-              <Link to={subscriptionUrl}>Buy top-up credits</Link>
+              <Link to={subscriptionUrl} state={topUpLinkState}>
+                Buy top-up credits
+              </Link>
             </Button>
           </p>
         )}

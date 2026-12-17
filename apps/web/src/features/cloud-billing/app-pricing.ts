@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import apiClient, { type AxiosRequestConfig } from '../../app/api/apiClient';
 import { getTokenProvider } from '../../app/api/token-provider';
 import { useUser } from '../idp/hooks/useAuthState';
+import { useCloudBillingQuery } from './cloud-billing';
 
 const stripeCheckoutOrigins = new Set([
   'https://checkout.stripe.com',
@@ -85,11 +86,20 @@ export interface CheckoutSession {
   mode?: 'subscription' | 'payment';
 }
 
+/** Router state of a link to the top-up block: the block scrolls into view and blinks. */
+export const topUpLinkState = { showTopUp: true };
+
+/** Whether this project can buy top-up credits. It does not depend on the role, like the links to the plans. */
+export function useIsTopUpOnSale(origin: string): boolean {
+  const { data } = useCloudBillingQuery<CreditPacks>(origin, '/api/stripe/app-top-up');
+  return data !== undefined && data.available && data.offers.length > 0;
+}
+
 interface StartCheckout {
   priceId: string;
   /** Selects the credit package when a price offers several. Credit packs omit it. */
   creditsPerMonth?: number;
-  /** The number of credits the buyer entered. Fixed packs omit it. */
+  /** The number of credits bought at the price of one credit. Packs omit it. */
   credits?: number;
   billingAccount: string;
   attemptId: string;
@@ -113,7 +123,7 @@ function trustedStripeUrl(value: string | null, origins: ReadonlySet<string>): s
   }
 }
 
-function getMinorDigits(currency: string): number {
+export function getMinorDigits(currency: string): number {
   const format = new Intl.NumberFormat(undefined, { style: 'currency', currency });
   return format.resolvedOptions().maximumFractionDigits ?? 2;
 }
@@ -141,13 +151,18 @@ export function formatAmount(
   return format.format(amountMinor / 10 ** minorDigits / dividedBy);
 }
 
+/** Estimates the runs that the credits cover. */
+export function countRuns(credits: number, creditsPerRun: number): number {
+  // Floating point makes 7 / 0.07 slightly less than 100; the small addition keeps it at 100 runs.
+  return Math.floor(credits / creditsPerRun + 1e-6);
+}
+
 /** Estimates the runs that the monthly credits of an offer cover and the price of one run, such as 20 and $0.54. */
 export function getRuns(
   offer: PricingOffer,
   creditsPerRun: number
 ): { perMonth: number; price: string } | null {
-  // Floating point makes 7 / 0.07 slightly less than 100; the small addition keeps it at 100 runs.
-  const perMonth = Math.floor(offer.creditsPerMonth / creditsPerRun + 1e-6);
+  const perMonth = countRuns(offer.creditsPerMonth, creditsPerRun);
   if (perMonth < 1) return null;
   const price =
     offer.amountMinor / 10 ** getMinorDigits(offer.currency) / offer.billingPeriodMonths / perMonth;

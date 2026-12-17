@@ -23,6 +23,19 @@ export function getCloudBillingOrigin(flags: Record<string, unknown> | null): st
   }
 }
 
+type BillingLocalDate = [year: number, month: number, day: number];
+
+export interface UnusedOneTimeCredits {
+  credits: number;
+  /** The last day the credits can be used. Null when they do not expire. */
+  expirationDate: BillingLocalDate | null;
+}
+
+/** One-time credits can be used until the end of their last day in UTC. */
+export function getExpirationTime([year, month, day]: BillingLocalDate): string {
+  return new Date(Date.UTC(year, month - 1, day + 1) - 1).toISOString();
+}
+
 export interface CreditBalance {
   subscriptionPlanType: 'PAID' | 'FREE' | 'NOT_PAID';
   availableCredits: number;
@@ -30,6 +43,15 @@ export interface CreditBalance {
   creditUsagePercentage: number;
   /** Unused top-up credits and the starting credits of the Free plan. Older backends omit it. */
   remainingOneTimeCredits?: number;
+  /** The same credits by their last day, the soonest to expire first. Older backends omit it. */
+  unusedOneTimeCredits?: UnusedOneTimeCredits[];
+}
+
+/** Plans without credits, such as internal ones, have only usage to show. */
+export function hasCredits({ subscriptionPlanType, availableCredits }: CreditBalance): boolean {
+  return (
+    subscriptionPlanType === 'FREE' || (subscriptionPlanType === 'PAID' && availableCredits > 0)
+  );
 }
 
 export interface ConsumptionBranch {
@@ -74,8 +96,6 @@ export interface RunPrice {
   creditsPerRun: number | null;
 }
 
-type BillingLocalDate = [year: number, month: number, day: number];
-
 export interface SubscriptionDetails {
   billingAccount: string | null;
   name: string;
@@ -96,6 +116,17 @@ export interface SubscriptionDetails {
   planType: 'PAID' | 'FREE' | 'NOT_PAID';
   subscribeReason: string | null;
 }
+
+export const cycleNames: Record<
+  Exclude<SubscriptionDetails['billingCycle'], 'NON_RECURRING'>,
+  string
+> = {
+  MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
+  SEMIANNUAL: 'Every 6 months',
+  NINE_MONTHLY: 'Every 9 months',
+  YEARLY: 'Yearly',
+};
 
 type BillingEndpoint =
   | '/api/bi-projects/balance'

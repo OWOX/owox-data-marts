@@ -18,23 +18,18 @@ import { useCanEdit } from '../idp/hooks/useRole';
 import { BillingLoadState } from './BillingLoadState';
 import { BuyCredits } from './BuyCredits';
 import {
+  cycleNames,
   useCloudBillingQuery,
   type CreditBalance,
   type SubscriptionDetails,
 } from './cloud-billing';
 import { PricingAction } from './PricingAction';
+import { TopUpCreditsLeft } from './TopUpCreditsLeft';
 
 const portalUrl = 'https://payments.bi.owox.com/p/login/5kA3doeza1Djc9O9AA';
 const billingHelpUrl = 'https://support.owox.com/hc/en-us/sections/12401110143892';
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-const cycleNames: Record<Exclude<SubscriptionDetails['billingCycle'], 'NON_RECURRING'>, string> = {
-  MONTHLY: 'Monthly',
-  QUARTERLY: 'Quarterly',
-  SEMIANNUAL: 'Every 6 months',
-  NINE_MONTHLY: 'Every 9 months',
-  YEARLY: 'Yearly',
-};
 
 const subscriptionStatuses = {
   ACTIVE: { label: 'Active', type: StatusTypeEnum.SUCCESS },
@@ -67,12 +62,9 @@ export function Subscription({ origin }: { origin: string }) {
   );
   const subscription = query.data;
   const balance = useCloudBillingQuery<CreditBalance | null>(origin, '/api/bi-projects/balance');
-  const oneTimeCredits = balance.data?.remainingOneTimeCredits ?? 0;
+  const oneTimeCredits = balance.data?.remainingOneTimeCredits;
   const [params] = useSearchParams();
   const isOneTime = subscription?.billingCycle === 'NON_RECURRING';
-  // On other plans these can be top-ups as well as starting credits of the Free plan, which nobody bought.
-  const creditsLeftLabel =
-    isOneTime && subscription.credits > 0 ? 'Credits left' : 'Extra credits left';
   const status = subscription ? subscriptionStatuses[subscription.status] : null;
   const freePlanNotice = getFreePlanNotice(subscription);
   const canManage = canEdit && !user?.viewOnly;
@@ -171,24 +163,20 @@ export function Subscription({ origin }: { origin: string }) {
                     </dd>
                   </div>
                 )}
-                {(!isOneTime || subscription.credits > 0) && (
+                {!isOneTime && (
                   <div>
-                    <dt className='text-muted-foreground'>
-                      {isOneTime ? 'Starting credits' : 'Credits per month'}
-                    </dt>
-                    <dd>
-                      {number.format(
-                        isOneTime ? subscription.credits : subscription.creditsPerMonth
-                      )}
-                    </dd>
+                    <dt className='text-muted-foreground'>Credits per month</dt>
+                    <dd>{number.format(subscription.creditsPerMonth)}</dd>
                   </div>
                 )}
-                {oneTimeCredits > 0 && (
-                  <div>
-                    <dt className='text-muted-foreground'>{creditsLeftLabel}</dt>
-                    <dd>{number.format(oneTimeCredits)}</dd>
-                  </div>
-                )}
+                {/* The Free plan has no other credits, so it shows 0 too. */}
+                {oneTimeCredits !== undefined &&
+                  (oneTimeCredits > 0 || subscription.planType === 'FREE') && (
+                    <TopUpCreditsLeft
+                      credits={oneTimeCredits}
+                      terms={balance.data?.unusedOneTimeCredits}
+                    />
+                  )}
                 <div>
                   <dt className='text-muted-foreground'>Start date</dt>
                   <dd>{formatSubscriptionDate(subscription.startDate)}</dd>

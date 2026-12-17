@@ -70,7 +70,7 @@ describe('Subscription notices', () => {
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.queryByText('Unpaid')).not.toBeInTheDocument();
     expect(screen.queryByText('Price')).not.toBeInTheDocument();
-    expect(screen.queryByText('Starting credits')).not.toBeInTheDocument();
+    expect(screen.queryByText('Credits per month')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Billing help' })).toHaveAttribute(
       'href',
       'https://support.owox.com/hc/en-us/sections/12401110143892'
@@ -129,14 +129,6 @@ it('renders the billing dates from the IB calendar date arrays', async () => {
     '/api/billing/subscription-details',
     expect.objectContaining({ baseURL: origin, skipLogoutOnUnauthorizedRetry: true })
   );
-});
-
-it('shows credits for a one-time plan with a positive credit allowance', async () => {
-  renderSubscription({ ...freePlan, name: 'Internal', planType: 'NOT_PAID', credits: 250 });
-
-  expect(await screen.findByText('Starting credits')).toBeInTheDocument();
-  expect(screen.getByText('250')).toBeInTheDocument();
-  expect(screen.queryByText('Price')).not.toBeInTheDocument();
 });
 
 describe('Subscription billing portal', () => {
@@ -264,31 +256,136 @@ describe('Subscription with top-up credits', () => {
     vi.mocked(apiClient.get).mockClear();
   });
 
+  const lastDayIn = (days: number): [number, number, number] => {
+    const day = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    return [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()];
+  };
+  const creditsLeft = async () => (await screen.findByText('Top-up credits left')).parentElement;
+
   it('shows the top-up credits left next to the plan credits', async () => {
     renderSubscription(cloud, {}, { balance });
 
-    expect(await screen.findByText('Extra credits left')).toBeInTheDocument();
+    expect(await screen.findByText('Top-up credits left')).toBeInTheDocument();
     expect(screen.getByText('50')).toBeInTheDocument();
     expect(screen.getByText('Credits per month')).toBeInTheDocument();
+  });
+
+  it('shows the date next to the number when all credits have the same one', async () => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance: {
+          ...balance,
+          unusedOneTimeCredits: [{ credits: 50, expirationDate: [2099, 3, 15] }],
+        },
+      }
+    );
+
+    expect(await creditsLeft()).toHaveTextContent(/left50· valid until\s*Mar 15, 2099$/);
+    expect(
+      screen.queryByRole('button', { name: /^When these credits expire/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows only the number for credits that do not expire', async () => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance: { ...balance, unusedOneTimeCredits: [{ credits: 50, expirationDate: null }] },
+      }
+    );
+
+    expect(await creditsLeft()).toHaveTextContent(/left50$/);
+  });
+
+  it.each([
+    ['focus', fireEvent.focus],
+    ['tap', fireEvent.click],
+  ])('lists several dates on %s', async (_, open) => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance: {
+          ...balance,
+          unusedOneTimeCredits: [
+            { credits: 12.5, expirationDate: lastDayIn(10) },
+            { credits: 30, expirationDate: [2099, 3, 15] },
+            { credits: 7.5, expirationDate: null },
+          ],
+        },
+      }
+    );
+
+    expect(await creditsLeft()).toHaveTextContent(/left5012\.5 expire soon$/);
+    const button = screen.getByRole('button', { name: /^When these credits expire/ });
+    expect(button).toHaveAccessibleName(
+      /: 12\.5 valid until .+; 30 valid until Mar 15, 2099; 7\.5 with no expiration date$/
+    );
+    open(button);
+    const rows = await screen.findAllByRole('row');
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent(/^12\.5.*Expires soon$/);
+    expect(rows[2]).toHaveTextContent(/^30Mar 15, 2099$/);
+    expect(rows[3]).toHaveTextContent(/^7\.5No expiration date$/);
+  });
+
+  it('shows no badge when nothing expires soon', async () => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance: {
+          ...balance,
+          unusedOneTimeCredits: [
+            { credits: 20, expirationDate: lastDayIn(60) },
+            { credits: 30, expirationDate: null },
+          ],
+        },
+      }
+    );
+
+    expect(await creditsLeft()).toHaveTextContent(/left50$/);
+    expect(screen.getByRole('button', { name: /^When these credits expire/ })).toBeInTheDocument();
+  });
+
+  it('does not repeat the number when all credits expire soon', async () => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance: {
+          ...balance,
+          unusedOneTimeCredits: [
+            // Can be used until the end of this day.
+            { credits: 20, expirationDate: lastDayIn(0) },
+            { credits: 30, expirationDate: lastDayIn(20) },
+          ],
+        },
+      }
+    );
+
+    expect(await creditsLeft()).toHaveTextContent(/left50Expires soon$/);
   });
 
   it.each([0, undefined])('hides top-up credits when there are none (%s)', async remaining => {
     renderSubscription(cloud, {}, { balance: { ...balance, remainingOneTimeCredits: remaining } });
 
     await screen.findByRole('heading', { name: 'Cloud' });
-    expect(screen.queryByText('Extra credits left')).not.toBeInTheDocument();
+    expect(screen.queryByText('Top-up credits left')).not.toBeInTheDocument();
   });
 
-  it('does not call the starting credits of the Free plan a top-up', async () => {
+  it.each([18, 0])('shows one number of credits on the Free plan (%d left)', async remaining => {
     renderSubscription(
       { ...freePlan, credits: 30 },
       {},
-      { balance: { ...balance, subscriptionPlanType: 'FREE', remainingOneTimeCredits: 18 } }
+      { balance: { ...balance, subscriptionPlanType: 'FREE', remainingOneTimeCredits: remaining } }
     );
 
-    expect(await screen.findByText('Credits left')).toBeInTheDocument();
-    expect(screen.getByText('18')).toBeInTheDocument();
-    expect(screen.queryByText('Extra credits left')).not.toBeInTheDocument();
+    expect(await creditsLeft()).toHaveTextContent(`left${remaining}`);
+    expect(screen.queryByText('30')).not.toBeInTheDocument();
   });
 
   it('lets users retry loading the top-up credits', async () => {
@@ -298,14 +395,14 @@ describe('Subscription with top-up credits', () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: balance });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByText('Extra credits left')).toBeInTheDocument();
+    expect(await screen.findByText('Top-up credits left')).toBeInTheDocument();
     expect(screen.queryByText('Could not load your credit balance')).not.toBeInTheDocument();
   });
 
   it.each([
     ['Cloud', cloud, 'used after your plan’s monthly credits'],
-    ['Free', freePlan, 'after payment and carry over'],
-    ['unknown', new Error('offline'), 'after payment and carry over'],
+    ['Free', freePlan, 'are valid for one year\\.$'],
+    ['unknown', new Error('offline'), 'are valid for one year\\.$'],
   ])('offers credit packs to editors on the %s plan', async (_, plan, description) => {
     renderSubscription(
       plan,
@@ -324,12 +421,20 @@ describe('Subscription with top-up credits', () => {
     expect(screen.getByText(new RegExp(description))).toBeInTheDocument();
   });
 
-  it('does not offer credit packs to viewers', async () => {
-    renderSubscription(cloud, {}, { balance });
+  it('shows credit packs to viewers, who cannot buy them', async () => {
+    renderSubscription(
+      cloud,
+      {},
+      {
+        balance,
+        packs: {
+          available: true,
+          offers: [{ priceId: 'price_pack', currency: 'usd', amountMinor: 50000, credits: 500 }],
+        },
+      }
+    );
 
-    await screen.findByRole('heading', { name: 'Cloud' });
-    expect(screen.queryByRole('heading', { name: 'Buy top-up credits' })).not.toBeInTheDocument();
-    expect(apiClient.get).not.toHaveBeenCalledWith('/api/stripe/app-top-up', expect.anything());
+    expect(await screen.findByRole('button', { name: /^Buy [\d,]+ credits for/ })).toBeDisabled();
   });
 
   it('confirms a canceled credit purchase', async () => {

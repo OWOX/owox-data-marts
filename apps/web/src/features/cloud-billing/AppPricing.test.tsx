@@ -77,13 +77,23 @@ interface RenderOptions {
   creditsPerRun?: number | null | Promise<never>;
 }
 
+const freePlan: Partial<SubscriptionDetails> = {
+  name: 'Free',
+  planType: 'FREE',
+  creditsPerMonth: 30,
+  billingCycle: 'NON_RECURRING',
+};
+const teamPlan: Partial<SubscriptionDetails> = {
+  name: 'Team',
+  planType: 'PAID',
+  creditsPerMonth: 400,
+  billingCycle: 'MONTHLY',
+};
+
 function renderPricing(
   catalog = plans,
   route = '/',
-  subscription: Pick<SubscriptionDetails, 'name' | 'planType'> = {
-    name: 'Free',
-    planType: 'FREE',
-  },
+  subscription: Partial<SubscriptionDetails> = freePlan,
   {
     packs = { available: true, offers: [] },
     catalogFailures = 0,
@@ -173,13 +183,11 @@ it.each([
   expect(screen.queryByRole('link', topUpLink)).not.toBeInTheDocument();
 });
 
-it('does not link members who cannot manage billing to top-up credits', async () => {
+it('links members who cannot manage billing to top-up credits too', async () => {
   vi.mocked(useCanEdit).mockReturnValue(false);
   renderPricing(plans, '/', undefined, { packs });
 
-  expect(await screen.findByText('Individual')).toBeInTheDocument();
-  expect(apiClient.get).not.toHaveBeenCalledWith('/api/stripe/app-top-up', expect.anything());
-  expect(screen.queryByRole('link', topUpLink)).not.toBeInTheDocument();
+  expect(await screen.findByRole('link', topUpLink)).toBeInTheDocument();
 });
 
 describe('App Pricing billing periods', () => {
@@ -187,7 +195,7 @@ describe('App Pricing billing periods', () => {
     renderPricing();
     expect(await screen.findByRole('tab', { name: 'Yearly Save up to 10%' })).toBeInTheDocument();
     expect(screen.getByText('$266')).toBeInTheDocument();
-    expect(screen.getByText('$3,186 billed yearly')).toBeInTheDocument();
+    expect(screen.getByText('$3,186 billed yearly for 1,800 credits')).toBeInTheDocument();
     expect(screen.getByText('$295').tagName).toBe('S');
   });
 
@@ -207,7 +215,7 @@ describe('App Pricing billing periods', () => {
       })),
     }));
     renderPricing(samePrice);
-    expect(await screen.findByText('$480 billed yearly')).toBeInTheDocument();
+    expect(await screen.findByText(/^\$480 billed yearly/)).toBeInTheDocument();
     expect(screen.queryByText('instead of')).not.toBeInTheDocument();
   });
 
@@ -246,18 +254,38 @@ describe('App Pricing billing periods', () => {
   });
 });
 
-it('offers current-plan details and support while an existing paid subscription blocks new checkout', async () => {
-  renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
+it('links to the current plan and offers support on every card while a paid subscription blocks new checkout', async () => {
+  renderPricing(catalogWithTeam, '/', teamPlan, { creditsPerRun: 0.1 });
 
-  expect(await screen.findByRole('link', { name: 'View current plan' })).toHaveAttribute(
-    'href',
-    '/ui/project-1/project-settings/subscription'
-  );
-  expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
-    'href',
-    'mailto:bi@owox.com'
-  );
+  const currentPlan = await screen.findByRole('link', {
+    name: 'Team · 400 credits / month · billed monthly',
+  });
+  expect(currentPlan).toHaveAttribute('href', '/ui/project-1/project-settings/subscription');
+  const supportLinks = screen.getAllByRole('link', { name: 'Contact support' });
+  expect(supportLinks).toHaveLength(catalogWithTeam.length);
+  for (const link of supportLinks) expect(link).toHaveAttribute('href', 'mailto:bi@owox.com');
   expect(screen.queryByRole('button', { name: /^Select / })).not.toBeInTheDocument();
+});
+
+it.each([
+  [
+    'it is billed every 6 months',
+    { billingCycle: 'SEMIANNUAL' as const },
+    'Team · 400 credits / month · billed every 6 months',
+  ],
+  ['it has no monthly credits', { creditsPerMonth: 0 }, 'Team · billed monthly'],
+  ['it is not billed again', { billingCycle: 'NON_RECURRING' as const }, 'Team'],
+])('describes the current plan when %s', async (_, changes, name) => {
+  renderPricing(plans, '/', { ...teamPlan, ...changes });
+
+  expect(await screen.findByRole('link', { name })).toBeInTheDocument();
+});
+
+it('does not show the current plan on Free', async () => {
+  renderPricing();
+
+  expect(await screen.findByRole('button', { name: /^Select / })).toBeEnabled();
+  expect(screen.queryByText(/Current plan/)).not.toBeInTheDocument();
 });
 
 it('opens the support chat from "Contact support" when Intercom has booted', async () => {
@@ -265,7 +293,7 @@ it('opens the support chat from "Contact support" when Intercom has booted', asy
   window.Intercom = intercom;
   isIntercomBooted.mockReturnValue(true);
   try {
-    renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
+    renderPricing(plans, '/', teamPlan);
     const link = await screen.findByRole('link', { name: 'Contact support' });
 
     // fireEvent returns false when the handler cancelled the navigation to the email address.
@@ -281,7 +309,7 @@ it('leaves "Contact support" to the email address when Intercom is loaded but ha
   const intercom = vi.fn();
   window.Intercom = intercom;
   try {
-    renderPricing(catalogWithTeam, '/', { name: 'Team', planType: 'PAID' });
+    renderPricing(plans, '/', teamPlan);
     const link = await screen.findByRole('link', { name: 'Contact support' });
 
     expect(fireEvent.click(link)).toBe(true);
@@ -332,7 +360,7 @@ describe('App Pricing credit packages', () => {
     expect(screen.queryByText(/Up to/)).not.toBeInTheDocument();
 
     fireEvent.pointerDown(packages, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('option', { name: '20 credits · $26 / month' }));
+    fireEvent.click(await screen.findByRole('option', { name: '20 credits $26 / month' }));
     expect(await screen.findByText('$26')).toBeInTheDocument();
     expect(packages).toHaveTextContent('20 credits / month');
 
@@ -362,7 +390,7 @@ describe('App Pricing credit packages', () => {
       ctrlKey: false,
       pointerType: 'mouse',
     });
-    fireEvent.click(await screen.findByRole('option', { name: '20 credits · $22 / month' }));
+    fireEvent.click(await screen.findByRole('option', { name: '20 credits $22 / month' }));
     expect((await screen.findByText('$26')).tagName).toBe('S');
     expect(screen.queryByText('$13')).not.toBeInTheDocument();
   });
@@ -394,7 +422,7 @@ describe('App Pricing credit packages', () => {
 
     const packages = await screen.findByRole('combobox', { name: 'Credits per month' });
     fireEvent.pointerDown(packages, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('option', { name: '20 credits · $26 / month' }));
+    fireEvent.click(await screen.findByRole('option', { name: '20 credits $26 / month' }));
     expect(await screen.findByRole('button', { name: 'Select Cloud USD' })).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Yearly/ }), { button: 0, ctrlKey: false });
@@ -430,24 +458,30 @@ describe('App Pricing credit packages', () => {
     });
 
     // $130 a year is $10.83 a month for 20 runs.
-    expect(await screen.findByText('$0.54 per run · 10 credits')).toBeInTheDocument();
-    const packages = screen.getByRole('combobox', { name: 'Runs per month' });
-    expect(packages).toHaveTextContent('20 runs / month');
+    expect(await screen.findByText('$0.54 per run')).toBeInTheDocument();
+    // The quantity in Checkout is the credits of the whole year.
+    expect(screen.getByText('$130 billed yearly for 120 credits')).toBeInTheDocument();
+    const packages = screen.getByRole('combobox', { name: 'Credits per month' });
+    expect(packages).toHaveTextContent('10 credits / month≈About 20 runs');
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Monthly' }), {
       button: 0,
       ctrlKey: false,
     });
     fireEvent.pointerDown(packages, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('option', { name: '80 runs · $59 / month' }));
-    expect(await screen.findByText('$0.74 per run · 40 credits')).toBeInTheDocument();
-    expect(packages).toHaveTextContent('80 runs / month');
+    fireEvent.click(
+      await screen.findByRole('option', { name: '40 credits About 80 runs $59 / month' })
+    );
+    expect(await screen.findByText('$0.74 per run')).toBeInTheDocument();
+    expect(packages).toHaveTextContent('40 credits / month≈About 80 runs');
+    expect(screen.queryByText(/billed yearly/)).not.toBeInTheDocument();
   });
 
   it.each([
     ['the project has no price for runs', null],
     ['the billing API does not return it', undefined],
     ['one run costs more than the monthly credits', 40],
+    ['the price of a run is 0', 0],
   ])('shows only credits when %s', async (_, creditsPerRun) => {
     renderPricing(cloud, '/?billingCycle=monthly', undefined, { creditsPerRun });
 
@@ -455,13 +489,17 @@ describe('App Pricing credit packages', () => {
     await vi.waitFor(() => {
       expect(apiClient.get).toHaveBeenCalledWith('/api/consumption/run-price', expect.anything());
     });
-    expect(packages).toHaveTextContent('10 credits / month');
+    await vi.waitFor(() => {
+      expect(packages).toHaveTextContent(/10 credits \/ month$/);
+    });
     expect(screen.queryByText(/per run/)).not.toBeInTheDocument();
+    fireEvent.pointerDown(packages, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    expect(await screen.findByRole('option', { name: '10 credits $13 / month' })).toBeVisible();
   });
 
   it.each([
-    ['usd', 7, 0.07, '100', '$0.27 per run · 7 credits'],
-    ['jpy', 10, 0.5, '20', '¥135 per run · 10 credits'],
+    ['usd', 7, 0.07, '100 runs', '$0.27 per run'],
+    ['jpy', 10, 0.5, '20 runs', '¥135 per run'],
   ])(
     'calculates runs in %s for %d credits',
     async (currency, creditsPerMonth, rate, runs, text) => {
@@ -487,8 +525,10 @@ describe('App Pricing credit packages', () => {
   it('shows a single package without a selector', async () => {
     renderPricing(plans, '/?billingCycle=monthly', undefined, { creditsPerRun: 0.5 });
 
-    const details = await screen.findByText('$0.98 per run · 150 credits · Up to 2 accounts');
-    expect(details.closest('[data-slot="card"]')).toHaveTextContent('300 runs / month');
+    const details = await screen.findByText('$0.98 per run · Up to 2 accounts');
+    expect(details.closest('[data-slot="card"]')).toHaveTextContent(
+      '150 credits / month≈About 300 runs'
+    );
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 });
