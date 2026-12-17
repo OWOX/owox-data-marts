@@ -2,4 +2,4 @@
 'owox': minor
 ---
 
-**Simpler card settings in the Joinable Data Marts graph**
+**Reduce Joinable Data Marts graph cards to their titles with two checkboxes**
