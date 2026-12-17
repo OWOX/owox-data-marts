@@ -19,7 +19,7 @@ You can connect in two ways:
 2. Click **Continue with LinkedIn**.
 3. In the LinkedIn window, sign in and click **Allow**. OWOX Data Marts asks for access to your organization's posts and page data (`r_organization_social`, `rw_organization_admin`).
 4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
-5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Organization URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector).
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Organization URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector). The **Organization URNs** field lists the organizations that this Credential can administer.
 
 ![LinkedIn Pages Continue with LinkedIn](res/linkedin_pages_signin.png)
 

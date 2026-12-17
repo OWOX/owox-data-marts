@@ -42,6 +42,7 @@ In **Parameters**, click **Add Parameter** and set:
 - **Secret** — the value is masked in the UI and in API responses, and stored apart from the Data Mart's definition; it is not encrypted. Use it for API keys and tokens.
 - **Label**, **Default** and **Description** — what the setup form shows.
 - **Attributes** — **Manual backfill** lets a one-off backfill run override the value, **Hide in config form** hides the field, **Pinned** moves it to the top of the form, and **Advanced** puts it under the collapsed advanced settings.
+- **Options from API** — open the **⋮** menu of the parameter row and click **Options from API** (**Edit options from API** when the parameter has one). The section card sets the request that lists the values, and the `value` and `label` of each option. Then the Data Mart form shows a list of values instead of a typed field. The parameter must be a `string`, not Secret, with no fixed options. See [Options from the API](manifest-reference.md#options-from-the-api).
 
 **Advanced Parameters** sets the defaults of the two parameters every connector has: how many days a run reloads, and whether a run creates the table when the API returns no data. **Accounts** runs the connector once for each account in a list — see [Multi-account fan-out](manifest-reference.md#multi-account-fan-out).
 
@@ -85,6 +86,8 @@ The parameters that do not hold keys, such as the package `owox`, you still ente
 The result opens as a **Table**, as raw **JSON**, or as the run's **Logs**. If the test fails, the error and the **Logs** show what went wrong. **Copy for AI** copies the result, with the rows, logs and error, as text for an AI assistant that builds the connector through [MCP](../getting-started/setup-guide/mcp.md#custom-connector-authoring). A link from the assistant opens this test with the node and its inputs filled in, and lists the steps: **Run test**, **Copy for AI**, then paste into the chat.
 
 ![A passed test of the daily node: 25 records of day and downloads in the results table](../res/screens/Connector-Builder-Test.png)
+
+**Load options** in the **Options from API** card of a parameter lists its values. It uses the values and the Credential of **Test settings**, and the same checks as a Test. The card shows the options. When the engine leaves values out, the card shows `<n> values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.`
 
 The builder remembers test values in this browser for the next test. Values of Secret parameters, and of parameters the authentication uses, are never saved. If the API rotates a refresh token during a test with a Credential, the new token is saved into that Credential.
 
@@ -131,7 +134,7 @@ To build a connector with an AI assistant, give it the [authoring guide for AI a
 
 ## Use the connector in a Data Mart
 
-In the connector setup of a Data Mart, published custom connectors are listed under **Custom Connectors**, below the built-in ones. From there, the setup is the same as for any connector: select a **Credential** that fits the connector, fill in the other parameters, choose the node and its fields, and set the target table. If no Credential fits, the field shows the provider options in place. If Credentials exist, **+ Create new Credential** opens the Credential form beside the setup with the hosts and the fields of the connector filled in; fill in the values there. See [Connector-based Data Mart](../getting-started/setup-guide/connector-data-mart.md).
+In the connector setup of a Data Mart, published custom connectors are listed under **Custom Connectors**, below the built-in ones. From there, the setup is the same as for any connector: select a **Credential** that fits the connector, fill in the other parameters (a parameter with **Options from API** shows a list that loads after you select the Credential, and you can still type a value), choose the node and its fields, and set the target table. If no Credential fits, the field shows the provider options in place. If Credentials exist, **+ Create new Credential** opens the Credential form beside the setup with the hosts and the fields of the connector filled in; fill in the values there. See [Connector-based Data Mart](../getting-started/setup-guide/connector-data-mart.md).
 
 ## Delete a connector
 

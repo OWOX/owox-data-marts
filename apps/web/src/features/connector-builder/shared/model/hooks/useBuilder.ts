@@ -1,7 +1,12 @@
 import { useCallback } from 'react';
 import { toast } from 'react-hot-toast';
 import { useBuilderContext } from '../context/useBuilderContext';
-import { BuilderActionType, type BuilderState, type ManifestOrigin } from '../context/types';
+import {
+  BuilderActionType,
+  type BuilderState,
+  type ManifestOrigin,
+  type TestInputs,
+} from '../context/types';
 import { ConnectorBuilderApiService } from '../../api/connector-builder-api.service';
 import { createEmptyManifest, createEmptyNode, type BuilderManifest } from '../manifest.types';
 import { firstNonEmpty } from '../asText';
@@ -99,6 +104,17 @@ export function useBuilder() {
     },
     [dispatch]
   );
+
+  const setTestInputs = useCallback(
+    (inputs: Partial<TestInputs>) => {
+      dispatch({ type: BuilderActionType.SET_TEST_INPUTS, payload: inputs });
+    },
+    [dispatch]
+  );
+
+  const credentialCreated = useCallback(() => {
+    dispatch({ type: BuilderActionType.CREDENTIAL_CREATED });
+  }, [dispatch]);
 
   const removeParameter = useCallback(
     (name: string) => {
@@ -503,6 +519,10 @@ export function useBuilder() {
     setLogo,
     setCodeInvalid,
     setSample,
+    testInputs: state.testInputs,
+    setTestInputs,
+    credentialsRevision: state.credentialsRevision,
+    credentialCreated,
     removeParameter,
     addNode,
     removeNode,

@@ -18,7 +18,10 @@ import { ModuleRef, Reflector } from '@nestjs/core';
 import { IdpProviderService } from '../services/idp-provider.service';
 import { ClsService } from 'nestjs-cls';
 import { REJECT_API_KEY_AUTH_METADATA } from '../decorators/reject-api-key-auth.decorator';
-import { REJECT_PLUGIN_AUTH_METADATA } from '../decorators/reject-plugin-auth.decorator';
+import {
+  pluginAuthRejected,
+  REJECT_PLUGIN_AUTH_METADATA,
+} from '../decorators/reject-plugin-auth.decorator';
 import { REQUIRE_PLUGIN_AUTH_METADATA } from '../decorators/require-plugin-auth.decorator';
 import { VIEW_ONLY_SAFE_METADATA } from '../decorators/view-only-safe.decorator';
 import {
@@ -292,9 +295,7 @@ export class IdpGuard implements CanActivate {
     }
 
     if (rejectPluginAuth) {
-      throw new AuthorizationError(
-        'Plugin runtime authentication is not allowed for this endpoint'
-      );
+      throw pluginAuthRejected();
     }
 
     if (

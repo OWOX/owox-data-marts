@@ -1155,11 +1155,23 @@ test('lists the spreadsheets the account can open through Drive', async () => {
   assert.equal(requestedUrls.length, 1);
   assert.match(requestedUrls[0], /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\?/);
   assert.match(decodeURIComponent(requestedUrls[0]), /trashed=false/);
-  assert.match(decodeURIComponent(requestedUrls[0]), /fields=files\(id,name\)/);
+  assert.match(decodeURIComponent(requestedUrls[0]), /fields=nextPageToken,files\(id,name\)/);
   assert.match(
     decodeURIComponent(requestedUrls[0]),
     /mimeType='application\/vnd\.google-apps\.spreadsheet'/
   );
+});
+
+test('marks the spreadsheet list truncated when Drive returns a next page token', async () => {
+  const source = createSource({ authType: 'oauth2' });
+  source.getAccessToken = async () => 'token';
+  source._fetchSheetResponse = async () =>
+    jsonResponse({ files: [{ id: 'a', name: 'A' }], nextPageToken: 'more' });
+
+  assert.deepEqual(plain(await source.fetchFieldOptions('SpreadsheetId')), {
+    options: [{ value: 'a', label: 'A' }],
+    truncated: true,
+  });
 });
 
 test('lists spreadsheets while the stored spreadsheet is still empty', async () => {

@@ -15,6 +15,7 @@ This page is the complete grammar the engine accepts, written for a person autho
 - [Top-level manifest keys](#top-level-manifest-keys)
 - [Common naming mistakes](#common-naming-mistakes)
 - [Parameters](#parameters)
+- [Options from the API](#options-from-the-api)
 - [Authentication](#authentication)
 - [Nodes](#nodes)
 - [Fields](#fields)
@@ -107,6 +108,7 @@ Each entry in `parameters` describes one user-supplied input, referenced elsewhe
 | `default` | Optional default used when the user leaves the field blank. |
 | `label` | Optional display label shown in the configuration form. |
 | `description` | Optional help text shown next to the field. |
+| `optionsFrom` | Optional. Lists the values of a `string` parameter from the API. See [Options from the API](#options-from-the-api). |
 | `attributes` | Optional flags. The one every author should know is `SECRET` — it masks the value in the UI and in API responses, stores it apart from the Data Mart's definition and replaces it with `***` in run logs and errors (it is not encrypted); always set it for API keys, client secrets, tokens, and passwords. A few advanced/internal flags also exist (`HIDE_IN_CONFIG_FORM`, `ADVANCED`, `OAUTH_FLOW`, `DEPRECATED`, `PINNED`, `MANUAL_BACKFILL`) but are rarely needed when hand-authoring a manifest. |
 
 Marking a parameter `SECRET` only changes how the *manifest* declares it — the user still enters the actual value themselves, in a Credential. A manifest should never contain a real credential value.
@@ -124,6 +126,73 @@ Key parameter "<name>" cannot be used in <position> of node "<node>"
 Values typed into **Test** settings, and Data Marts that still run on a key of their own, are not restricted. An API that stores what one request sends and returns it in a later response can still carry a key into the rows.
 
 A parameter name starts with a letter and contains only letters, digits and underscores, so that templates can refer to it. It also cannot be a name the engine or a storage uses for its own settings: `Fields`, `LastRequestedDate`, `DestinationTableName`, `DestinationTableNameOverride`, `MaxBufferSize`, or a storage setting such as `ProjectID` or `ServiceAccountJson` (BigQuery), `Schema` or `Database` (Redshift) or `AWSRegion` (Athena, Redshift). The parser refuses those names, so Test and Publish fail until the parameter is renamed.
+
+## Options from the API
+
+A parameter can list its values from the API, so a member picks a value instead of typing it. Add an `optionsFrom` block to the parameter. The Data Mart form sends the request after the member selects a Credential, and shows the answer as a list. The member can still type a value that is not in the list: the form offers `Use "<text>"`.
+
+```json
+{
+  "parameters": {
+    "Repository": {
+      "requiredType": "string",
+      "isRequired": true,
+      "label": "Repository",
+      "optionsFrom": {
+        "request": {
+          "method": "GET",
+          "path": "/user/repos",
+          "queryParameters": { "per_page": "100", "sort": "updated" }
+        },
+        "pagination": { "type": "page", "pageParam": "page", "startPage": 1 },
+        "recordSelector": { "recordPath": [] },
+        "value": "{{ record.full_name }}",
+        "label": "{{ record.full_name }}"
+      }
+    }
+  }
+}
+```
+
+This example lists the repositories of the signed-in GitHub user. Use it with a `bearer` authentication that sends a `SECRET` `Token` parameter.
+
+The block takes these keys. Each key works as in a [node](#nodes).
+
+| Key | Meaning |
+|---|---|
+| `request` | Required. The request that returns the values. `method` is `GET` (default) or `POST`. |
+| `pagination` | Optional. The same grammar as [Pagination](#pagination). |
+| `recordSelector` | Optional. Where the records are in the response. |
+| `recordFilter` | Optional. Keeps only some records. |
+| `partitionRouter` | Optional. Sends the request once for each parent record or each value of a list. |
+| `errorHandler` | Optional. Retries and failures, as in [Error handling](#error-handling). |
+| `value` | Required. A template that gives the value of one option, for example `{{ record.full_name }}`. |
+| `label` | Optional. A template that gives the text of one option. The value is the text when `label` is empty. |
+
+Use `{{ record.<field> }}` in `value` and `label` to read a field of the current record. A `value` or a `label` cannot use a key parameter or `{{ auth.* }}`. The request can use them, as in a node. The list loads with no date window, account or node, so `{{ dateWindow.* }}`, `{{ account.* }}` and `{{ node.* }}` are refused.
+
+A parameter with `optionsFrom` must have `requiredType` `string`. It cannot have a static `options` list. It cannot be `SECRET`. It cannot refer to itself, and two blocks cannot refer to each other. The parser adds the `DYNAMIC_OPTIONS` attribute. When the request uses another parameter, such as `{{ parameters.Region }}`, the list loads after the member fills that parameter. A key parameter does not delay the list: its value comes from the Credential.
+
+### Limits and dropped values
+
+A list keeps at most 2,000 options. The engine reads at most 100 pages, and at most 100 slices of a `partitionRouter`. When a limit ends the read, the form shows `Shows the first <count>. Type a value that is not in the list.`
+
+The engine drops a value that is empty, longer than 200 characters, or a copy of an earlier value. A label is cut at 200 characters. The Connector Builder counts the dropped values, but not the copies, as described below.
+
+### Several values: `accounts`
+
+When `accounts.from` is exactly one parameter, such as `{{ parameters.Repository }}`, that parameter takes several picks. The parser adds the `MULTIPLE` attribute to it. The form joins the picks with `,`.
+
+- A value that holds `,` or `;` is dropped from the list, because a run would split it.
+- `accounts.parse.prefix` is removed from each value in the list, and a run adds it back.
+- `accounts.parse.strip` is kept as `parse.strip` on the parameter, so the form can match a saved value with a picked value.
+- If `accounts.parse.split` does not split `a,b`, **Publish** shows the warning `Parameter "<name>" takes more than one value, but accounts.parse.split does not split "a,b". A run reads the picked values as one account.`
+
+### Test the list
+
+In the [Connector Builder](connector-builder.md), open the **⋮** menu of the parameter row and click **Options from API**. The row then shows **Edit options from API**. Set the block in the section card, select a test Credential in **Test settings**, and click **Load options**. The card shows the options. When the engine drops values, it shows `<n> values were left out: they were empty, longer than 200 characters, or held a comma or a Credential value.`
+
+An AI assistant that uses [MCP](../getting-started/setup-guide/mcp.md) reads a published list with `preview_connector_field_options`. It reads the list of a published version only, not of a draft.
 
 ## Authentication
 
@@ -661,7 +730,7 @@ Every string field that accepts a template uses `{{ scope.path }}` syntax (doubl
 | `{{ node.selectedFields }}` | The names of the fields the Data Mart selected for this node, comma-separated, e.g. `date,rate` — for an API that takes the list of fields to return, such as a `fields` query parameter. These are the manifest's field names, not their `dataPath`s. |
 | `{{ stream_slice.<partitionField> }}` | The current partition value inside a partition-router child request, and in `transformations.add.value` of that node. |
 | `{{ job.id }}` | The async job id, inside `retriever.async.poll`. |
-| `{{ record.<field> }}` | A field of the current record, only inside `transformations.add.value`. |
+| `{{ record.<field> }}` | A field of the current record, only inside `transformations.add.value`, and inside `value` and `label` of `optionsFrom`. |
 
 A path steps only into objects and lists. On text, `{{ parameters.Key.0 }}` or `{{ record.name.length }}` is unresolved.
 

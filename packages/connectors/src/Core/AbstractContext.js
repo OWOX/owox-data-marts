@@ -9,6 +9,7 @@
 import { LogEvent } from './Events/LogEvent.js';
 import { CredentialsEvent } from './Events/CredentialsEvent.js';
 import { FieldsEvent } from './Events/FieldsEvent.js';
+import { FieldOptionsEvent } from './Events/FieldOptionsEvent.js';
 import { StateEvent } from './Events/StateEvent.js';
 import { AnalyticsEvent } from './Events/AnalyticsEvent.js';
 import {
@@ -452,6 +453,11 @@ export class AbstractContext {
    */
   updateFields(fields) {
     this.emit(new FieldsEvent(fields));
+  }
+
+  /** Emit the values a parameter's list offers; the runner's OW_FIELD_OPTIONS mode calls this once. */
+  emitFieldOptions(options, truncated, dropped) {
+    this.emit(new FieldOptionsEvent(options, truncated, dropped));
   }
 
   /**

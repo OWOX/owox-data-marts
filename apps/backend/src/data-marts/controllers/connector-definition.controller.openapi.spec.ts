@@ -91,7 +91,7 @@ describe('ConnectorDefinitionController OpenAPI', () => {
     return operation?.responses?.[status]?.content?.['application/json']?.schema;
   }
 
-  it('publishes all fifteen custom-connector endpoints with their documented status codes', () => {
+  it('publishes all sixteen custom-connector endpoints with their documented status codes', () => {
     const expected = [
       { path: BASE, method: 'get', handler: 'list', statuses: ['200'] },
       { path: `${BASE}/summaries`, method: 'get', handler: 'summaries', statuses: ['200'] },
@@ -101,6 +101,12 @@ describe('ConnectorDefinitionController OpenAPI', () => {
         method: 'post',
         handler: 'test',
         statuses: ['201', '400', '403', '404', '413'],
+      },
+      {
+        path: `${BASE}/test-options`,
+        method: 'post',
+        handler: 'testOptions',
+        statuses: ['201', '400', '403', '404', '413', '502', '504'],
       },
       {
         path: `${BASE}/fitting-credentials`,
@@ -380,6 +386,27 @@ describe('ConnectorDefinitionController OpenAPI', () => {
     expect(testSchema.properties.logs).toMatchObject({ type: 'array', items: { type: 'string' } });
     expect(testSchema.properties.error).toMatchObject({ type: 'string', nullable: true });
     expect(testSchema.properties.sample).toMatchObject({ type: 'array' });
+
+    expect(
+      jsonSchemaOf(document.paths[`${BASE}/test-options`]?.post as Record<string, any>, '201')
+    ).toEqual({ $ref: '#/components/schemas/ConnectorTestOptionsResponseApiDto' });
+    const optionsSchema = resolveRef('#/components/schemas/ConnectorTestOptionsResponseApiDto');
+    expect(optionsSchema.required).toEqual(['options', 'truncated', 'dropped']);
+    expect(optionsSchema.properties.options).toMatchObject({
+      type: 'array',
+      items: { $ref: '#/components/schemas/ConnectorFieldOptionResponseApiDto' },
+    });
+    expect(optionsSchema.properties.truncated).toMatchObject({ type: 'boolean' });
+    expect(optionsSchema.properties.dropped).toMatchObject({ type: 'integer' });
+    const optionsBody = resolveRef('#/components/schemas/TestConnectorOptionsRequestApiDto');
+    expect(optionsBody.required).toEqual(['manifest', 'field', 'configuration']);
+    expect(Object.keys(optionsBody.properties).sort()).toEqual([
+      'configuration',
+      'credentialId',
+      'field',
+      'manifest',
+      'selection',
+    ]);
 
     expect(
       jsonSchemaOf(

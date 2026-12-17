@@ -28,7 +28,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { arrayMove, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { Braces, CircleAlert, Plus } from 'lucide-react';
+import { Braces, CircleAlert, ListTree, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   CollapsibleCard,
@@ -38,13 +38,14 @@ import {
   CollapsibleCardFooter,
 } from '../../../../shared/components/CollapsibleCard';
 import { useBuilder } from '../../shared/model/hooks/useBuilder';
-import type { ManifestParameter } from '../../shared/model/manifest.types';
+import type { ManifestOptionsFrom, ManifestParameter } from '../../shared/model/manifest.types';
 import { parameterNameProblem } from '../../shared/model/manifestNames';
 import { FieldInfo } from './fields';
 import { AccountsEditor } from './AccountsEditor';
 import { AdvancedParametersEditor } from './AdvancedParametersEditor';
 import { ParameterRowActions } from './ParameterRowActions';
 import { AttributesEditor } from './AttributesEditor';
+import { OptionsFromSection } from './OptionsFromSection';
 
 const TYPES: ManifestParameter['requiredType'][] = ['string', 'number', 'boolean', 'date'];
 
@@ -66,7 +67,15 @@ interface Row {
   param: ManifestParameter;
 }
 
+const NEW_OPTIONS_FROM: ManifestOptionsFrom = { request: { method: 'GET', path: '' }, value: '' };
+
 const newParam = (): ManifestParameter => ({ requiredType: 'string', isRequired: false });
+
+/** The engine lists values only for a string parameter that is not SECRET and has no static list. */
+const canListOptions = (param: ManifestParameter) =>
+  param.requiredType === 'string' &&
+  !param.attributes?.includes('SECRET') &&
+  param.options === undefined;
 
 export function ParametersEditor() {
   const { manifest, setPath } = useBuilder();
@@ -74,13 +83,39 @@ export function ParametersEditor() {
   // Engine-managed params (ADVANCED_MANAGED_PARAMS) are filtered out here so they never
   // become rows in this table — the re-seed effect below calls this same function, so
   // they stay excluded after the Advanced Parameters card writes them too.
-  const seed = (params: Record<string, ManifestParameter>): Row[] =>
-    Object.entries(params)
+  // `keep` lets a row that still has its name keep its id, so a write from outside the table
+  // (the Options from API section) does not remount the row and drop its focus.
+  const seed = (params: Record<string, ManifestParameter>, keep: Row[] = []): Row[] => {
+    const seeded = Object.entries(params)
       .filter(([name]) => !ADVANCED_MANAGED_PARAMS.has(name))
-      .map(([name, param]) => ({ id: ++idSeq.current, name, param }));
+      .map(([name, param]) => ({
+        // The last row of a duplicate name is the one the manifest holds.
+        id: [...keep].reverse().find(r => r.name.trim() === name)?.id ?? ++idSeq.current,
+        name,
+        param,
+      }));
+    // A blank row or an earlier row of a duplicate name is not in the manifest, so it stays put,
+    // unless the write removed its name.
+    keep.forEach((row, index) => {
+      const name = row.name.trim();
+      if (
+        name === '' ||
+        (Object.prototype.hasOwnProperty.call(params, name) &&
+          keep.slice(index + 1).some(r => r.name.trim() === name))
+      ) {
+        seeded.splice(index, 0, row);
+      }
+    });
+    return seeded;
+  };
 
   const [rows, setRows] = useState<Row[]>(() => seed(manifest.parameters));
   const [search, setSearch] = useState('');
+  const [optionsRowId, setOptionsRowId] = useState<number | null>(null);
+  // Bumped on every open, so the card remounts and takes focus even when it is already shown.
+  const [optionsOpens, setOptionsOpens] = useState(0);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   // Tracks the parameters object we last wrote, so we can tell our own writes apart from
   // external ones (Code mode, AI apply, load) and only re-seed on the latter.
   const lastCommitted = useRef(JSON.stringify(manifest.parameters));
@@ -89,7 +124,7 @@ export function ParametersEditor() {
     const incoming = JSON.stringify(manifest.parameters);
     if (incoming !== lastCommitted.current) {
       lastCommitted.current = incoming;
-      setRows(seed(manifest.parameters));
+      setRows(seed(manifest.parameters, rowsRef.current));
     }
   }, [manifest.parameters]);
 
@@ -133,6 +168,12 @@ export function ParametersEditor() {
   };
   const toggleSecret = (id: number, checked: boolean) => {
     toggleAttribute(id, 'SECRET', checked);
+  };
+  const openOptionsFrom = (row: Row) => {
+    if (!row.param.optionsFrom)
+      setPath(['parameters', row.name.trim(), 'optionsFrom'], NEW_OPTIONS_FROM);
+    setOptionsRowId(row.id);
+    setOptionsOpens(n => n + 1);
   };
   const addRow = () => {
     commit([...rows, { id: ++idSeq.current, name: '', param: newParam() }]);
@@ -193,6 +234,8 @@ export function ParametersEditor() {
       {label} <FieldInfo hint={hint} />
     </span>
   );
+
+  const optionsRow = rows.find(r => r.id === optionsRowId && r.name.trim() !== '');
 
   return (
     <div className='flex flex-col gap-4 px-6 py-[18px]' data-testid='parameters-editor'>
@@ -328,6 +371,14 @@ export function ParametersEditor() {
                                   />
                                 </span>
                               )}
+                              {row.param.optionsFrom && (
+                                <ListTree
+                                  className='text-muted-foreground mx-auto h-4 w-4'
+                                  aria-label='Options from API'
+                                >
+                                  <title>Options from API</title>
+                                </ListTree>
+                              )}
                               {warning && (
                                 <span title={warning}>
                                   <CircleAlert
@@ -426,6 +477,14 @@ export function ParametersEditor() {
                             <TableCell>
                               <ParameterRowActions
                                 name={row.name}
+                                hasOptionsFrom={!!row.param.optionsFrom}
+                                onOptionsFrom={
+                                  blank || !(row.param.optionsFrom || canListOptions(row.param))
+                                    ? undefined
+                                    : () => {
+                                        openOptionsFrom(row);
+                                      }
+                                }
                                 onDelete={() => {
                                   removeRow(row.id);
                                 }}
@@ -454,6 +513,17 @@ export function ParametersEditor() {
         </CollapsibleCardContent>
         <CollapsibleCardFooter />
       </CollapsibleCard>
+
+      {optionsRow && (
+        <OptionsFromSection
+          key={`${optionsRow.id}-${optionsOpens}`}
+          name={optionsRow.name.trim()}
+          onRemove={() => {
+            setPath(['parameters', optionsRow.name.trim(), 'optionsFrom'], undefined);
+            setOptionsRowId(null);
+          }}
+        />
+      )}
 
       <AdvancedParametersEditor />
       <AccountsEditor />

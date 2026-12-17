@@ -5,14 +5,18 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@owox/ui/components/dropdown-menu';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { ListTree, MoreHorizontal, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { ConfirmationDialog } from '../../../../shared/components/ConfirmationDialog';
 
 interface ParameterRowActionsProps {
   /** Shown in the confirmation so it is clear WHICH parameter is about to go. */
   name: string;
   onDelete: () => void;
+  /** Opens the `Options from API` section of this parameter. */
+  onOptionsFrom?: () => void;
+  /** The parameter already has `optionsFrom`, so the entry edits it. */
+  hasOptionsFrom?: boolean;
 }
 
 /**
@@ -26,8 +30,15 @@ interface ParameterRowActionsProps {
  * control was a bare trash icon that deleted on a single click, in the last column of a
  * table wide enough to scroll it out of sight.
  */
-export function ParameterRowActions({ name, onDelete }: ParameterRowActionsProps) {
+export function ParameterRowActions({
+  name,
+  onDelete,
+  onOptionsFrom,
+  hasOptionsFrom,
+}: ParameterRowActionsProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Opened only after the menu has closed: the menu gives focus back to the kebab as it closes.
+  const picked = useRef<(() => void) | null>(null);
 
   return (
     <div className='text-right'>
@@ -45,7 +56,26 @@ export function ParameterRowActions({ name, onDelete }: ParameterRowActionsProps
             <MoreHorizontal className='dm-card-table-body-row-actionbtn-icon' />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='end'>
+        <DropdownMenuContent
+          align='end'
+          onCloseAutoFocus={event => {
+            const open = picked.current;
+            if (!open) return;
+            picked.current = null;
+            event.preventDefault();
+            open();
+          }}
+        >
+          {onOptionsFrom && (
+            <DropdownMenuItem
+              onSelect={() => {
+                picked.current = onOptionsFrom;
+              }}
+            >
+              <ListTree className='h-4 w-4' aria-hidden='true' />
+              <span>{hasOptionsFrom ? 'Edit options from API' : 'Options from API'}</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={() => {
               setConfirmOpen(true);

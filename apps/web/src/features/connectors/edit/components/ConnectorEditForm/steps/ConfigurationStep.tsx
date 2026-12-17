@@ -2,7 +2,15 @@ import type { ConnectorListItem } from '../../../../shared/model/types/connector
 import type { ConnectorSpecificationResponseApiDto } from '../../../../shared/api';
 import { ConnectorVersionControl } from '../../ConnectorDefinitionField/ConnectorVersionControl';
 import { StepperHeroBlock } from '../components';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AppWizardStepSection,
   AppWizardStep,
@@ -28,19 +36,50 @@ import type {
   CredentialRequirementDto,
   FittingCredentialsQuery,
 } from '../../../../../connector-builder/shared/api/types';
-import { hasMeaningfulValue } from '../../../../shared/utils/dynamic-options.utils';
+import {
+  getDynamicOptionsDependencyKey,
+  hasDynamicOptions,
+  hasMeaningfulValue,
+  isMultipleField,
+  listNouns,
+  listWaitsForCredential,
+} from '../../../../shared/utils/dynamic-options.utils';
+import {
+  createRequestQueue,
+  useConnectorFieldOptions,
+  type ConnectorFieldOptionsState,
+} from '../../../../shared/model/hooks/useConnectorFieldOptions';
 import { trackEvent } from '../../../../../../utils';
-import { connectorSetupProperties } from '../../../../shared/model/connector-setup-analytics';
+import {
+  connectorSetupProperties,
+  countListValues,
+  type ListValueCounts,
+} from '../../../../shared/model/connector-setup-analytics';
 import { ConnectorSpecificationAttribute } from '../../../../shared/enums/connector-specification-attribute.enum';
 import {
   GOOGLE_SHEETS_CONNECTOR_NAME,
   hasValidGoogleSheetsServiceAccountConfiguration,
 } from '../../../../shared/utils/google-sheets-fields.utils';
+import {
+  applyFillIns,
+  fillInHints,
+  forgetFillIn,
+  mixedFills,
+  type FillInList,
+  type FillIns,
+} from './connector-fill-ins';
+
+/** What one value of a `fills` target is called in the mixed-values warning. */
+const FILL_NOUNS: Readonly<Record<string, string>> = {
+  CustomerID: 'customer',
+  LoginCustomerId: 'manager',
+};
 
 interface ConfigurationStepProps {
   connector: ConnectorListItem;
   connectorSpecification: ConnectorSpecificationResponseApiDto[] | null;
-  /** `automatic`: a Credential picked for the user, which alone does not make the form dirty. */
+  /** `automatic`: the form picked a Credential or filled in a value for the user.
+   * That alone does not make the form dirty. */
   onConfigurationChange?: (configuration: Record<string, unknown>, automatic?: boolean) => void;
   onValidationChange?: (isValid: boolean) => void;
   initialConfiguration?: Record<string, unknown>;
@@ -57,6 +96,8 @@ interface ConfigurationStepProps {
   onChangeVersion?: (version?: number) => void;
   /** The label of a dynamic options field's selected value, e.g. a spreadsheet's name. */
   onOptionLabelChange?: (field: string, label: string | undefined) => void;
+  /** The counts of each list field's current value, for the Save analytics. */
+  onListValueCounts?: (counts: Record<string, ListValueCounts>) => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -179,6 +220,29 @@ function holdsOldKey(config: Record<string, unknown>, keyNames: ReadonlySet<stri
   return '_secrets_id' in config || [...keyNames].some(name => hasMeaningfulValue(config[name]));
 }
 
+type ListStateChange = (field: string, state: ConnectorFieldOptionsState | undefined) => void;
+
+/** Loads one list into the form's map, so a list in a closed section loads too. */
+function ConnectorFieldOptionsLoader({
+  onChange,
+  ...params
+}: Parameters<typeof useConnectorFieldOptions>[0] & { onChange: ListStateChange }) {
+  const { status, options, truncated, error, errorKind, loadedKey, reload } =
+    useConnectorFieldOptions(params);
+  const { field } = params;
+  // Before paint, so the field never shows a list that is not reported yet.
+  useLayoutEffect(() => {
+    onChange(field, { status, options, truncated, error, errorKind, loadedKey, reload });
+  }, [field, onChange, status, options, truncated, error, errorKind, loadedKey, reload]);
+  useLayoutEffect(
+    () => () => {
+      onChange(field, undefined);
+    },
+    [field, onChange]
+  );
+  return null;
+}
+
 export function ConfigurationStep({
   connector,
   connectorSpecification,
@@ -191,6 +255,7 @@ export function ConfigurationStep({
   pinnedVersion,
   onChangeVersion,
   onOptionLabelChange,
+  onListValueCounts,
 }: ConfigurationStepProps) {
   const [configuration, setConfiguration] = useState<Record<string, unknown>>({});
   const initializedRef = useRef(false);
@@ -199,6 +264,8 @@ export function ConfigurationStep({
   // The Credential field mounts after the seed, so a Credential it picks is not overwritten by it.
   const [seeded, setSeeded] = useState(false);
   const autoSelectedRef = useRef(false);
+  // The exact object a fill-in made: a member edit in the same render makes another object.
+  const fillInConfigRef = useRef<Record<string, unknown> | null>(null);
   // The exact object last reported upwards. The wizard stores it as-is and hands it
   // straight back as `initialConfiguration`, so reference equality identifies our
   // own echo and distinguishes it from a genuine outside change.
@@ -211,6 +278,20 @@ export function ConfigurationStep({
   // A restricted Credential is not in the list, so its own id must not be shown as a selection.
   const [seededCredentialId, setSeededCredentialId] = useState<string | null>(null);
   const dataMart = useContext(DataMartContext)?.dataMart;
+  // Every list of the form, keyed by field: fill-ins and warnings read one source.
+  const [lists, setLists] = useState<Readonly<Record<string, ConnectorFieldOptionsState>>>({});
+  const handleListChange = useCallback<ListStateChange>((field, state) => {
+    setLists(previous =>
+      state
+        ? { ...previous, [field]: state }
+        : Object.fromEntries(Object.entries(previous).filter(([name]) => name !== field))
+    );
+  }, []);
+  // A custom connector's list takes a test slot, so one form loads one list at a time.
+  const [listQueue] = useState(() => createRequestQueue());
+  // The version the form's specification was loaded for, so the list matches the fields shown.
+  const listVersion = connector.isCustom ? (pinnedVersion ?? connector.version) : undefined;
+  const [fillIns, setFillIns] = useState<FillIns>({});
 
   // A custom connector's key parameters, as the server parses the version the Data Mart runs.
   const requirementKey = connector.isCustom
@@ -335,12 +416,68 @@ export function ConfigurationStep({
       Object.keys(configuration).length > 0
     ) {
       lastEchoedConfigRef.current = configuration;
-      const automatic = autoSelectedRef.current;
+      const automatic = autoSelectedRef.current || configuration === fillInConfigRef.current;
       autoSelectedRef.current = false;
       if (automatic) onConfigurationChange?.(configuration, true);
       else onConfigurationChange?.(configuration);
     }
   }, [configuration, onConfigurationChange]);
+
+  const fillInLists = useCallback(
+    (config: Record<string, unknown>): FillInList[] =>
+      (connectorSpecification ?? []).filter(hasDynamicOptions).map(spec => ({
+        name: spec.name,
+        required: spec.required === true,
+        multiple: isMultipleField(spec),
+        noun: listNouns(spec, connector.isCustom === true).one,
+        key: getDynamicOptionsDependencyKey(config, spec.optionsDependsOn, listVersion),
+        state: lists[spec.name],
+        parse: spec.parse,
+      })),
+    [connectorSpecification, connector.isCustom, listVersion, lists]
+  );
+  // A saved `fills` target matches the picks by its own parse rule, as a run reads it.
+  const fieldParses = useMemo(
+    () => Object.fromEntries((connectorSpecification ?? []).map(spec => [spec.name, spec.parse])),
+    [connectorSpecification]
+  );
+
+  useEffect(() => {
+    if (!onListValueCounts) return;
+    onListValueCounts(
+      Object.fromEntries(
+        (connectorSpecification ?? [])
+          .filter(hasDynamicOptions)
+          .map(spec => [
+            spec.name,
+            countListValues(
+              configuration[spec.name],
+              (lists as Partial<typeof lists>)[spec.name]?.status === 'loaded'
+                ? lists[spec.name].options
+                : [],
+              spec.parse,
+              fillIns[spec.name]?.value,
+              isMultipleField(spec)
+            ),
+          ])
+      )
+    );
+  }, [onListValueCounts, connectorSpecification, configuration, lists, fillIns]);
+
+  useEffect(() => {
+    const result = applyFillIns(configuration, fillIns, fillInLists(configuration), fieldParses);
+    // A member change queued first wins; the effect then runs again on it.
+    if (result.fillIns !== fillIns) setFillIns(prev => (prev === fillIns ? result.fillIns : prev));
+    if (result.configuration === configuration) return;
+    const filledIn = result.configuration;
+    fillInConfigRef.current = filledIn;
+    // On top of a member edit queued first, a new object comes out, so that echo is not automatic.
+    setConfiguration(prev =>
+      prev === configuration
+        ? filledIn
+        : applyFillIns(prev, fillIns, fillInLists(prev), fieldParses).configuration
+    );
+  }, [configuration, fillIns, fillInLists, fieldParses]);
 
   // The name Picker gave the spreadsheet it added, kept until another value is chosen.
   const pickedSpreadsheetRef = useRef<{ url: string; name: string } | null>(null);
@@ -354,6 +491,7 @@ export function ConfigurationStep({
       // The list reports a label only when it changes, so drop the picked name here.
       onOptionLabelChange?.('SpreadsheetId', undefined);
     }
+    setFillIns(previous => forgetFillIn(previous, name));
     setConfiguration(prev => ({
       ...prev,
       [name]: value,
@@ -482,19 +620,15 @@ export function ConfigurationStep({
     spreadsheetId?: string
   ) => {
     autoSelectedRef.current = source === 'auto';
+    // The spreadsheet picked while connecting the Credential is the member's value.
+    if (spreadsheetId) setFillIns(previous => forgetFillIn(previous, 'SpreadsheetId'));
+    // The lists key on the Credential, so their untouched fill-ins clear on their own.
     setConfiguration(prev => {
       const next: Record<string, unknown> = Object.fromEntries(
         Object.entries(prev).filter(([name]) => !allKeyNames.has(name) && name !== '_secrets_id')
       );
       if (variant && keyNames.has(AUTH_TYPE)) next[AUTH_TYPE] = { [variant]: {} };
-      // A spreadsheet belongs to the account that picked it; another Credential picks its own.
-      if (
-        connector.name === GOOGLE_SHEETS_CONNECTOR_NAME &&
-        credentialIdOf(prev) !== credentialId &&
-        (spreadsheetId || prev.SpreadsheetId !== undefined)
-      ) {
-        next.SpreadsheetId = spreadsheetId ?? '';
-      }
+      if (spreadsheetId) next.SpreadsheetId = spreadsheetId;
       next._credential_id = credentialId;
       return next;
     });
@@ -538,6 +672,13 @@ export function ConfigurationStep({
     }
   };
 
+  // A copied value is the member's, also when it equals an earlier fill-in; the rules read it afresh.
+  const forgetCopiedFillIns = (copied: Record<string, unknown>) => {
+    setFillIns(previous =>
+      Object.fromEntries(Object.entries(previous).filter(([name]) => !(name in copied)))
+    );
+  };
+
   // The shown settings of another Data Mart, and its Credential when this form may take it; no key value is ever copied.
   const handleCopyConfiguration = async (
     copied: Record<string, unknown>,
@@ -579,6 +720,7 @@ export function ConfigurationStep({
         ? Object.keys(source[AUTH_TYPE])[0]
         : undefined;
       const variant = sourceAuthVariant(check.credential.definition.id)?.variant ?? storedVariant;
+      forgetCopiedFillIns(settings);
       setConfiguration(prev => ({
         ...Object.fromEntries(
           Object.entries(prev).filter(([name]) => !allKeyNames.has(name) && name !== '_secrets_id')
@@ -597,6 +739,7 @@ export function ConfigurationStep({
               )
             )
           : settings;
+      forgetCopiedFillIns(kept);
       setConfiguration(prev => ({ ...prev, ...kept }));
       toast(`Copied the settings of ${from.title}. ${REUSE_REFUSAL_MESSAGE[check.status]}`);
     }
@@ -759,8 +902,21 @@ export function ConfigurationStep({
   const selection = customKeys?.selectionParameter
     ? configuration[customKeys.selectionParameter]
     : undefined;
+  const specOf = (name: string) => connectorSpecification.find(spec => spec.name === name);
+  const fillWarnings = Object.fromEntries(
+    Object.entries(mixedFills(configuration, fillInLists(configuration))).map(([name, target]) => {
+      const title = specOf(target)?.title ?? target;
+      const plural = listNouns(specOf(name) ?? { name }, connector.isCustom === true).many;
+      const noun = FILL_NOUNS[target] ?? title.toLowerCase();
+      return [name, `Pick ${plural} of one ${noun}. The connector reads one ${title}.`];
+    })
+  );
   const dynamicOptionsExtras = {
     actions: addSpreadsheet && { SpreadsheetId: addSpreadsheet },
+    lists,
+    hints: fillInHints(configuration, fillIns),
+    warnings: fillWarnings,
+    custom: connector.isCustom === true,
     onLabelChange: (field: string, label: string | undefined) => {
       const picked = pickedSpreadsheetRef.current;
       // A reload that fails or lacks the added file keeps the name Picker gave it.
@@ -768,42 +924,61 @@ export function ConfigurationStep({
       onOptionLabelChange?.(field, label ?? (keepPicked ? picked?.name : undefined));
     },
   };
-  const keyFields = {
-    names: keyNames,
-    first: [...requiredFields, ...advancedFields].find(spec => keyNames.has(spec.name))?.name,
-    showOldKey: onOldKey,
-    field: seeded && (
-      <ConnectorCredentialField
-        connectorName={connector.name}
-        connectorLogo={connector.logoBase64}
-        variants={
-          connectorSpecification.find(spec => spec.name === AUTH_TYPE)?.oneOf?.map(o => o.value) ??
-          []
-        }
-        fitting={
-          connector.isCustom
-            ? {
-                connectorName: connector.name,
-                ...(pinnedVersion !== undefined ? { version: pinnedVersion } : {}),
-                ...(typeof selection === 'string' ? { selection } : {}),
-              }
-            : undefined
-        }
-        // Without a selection parameter the answer does not depend on the selection.
-        requirement={customKeys && !customKeys.selectionParameter ? customKeys : undefined}
-        isNew={!configuration._id}
-        value={restricted ? null : credentialId}
-        summary={summary}
-        onOldKey={onOldKey}
-        keptCredentialId={seededCredentialId}
-        onClear={handleCredentialClear}
-        onChange={handleCredentialChange}
-      />
-    ),
-  };
+  const keyFields = { names: keyNames, showOldKey: onOldKey };
+  const showsCredential = visibleSpecifications.some(spec => keyNames.has(spec.name));
+  const credentialField = seeded && showsCredential && (
+    <ConnectorCredentialField
+      connectorName={connector.name}
+      connectorLogo={connector.logoBase64}
+      variants={
+        connectorSpecification.find(spec => spec.name === AUTH_TYPE)?.oneOf?.map(o => o.value) ?? []
+      }
+      fitting={
+        connector.isCustom
+          ? {
+              connectorName: connector.name,
+              ...(pinnedVersion !== undefined ? { version: pinnedVersion } : {}),
+              ...(typeof selection === 'string' ? { selection } : {}),
+            }
+          : undefined
+      }
+      // Without a selection parameter the answer does not depend on the selection.
+      requirement={customKeys && !customKeys.selectionParameter ? customKeys : undefined}
+      isNew={!configuration._id}
+      value={restricted ? null : credentialId}
+      summary={summary}
+      onOldKey={onOldKey}
+      keptCredentialId={seededCredentialId}
+      onClear={handleCredentialClear}
+      onChange={handleCredentialChange}
+    />
+  );
 
   return (
     <>
+      {visibleSpecifications.filter(hasDynamicOptions).map(spec => (
+        <ConnectorFieldOptionsLoader
+          key={spec.name}
+          connectorName={connector.name}
+          field={spec.name}
+          configuration={configuration}
+          dependsOn={spec.optionsDependsOn}
+          waitFor={{
+            required: spec.optionsDependsOn?.filter(
+              name => connectorSpecification.find(item => item.name === name)?.required
+            ),
+            needsCredential: listWaitsForCredential({
+              showsCredential,
+              onOldKey,
+              isCustom: connector.isCustom === true,
+              multiple: isMultipleField(spec),
+            }),
+          }}
+          version={listVersion}
+          queue={connector.isCustom ? listQueue : undefined}
+          onChange={handleListChange}
+        />
+      ))}
       <AppWizardStep>
         <StepperHeroBlock connector={connector} />
         <fieldset disabled={disabled} className='min-w-0'>
@@ -830,6 +1005,7 @@ export function ConfigurationStep({
                 />
               </div>
             </div>
+            {credentialField}
             {requiredFields.length > 0 && (
               <ConfigurationListRender
                 items={requiredFields}

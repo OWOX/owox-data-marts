@@ -160,6 +160,21 @@ describe('Connector Fields (e2e)', () => {
       expect(res.body.message).toContain('does not support dynamic field options');
     });
 
+    it('POST /api/connectors/GoogleSheets/options/preview - accepts a version and rejects a bad one', async () => {
+      const ok = await agent
+        .post('/api/connectors/GoogleSheets/options/preview')
+        .send({ field: 'SheetName', configuration: {}, version: 2 })
+        .set(AUTH_HEADER);
+      // The body passes validation: the 400 comes from the missing spreadsheet.
+      expect(ok.body.message).toContain('Spreadsheet ID or URL is required');
+
+      const bad = await agent
+        .post('/api/connectors/GoogleSheets/options/preview')
+        .send({ field: 'SheetName', configuration: {}, version: 'two' })
+        .set(AUTH_HEADER);
+      expect(bad.status).toBe(400);
+    });
+
     it('POST /api/connectors/GoogleSheets/options/preview - rejects another connector credential', async () => {
       const credentialsService = app.get(ConnectorSourceCredentialsService);
       const credential = await credentialsService.createCredentials(

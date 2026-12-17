@@ -26,7 +26,13 @@ export interface CustomConnectorKeyModel {
   keyParameterMisuse: KeyParameterMisuse[];
   parameters: Record<
     string,
-    { isRequired?: boolean; label?: string; attributes?: string[]; default?: unknown }
+    {
+      isRequired?: boolean;
+      label?: string;
+      attributes?: string[];
+      default?: unknown;
+      optionsFrom?: unknown;
+    }
   >;
   authentication?: { selectionParameter?: string };
 }

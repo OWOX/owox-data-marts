@@ -39,6 +39,8 @@ Each connector has a set of required parameters. The most common ones include:
 
 📌 Some connectors may have additional parameters — see their setup guides.
 
+The form shows the **Credential** field first. Select the Credential (see [Step 3](#step-3-add-access-credentials)) before you fill in the parameters. For many connectors, a parameter such as the ad account ID is a list. The list loads after you select the Credential, and shows the accounts that this Credential can see. Pick one or more values from the list. To use a value that is not in the list, type it and choose `Use "<text>"`. A list shows the first 2,000 values and then says `Shows the first <count>. Type a value that is not in the list.` The Google Sheets list shows the first 1,000 spreadsheets. When the list of a required field holds one value, the form fills it in and shows a line such as `Only account available.`
+
 Some parameters use a fixed list of values. Choose these before moving to field selection, especially when the parameter changes the reporting grain. For example, TikTok Ads **Data Level** changes which fields are required for performance endpoints.
 
 ![Create Data Mart 4](../../res/screens/Connector-Based-DataMart-Connector-Config.png)

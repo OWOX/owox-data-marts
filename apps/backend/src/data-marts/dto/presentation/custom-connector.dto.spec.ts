@@ -4,6 +4,7 @@ import { validate, validateSync } from 'class-validator';
 import {
   CreateCustomConnectorRequestApiDto,
   SaveDraftRequestApiDto,
+  TestConnectorOptionsRequestApiDto,
   TestConnectorRequestApiDto,
   UpdateCustomConnectorRequestApiDto,
 } from './custom-connector.dto';
@@ -52,6 +53,43 @@ describe('TestConnectorRequestApiDto', () => {
   });
 });
 
+describe('TestConnectorOptionsRequestApiDto', () => {
+  const options = { manifest: { name: 'Acme' }, field: 'Account', configuration: {} };
+  const errorsOf = (payload: Record<string, unknown>) =>
+    validateSync(plainToInstance(TestConnectorOptionsRequestApiDto, payload)).map(
+      error => error.property
+    );
+
+  it('accepts a field with an optional Credential and selection', () => {
+    expect(errorsOf(options)).toEqual([]);
+    expect(errorsOf({ ...options, credentialId: 'cred-1', selection: 'basic' })).toEqual([]);
+  });
+
+  // An empty field puts the test process into a normal run.
+  it.each([[''], [undefined], [5]])('refuses the field %p', field => {
+    expect(errorsOf({ ...options, field })).toContain('field');
+  });
+
+  it('bounds the field at 128 characters and the selection at 255', () => {
+    expect(errorsOf({ ...options, field: 'f'.repeat(128), selection: 's'.repeat(255) })).toEqual(
+      []
+    );
+    expect(errorsOf({ ...options, field: 'f'.repeat(129) })).toEqual(['field']);
+    expect(errorsOf({ ...options, selection: 's'.repeat(256) })).toEqual(['selection']);
+  });
+
+  it('refuses a missing configuration and an empty Credential id', () => {
+    expect(errorsOf({ ...options, configuration: undefined })).toContain('configuration');
+    expect(errorsOf({ ...options, credentialId: '' })).toContain('credentialId');
+  });
+
+  it('bounds the configuration as the test does', () => {
+    expect(
+      errorsOf({ ...options, configuration: manifestOfSize(MAX_MANIFEST_SIZE_BYTES + 1) })
+    ).toContain('configuration');
+  });
+});
+
 /**
  * Ceilings mirrored from custom-connector.dto.ts. Deliberately re-stated rather than imported:
  * these numbers are a reasoned trade-off against a kernel limit, not an incidental detail, so the
@@ -92,6 +130,11 @@ const manifestDtos: {
     label: 'TestConnectorRequestApiDto',
     cls: TestConnectorRequestApiDto,
     withManifest: manifest => ({ manifest, node: 'items', configuration: {} }),
+  },
+  {
+    label: 'TestConnectorOptionsRequestApiDto',
+    cls: TestConnectorOptionsRequestApiDto,
+    withManifest: manifest => ({ manifest, field: 'Account', configuration: {} }),
   },
 ];
 

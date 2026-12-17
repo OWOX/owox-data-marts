@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { trackEvent } from '../../../../../utils';
 import { ConnectorEditForm } from './ConnectorEditForm';
 import { DataStorageType } from '../../../../data-storage';
 import { DataMartContext } from '../../../../data-marts/edit/model/context/context';
@@ -12,6 +13,7 @@ import { ScheduledTriggerType } from '../../../../data-marts/scheduled-triggers/
 interface RecordedProps {
   initialConfiguration?: Record<string, unknown>;
   onConfigurationChange?: (configuration: Record<string, unknown>, automatic?: boolean) => void;
+  onListValueCounts?: (counts: Record<string, unknown>) => void;
 }
 
 interface RecordedFieldsProps {
@@ -45,6 +47,11 @@ const { conflictHook, connectorHook, recorded, recordedFields, recordedNavigatio
 
 vi.mock('../../../../data-marts/scheduled-triggers/services', () => ({
   scheduledTriggerService: { getScheduledTriggers: vi.fn().mockResolvedValue([]) },
+}));
+
+vi.mock('../../../../../utils', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../utils')>()),
+  trackEvent: vi.fn(),
 }));
 
 vi.mock('react-hot-toast', () => ({
@@ -263,6 +270,33 @@ describe('ConnectorEditForm configuration echo', () => {
 
     act(() => {
       lastProps().onConfigurationChange?.({ _credential_id: 'ads-sa', CustomerId: '1' });
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('is not made dirty by a value the form fills in, and the next member edit makes it dirty', () => {
+    const onDirtyChange = vi.fn();
+    render(
+      <MemoryRouter>
+        <ConnectorEditForm
+          onSubmit={vi.fn()}
+          dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+          configurationOnly
+          onDirtyChange={onDirtyChange}
+        />
+      </MemoryRouter>
+    );
+
+    const filledIn = { CustomerId: '111' };
+    act(() => {
+      lastProps().onConfigurationChange?.(filledIn, true);
+    });
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+    // The form still keeps the value, so a save sends it.
+    expect(lastProps().initialConfiguration).toBe(filledIn);
+
+    act(() => {
+      lastProps().onConfigurationChange?.({ CustomerId: '111', Region: 'eu' });
     });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
   });
@@ -536,6 +570,70 @@ describe('ConnectorEditForm configuration echo', () => {
       });
 
       expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), false, undefined);
+    });
+  });
+
+  describe('connector_field_options_set', () => {
+    const counts = { picked: 2, typed: 1, auto: 0 };
+    const saved = (opened: Record<string, string>) => ({
+      source: { name: 'GoogleAds', configuration: [opened], node: '', fields: [] },
+      storage: { fullyQualifiedName: '' },
+    });
+    const renderEditing = (opened: Record<string, string>) =>
+      render(
+        <MemoryRouter>
+          <ConnectorEditForm
+            onSubmit={vi.fn()}
+            dataStorageType={DataStorageType.GOOGLE_BIGQUERY}
+            configurationOnly
+            existingConnector={saved(opened) as never}
+          />
+        </MemoryRouter>
+      );
+    const eventsOf = () =>
+      vi.mocked(trackEvent).mock.calls.filter(([e]) => e.event === 'connector_field_options_set');
+
+    beforeEach(() => vi.mocked(trackEvent).mockClear());
+
+    it('fires once per changed list field on Save, counts only', async () => {
+      renderEditing({ CustomerId: '1', Other: 'x' });
+      await waitFor(() => {
+        expect(lastProps().onListValueCounts).toBeTypeOf('function');
+      });
+      act(() => {
+        lastProps().onListValueCounts?.({ CustomerId: counts, Other: counts });
+        lastProps().onConfigurationChange?.({ CustomerId: '1,2,3', Other: 'x' });
+      });
+
+      act(() => recordedNavigation.at(-1)?.onFinish(false));
+
+      expect(eventsOf()).toHaveLength(1);
+      expect(JSON.parse(eventsOf()[0][0].details!)).toEqual({
+        connector: 'GoogleAds',
+        field: 'CustomerId',
+        custom: false,
+        ...counts,
+      });
+    });
+
+    it('does not fire for an unchanged field or on Next', async () => {
+      renderEditing({ CustomerId: '1' });
+      await waitFor(() => {
+        expect(lastProps().onListValueCounts).toBeTypeOf('function');
+      });
+      act(() => {
+        lastProps().onListValueCounts?.({ CustomerId: counts });
+        lastProps().onConfigurationChange?.({ CustomerId: '1,2' });
+      });
+
+      act(() => recordedNavigation.at(-1)?.onNext());
+      expect(eventsOf()).toHaveLength(0);
+
+      act(() => {
+        lastProps().onConfigurationChange?.({ CustomerId: '1' });
+      });
+      act(() => recordedNavigation.at(-1)?.onFinish(false));
+      expect(eventsOf()).toHaveLength(0);
     });
   });
 });

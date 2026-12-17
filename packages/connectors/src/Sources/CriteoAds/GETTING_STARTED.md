@@ -20,8 +20,8 @@ Before proceeding, please make sure that:
 1. Select **Connector** as the input source type.
 2. Choose **Criteo Ads**.  
 3. Fill in the required fields:
-    - **Advertiser ID** – you can find it on the homepage of your [Criteo Ads account](https://marketing.criteo.com/)
     - **Credential** – select the Credential with your Client ID and Client Secret, or click **+ Create new Credential**.
+    - **Advertiser ID** – after you select the Credential, the field lists the advertisers that the Credential can see. Pick one or more, or type an ID and choose `Use "<text>"`. You can also find the ID on the homepage of your [Criteo Ads account](https://marketing.criteo.com/).
     - Leave the other fields as default and proceed to the next step.
 
 ![Criteo Ads Input Source](res/criteo_connector.png)

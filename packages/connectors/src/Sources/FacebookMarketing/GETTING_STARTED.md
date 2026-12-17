@@ -39,7 +39,7 @@ For manual authentication, fill in these fields:
 - **App ID**: enter your Meta App ID.
 - **App Secret**: enter your Meta App Secret.
 
-Then fill in **Account IDs**. Use numeric ad account IDs only, without the `act_` prefix. You can find the ID in [Meta Ads Manager](https://adsmanager.facebook.com/adsmanager/manage/accounts) under **Account Overview**. To import from multiple accounts, separate IDs with commas or semicolons. The authorized Facebook user must access every listed account.
+Then fill in **Account IDs**. Use numeric ad account IDs only, without the `act_` prefix. You can find the ID in [Meta Ads Manager](https://adsmanager.facebook.com/adsmanager/manage/accounts) under **Account Overview**. To import from multiple accounts, separate IDs with commas or semicolons. The authorized Facebook user must access every listed account. After you select the Credential, **Account IDs** lists the ad accounts that this Credential can see. Pick one or more accounts from the list. To use an ID that is not in the list, type it and choose `Use "<text>"`.
 
 ![Facebook Ads connector setup screen with OAuth and manual authentication options](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/9336bfac-506a-4590-f0fa-4a3ca7d16300/public)
 

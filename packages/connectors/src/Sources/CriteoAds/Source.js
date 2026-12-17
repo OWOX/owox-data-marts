@@ -8,6 +8,7 @@
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
 const CRITEO_API_VERSION = '2026-07';
+const CRITEO_ADVERTISER_OPTIONS_MAX = 2000;
 // Refresh the access token this long before it actually expires, so a request
 // in flight during a long import never races the expiry (bounded to half the
 // token lifetime for very short-lived tokens).
@@ -163,6 +164,7 @@ export class CriteoAdsSource extends AbstractSource {
         isRequired: true,
         label: 'Advertiser IDs',
         description: 'Criteo Advertiser IDs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       Fields: {
         isRequired: true,
@@ -254,6 +256,44 @@ export class CriteoAdsSource extends AbstractSource {
     const advertiserIdsParam = context.getParameter('AdvertiserIDs');
     if (!advertiserIdsParam?.value) return [null];
     return CriteoAdsHelper.parseAdvertiserIds(advertiserIdsParam.value).map(id => ({ id }));
+  }
+
+  /**
+   * Lists the advertisers the Credential can see.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AdvertiserIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    signal?.throwIfAborted();
+    await this.getAccessToken();
+    signal?.throwIfAborted();
+    const response = await this.urlFetchJsonWithRetry(
+      `https://api.criteo.com/${CRITEO_API_VERSION}/advertisers/me`,
+      {
+        method: 'GET',
+        signal,
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${this.context.getParameter('AccessToken')?.value}`,
+        },
+      }
+    );
+    const options = new Map();
+    for (const advertiser of response.data ?? []) {
+      const value = String(advertiser.id);
+      const label = advertiser.attributes?.advertiserName || value;
+      if (!options.has(value)) options.set(value, { value, label });
+    }
+    const all = [...options.values()];
+    return all.length > CRITEO_ADVERTISER_OPTIONS_MAX
+      ? { options: all.slice(0, CRITEO_ADVERTISER_OPTIONS_MAX), truncated: true }
+      : { options: all, truncated: false };
   }
 
   parseFields(context) {

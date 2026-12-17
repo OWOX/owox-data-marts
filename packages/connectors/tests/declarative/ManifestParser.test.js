@@ -2864,4 +2864,445 @@ describe('ManifestParser key parameters', () => {
     );
     assert.deepStrictEqual(model.keyParameterMisuse, []);
   });
+
+  describe('optionsFrom', () => {
+    const block = extra => ({
+      request: { method: 'GET', path: '/accounts' },
+      recordSelector: { recordPath: ['data'] },
+      value: '{{ record.id }}',
+      ...extra,
+    });
+    const manifestWith = (parameters, authentication) => ({
+      version: '1.0',
+      name: 'X',
+      baseUrl: 'https://api.x.com',
+      ...(authentication ? { authentication } : {}),
+      parameters,
+      nodes: {
+        a: {
+          request: { method: 'GET', path: '/a' },
+          recordSelector: { recordPath: [] },
+          fields: { id: { type: 'integer' } },
+        },
+      },
+    });
+    const parseWith = (parameters, options = { authoring: true }, authentication) =>
+      new ManifestParser().parse(JSON.stringify(manifestWith(parameters, authentication)), options);
+    const withBlock = (extra, param = {}) =>
+      parseWith({ Account: { requiredType: 'string', optionsFrom: block(extra), ...param } });
+
+    it('accepts request and value, and every optional key', () => {
+      assert.doesNotThrow(() => withBlock({}));
+      assert.doesNotThrow(() =>
+        withBlock({
+          label: '{{ record.name }}',
+          pagination: { type: 'page', inject: { into: 'query', name: 'page' } },
+          recordFilter: { path: ['id'], operator: 'isNotNull' },
+          errorHandler: { responseFilters: [{ httpCodes: [429], action: 'RETRY' }] },
+          partitionRouter: {
+            type: 'list',
+            partitionField: 'p',
+            values: ['a'],
+          },
+        })
+      );
+    });
+
+    it('refuses a missing request or value', () => {
+      assert.throws(
+        () => withBlock({ request: undefined }),
+        /optionsFrom of parameter "Account" requires a request object/
+      );
+      assert.throws(
+        () => withBlock({ value: undefined }),
+        /optionsFrom of parameter "Account" requires a value template/
+      );
+    });
+
+    it('refuses retriever, fields, transformations and incremental', () => {
+      for (const key of ['retriever', 'fields', 'transformations', 'incremental']) {
+        assert.throws(
+          () => withBlock({ [key]: {} }),
+          new RegExp(`optionsFrom of parameter "Account" does not support "${key}"`)
+        );
+      }
+    });
+
+    it('checks the inner keys with the node rules', () => {
+      assert.throws(
+        () => withBlock({ pagination: { type: 'zigzag' } }),
+        /optionsFrom of parameter "Account" pagination\.type "zigzag" not supported/
+      );
+      assert.throws(
+        () => withBlock({ recordSelector: { recordPath: 'data' } }),
+        /optionsFrom of parameter "Account" recordSelector\.recordPath must be an array/
+      );
+    });
+
+    it('refuses a request.method other than GET or POST', () => {
+      assert.doesNotThrow(() =>
+        withBlock({ request: { method: 'POST', path: '/accounts', body: {} } })
+      );
+      assert.throws(
+        () => withBlock({ request: { method: 'DELETE', path: '/accounts' } }),
+        /optionsFrom of parameter "Account" request\.method must be GET or POST/
+      );
+    });
+
+    it('refuses dateWindow, account and node templates while authoring only', () => {
+      for (const template of [
+        '{{ dateWindow.start }}',
+        '{{ account.id }}',
+        '{{ node.selectedFields }}',
+      ]) {
+        const extra = { request: { method: 'GET', path: '/a', query: { q: template } } };
+        assert.throws(
+          () => withBlock(extra),
+          /optionsFrom of parameter "Account" cannot use "\{\{ (dateWindow|account|node)/
+        );
+        assert.doesNotThrow(() =>
+          parseWith({ Account: { requiredType: 'string', optionsFrom: block(extra) } }, {})
+        );
+      }
+    });
+
+    it('refuses a SECRET parameter, also one that authentication marked', () => {
+      assert.throws(
+        () => withBlock({}, { attributes: ['SECRET'] }),
+        /optionsFrom of parameter "Account" cannot be used on a SECRET parameter/
+      );
+      assert.throws(
+        () =>
+          parseWith(
+            { Account: { requiredType: 'string', optionsFrom: block({}) } },
+            { authoring: true },
+            {
+              type: 'bearer',
+              inject: {
+                into: 'header',
+                name: 'Authorization',
+                format: 'Bearer {{ parameters.Account }}',
+              },
+            }
+          ),
+        /cannot be used on a SECRET parameter/
+      );
+    });
+
+    it('refuses a non-string parameter and a static options list', () => {
+      assert.throws(
+        () => withBlock({}, { requiredType: 'number' }),
+        /optionsFrom of parameter "Account" needs requiredType "string"/
+      );
+      assert.throws(
+        () => withBlock({}, { options: ['a'] }),
+        /optionsFrom of parameter "Account" cannot be used with a static "options" list/
+      );
+    });
+
+    it('refuses a self-reference and two blocks that refer to each other', () => {
+      assert.throws(
+        () => withBlock({ request: { method: 'GET', path: '/a/{{ parameters.Account }}' } }),
+        /optionsFrom of parameter "Account" refers to its own parameter/
+      );
+      const loop = to => ({
+        requiredType: 'string',
+        optionsFrom: block({ request: { method: 'GET', path: `/a/{{ parameters.${to} }}` } }),
+      });
+      assert.throws(
+        () => parseWith({ A: loop('B'), B: loop('A') }),
+        /optionsFrom of parameter "[AB]" and "[AB]" refer to each other/
+      );
+      assert.doesNotThrow(() =>
+        parseWith({
+          A: loop('B'),
+          B: { requiredType: 'string', isRequired: true },
+        })
+      );
+    });
+
+    it('refuses an optionsFrom that is not an object', () => {
+      for (const bad of [[], 'x']) {
+        assert.throws(
+          () => parseWith({ Account: { requiredType: 'string', optionsFrom: bad } }),
+          /optionsFrom of parameter "Account" must be an object/
+        );
+      }
+    });
+
+    it('refuses a value or label that is not a template string', () => {
+      assert.throws(
+        () => withBlock({ value: 5 }),
+        /optionsFrom of parameter "Account" requires a value template string/
+      );
+      assert.throws(
+        () => withBlock({ value: '' }),
+        /optionsFrom of parameter "Account" requires a value template string/
+      );
+      assert.throws(
+        () => withBlock({ label: 5 }),
+        /optionsFrom of parameter "Account" label must be a template string/
+      );
+    });
+
+    it('refuses a cycle of three blocks', () => {
+      const link = to => ({
+        requiredType: 'string',
+        optionsFrom: block({ request: { method: 'GET', path: `/a/{{ parameters.${to} }}` } }),
+      });
+      assert.throws(
+        () => parseWith({ A: link('B'), B: link('C'), C: link('A') }),
+        /optionsFrom of parameter "[ABC]" and "[ABC]" refer to each other/
+      );
+    });
+
+    it('checks 30 blocks that each refer to every later block in less than 1 s', () => {
+      const names = Array.from({ length: 30 }, (_, i) => `P${i}`);
+      const linked = names.map((name, i) => ({
+        requiredType: 'string',
+        optionsFrom: block({
+          request: {
+            method: 'GET',
+            path: '/a',
+            query: Object.fromEntries(
+              names.slice(i + 1).map(next => [next, `{{ parameters.${next} }}`])
+            ),
+          },
+        }),
+      }));
+      const parameters = Object.fromEntries(names.map((name, i) => [name, linked[i]]));
+      const started = Date.now();
+      assert.doesNotThrow(() => parseWith(parameters));
+      assert.ok(Date.now() - started < 1000);
+      const back = {
+        ...parameters,
+        P29: {
+          requiredType: 'string',
+          optionsFrom: block({ request: { method: 'GET', path: '/a/{{ parameters.P0 }}' } }),
+        },
+      };
+      assert.throws(
+        () => parseWith(back),
+        /optionsFrom of parameter "P\d+" and "P\d+" refer to each other/
+      );
+    });
+
+    it('counts valuesFromParameter as a reference', () => {
+      const list = from => ({
+        requiredType: 'string',
+        optionsFrom: block({
+          partitionRouter: { type: 'list', partitionField: 'p', valuesFromParameter: from },
+        }),
+      });
+      const inList = from => ({
+        requiredType: 'string',
+        optionsFrom: block({
+          recordFilter: [{ path: ['id'], operator: 'inList', valuesFromParameter: from }],
+        }),
+      });
+      for (const make of [list, inList]) {
+        assert.deepEqual(
+          parseWith({ Parent: { requiredType: 'string' }, Account: make('Parent') }).parameters
+            .Account.optionsDependsOn,
+          ['Parent']
+        );
+        assert.throws(
+          () => parseWith({ Account: make('Account') }),
+          /optionsFrom of parameter "Account" refers to its own parameter/
+        );
+        assert.throws(
+          () => parseWith({ A: make('B'), B: make('A') }),
+          /optionsFrom of parameter "[AB]" and "[AB]" refer to each other/
+        );
+      }
+    });
+
+    it('refuses a partitionRouter.parent.request.method other than GET or POST', () => {
+      const parent = method => ({
+        partitionRouter: {
+          type: 'substream',
+          partitionField: 'p',
+          parent: {
+            request: { method, path: '/parents' },
+            recordSelector: { recordPath: [] },
+            key: 'id',
+          },
+        },
+      });
+      assert.doesNotThrow(() => withBlock(parent('POST')));
+      assert.throws(
+        () => withBlock(parent('DELETE')),
+        /optionsFrom of parameter "Account" partitionRouter\.parent\.request\.method must be GET or POST/
+      );
+    });
+
+    describe('marks', () => {
+      const accountsManifest = (parameters, accounts) =>
+        new ManifestParser().parse(JSON.stringify({ ...manifestWith(parameters), accounts }), {
+          authoring: true,
+        });
+      const account = { requiredType: 'string', optionsFrom: block({}) };
+
+      it('adds DYNAMIC_OPTIONS and keeps the author attributes', () => {
+        const { parameters } = parseWith({ Account: { ...account, attributes: ['ADVANCED'] } });
+        assert.deepEqual(parameters.Account.attributes, ['ADVANCED', 'DYNAMIC_OPTIONS']);
+        assert.deepEqual(parseWith({ Account: account }).parameters.Account.attributes, [
+          'DYNAMIC_OPTIONS',
+        ]);
+      });
+
+      it('adds MULTIPLE and parse.strip for an exact accounts.from, never parse.prefix', () => {
+        for (const from of ['{{ parameters.Account }}', ' {{parameters.Account}} ']) {
+          const m = accountsManifest(
+            { Account: account },
+            { from, parse: { strip: '-', prefix: 'act_' } }
+          );
+          assert.deepEqual(m.parameters.Account.attributes, ['DYNAMIC_OPTIONS', 'MULTIPLE']);
+          assert.deepEqual(m.parameters.Account.parse, { strip: '-' });
+          assert.equal(m.accountsSplitWarning, null);
+        }
+        const bare = accountsManifest({ Account: account }, { from: '{{ parameters.Account }}' });
+        assert.equal(bare.parameters.Account.parse, undefined);
+      });
+
+      it('adds nothing for another template or a parameter without optionsFrom', () => {
+        const other = accountsManifest(
+          { Account: account, Other: { requiredType: 'string' } },
+          { from: '{{ parameters.Account }},{{ parameters.Other }}' }
+        );
+        assert.deepEqual(other.parameters.Account.attributes, ['DYNAMIC_OPTIONS']);
+        assert.equal(other.accountsSplitWarning, null);
+        const plain = accountsManifest(
+          { Other: { requiredType: 'string' } },
+          { from: '{{ parameters.Other }}' }
+        );
+        assert.equal(plain.parameters.Other.attributes, undefined);
+      });
+
+      it('lists optionsDependsOn without key parameters and without the parameter', () => {
+        const m = parseWith(
+          {
+            Token: { requiredType: 'string', attributes: ['SECRET'] },
+            Parent: { requiredType: 'string' },
+            Account: {
+              requiredType: 'string',
+              optionsFrom: block({
+                request: {
+                  method: 'GET',
+                  path: '/a/{{ parameters.Parent }}',
+                  headers: { 'X-T': '{{ parameters.Token }}' },
+                },
+              }),
+            },
+          },
+          { authoring: true }
+        );
+        assert.deepEqual(m.parameters.Account.optionsDependsOn, ['Parent']);
+      });
+
+      it('lists only declared parameters in optionsDependsOn', () => {
+        const m = parseWith({
+          Parent: { requiredType: 'string' },
+          Account: {
+            requiredType: 'string',
+            optionsFrom: block({
+              request: {
+                method: 'GET',
+                path: '/a/{{ parameters.Nope }}',
+                queryParameters: { p: '{{ parameters.Parent }}' },
+              },
+            }),
+          },
+        });
+        assert.deepEqual(m.parameters.Account.optionsDependsOn, ['Parent']);
+      });
+
+      it('warns when MULTIPLE was added and accounts.parse.split does not split a,b', () => {
+        const warn = accountsManifest(
+          { Account: account },
+          { from: '{{ parameters.Account }}', parse: { split: '\\|' } }
+        );
+        assert.equal(
+          warn.accountsSplitWarning,
+          'Parameter "Account" takes more than one value, but accounts.parse.split does not split "a,b". A run reads the picked values as one account.'
+        );
+        const fine = accountsManifest(
+          { Account: account },
+          { from: '{{ parameters.Account }}', parse: { split: ',' } }
+        );
+        assert.equal(fine.accountsSplitWarning, null);
+        const notMultiple = accountsManifest(
+          { Account: account },
+          { from: 'x{{ parameters.Account }}', parse: { split: '\\|' } }
+        );
+        assert.equal(notMultiple.accountsSplitWarning, null);
+      });
+    });
+
+    describe('key parameters and credentials', () => {
+      const secret = { requiredType: 'string', attributes: ['SECRET'] };
+      const misuseOf = (extra, token = 'Token') =>
+        parseWith({
+          [token]: secret,
+          Account: { requiredType: 'string', optionsFrom: block(extra) },
+        }).keyParameterMisuse;
+
+      it('reports a key parameter in value, label, recordFilter and valueList', () => {
+        const ref = '{{ parameters.Token }}';
+        assert.deepEqual(misuseOf({ value: `${ref}` }), [
+          { parameter: 'Token', node: 'optionsFrom:Account', position: 'value' },
+        ]);
+        assert.deepEqual(misuseOf({ label: `x ${ref}` }), [
+          { parameter: 'Token', node: 'optionsFrom:Account', position: 'label' },
+        ]);
+        assert.deepEqual(
+          misuseOf({
+            recordFilter: { path: ['id'], operator: 'inList', valuesFromParameter: 'Token' },
+          }),
+          [{ parameter: 'Token', node: 'optionsFrom:Account', position: 'recordFilter' }]
+        );
+        assert.deepEqual(
+          misuseOf({
+            partitionRouter: { type: 'list', partitionField: 'p', valuesFromParameter: 'Token' },
+          }),
+          [{ parameter: 'Token', node: 'optionsFrom:Account', position: 'valueList' }]
+        );
+        assert.deepEqual(misuseOf({}), []);
+      });
+
+      it('warns about a credential-like parameter in optionsFrom requests', () => {
+        const m = parseWith({
+          ApiToken: { requiredType: 'string' },
+          Account: {
+            requiredType: 'string',
+            optionsFrom: block({
+              request: { method: 'GET', path: '/a', headers: { A: '{{ parameters.ApiToken }}' } },
+              partitionRouter: {
+                type: 'substream',
+                partitionField: 'p',
+                parent: {
+                  request: {
+                    method: 'GET',
+                    path: '/p',
+                    headers: { B: '{{ parameters.ApiToken }}' },
+                  },
+                  recordSelector: { recordPath: [] },
+                  key: 'id',
+                },
+              },
+            }),
+          },
+        });
+        assert.deepEqual(m.unprotectedRequestParameters, [
+          {
+            parameter: 'ApiToken',
+            usedIn: [
+              'parameters.Account.optionsFrom.partitionRouter.parent.request.headers.B',
+              'parameters.Account.optionsFrom.request.headers.A',
+            ],
+          },
+        ]);
+      });
+    });
+  });
 });
