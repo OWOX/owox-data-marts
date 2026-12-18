@@ -252,6 +252,16 @@ describe('App Pricing billing periods', () => {
     expect(screen.queryByText(/Save up to/)).not.toBeInTheDocument();
     expect(screen.queryByText('instead of')).not.toBeInTheDocument();
   });
+
+  it('shows no saving between two monthly prices of the same package', async () => {
+    const [monthly] = plans[0].offers;
+    const cheaper = { ...monthly, priceId: 'price_cheaper', amountMinor: 20000 };
+    renderPricing([{ ...plans[0], offers: [cheaper, monthly] }], '/?billingCycle=monthly');
+
+    expect(await screen.findByText('$200')).toBeInTheDocument();
+    expect(screen.queryByText('instead of')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Save up to/)).not.toBeInTheDocument();
+  });
 });
 
 it('links to the current plan and offers support on every card while a paid subscription blocks new checkout', async () => {

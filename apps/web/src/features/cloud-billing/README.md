@@ -111,7 +111,8 @@ Deploy the billing API first, then this app, and only then publish plans with pa
 - This app also works with the previous billing API. It sends `creditsPerMonth` only when a price has several packages
   and hides top-up credits and the number of runs when the API answers 404. The credit balance of Free projects is then
   wrong: the previous API returns their totals for the whole Free subscription, so "used this month" does not match, and
-  the credits left can differ from what the project really has.
+  the credits left can differ from what the project really has. A paid plan that is not billed again shows no number of
+  credits on the Subscription screen.
 - An older version of this app cannot select a package, so its users could not buy such a plan.
 
 ## Tests

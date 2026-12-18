@@ -402,6 +402,7 @@ describe('Subscription with top-up credits', () => {
   it.each([
     ['Cloud', cloud, 'used after your plan’s monthly credits'],
     ['Free', freePlan, 'are valid for one year\\.$'],
+    ['Pay As You Go', { ...cloud, creditsPerMonth: 0 }, 'are valid for one year\\.$'],
     ['unknown', new Error('offline'), 'are valid for one year\\.$'],
   ])('offers credit packs to editors on the %s plan', async (_, plan, description) => {
     renderSubscription(

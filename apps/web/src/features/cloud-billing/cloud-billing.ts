@@ -117,6 +117,11 @@ export interface SubscriptionDetails {
   subscribeReason: string | null;
 }
 
+/** Whether the plan gives new credits every month. Pay As You Go renews too, but has no credits. */
+export function hasMonthlyCredits(subscription: SubscriptionDetails | null | undefined): boolean {
+  return subscription?.billingCycle !== 'NON_RECURRING' && (subscription?.creditsPerMonth ?? 0) > 0;
+}
+
 export const cycleNames: Record<
   Exclude<SubscriptionDetails['billingCycle'], 'NON_RECURRING'>,
   string

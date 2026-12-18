@@ -203,6 +203,18 @@ describe('Buy credits', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows an error when the backend answers with an unpaid subscription', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      status: 409,
+      data: { code: 'UNPAID_SUBSCRIPTION', invoiceUrl: null },
+    });
+    renderBuyCredits();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy 500 credits for $500' }));
+
+    expect(await screen.findByText(/Could not open checkout/)).toBeInTheDocument();
+  });
+
   it('keeps the error when the plan can no longer buy credits', async () => {
     renderBuyCredits();
     const button = await screen.findByRole('button', { name: 'Buy 500 credits for $500' });

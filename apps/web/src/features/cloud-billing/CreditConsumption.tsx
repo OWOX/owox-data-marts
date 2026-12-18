@@ -36,6 +36,7 @@ import { ConsumptionDetails } from './ConsumptionDetails';
 import { consumptionOperationTitle, consumptionProductTitle } from './consumption-labels';
 import {
   hasCredits,
+  hasMonthlyCredits,
   trackCreditsLinkClick,
   useCloudBillingQuery,
   useCreditsUsedUp,
@@ -170,8 +171,6 @@ export function CreditConsumption({ origin }: { origin: string }) {
     origin,
     '/api/billing/subscription-details'
   ).data;
-  const planRenews =
-    subscription?.billingCycle !== 'NON_RECURRING' && (subscription?.creditsPerMonth ?? 0) > 0;
   const summary = useCloudBillingQuery<ConsumptionSummary>(
     origin,
     '/api/consumption/project-summary',
@@ -204,7 +203,10 @@ export function CreditConsumption({ origin }: { origin: string }) {
           <div className='flex flex-col gap-4 sm:flex-row sm:items-center'>
             <div className='min-w-0 flex-1'>
               {balance.data ? (
-                <BalanceSummary balance={balance.data} planRenews={planRenews} />
+                <BalanceSummary
+                  balance={balance.data}
+                  planRenews={hasMonthlyCredits(subscription)}
+                />
               ) : balance.isSuccess ? (
                 <Empty>
                   <EmptyHeader>

@@ -36,6 +36,7 @@ export function findPricierMonthlyOffer(
   offers: PricingOffer[],
   yearly: PricingOffer
 ): PricingOffer | undefined {
+  if (yearly.billingCycle !== 'yearly') return undefined;
   return offers.find(
     offer =>
       offer.billingCycle === 'monthly' &&

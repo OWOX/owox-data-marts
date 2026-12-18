@@ -177,7 +177,9 @@ export function BuyCredits({
         billingAccount,
         attemptId: lastAttempt.current.id,
       });
-      if (result.kind === 'checkout') window.location.assign(result.url);
+      // The billing API checks unpaid subscriptions only for plans, so this answer is not expected here.
+      if (result.kind !== 'checkout') throw new Error('Unexpected unpaid subscription');
+      window.location.assign(result.url);
     } catch {
       setError('Could not open checkout. Try again or check your subscription.');
       void packs.refetch();

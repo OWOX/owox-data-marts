@@ -19,6 +19,7 @@ import { BillingLoadState } from './BillingLoadState';
 import { BuyCredits } from './BuyCredits';
 import {
   cycleNames,
+  hasMonthlyCredits,
   useCloudBillingQuery,
   type CreditBalance,
   type SubscriptionDetails,
@@ -250,7 +251,7 @@ export function Subscription({ origin }: { origin: string }) {
           </CardFooter>
         )}
       </div>
-      <BuyCredits origin={origin} hasMonthlyCredits={Boolean(subscription) && !isOneTime} />
+      <BuyCredits origin={origin} hasMonthlyCredits={hasMonthlyCredits(subscription)} />
     </div>
   );
 }
