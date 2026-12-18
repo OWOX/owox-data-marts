@@ -1507,11 +1507,17 @@ const ACTIVATION_RATE_TOTAL = 2 / 3;
 const ACTIVATION_PCT_BY_CONTACT: Record<string, number | null> = { c1: 50, c2: null, c3: 100 };
 
 /**
- * Per region over the Users of each region. c2's empty row makes EU read 1/3 when the guard is
- * missing: the LEFT JOIN gives it an all-NULL User, which `ELSE 0.0` counts.
+ * B's metric per region, over the Users of each region. c2's empty row makes EU read 1/3 when the
+ * guard is missing: the LEFT JOIN gives it an all-NULL User, which `ELSE 0.0` counts.
  */
 const SHARE_BY_REGION: Record<string, number> = { EU: 0.5, US: 1 };
 const SHARE_EU_WITHOUT_GUARD = 1 / 3;
+/**
+ * A's formula reads `activated_at` as Join Settings roll it up: one MAX per contact, so EU is c1
+ * alone. Without the guard c2 counts as 0.0 and EU reads 1/2.
+ */
+const USER_SHARE_BY_REGION: Record<string, number> = { EU: 1, US: 1 };
+const USER_SHARE_EU_WITHOUT_GUARD = 0.5;
 
 /** u1 is the one User with an Org, and it has two. c2 has no User and c3's User has no Org. */
 const WITH_ORG_BY_CONTACT: Record<string, number> = { c1: 1, c2: 0, c3: 0 };
@@ -4911,19 +4917,24 @@ function registerSuite(storage: StorageCase): void {
       }, 300000);
 
       it('does not count a contact with no User in AVG(CASE … ELSE 0.0 END)', async () => {
-        // B's own metric, and A's formula over B's raw column: both read B's rows only.
-        for (const column of [JOINED_ACTIVATED_SHARE, USER_SHARE]) {
+        // B's own metric reads B's rows; A's formula reads the joined column's roll-up per contact.
+        for (const [column, shares, euWithoutGuard] of [
+          [JOINED_ACTIVATED_SHARE, SHARE_BY_REGION, SHARE_EU_WITHOUT_GUARD],
+          [USER_SHARE, USER_SHARE_BY_REGION, USER_SHARE_EU_WITHOUT_GUARD],
+        ] as const) {
           const rows = await readReportRows(
             storage.storageType,
             await reportOn(contactsDataMartId, { columnConfig: [REGION, column] })
           );
-          expect(rows).toHaveLength(Object.keys(SHARE_BY_REGION).length);
+          expect(rows).toHaveLength(Object.keys(shares).length);
           const byRegion = byKey(rows, REGION);
-          expect([...byRegion.keys()].sort()).toEqual(Object.keys(SHARE_BY_REGION).sort());
-          for (const [region, share] of Object.entries(SHARE_BY_REGION)) {
-            expect(Number(byRegion.get(region)![column])).toBeCloseTo(share, 4);
+          expect([...byRegion.keys()].sort()).toEqual(Object.keys(shares).sort());
+          for (const [region, share] of Object.entries(shares)) {
+            expect(`${column} ${region}: ${Number(byRegion.get(region)![column]).toFixed(4)}`).toBe(
+              `${column} ${region}: ${share.toFixed(4)}`
+            );
           }
-          expect(Number(byRegion.get('EU')![column])).not.toBeCloseTo(SHARE_EU_WITHOUT_GUARD, 1);
+          expect(Number(byRegion.get('EU')![column])).not.toBeCloseTo(euWithoutGuard, 1);
         }
       }, 300000);
 
