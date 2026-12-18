@@ -182,6 +182,24 @@ describe('BlendableSchemaService', () => {
       expect(result.blendedFields).toEqual([]);
     });
 
+    it('computes a schema with no formula when the storage has no formula dialect', async () => {
+      const resolve = jest.fn().mockRejectedValue(new Error('no dialect'));
+      const noDialect = new BlendableSchemaService(
+        relationshipService,
+        dataMartService,
+        accessDecisionService,
+        { resolve } as never
+      );
+      dataMartService.getByIdAndProjectId.mockResolvedValue(
+        makeDataMart({ id: 'dm-1', schema: makeSchema([{ name: 'id', type: 'STRING' }]) })
+      );
+
+      const result = await noDialect.computeBlendableSchema('dm-1', 'project-1', defaultAccessor);
+
+      expect(result.calculatedFieldIssues).toEqual([]);
+      expect(resolve).not.toHaveBeenCalled();
+    });
+
     // The persisted level is a cache the actualization does not maintain: a field saved as
     // row-level can aggregate by now through its own text. The picker decides from this level what
     // a report may sort by, and the validator re-derives it on save — the schema must hand out the
