@@ -299,13 +299,14 @@ The report picker shows a joined calculated field as disabled, with the reason. 
 - You have no access to a Data Mart that the formula reads.
 - The formula reads a joined field outside an aggregation, or gives an aggregation more than one argument.
 - The formula uses `DISTINCT` with a function other than `COUNT`.
+- An aggregated formula names a column of its Data Mart without a field reference. A date part in a function argument counts as such a name when the Data Mart has a column with that name, for example `DATE_TRUNC(x, MONTH)` and a column `month`. Compute the date in a row-level calculated field of the joined Data Mart, and read that field in the formula.
 - The formula loops, is too long after expansion, or cannot be read.
 
 A broken formula makes the field unavailable. A field that the joined Data Mart hides from reporting is not offered at all.
 
 ### When the joined Data Mart changes
 
-A report does not store the level of the field. If the owner of the joined Data Mart changes the level of a field, a report that only selects the field follows the new level with no error. A control that the new level does not allow is refused, as for the calculated fields of the main Data Mart. Examples are a date bucket, an aggregation rule, a slice and a `havingGroupBy` key. A formula of the main Data Mart that reads the field outside an aggregation fails at run when the field becomes row-level. The error names the field. If the owner deletes or hides a field, or breaks its formula, a report behaves as when a real joined column goes away. The picker shows a broken reference, and the run fails with an error that names the field.
+A report does not store the level of the field. If the owner of the joined Data Mart changes the level of a field, a report that only selects the field follows the new level with no error. A control that the new level does not allow is refused, as for the calculated fields of the main Data Mart. Examples are a date bucket, an aggregation rule, a slice and a `havingGroupBy` key. A formula of the main Data Mart that does not fit the new level shows as a broken reference. This is a read outside an aggregation of a field that became row-level, or an aggregation over a field that became a metric. The run refuses it with an error that names the field. If the owner deletes or hides a field, or breaks its formula, a report behaves as when a real joined column goes away. The picker shows a broken reference, and the run fails with an error that names the field.
 
 ## Checks While You Type
 
