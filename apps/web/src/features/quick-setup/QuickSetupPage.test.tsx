@@ -683,6 +683,19 @@ describe('QuickSetupPage', () => {
     expect(views.props.goal.focus).toMatchObject({ slot: 'destination' });
   });
 
+  it('leaves a reopened goal unchanged with Cancel', async () => {
+    save('p1', { ids: { dataMartId: 'dm1' }, sourceCompletedAtMs: 1 });
+    render(<QuickSetupPage />);
+    await step('destinations');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Change destination/ }));
+    await step('goal');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await step('destinations');
+  });
+
   it.each([
     [
       'a reopened step',

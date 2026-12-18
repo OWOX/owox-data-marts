@@ -48,8 +48,7 @@ export function GuideStep({
   children,
 }: GuideStepProps) {
   const isMobile = useIsMobile();
-  // Phones keep the one-line title: open cards would push the current step off screen
-  const pinned = status === 'done' && doneContent !== undefined && !isMobile;
+  const pinned = status === 'done' && doneContent !== undefined;
   return (
     <CollapsibleCard
       // ponytail: remount on status change, so the card opens or closes with the step

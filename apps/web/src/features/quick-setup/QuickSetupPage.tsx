@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Database, Send, CalendarDays, Target } from 'lucide-react';
+import { Button } from '@owox/ui/components/button';
 import { DataMartRunStatus } from '../data-marts/shared/enums';
 import { DataStorageProvider } from '../data-storage/shared/model/context';
 import { useUser } from '../idp/hooks/useAuthState';
@@ -139,9 +140,8 @@ function Shell({
   const listed = destinationList.listed;
   const goal = store.state.goal && withDefaultRecipients(store.state.goal, email, listed, userId);
   const ready = store.state.goal && destinationsReady(store.state.goal, ids, listed, userId, email);
-  const step =
-    (startPressed ? undefined : open) ??
-    resumeStep(store.state, { ...server, destinationsReady: ready });
+  const resumed = resumeStep(store.state, { ...server, destinationsReady: ready });
+  const step = (startPressed ? undefined : open) ?? resumed;
   // Readiness still waits on the destinations list, so no step is chosen yet
   if (step === 'destinations' && !open && ready === undefined && !destinationList.error) {
     return null;
@@ -232,6 +232,23 @@ function Shell({
               title={card.title}
               status={statusOf(i)}
               plan={card.id === 'goal'}
+              actions={
+                // The goal saves only on a change, so a reopened goal needs a way back without one
+                i === index &&
+                card.id === 'goal' &&
+                resumed !== 'goal' && (
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => {
+                      setGoalFocus(undefined);
+                      setOpen(undefined);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )
+              }
               doneContent={
                 goal && card.id === 'source' ? (
                   <SourceSummary
