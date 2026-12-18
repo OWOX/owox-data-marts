@@ -141,7 +141,7 @@ A new field starts with `SUM` for numbers, `MAX` for dates, times and timestamps
 | `BOOL_OR`        | `TRUE` when any value is `TRUE` (Any True). True/false fields only.                                                                                                             | Boolean       |
 | `BOOL_AND`       | `TRUE` when all values are `TRUE` (All True). True/false fields only.                                                                                                           | Boolean       |
 
-The editor offers every function except `BOOL_OR` and `BOOL_AND` for any field, so it does not stop you from picking `SUM` or `AVG` for text or dates; a report that reads such a field fails when it runs. The editor offers `BOOL_OR` and `BOOL_AND` for true/false fields only. A `BOOL_OR` or `BOOL_AND` setting on another type falls back to the default for that type.
+The editor offers every function except `BOOL_OR` and `BOOL_AND` for any field, so it does not stop you from picking `SUM` or `AVG` for text or dates; a report that reads such a field fails when it runs. The editor offers `BOOL_OR` and `BOOL_AND` for true/false fields only, and a save through the API or the MCP server refuses them on another type. A setting saved before on another type stays, and falls back to the default for that type.
 
 #### Choosing a Dedup
 

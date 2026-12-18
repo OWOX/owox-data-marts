@@ -49,4 +49,18 @@ describe('MCP Data Mart diagnostics', () => {
 
     expect(safeMcpDataMartErrorMessage(error)).toBe(message);
   });
+
+  // The message holds fixed text, the join path and field the caller sent, and the field's type.
+  it('names the field when Join Settings give a BOOLEAN-only function to another type', () => {
+    const message =
+      '`orders.status` is STRING. Any True (BOOL_OR) and All True (BOOL_AND) work only on a ' +
+      'BOOLEAN field. Choose another Dedup for this field.';
+    const error = new BusinessViolationException(
+      message,
+      { aliasPath: 'orders', field: 'status' },
+      'BLENDED_FIELD_FUNCTION_TYPE_INVALID'
+    );
+
+    expect(safeMcpDataMartErrorMessage(error)).toBe(message);
+  });
 });
