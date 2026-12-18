@@ -579,7 +579,8 @@ describe('GetDataMartDetailsTool', () => {
       'query that reads a joined Data Mart; it also accepts any aggregation listed in its own ' +
       'allowedAggregations (e.g. COUNT_DISTINCT), and applying one makes it a metric of that ' +
       'query rather than one of its grouping keys; when its declared type is DATE or TIMESTAMP it ' +
-      'also takes a date_bucket, on the same rule a real date column follows. Filtering works at ' +
+      'also takes a date_bucket with no time_zone — a Calculated Field has no time zone to ' +
+      'convert, so a bucket that sets one is refused. Filtering works at ' +
       'BOTH levels: a row-level field filters on its computed value like an ordinary column, and ' +
       'a metric filters on its aggregated value — but a metric filter needs the query to name ' +
       'its fields explicitly rather than relying on the default all-columns projection.';
@@ -813,7 +814,8 @@ describe('GetDataMartDetailsTool', () => {
             type: 'FLOAT',
             sourceDataMart: 'Orders',
             calculated: { level: 'metric' },
-            allowedAggregations: [],
+            // The tool, not the facade, must empty it for a metric.
+            allowedAggregations: ['SUM'],
           },
           {
             name: 'orders__margin',
@@ -838,7 +840,7 @@ describe('GetDataMartDetailsTool', () => {
     expect(joined[0].usage).toContain('Already computed by OWOX');
     expect(joined[1]).toMatchObject({ calculated: { level: 'column' } });
     expect(joined[1]).not.toHaveProperty('usage');
-    expect(joined[1].allowedAggregations).not.toEqual([]);
+    expect(joined[1].allowedAggregations).toEqual(expect.arrayContaining(['SUM']));
   });
 
   // The description is the only part of this tool a model is guaranteed to read before it has

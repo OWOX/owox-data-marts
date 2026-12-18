@@ -610,7 +610,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
       if (named.length) {
         return toStructuredToolError(
           'calculated_field_not_supported',
-          `${err.message}. Drop ${named.join(', ')} from "fields" and retry to get the rest of the answer — the field name(s) are correct, so do not re-fetch the schema. Changing the formula itself takes a person editing the Data Mart in OWOX.`
+          `${err.message.replace(/\.$/, '')}. Drop ${named.join(', ')} from "fields" and retry to get the rest of the answer — the field name(s) are correct, so do not re-fetch the schema. Changing the formula itself takes a person editing the Data Mart in OWOX.`
         );
       }
     }
