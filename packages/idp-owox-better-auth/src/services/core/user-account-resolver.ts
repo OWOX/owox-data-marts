@@ -1,4 +1,6 @@
 import { createServiceLogger } from '../../core/logger.js';
+import { currentMicrosoftBinding } from '../../social/microsoft-account.js';
+import { isMicrosoftSubject } from '../../social/microsoft-provider.js';
 import type { DatabaseStore } from '../../store/database-store.js';
 import type { DatabaseAccount, DatabaseUser } from '../../types/index.js';
 
@@ -101,11 +103,37 @@ export class UserAccountResolver {
     preferredLoginMethod?: string
   ): Promise<DatabaseAccount | null> {
     const userId = user.id;
+    const binding = currentMicrosoftBinding();
+    if (binding) {
+      const requested = normalizeProviderId(preferredLoginMethod);
+      if (requested && requested !== 'microsoft') return null;
+      if (binding.owner && binding.owner !== userId) return null;
+      const matches = (await this.store.getAccountsByUserId(userId)).filter(
+        row =>
+          row.providerId === 'microsoft' &&
+          row.userId === userId &&
+          row.accountId === binding.stored
+      );
+      const [match] = matches;
+      return match && matches.length === 1 ? { ...match, accountId: binding.subject } : null;
+    }
+
+    // Outside a callback (for example a refresh), never guess between keys.
+    const soleMicrosoftAccount = async () => {
+      const accounts = (await this.store.getAccountsByUserId(userId)).filter(
+        a => a.providerId === 'microsoft'
+      );
+      const [account] = accounts;
+      return account && accounts.length === 1 && isMicrosoftSubject(account.accountId)
+        ? account
+        : null;
+    };
 
     // Try each strategy in priority order
     for (const strategy of PRIORITY_STRATEGIES) {
       const providerId = normalizeProviderId(strategy.getProviderId(user, preferredLoginMethod));
       if (!providerId) continue;
+      if (providerId === 'microsoft') return soleMicrosoftAccount();
 
       const account = await this.store.getAccountByUserIdAndProvider(userId, providerId);
       if (account) {
@@ -124,6 +152,7 @@ export class UserAccountResolver {
 
     // Fallback to getAccountByUserId() (latest account)
     const fallbackAccount = await this.store.getAccountByUserId(userId);
+    if (fallbackAccount?.providerId === 'microsoft') return soleMicrosoftAccount();
     if (fallbackAccount) {
       this.logger.debug('Resolved account from fallback (latest)', {
         userId,

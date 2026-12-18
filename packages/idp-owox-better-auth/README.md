@@ -195,6 +195,14 @@ Entry point (OwoxBetterAuthIdp)
 - Providers are registered as Better Auth social plugins with custom `mapProfile` mapping.
 - `callbackProviderId` is captured from the social callback route and used to resolve the correct account.
 
+#### Microsoft account keys
+
+The Microsoft callback uses `oid:tid` for new bindings and for the outgoing sign-in identity. Better Auth 1.7 resolves its database key through `accountSubject`. Changing `mapProfileToUser` alone would leave the database key as `oid`.
+
+The callback can reuse a legacy `oid` row when its stored tenant, issuer, audience, owner and verified mailbox agree with the new sign-in. It keeps the stored key intact. Conflicting owners and tenant mismatches stop sign-in before account creation. A matching email alone cannot link a Microsoft identity. The callback holds a temporary reservation in Better Auth's verification store to prevent concurrent creation for the same object ID.
+
+Before rollout, reconcile historical keys with the downstream identity store and resolve conflicting records. Outside the callback, a Microsoft lookup requires one unambiguous `oid:tid` binding. A short key or multiple rows require reconciliation before a token refresh can select a Microsoft account.
+
 ## Customizing the auth UI
 
 ### How it works

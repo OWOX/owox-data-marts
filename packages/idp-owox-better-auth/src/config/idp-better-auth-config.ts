@@ -10,6 +10,7 @@ import {
 import { createServiceLogger } from '../core/logger.js';
 import { GoogleProvider } from '../social/google-provider.js';
 import { MicrosoftProvider } from '../social/microsoft-provider.js';
+import { microsoftAccountPlugin } from '../social/microsoft-account.js';
 import { BetterAuthConfig } from '../types/index.js';
 import { resolveNameWithFallback } from '../utils/email-utils.js';
 import { isSecureOrigin } from '../utils/url-utils.js';
@@ -189,6 +190,9 @@ export async function createBetterAuthConfig(
 
   const socialProviders = buildSocialProviders(config, defaultRedirect);
   if (socialProviders) authConfig.socialProviders = socialProviders;
+  if (config.socialProviders?.microsoft) {
+    plugins.push(microsoftAccountPlugin(config.socialProviders.microsoft));
+  }
 
   plugins.push(
     magicLink({

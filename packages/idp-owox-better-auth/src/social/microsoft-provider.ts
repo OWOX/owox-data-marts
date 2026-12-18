@@ -1,5 +1,4 @@
-import { createServiceLogger } from '../core/logger.js';
-import { maskEmail } from '../utils/email-utils.js';
+import { z } from 'zod';
 import { Profile, SocialProvider, SocialUser } from './social-provider.js';
 
 export type MicrosoftProviderOptions = {
@@ -11,12 +10,23 @@ export type MicrosoftProviderOptions = {
   prompt?: string;
 };
 
-/**
- * Maps Microsoft Entra ID profile data into the app user format.
- */
+const guid = z.guid();
+
+export function microsoftSubject(profile: { oid?: unknown; tid?: unknown }): string {
+  if (!guid.safeParse(profile.oid).success || !guid.safeParse(profile.tid).success) {
+    throw new Error('Invalid Microsoft identity');
+  }
+  return `${profile.oid}:${profile.tid}`;
+}
+
+export function isMicrosoftSubject(key: string): boolean {
+  const parts = key.split(':');
+  return parts.length === 2 && parts.every(part => guid.safeParse(part).success);
+}
+
+/** Maps Microsoft Entra ID profile data into the app user format. */
 export class MicrosoftProvider implements SocialProvider {
   public providerId = 'microsoft';
-  private readonly logger = createServiceLogger(MicrosoftProvider.name);
 
   constructor(private readonly opts: MicrosoftProviderOptions) {
     this.validate();
@@ -29,12 +39,6 @@ export class MicrosoftProvider implements SocialProvider {
     if (missing.length) {
       throw new Error(`[microsoft] Missing required secrets: ${missing.join(', ')}`);
     }
-  }
-
-  private selectAccountId(profile: Profile): string {
-    const p = profile as { oid?: string; tid?: string };
-    if (p.oid && p.tid) return `${p.oid}:${p.tid}`;
-    return '';
   }
 
   buildConfig() {
@@ -54,38 +58,24 @@ export class MicrosoftProvider implements SocialProvider {
   }
 
   mapProfile(profile: Profile): SocialUser {
-    const p = profile as {
-      oid?: string;
-      tid?: string;
-      email?: string;
-      preferred_username?: string;
-      name?: string;
-    };
-    const profileForLog: Record<string, unknown> = { ...profile };
-    if (typeof p.email === 'string') {
-      profileForLog.email = maskEmail(p.email);
-    }
-    if (typeof p.preferred_username === 'string') {
-      profileForLog.preferred_username = maskEmail(p.preferred_username);
-    }
-    this.logger.info(`${this.providerId}-profile`, { profile: profileForLog });
-
-    const accountId = this.selectAccountId(p);
-    if (!accountId) {
-      throw new Error('[microsoft] Unable to resolve accountId (oid/tid are missing)');
-    }
-
-    const email = p.email ?? p.preferred_username ?? null;
-    if (!email) {
+    const accountId = microsoftSubject(profile);
+    const email = profile.email ?? profile.preferred_username;
+    if (typeof email !== 'string' || !z.email().safeParse(email).success) {
       throw new Error('[microsoft] Email is required in profile');
     }
-
+    const verified = [profile.verified_primary_email, profile.verified_secondary_email].some(
+      list => Array.isArray(list) && list.includes(email)
+    );
     return {
       accountId,
       email,
-      name: p.name ?? null,
+      name: typeof profile.name === 'string' ? profile.name : null,
       image: null,
-      emailVerified: true,
+      emailVerified:
+        profile.email === email &&
+        (profile.email_verified === true ||
+          (profile.email_verified === undefined &&
+            (verified || profile.xms_edov === true || profile.xms_edov === '1'))),
     };
   }
 }
