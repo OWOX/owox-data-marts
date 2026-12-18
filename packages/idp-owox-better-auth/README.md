@@ -94,7 +94,7 @@ IDP_OWOX_SENDGRID_VERIFIED_SENDER_NAME=OWOX Data Marts
 | `IDP_BETTER_AUTH_MICROSOFT_CLIENT_ID`     |    No    |                      –                      | Microsoft OAuth client id (enables Microsoft)                                                                 |
 | `IDP_BETTER_AUTH_MICROSOFT_CLIENT_SECRET` |    No    |                      –                      | Microsoft OAuth client secret                                                                                 |
 | `IDP_BETTER_AUTH_MICROSOFT_TENANT_ID`     |    No    |                  `common`                   | Microsoft tenant id (e.g. common, consumers, or GUID)                                                         |
-| `IDP_BETTER_AUTH_MICROSOFT_AUTHORITY`     |    No    |     `https://login.microsoftonline.com`     | Microsoft authority URL                                                                                       |
+| `IDP_BETTER_AUTH_MICROSOFT_AUTHORITY`     |    No    |     `https://login.microsoftonline.com`     | Microsoft authority URL; blank uses the default                                                               |
 | `SENDGRID_API_KEY`                        | **Yes**  |                      –                      | SendGrid API key for sign-in emails and project membership emails (see below)                                 |
 | `IDP_OWOX_SENDGRID_VERIFIED_SENDER_EMAIL` | **Yes**  |                      –                      | Verified sender email in SendGrid                                                                             |
 | `IDP_OWOX_SENDGRID_VERIFIED_SENDER_NAME`  |    No    |                      –                      | Sender display name for sign-in and project membership emails                                                 |
@@ -194,6 +194,36 @@ Entry point (OwoxBetterAuthIdp)
 - Extensible via `SocialProvider` interface — currently Google and Microsoft.
 - Providers are registered as Better Auth social plugins with custom `mapProfile` mapping.
 - `callbackProviderId` is captured from the social callback route and used to resolve the correct account.
+
+#### Microsoft account keys
+
+The Microsoft callback uses `oid:tid` for new bindings and for the outgoing sign-in identity. Better Auth 1.7 resolves its database key through `accountSubject`. Changing `mapProfileToUser` alone would leave the database key as `oid`.
+
+The callback can reuse a legacy `oid` row when its stored tenant, issuer, audience, owner and verified mailbox agree with the new sign-in. It keeps the stored key intact. Conflicting owners and tenant mismatches stop sign-in before account creation. A matching email alone cannot link a Microsoft identity.
+
+For a new explicit Microsoft link to an existing user, App derives a stable internal `account.id` from that owner, so the database cannot simultaneously store two different newly linked Microsoft rows for the owner. Historical rows are not rewritten, and the external `accountId` remains `oid:tid`.
+
+Each callback reserves the object ID in Better Auth's verification store for 60 seconds. Before inserting a binding, App checks the reservation owner and expiration inside the signup transaction. If the reservation was lost or the database rejects a duplicate, the transaction rolls back the new user and issues no session.
+
+When Microsoft is configured, IdP initialization ensures the unique index `account_microsoft_subject_uq` exists after Better Auth migrations. SQLite uses a partial index. MySQL indexes a SHA-256 digest of the entire lowercased Microsoft account ID because existing columns can be `TEXT`. Other providers are unrestricted. A short key and its full pair remain separate keys, so ownership checks and reconciliation are still required. Duplicate Microsoft keys stop initialization. App never picks an owner or deletes a binding to make the index succeed.
+
+For a returning exact pair whose owner has been reconciled, App uses the owner's stored verified address when the profile contains only a phone number or guest UPN. It also keeps that owner and address when the Microsoft profile address later changes and is already used by another local record; the callback does not relink the exact pair by profile email. For a new binding without a verified mailbox claim, App offers email confirmation. The user requests a one-time email, confirms it, explicitly links Microsoft to the verified account, then signs in with Microsoft. In the same browser, confirmation restores the saved App destination; if the old App state has expired, App creates a fresh attempt while the saved parameters remain available. Confirming the email alone creates no Microsoft binding. An existing account can also start the authenticated `/link-social` flow. Ordinary sign-in never links accounts by email alone.
+
+Platform refresh can use Microsoft only when one stored tenant-qualified identity is unambiguous, including when its matching short key belongs to the same user. A stale Microsoft login preference with no Microsoft row falls through to the next valid stored login method. A short key alone or multiple distinct Microsoft identities require interactive Microsoft sign-in because the current refresh payload cannot select an identity; App never guesses between them or infers a tenant from a short key. New linking cannot create that ambiguous state. App preserves the refreshed session cookie.
+
+For a tenant domain, App resolves the GUID through the configured HTTPS authority's OpenID metadata only when a Microsoft token flow needs it. Other sign-in methods remain available if discovery is temporarily unavailable. Microsoft accepts no token until discovery returns the exact configured-authority issuer; concurrent attempts share one request, and a later attempt retries after a failure. For direct ID-token sign-in or linking, App installs that checked GUID as Better Auth's expected issuer before its signature and issuer verification. A tenant GUID, `common`, `organizations` or `consumers` needs no discovery request.
+
+##### Coordinated release
+
+Older instances write short keys and ignore the new reservation. A rolling deployment with live Microsoft callbacks can create two bindings or two users.
+
+1. Before the maintenance window, compare App and downstream keys and owners. Resolve conflicting owners, missing evidence and duplicate keys separately, including case variants. Verify discovery and email delivery in the target environment. For MySQL, verify functional index support (MySQL 8.0.13 or later) and DDL privileges. Rehearse the index build on a representative copy and allow for locking and startup time on the entire account table.
+2. Pause Microsoft sign-in and linking at ingress for both App and Platform, including direct token requests. Drain callbacks already in flight, then block callbacks too. Stop other writers of Microsoft bindings. Verify the old instances have no requests in flight before reconciling keys.
+3. Run the separately approved reconciliation with verified tenant evidence. Check each owner and compare again. Stop on any unexplained difference. This package never rewrites historical rows.
+4. Start one updated instance and verify the Microsoft unique index before replacing the remaining instances. If initialization fails, keep traffic paused and investigate. Verify the image revision on every backend and ensure no old instance can receive callbacks. Compare keys and owners again. Require zero unexplained differences.
+5. Allow only test accounts first. Check repeat sign-in, explicit linking, registration, App and Platform refresh, and unchanged owner and binding counts on retries. Resume traffic only after these checks pass. Monitor failed sign-ins, short keys and duplicate owners.
+
+For rollback, pause and drain again before switching versions. Keep Microsoft traffic closed until the serving version and the reconciled keys are compatible. Routing existing pairs to an old short-key writer can recreate duplicates.
 
 ## Customizing the auth UI
 

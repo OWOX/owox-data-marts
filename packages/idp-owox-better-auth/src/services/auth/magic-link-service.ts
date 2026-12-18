@@ -202,7 +202,10 @@ export class MagicLinkService {
   }
 
   private buildCallbackUrl(intent: MagicLinkIntent): string {
-    const url = new URL('/auth/password/setup', this.baseUrl);
+    const url = new URL(
+      intent === MAGIC_LINK_INTENT.MICROSOFT ? '/auth/microsoft/link' : '/auth/password/setup',
+      this.baseUrl
+    );
     if (intent) {
       url.searchParams.set('intent', intent);
     }

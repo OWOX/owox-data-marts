@@ -209,6 +209,15 @@ export class MysqlDatabaseStore implements DatabaseStore {
     return (rows as Array<Record<string, unknown>>).map(row => this.mapAccount(row));
   }
 
+  async getMicrosoftBindingsByOid(oid: string) {
+    const pool = await this.getPool();
+    const [rows] = await pool.execute(
+      "SELECT accountId, userId FROM account WHERE providerId = 'microsoft' AND accountId LIKE ? LIMIT 3",
+      [oid + '%']
+    );
+    return rows as { accountId: string; userId: string }[];
+  }
+
   async getAccountByUserIdAndProvider(
     userId: string,
     providerId: string
@@ -354,6 +363,39 @@ export class MysqlDatabaseStore implements DatabaseStore {
     // unverified user), but its MySQL migrations create verification.id as VARCHAR(36).
     if (column && Number(column.len) < 255) {
       await pool.query('ALTER TABLE verification MODIFY id VARCHAR(255) NOT NULL');
+    }
+  }
+
+  async ensureMicrosoftAccountUniqueness(): Promise<void> {
+    const pool = await this.getPool();
+    const installed = async () => {
+      const [rows] = await pool.query(
+        `SELECT NON_UNIQUE AS nonUnique, EXPRESSION AS expression
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account'
+           AND INDEX_NAME = 'account_microsoft_subject_uq'`
+      );
+      if (!rows.length) return false;
+      if (rows.length !== 1 || Number(rows[0]?.nonUnique) !== 0 || !rows[0]?.expression) {
+        throw new Error('Unexpected Microsoft account index definition');
+      }
+      return true;
+    };
+    if (await installed()) return;
+    // Better Auth uses TEXT on existing MySQL installations. Index the whole
+    // subject without truncating it or imposing constraints on other providers.
+    // MySQL allows multiple NULLs in a unique index.
+    try {
+      await pool.query(
+        `CREATE UNIQUE INDEX account_microsoft_subject_uq ON account
+         ((CASE WHEN providerId = 'microsoft' THEN UNHEX(SHA2(LOWER(accountId), 256)) END))`
+      );
+    } catch (error) {
+      // Another instance may have finished the same migration concurrently.
+      if ((error as { code?: string }).code === 'ER_DUP_KEYNAME' && (await installed())) return;
+      throw new Error(
+        'Cannot enforce Microsoft account uniqueness. Check duplicate bindings and MySQL functional index support.'
+      );
     }
   }
 

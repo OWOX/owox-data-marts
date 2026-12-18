@@ -5,7 +5,7 @@ import {
   type Request as ExpressRequest,
   type Response as ExpressResponse,
 } from 'express';
-import { AUTH_BASE_PATH, parseMagicLinkIntent } from '../core/constants.js';
+import { AUTH_BASE_PATH, MAGIC_LINK_INTENT, parseMagicLinkIntent } from '../core/constants.js';
 import type { ServerEventsService } from '../services/analytics/server-events-service.js';
 import {
   SIGN_IN_PAGE_TITLE,
@@ -161,6 +161,21 @@ export class PageController {
     const signInPath = `${AUTH_BASE_PATH}${ProtocolRoute.SIGN_IN}`;
     express.get(AUTH_BASE_PATH, (_req, res) => res.redirect(signInPath));
     express.get(`${AUTH_BASE_PATH}/magic-link`, this.magicLinkConfirmPage.bind(this));
+    if (this.providers.microsoft) {
+      express.get(`${AUTH_BASE_PATH}/microsoft/confirm`, (_req, res) => {
+        sendSecureHtml(
+          res,
+          TemplateService.renderSignUp({
+            providers: { email: true, google: false, microsoft: false },
+            magicLinkSignupIntent: MAGIC_LINK_INTENT.MICROSOFT,
+            infoMessage:
+              'Enter the email you use with Microsoft. Confirm it by email, then choose which Microsoft account to link to OWOX.',
+            errorMessage: undefined,
+            gtmContainerId: this.gtmContainerId,
+          })
+        );
+      });
+    }
     express.get(`${AUTH_BASE_PATH}/forgot-password`, this.forgotPasswordPage.bind(this));
   }
 }

@@ -12,6 +12,7 @@ import {
 } from '../../core/constants.js';
 import { createServiceLogger } from '../../core/logger.js';
 import { isAppSignInState } from '../../core/pkce.js';
+import { withSocialCallback } from '../../social/microsoft-account.js';
 import { convertExpressToFetchRequest } from '../../utils/express-compat.js';
 import {
   extractAuthFlowParams,
@@ -52,9 +53,11 @@ export class BetterAuthProxyHandler {
 
       try {
         const fetchRequest = this.convertExpressToFetchRequest(req);
-        const response = await this.auth.handler(fetchRequest);
-
-        const redirected = await this.tryCompleteAuthFlow(req, response, res);
+        const { response, redirected } = await withSocialCallback(async () => {
+          const response = await this.auth.handler(fetchRequest);
+          const redirected = await this.tryCompleteAuthFlow(req, response, res);
+          return { response, redirected };
+        });
         if (redirected) {
           return;
         }

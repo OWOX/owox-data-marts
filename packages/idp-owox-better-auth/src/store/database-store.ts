@@ -19,6 +19,8 @@ export interface DatabaseStore {
   getAdapter(): Promise<unknown>;
   // Runs after Better Auth's migrations: widens verification.id where they size it too small.
   ensureVerificationIdLength(): Promise<void>;
+  /** After Better Auth creates account, protect Microsoft writes across instances. */
+  ensureMicrosoftAccountUniqueness(): Promise<void>;
 
   // Users
   getUserById(userId: string): Promise<DatabaseUser | null>;
@@ -29,6 +31,8 @@ export interface DatabaseStore {
    * Returns all accounts linked to the user, ordered by update time desc if available.
    */
   getAccountsByUserId(userId: string): Promise<DatabaseAccount[]>;
+  /** Three matches already exceed the allowed short key + tenant-qualified key. */
+  getMicrosoftBindingsByOid(oid: string): Promise<Pick<DatabaseAccount, 'accountId' | 'userId'>[]>;
   getAccountByUserIdAndProvider(
     userId: string,
     providerId: string

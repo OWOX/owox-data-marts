@@ -18,6 +18,7 @@ import {
 import { clearVerifiedSocialIntent } from '../../utils/social-intent.js';
 import type { BetterAuthSessionService } from './better-auth-session-service.js';
 import type { UserContextService } from '../core/user-context-service.js';
+import { MicrosoftSignInRequired } from '../core/user-account-resolver.js';
 import { PlatformAuthFlowClient, type UserInfoPayload } from './platform-auth-flow-client.js';
 
 /**
@@ -117,6 +118,8 @@ export class PkceFlowOrchestrator {
       }
       return redirectUrl;
     } catch (error) {
+      // Fall back to the sign-in page with the original state and refreshed cookie.
+      if (error instanceof MicrosoftSignInRequired) return null;
       if (isStateExpiredError(error)) {
         clearAuthFlowStateCookie(res, req);
         clearBetterAuthCookies(res, req);

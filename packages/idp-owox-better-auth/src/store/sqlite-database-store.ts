@@ -169,6 +169,16 @@ export class SqliteDatabaseStore implements DatabaseStore {
     // SQLite does not enforce VARCHAR lengths.
   }
 
+  async ensureMicrosoftAccountUniqueness(): Promise<void> {
+    await this.connect();
+    this.getDb()
+      .prepare(
+        `CREATE UNIQUE INDEX IF NOT EXISTS account_microsoft_subject_uq
+       ON account (accountId COLLATE NOCASE) WHERE providerId = 'microsoft'`
+      )
+      .run();
+  }
+
   async isHealthy(): Promise<boolean> {
     try {
       await this.connect();
@@ -229,6 +239,15 @@ export class SqliteDatabaseStore implements DatabaseStore {
     );
     const rows = stmt.all(userId) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapAccount(row));
+  }
+
+  async getMicrosoftBindingsByOid(oid: string) {
+    await this.connect();
+    return this.getDb()
+      .prepare(
+        "SELECT accountId, userId FROM account WHERE providerId = 'microsoft' AND accountId LIKE ? LIMIT 3"
+      )
+      .all(oid + '%') as { accountId: string; userId: string }[];
   }
 
   async getAccountByUserIdAndProvider(

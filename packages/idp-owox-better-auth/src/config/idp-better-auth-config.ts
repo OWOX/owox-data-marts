@@ -9,7 +9,8 @@ import {
 } from '../core/constants.js';
 import { createServiceLogger } from '../core/logger.js';
 import { GoogleProvider } from '../social/google-provider.js';
-import { MicrosoftProvider } from '../social/microsoft-provider.js';
+import { createMicrosoftTenantResolver, MicrosoftProvider } from '../social/microsoft-provider.js';
+import { currentMicrosoftBinding, microsoftAccountPlugin } from '../social/microsoft-account.js';
 import { BetterAuthConfig } from '../types/index.js';
 import { resolveNameWithFallback } from '../utils/email-utils.js';
 import { isSecureOrigin } from '../utils/url-utils.js';
@@ -174,7 +175,11 @@ export async function createBetterAuthConfig(
           debug: LogLevel.DEBUG,
         };
         const logLevel = BA_LOG_LEVEL_MAP[level] ?? LogLevel.INFO;
-        betterAuthLogger.log(logLevel, message, { source: 'better-auth-internal', args });
+        // A failed account insert can include the SQL and OAuth tokens in the driver error.
+        betterAuthLogger.log(logLevel, message, {
+          source: 'better-auth-internal',
+          args: currentMicrosoftBinding() ? [] : args,
+        });
       },
     },
     onAPIError: {
@@ -187,8 +192,15 @@ export async function createBetterAuthConfig(
   const defaultRedirect = (provider: string): string =>
     `${config.baseURL.replace(/\/$/, '')}${basePath}/callback/${provider}`;
 
-  const socialProviders = buildSocialProviders(config, defaultRedirect);
+  const microsoft = config.socialProviders?.microsoft
+    ? createMicrosoftTenantResolver(config.socialProviders.microsoft)
+    : undefined;
+  const socialProviders = buildSocialProviders(
+    { ...config, socialProviders: { ...config.socialProviders, microsoft } },
+    defaultRedirect
+  );
   if (socialProviders) authConfig.socialProviders = socialProviders;
+  if (microsoft) plugins.push(microsoftAccountPlugin(microsoft));
 
   plugins.push(
     magicLink({

@@ -16,12 +16,17 @@ export const BETTER_AUTH_BASE_PATH = `${AUTH_BASE_PATH}/better-auth`;
 export const MAGIC_LINK_INTENT = {
   SIGNUP: 'signup',
   RESET: 'reset',
+  MICROSOFT: 'microsoft',
 } as const;
 
 export type MagicLinkIntentValue = (typeof MAGIC_LINK_INTENT)[keyof typeof MAGIC_LINK_INTENT];
 
 export function isMagicLinkIntent(value: unknown): value is MagicLinkIntentValue {
-  return value === MAGIC_LINK_INTENT.SIGNUP || value === MAGIC_LINK_INTENT.RESET;
+  return (
+    value === MAGIC_LINK_INTENT.SIGNUP ||
+    value === MAGIC_LINK_INTENT.RESET ||
+    value === MAGIC_LINK_INTENT.MICROSOFT
+  );
 }
 
 export function parseMagicLinkIntent(value: unknown): MagicLinkIntentValue | undefined {
