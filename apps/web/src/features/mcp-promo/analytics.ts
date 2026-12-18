@@ -23,7 +23,9 @@ export type McpPromoPlacement =
   | 'reports_hint'
   | 'reports_promo'
   | 'destinations_empty_tab'
-  | 'setup_checklist';
+  | 'setup_checklist'
+  | 'quick_setup'
+  | 'quick_setup_done';
 export type McpPart = 'consumption' | 'setup' | 'both';
 export type McpPromoMode = 'prompt' | 'connector';
 export type McpPromoAction = 'claude' | 'chatgpt' | 'copy' | 'docs' | 'details';

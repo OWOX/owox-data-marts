@@ -18,6 +18,7 @@ import { dataDestinationService } from '../../../../../data-destination';
 import { showApiErrorToast } from '../../../../../../shared/utils/showApiErrorToast';
 import {
   DEFAULT_REPORT_TITLE,
+  getGoogleSheetDocumentWarning,
   getGoogleSheetTabUrl,
   isValidGoogleSheetsUrl,
 } from '../../../shared';
@@ -77,22 +78,9 @@ export function GoogleSheetsTargetSection({
         shouldDirty: true,
         shouldValidate: true,
       });
-      // The backend explicitly flags a downgrade (folder dropped / not shared)
-      // when the connected OAuth token lacks a Drive scope. Older backends omit
-      // these flags (undefined), so only warn on an explicit true/false.
-      if (placedInRoot === true || sharedWithRequester === false) {
-        const issues: string[] = [];
-        if (placedInRoot === true) {
-          issues.push('the selected Drive folder was not used (it was created in your Drive root)');
-        }
-        if (sharedWithRequester === false) {
-          issues.push('it was not shared with you');
-        }
-        toast(
-          `Google Sheet created, but ${issues.join(', and ')}. A Credential maintainer can ` +
-            'reconnect this Destination’s Credential on the Credentials page to grant Drive access.',
-          { icon: '⚠️', duration: 8000 }
-        );
+      const warning = getGoogleSheetDocumentWarning({ placedInRoot, sharedWithRequester });
+      if (warning) {
+        toast(warning, { icon: '⚠️', duration: 8000 });
       } else {
         toast.success('Google Sheet created');
       }

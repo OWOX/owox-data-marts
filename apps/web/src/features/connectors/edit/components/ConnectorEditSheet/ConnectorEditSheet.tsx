@@ -29,6 +29,7 @@ interface ConnectorEditSheetProps {
   preselectedConnector?: string | null;
   hideRunAfterSave?: boolean;
   lockConnector?: boolean;
+  isEditingExisting?: boolean;
 }
 
 export function ConnectorEditSheet({
@@ -44,6 +45,7 @@ export function ConnectorEditSheet({
   preselectedConnector,
   hideRunAfterSave,
   lockConnector,
+  isEditingExisting,
 }: ConnectorEditSheetProps) {
   const {
     showUnsavedDialog,
@@ -100,6 +102,7 @@ export function ConnectorEditSheet({
           isOpen={isOpen}
           hideRunAfterSave={hideRunAfterSave}
           lockConnector={lockConnector}
+          isEditingExisting={isEditingExisting}
         />
         <UnsavedChangesConfirmationDialog
           open={showUnsavedDialog}

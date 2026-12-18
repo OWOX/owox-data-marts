@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageResourceLeafDto } from '../../../../../../data-storage/shared/api/types';
 import { StorageResourceTree } from './StorageResourceTree';
@@ -103,5 +103,50 @@ describe('StorageResourceTree namespace name', () => {
 
     expect(screen.getByRole('button', { name: 'OWOX Storage' })).toBeInTheDocument();
     expect(screen.queryByText(PROJECT)).toBeNull();
+  });
+});
+
+describe('StorageResourceTree expandSingle', () => {
+  const renderTree = (namespaces: { id: string }[], expandSingle?: boolean) =>
+    render(
+      <StorageResourceTree
+        namespaces={namespaces}
+        namespacesLoading={false}
+        namespacesError={null}
+        onRetryNamespaces={vi.fn()}
+        loadNamespaceResources={() => Promise.resolve([RESOURCES[0]])}
+        expandSingle={expandSingle}
+      />
+    );
+
+  it('opens the only namespace and its only group', async () => {
+    renderTree([{ id: PROJECT }], true);
+
+    expect(await screen.findByText('orders')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: PROJECT })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /eu_dataset/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+  });
+
+  it('leaves the only group closed in a namespace the user opened among several', async () => {
+    renderTree([{ id: PROJECT }, { id: 'other' }], true);
+    fireEvent.click(screen.getByRole('button', { name: PROJECT }));
+
+    expect(await screen.findByRole('button', { name: /eu_dataset/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(screen.queryByText('orders')).toBeNull();
+  });
+
+  it('leaves several namespaces closed, and stays closed without the prop', () => {
+    renderTree([{ id: PROJECT }, { id: 'other' }], true);
+    expect(screen.getByRole('button', { name: PROJECT })).toHaveAttribute('aria-expanded', 'false');
+    cleanup();
+
+    renderTree([{ id: PROJECT }]);
+    expect(screen.getByRole('button', { name: PROJECT })).toHaveAttribute('aria-expanded', 'false');
   });
 });

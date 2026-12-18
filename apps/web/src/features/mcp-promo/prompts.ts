@@ -21,6 +21,8 @@ export type McpPromptPlacement = Extract<
   | 'report_sheet'
   | 'report_sheet_maintain'
   | 'empty_project'
+  | 'quick_setup'
+  | 'quick_setup_done'
 >;
 
 export interface McpPromptIds {
@@ -31,6 +33,8 @@ export interface McpPromptIds {
   contextId?: string;
   connectorId?: string;
   reportId?: string;
+  /** What the user has already chosen, added after the task: IDs and product names only, never text the user typed */
+  intent?: string;
 }
 
 function required(value: string | undefined, name: string, placement: string): string {
@@ -49,6 +53,7 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
     case 'data_mart_header_maintain':
       return `help me maintain Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another Data Mart.`;
     case 'overview_card':
+    case 'quick_setup_done':
       return `answer my questions with Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}.`;
     case 'storage_sheet':
     case 'data_setup_storage_hint':
@@ -77,11 +82,16 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
       return `help me maintain report ${required(ids.reportId, 'reportId', placement)} of Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another report.`;
     case 'empty_project':
       return `help me set up my first Data Mart in project ${projectId}.`;
+    case 'quick_setup':
+      return ids.dataMartId
+        ? `help me finish the setup of Data Mart ${ids.dataMartId} in project ${projectId}. Do not create another Data Mart.`
+        : `help me set up a Data Mart in project ${projectId}.`;
   }
 }
 
 export function buildMcpPrompt(placement: McpPromptPlacement, ids: McpPromptIds): string {
-  return `Use the OWOX Data Marts connector to ${task(placement, ids)} First check that the connector uses this project. If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
+  const intent = ids.intent ? ` ${ids.intent}` : '';
+  return `Use the OWOX Data Marts connector to ${task(placement, ids)}${intent} First check that the connector uses this project. If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
 }
 
 export function claudeNewChatUrl(prompt: string): string {

@@ -57,6 +57,8 @@ interface ConfigurationStepProps {
   onChangeVersion?: (version?: number) => void;
   /** The label of a dynamic options field's selected value, e.g. a spreadsheet's name. */
   onOptionLabelChange?: (field: string, label: string | undefined) => void;
+  /** Leaves out the optional fields: the caller offers them elsewhere */
+  requiredOnly?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -191,6 +193,7 @@ export function ConfigurationStep({
   pinnedVersion,
   onChangeVersion,
   onOptionLabelChange,
+  requiredOnly = false,
 }: ConfigurationStepProps) {
   const [configuration, setConfiguration] = useState<Record<string, unknown>>({});
   const initializedRef = useRef(false);
@@ -743,7 +746,7 @@ export function ConfigurationStep({
     );
 
   const requiredFields = visibleSpecifications.filter(
-    spec => !spec.attributes?.includes('ADVANCED')
+    spec => !spec.attributes?.includes('ADVANCED') && (!requiredOnly || spec.required)
   );
   const advancedFields = visibleSpecifications.filter(spec =>
     spec.attributes?.includes('ADVANCED')
@@ -845,7 +848,7 @@ export function ConfigurationStep({
                 dynamicOptionsExtras={dynamicOptionsExtras}
               />
             )}
-            {advancedFields.length > 0 && (
+            {!requiredOnly && advancedFields.length > 0 && (
               <ConfigurationListRender
                 collapsibleTitle='Advanced Settings'
                 items={advancedFields}

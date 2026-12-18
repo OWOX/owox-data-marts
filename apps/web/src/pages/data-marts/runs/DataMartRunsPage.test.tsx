@@ -384,6 +384,7 @@ function buildProjectRun({
     id,
     dataMartId: 'dm-1',
     status,
+    loaded: false,
     createdAt: '2026-06-05T10:00:00.000Z',
     logs: [],
     errors: [],

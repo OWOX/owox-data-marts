@@ -28,10 +28,11 @@ interface McpPromoCardProps {
   title: string;
   /**
    * `icon`: an icon-only button that opens the same dialog as the default row.
+   * `label`: a button with the assistants' icons and the title, opening the same dialog.
    * `section`: one line under the Save / Cancel actions of a form.
    * `hint`: one sentence for a stuck user, inside a clickable card.
    */
-  variant?: 'default' | 'icon' | 'section' | 'hint';
+  variant?: 'default' | 'icon' | 'label' | 'section' | 'hint';
   /** Kept by a parent that outlives this card, so a remount does not send shown again. */
   shownRef?: RefObject<boolean>;
 }
@@ -149,6 +150,13 @@ export function McpPromoCard({
           </TooltipTrigger>
           <TooltipContent side='bottom'>AI assistant</TooltipContent>
         </Tooltip>
+      ) : variant === 'label' ? (
+        <DialogTrigger asChild>
+          <Button variant='outline' className='shrink-0'>
+            <AiAssistantIcons />
+            {title}
+          </Button>
+        </DialogTrigger>
       ) : (
         <DialogTrigger asChild>
           <button

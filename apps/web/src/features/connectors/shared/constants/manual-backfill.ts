@@ -1,3 +1,5 @@
+import { ConnectorSpecificationAttribute } from '../enums/connector-specification-attribute.enum';
+
 /**
  * Earliest StartDate a manual backfill accepts. A typo guard, not a business cap: a year such as
  * `0202` would plan tens of thousands of segments.
@@ -51,4 +53,21 @@ export function countBackfillDays(startDate: unknown, endDate: unknown): number 
   const end = toUtcDayMs(endDate);
   if (start === undefined || end === undefined || end < start) return 0;
   return Math.round((end - start) / DAY_MS) + 1;
+}
+
+/**
+ * Whether a backfill reads a period, so a long one loads in monthly parts: the connector takes a
+ * backfill StartDate and its node is not known to be dateless (a dateless node loads all its data
+ * in one run).
+ */
+export function isDatedBackfill(
+  specification: readonly { name: string; attributes?: string[] }[] | null | undefined,
+  nodeFetchedByDate: boolean | undefined
+): boolean {
+  const hasBackfillPeriod = !!specification?.some(
+    field =>
+      field.name === 'StartDate' &&
+      field.attributes?.includes(ConnectorSpecificationAttribute.MANUAL_BACKFILL)
+  );
+  return hasBackfillPeriod && nodeFetchedByDate !== false;
 }

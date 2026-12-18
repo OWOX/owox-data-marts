@@ -36,6 +36,7 @@ import {
   MIN_MANUAL_BACKFILL_START_DATE,
   countBackfillDays,
   countBackfillSegments,
+  isDatedBackfill,
   toUtcDayMs,
 } from '../../../shared/constants/manual-backfill';
 
@@ -274,8 +275,7 @@ export function ConnectorRunForm({ configuration, onClose, onSubmit }: Connector
     // A dateless node runs once whatever the period, so there is nothing to confirm.
     if (
       runType === RunType.MANUAL_BACKFILL &&
-      hasBackfillPeriod &&
-      !isDatelessNode &&
+      isDatedBackfill(connectorSpecification, nodeFetchedByDate) &&
       backfillSegments >= MIN_CONFIRMED_BACKFILL_SEGMENTS
     ) {
       setPendingRun(data);

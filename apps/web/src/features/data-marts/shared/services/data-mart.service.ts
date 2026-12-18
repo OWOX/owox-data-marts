@@ -172,6 +172,20 @@ export class DataMartService extends ApiService {
   }
 
   /**
+   * Check that the data mart's definition can be read from its storage
+   * @param id Data mart ID
+   */
+  async validateDefinition(
+    id: string
+  ): Promise<{ valid: boolean; errorMessage?: string; code?: string }> {
+    return this.post<{ valid: boolean; errorMessage?: string; code?: string }>(
+      `/${id}/validate-definition`,
+      undefined,
+      { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
+    );
+  }
+
+  /**
    * Run a data mart
    * @param id Data mart ID
    * @param payload Payload for the manual run. If not provided, the data mart will be run with the default payload.

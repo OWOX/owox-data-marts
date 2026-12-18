@@ -15,6 +15,7 @@ export interface DataMartRunResponseDto {
   id: string;
   dataMartId: string;
   status: DataMartRunStatus;
+  loaded: boolean;
   createdAt: string;
   logs: string[] | null;
   errors: string[] | null;
