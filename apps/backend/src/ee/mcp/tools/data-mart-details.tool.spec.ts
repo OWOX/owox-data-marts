@@ -392,6 +392,23 @@ describe('GetDataMartDetailsTool', () => {
     });
   });
 
+  it('declares calculated and usage on the joined fields of its output schema', () => {
+    const tool = new GetDataMartDetailsTool({} as McpDataMartsFacade, publicOrigin);
+    const schema = z.toJSONSchema(z.object(tool.outputSchema), { io: 'output' }) as any;
+    const props = schema.properties.joined_fields.items.properties;
+
+    expect(props.calculated.properties.level).toBeDefined();
+    expect(props.calculated.properties.rollupAggregations).toMatchObject({ type: 'array' });
+    expect(props.usage).toMatchObject({ type: 'string' });
+  });
+
+  it('says in the joined_fields description that a joined metric cannot be a slice', () => {
+    const tool = new GetDataMartDetailsTool({} as McpDataMartsFacade, publicOrigin);
+    const schema = z.toJSONSchema(z.object(tool.outputSchema), { io: 'output' }) as any;
+
+    expect(schema.properties.joined_fields.description).toContain('cannot be a slice');
+  });
+
   it('keeps rollupAggregations on a calculated metric and still empties allowedAggregations', async () => {
     const facade = {
       getDataMartDetails: jest.fn().mockResolvedValue({
@@ -781,6 +798,47 @@ describe('GetDataMartDetailsTool', () => {
     expect(tool.description).toContain('data freshness');
     expect(tool.description).toContain('sample values');
     expect(tool.description).toContain('actual data rows');
+  });
+
+  it('gives a joined calculated metric the usage note and no aggregations, and a joined column its aggregations', async () => {
+    const facade = {
+      getDataMartDetails: jest.fn().mockResolvedValue({
+        id: 'dm_1',
+        name: 'Orders',
+        description: '',
+        fields: [],
+        joinedFields: [
+          {
+            name: 'orders__roas',
+            type: 'FLOAT',
+            sourceDataMart: 'Orders',
+            calculated: { level: 'metric' },
+            allowedAggregations: [],
+          },
+          {
+            name: 'orders__margin',
+            type: 'FLOAT',
+            sourceDataMart: 'Orders',
+            calculated: { level: 'column' },
+          },
+        ],
+        joins: [],
+      }),
+    } as unknown as jest.Mocked<McpDataMartsFacade>;
+    const tool = new GetDataMartDetailsTool(facade, publicOrigin);
+
+    const result = await tool.handler(
+      { data_mart_id: 'dm_1', detail_level: 'with_joined_fields' },
+      context
+    );
+    const joined = (result.structuredContent as { joined_fields: Array<Record<string, unknown>> })
+      .joined_fields;
+
+    expect(joined[0]).toMatchObject({ calculated: { level: 'metric' }, allowedAggregations: [] });
+    expect(joined[0].usage).toContain('Already computed by OWOX');
+    expect(joined[1]).toMatchObject({ calculated: { level: 'column' } });
+    expect(joined[1]).not.toHaveProperty('usage');
+    expect(joined[1].allowedAggregations).not.toEqual([]);
   });
 
   // The description is the only part of this tool a model is guaranteed to read before it has

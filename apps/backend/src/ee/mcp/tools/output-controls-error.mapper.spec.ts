@@ -374,25 +374,6 @@ describe('translateOutputControlsError', () => {
       expect(translated?.message).not.toContain('CALCULATED_FIELD_BROKEN_REFERENCES');
     });
 
-    // The one filter shape still refused, and it shares its section with the ordinary joined
-    // metric's — same sleeve, same reason. Two sections would hand an agent that hit both two
-    // explanations of one rule. It carries no `function`, so the rule is named by column alone.
-    it('translates HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED as the joined-metric rule', () => {
-      const translated = translateOutputControlsError(
-        validatorError([
-          { code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED', column: 'roi' },
-        ])
-      );
-      expect(translated).toMatchObject({ code: 'having_on_joined_metric_not_supported' });
-      expect(translated?.message).toContain('roi');
-      expect(translated?.message).toContain('aggregates a joined source');
-      // The mutation this catches: leaving the code out of RECOGNIZED_CODES and the branch, which
-      // makes the informative fallback claim it and print the bare code — or, alone, return null.
-      expect(translated?.message).not.toContain(
-        'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED'
-      );
-    });
-
     // Pre-existing and unclaimed, but the shape is newly reachable: a slice on an
     // AGGREGATE-level Calculated Field. The rule carries no `function`, so it is named by column
     // alone, and the fix is a MOVE rather than a removal — which the informative fallback's
@@ -418,29 +399,8 @@ describe('translateOutputControlsError', () => {
       expect(translated?.message).toContain('SUM(amount)');
     });
 
-    it('gives both sleeve refusals ONE section, not two', () => {
-      const translated = translateOutputControlsError(
-        validatorError([
-          {
-            code: 'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED',
-            column: 'orders__amount',
-            function: 'SUM',
-          },
-          { code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED', column: 'roi' },
-        ])
-      );
-      expect(translated?.message).not.toContain('ALSO:');
-      expect(translated?.message).toContain('SUM(orders__amount), roi');
-    });
-
-    // A JOINED Data Mart's calculated field is refused on every surface that can
-    // name one, and `get_data_mart_details_by_id` omits it from `joined_fields` — so the informative
-    // fallback, whose closing advice is "call get_data_mart_details_by_id if you need the field
-    // types", reads as a lookup failure and invites a re-fetch instead of naming the boundary. The
-    // validator's message is the only text naming the real reason (which Data Mart owns the formula,
-    // and that only its real columns are readable here) and the fallback discards it. Unlike the
-    // other refusals in this family this one carries no `level`: it is a boundary about WHOSE
-    // formula it is, identical at both levels.
+    // The informative fallback ends with "call get_data_mart_details_by_id", which reads as a lookup
+    // failure, and it discards the validator's message, the only text that gives the reason.
     it('translates JOINED_CALCULATED_FIELD_UNSUPPORTED without sending the agent back to the schema', () => {
       const translated = translateOutputControlsError(
         validatorError([
@@ -448,23 +408,35 @@ describe('translateOutputControlsError', () => {
             code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
             column: 'orders__ctr',
             message:
-              '`orders__ctr` is a calculated field of the joined Data Mart "Orders": its formula ' +
-              'belongs to that Data Mart and is not available here, so this report can only read ' +
-              'that Data Mart’s real columns. Remove it from the report, or add the same ' +
-              'calculation to this Data Mart.',
+              '`orders__ctr` is a calculated field of the joined Data Mart "Orders" that this report cannot use.',
           },
         ])
       );
       expect(translated).toMatchObject({ code: 'joined_calculated_field_unsupported' });
       expect(translated?.message).toContain('orders__ctr');
       expect(translated?.message).toContain('Orders');
-      expect(translated?.message).toContain('real columns');
       expect(translated?.message).not.toContain('JOINED_CALCULATED_FIELD_UNSUPPORTED');
       expect(translated?.message).not.toContain('get_data_mart_details_by_id');
-      // The schema tool now OMITS a joined calculated field, so telling the agent the
-      // schema "still lists" it describes a published list it will not find the name in.
-      expect(translated?.message).not.toContain('still lists');
       expect(translated?.message).toContain('joined_fields');
+    });
+
+    it('gives each group its own repair in a mixed batch', () => {
+      const message =
+        translateOutputControlsError(
+          validatorError([
+            { code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED', column: 'orders__bad', message: 'Bad.' },
+            {
+              code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+              column: 'orders__roas',
+              placement: 'pre-join',
+              message: 'A slice filters rows before the join.',
+            },
+          ])
+        )?.message ?? '';
+      expect(message).toContain('Remove orders__bad from "fields"');
+      expect(message).toContain('Move the orders__roas condition from "slices" to "filters"');
+      expect(message).not.toContain('Remove orders__roas');
+      expect(message).not.toContain('Move the orders__bad');
     });
 
     // The same field can be refused from `fields`, `filters`, `sort`, `aggregations` and

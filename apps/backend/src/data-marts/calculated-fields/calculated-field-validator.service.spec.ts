@@ -306,6 +306,8 @@ describe('CalculatedFieldValidatorService', () => {
         originalFieldName: string;
         isHidden?: boolean;
         isCalculated?: boolean;
+        calculated?: { level: 'metric' | 'column' };
+        unavailableReason?: string;
       }[];
     }) => ({
       nativeFields: [],
@@ -389,6 +391,7 @@ describe('CalculatedFieldValidatorService', () => {
             async (_userId, _roles, _type, ids: string[]) => new Map(ids.map(id => [id, true]))
           ),
         } as never,
+        createFormulaFunctionDialectRegistry(),
         joinPathLimit
       );
       return new CalculatedFieldValidatorService(
@@ -492,32 +495,99 @@ describe('CalculatedFieldValidatorService', () => {
       ]);
     });
 
-    // The SAME rule, and the same code, as a reference to the metric's own Data Mart's calculated
-    // field: a formula cannot read another formula. Until the blendable payload carried the flag,
-    // this saved cleanly and failed at report time instead.
-    it("refuses a joined Data Mart's OWN calculated field, with the same code as a local one", async () => {
-      const { validator: v, dryRun } = buildValidator(
-        blendable({
-          sources: [{ aliasPath: 'orders' }],
-          fields: [{ aliasPath: 'orders', originalFieldName: 'margin', isCalculated: true }],
-        })
-      );
+    describe('a calculated field of a joined Data Mart', () => {
+      const REACH_REASON =
+        '`orders.reach` reads `orders.items`, a join path that this report cannot use.';
+      const ordersWithCalculated = blendable({
+        sources: [{ aliasPath: 'orders' }],
+        fields: [
+          {
+            aliasPath: 'orders',
+            originalFieldName: 'double_amount',
+            isCalculated: true,
+            calculated: { level: 'column' },
+          },
+          {
+            aliasPath: 'orders',
+            originalFieldName: 'order_count',
+            isCalculated: true,
+            calculated: { level: 'metric' },
+          },
+          {
+            aliasPath: 'orders',
+            originalFieldName: 'reach',
+            isCalculated: true,
+            calculated: { level: 'metric' },
+            unavailableReason: REACH_REASON,
+          },
+          { aliasPath: 'orders', originalFieldName: 'margin', isCalculated: true },
+        ],
+      });
+      const validateOn = async (formula: string) => {
+        const { validator: v, dryRun } = buildValidator(ordersWithCalculated);
+        // Stored as a column, so the saved level must come from the derivation.
+        const schema = schemaWith([
+          { name: 'clicks', type: 'INTEGER' },
+          { name: 'blended_metric', type: 'FLOAT', calculated: { formula, level: 'column' } },
+        ]);
+        const result = await v.validate(
+          schema,
+          DataStorageType.GOOGLE_BIGQUERY,
+          buildCtx(),
+          joinTree
+        );
+        return { result, dryRun, field: schema.fields[1] };
+      };
 
-      const result = await v.validate(
-        metric('SUM({{ref path="orders" field="margin"}})'),
-        DataStorageType.GOOGLE_BIGQUERY,
-        buildCtx(),
-        joinTree
-      );
+      it('saves a bare joined metric as a metric', async () => {
+        const { result, field } = await validateOn('{{ref path="orders" field="order_count"}} * 2');
 
-      expect(result.errors).toEqual([
-        expect.objectContaining({
+        expect(result.errors).toEqual([]);
+        expect(field.calculated?.level).toBe('metric');
+      });
+
+      it('saves a joined row field inside an aggregation', async () => {
+        const { result } = await validateOn('SUM({{ref path="orders" field="double_amount"}})');
+
+        expect(result.errors).toEqual([]);
+      });
+
+      it('refuses a joined metric inside another aggregation', async () => {
+        const { result } = await validateOn('SUM({{ref path="orders" field="order_count"}})');
+
+        expect(result.errors).toEqual([
+          expect.objectContaining({
+            code: 'FORMULA_AGGREGATE_ON_AGGREGATE',
+            subject: 'orders.order_count',
+          }),
+        ]);
+      });
+
+      it('refuses an unavailable one with its reason', async () => {
+        const { result, dryRun } = await validateOn('{{ref path="orders" field="reach"}} * 2');
+
+        // First, because a refused reference also reads as a joined column outside an aggregation.
+        expect(result.errors[0]).toEqual({
           field: 'blended_metric',
           code: 'FORMULA_CALCULATED_REFERENCE',
-          message: expect.stringContaining('orders.margin'),
-        }),
-      ]);
-      expect(dryRun.execute).not.toHaveBeenCalled();
+          subject: 'orders.reach',
+          message: REACH_REASON,
+        });
+        expect(dryRun.execute).not.toHaveBeenCalled();
+      });
+
+      // An old server publishes `isCalculated` with no level, so nothing says how to read it.
+      it('refuses one with no level', async () => {
+        const { result } = await validateOn('SUM({{ref path="orders" field="margin"}})');
+
+        expect(result.errors).toEqual([
+          expect.objectContaining({
+            field: 'blended_metric',
+            code: 'FORMULA_CALCULATED_REFERENCE',
+            message: expect.stringMatching(/^`orders\.margin`/),
+          }),
+        ]);
+      });
     });
 
     // `__` is legal inside both an alias segment and a field name, so these two fold to one blended
@@ -1048,10 +1118,9 @@ describe('CalculatedFieldValidatorService', () => {
         ).toContain('this Data Mart');
       });
 
-      // A calculated field whose formula reads a joined Data Mart cannot be read by another one:
-      // a dependency is substituted flat, and the renderer refuses a joined reference inside it
-      // (`sql-clause-renderer.ts`, `flatMetricReferenceResolver`). Passing its join on would warn
-      // about a number no report can produce.
+      // A report computes the reader: the compose layer inlines `cost_rows` into it. The advisory
+      // stays on `cost_rows`, the formula that reads the joined Data Mart and the one to edit, so
+      // one cause gives one advisory.
       it('passes no join advisory on to a field that reads a joined one', async () => {
         const blendableSchema = {
           nativeFields: [],

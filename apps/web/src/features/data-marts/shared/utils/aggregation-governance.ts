@@ -34,7 +34,7 @@ const SUPPORTED_BY_CATEGORY: Record<FieldTypeCategory, ReportAggregateFunction[]
   string: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
   date: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
   time: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
-  boolean: ['COUNT', 'COUNT_DISTINCT', 'ANY_VALUE'],
+  boolean: ['COUNT', 'COUNT_DISTINCT', 'ANY_VALUE', 'BOOL_OR', 'BOOL_AND'],
   // `other` (JSON, geography, array, struct, …) is non-groupable / non-text-castable:
   // COUNT_DISTINCT / STRING_AGG fail at run time and the backend validator rejects them,
   // so only COUNT and ANY_VALUE are offered. Keep in sync with the backend governance.
@@ -131,6 +131,8 @@ export function effectiveAggregationType(
     case 'MIN':
     case 'MAX':
     case 'ANY_VALUE':
+    case 'BOOL_OR':
+    case 'BOOL_AND':
       return rawType;
     default: {
       const _exhaustive: never = aggFunc;

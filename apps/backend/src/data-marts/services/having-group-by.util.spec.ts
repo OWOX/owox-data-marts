@@ -139,6 +139,22 @@ describe('filtersAndRestrictionOf', () => {
     ]);
   });
 
+  it('moves a filter on a joined metric to the restriction', () => {
+    const joinedRule: FilterRule = { column: 'user__activation_rate', operator: 'gt', value: 0.5 };
+
+    const result = filtersAndRestrictionOf(
+      plan({ filterConfig: [where, joinedRule], havingGroupBy: { column: ['status'] } }),
+      fields,
+      new Set(['user__activation_rate'])
+    );
+
+    expect(result.filters).toEqual([{ ...where, clause: 'where' }]);
+    expect(result.groupRestriction).toEqual({
+      dimensions: ['status'],
+      having: [{ ...joinedRule, clause: 'having' }],
+    });
+  });
+
   it('moves a filter on an aggregate-level calculated field to the restriction', () => {
     const ctrRule: FilterRule = { column: 'ctr', operator: 'gt', value: 0.1 };
 

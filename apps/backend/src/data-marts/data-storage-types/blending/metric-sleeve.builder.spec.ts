@@ -1411,7 +1411,9 @@ describe('MetricSleeveBuilder', () => {
       const sql = normalizeSql(sleeve.sql);
 
       // The slot's right-hand side is the rendered expression — the whole point of this shape.
-      expect(sql).toContain('(orders_raw.amount * orders_raw.rate) AS _val');
+      expect(sql).toContain(
+        'CASE WHEN orders_raw.order_id IS NOT NULL THEN (orders_raw.amount * orders_raw.rate) END AS _val'
+      );
       // Everything around it is the value sleeve's own shape, unchanged: dims + owner identity
       // in one inner DISTINCT over the RAW (pre-dedup) path, the aggregate outside it.
       expect(sql).toContain('SELECT DISTINCT main.country AS _owox_dim_0');
@@ -1473,7 +1475,7 @@ describe('MetricSleeveBuilder', () => {
       );
 
       expect(sql).toContain('COUNT(DISTINCT _val) AS `Weighted Amount`');
-      expect(sql).toContain('orders_raw.amount AS _val');
+      expect(sql).toContain('THEN orders_raw.amount END AS _val');
       expect(sql).not.toContain('DISTINCT orders_raw.amount AS _val');
     });
 
@@ -1494,7 +1496,9 @@ describe('MetricSleeveBuilder', () => {
           .sql
       );
 
-      expect(sql).toContain('orders.orders__amount AS _val');
+      expect(sql).toContain(
+        'CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END AS _val'
+      );
       expect(sql).toContain('orders.order_id AS _oid');
       expect(sql).toContain('FROM main LEFT JOIN orders ON main.order_id = orders.order_id');
       expect(sql).not.toContain('orders_raw');
@@ -1682,6 +1686,116 @@ describe('MetricSleeveBuilder', () => {
 
       expect(() => build(ghost)).toThrow(/no chain found for owner cteName='ghost'/);
     });
+
+    // The LEFT JOIN gives an A row with no owner row one all-NULL row. Unguarded, `CASE … ELSE 0`,
+    // COALESCE or IS NULL turn that row into a value the owner never had.
+    describe('the empty-group guard', () => {
+      it('guards the value with the owner’s first join key on the raw branch', () => {
+        expect(normalizeSql(build(weightedAmount()).sql)).toContain(
+          'CASE WHEN orders_raw.order_id IS NOT NULL THEN (orders_raw.amount * orders_raw.rate) END AS _val'
+        );
+      });
+
+      it('guards the value with the dedup CTE’s join key on the roll-up branch', () => {
+        const sql = normalizeSql(
+          build(weightedAmount({ isIdentity: false, valueSql: 'orders.orders__amount' })).sql
+        );
+
+        expect(sql).toContain(
+          'CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END AS _val'
+        );
+      });
+
+      // The inner DISTINCT then never compares a JSON or GEOGRAPHY value.
+      it('puts 1 in the slot of a COUNT without DISTINCT', () => {
+        const sql = normalizeSql(
+          build(weightedAmount({ fn: 'COUNT', valueSql: 'orders_raw.amount' })).sql
+        );
+
+        expect(sql).toContain(
+          'CASE WHEN orders_raw.order_id IS NOT NULL AND (orders_raw.amount) IS NOT NULL THEN 1 END AS _val'
+        );
+        expect(sql).toContain('COUNT(_val) AS `Weighted Amount`');
+      });
+
+      it('keeps the value in the slot of COUNT(DISTINCT …)', () => {
+        const sql = normalizeSql(
+          build(weightedAmount({ fn: 'COUNT', distinct: true, valueSql: 'orders_raw.amount' })).sql
+        );
+
+        expect(sql).toContain(
+          'CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.amount END AS _val'
+        );
+        expect(sql).toContain('COUNT(DISTINCT _val) AS `Weighted Amount`');
+      });
+    });
+
+    // B's COUNT over C counts the B rows that have a C match, as B's own report does.
+    describe('an origin-row sleeve', () => {
+      const usersOrgsContext = (
+        usersKey: string[] | undefined = undefined
+      ): BlendedQueryContext => {
+        const users = makeChain({
+          relationship: makeRelationship({
+            id: 'rel-users',
+            targetAlias: 'users',
+            joinConditions: [{ sourceFieldName: 'contact_id', targetFieldName: 'contact_id' }],
+          }),
+          targetTableReference: 'users_table',
+          parentAlias: 'main',
+          blendedFields: [],
+          targetPrimaryKeyFields: usersKey,
+        });
+        const orgs = makeChain({
+          relationship: makeRelationship({
+            id: 'rel-orgs',
+            targetAlias: 'orgs',
+            joinConditions: [{ sourceFieldName: 'user_id', targetFieldName: 'user_id' }],
+          }),
+          targetTableReference: 'orgs_table',
+          parentAlias: 'users',
+          blendedFields: [],
+        });
+        return { ...buildContext([users, orgs], ['region']), fieldIndex: new Map() };
+      };
+      const withOrg: FormulaSleeveGroup = {
+        ownerCteName: 'users_orgs',
+        identityCteName: 'users',
+        dimensions: ['region'],
+        fn: 'COUNT',
+        valueSql: 'users_orgs_raw.org_id',
+        alias: '_fx_with_org_0',
+      };
+      const buildWithOrg = (context: BlendedQueryContext): string =>
+        normalizeSql(
+          new TestBlendedWithRenderer()
+            .sleeves()
+            .buildFormulaSleeveCte(withOrg, context, new Map(), 'sleeve_fx_with_org_0').sql
+        );
+
+      it('keys the DISTINCT by the origin’s raw row and puts the owner’s presence in the slot', () => {
+        const sql = buildWithOrg(usersOrgsContext());
+
+        expect(sql).toContain(
+          'SELECT DISTINCT main.region AS _owox_dim_0, users_raw.__owox_rid AS _oid, ' +
+            'users_raw.contact_id AS _oid_key_0, CASE WHEN users_orgs_raw.user_id IS NOT NULL ' +
+            'AND (users_orgs_raw.org_id) IS NOT NULL THEN 1 END AS _val'
+        );
+        expect(sql).toContain(
+          'FROM main LEFT JOIN users_raw ON main.contact_id = users_raw.contact_id ' +
+            'LEFT JOIN users_orgs_raw ON users_raw.user_id = users_orgs_raw.user_id'
+        );
+        expect(sql).toContain('COUNT(_val) AS _fx_with_org_0');
+        expect(sql).not.toContain('users_orgs_raw.__owox_rid');
+      });
+
+      it('keys the DISTINCT by the origin’s declared key when it has one', () => {
+        const sql = buildWithOrg(usersOrgsContext(['user_id']));
+
+        expect(sql).toContain('users_raw.user_id AS _oid_k0');
+        expect(sql).toContain('users_raw.contact_id AS _oid_key_0');
+      });
+    });
   });
 
   // + C2: the sleeve must (C1) reproduce the report's post-join WHERE inside its
@@ -1694,6 +1808,30 @@ describe('MetricSleeveBuilder', () => {
   describe('/C2 — post-join filters + outer dimension grain', () => {
     const eq = (column: string, value: string): FilterRule =>
       ({ column, operator: 'eq', value, placement: 'post-join' }) as FilterRule;
+
+    // A second sleeve set in one WITH clause binds and names its sleeves apart from the first.
+    it('binds each sleeve’s WHERE under the caller’s prefix and skips reserved names', () => {
+      const builder = new TestBlendedWithRenderer();
+      const { context, outputAliasToRoot } = fixtureEventsUsersOrgs();
+      const metrics = [
+        { column: 'organizations__orgId', function: 'COUNT_DISTINCT' },
+      ] as AggregationRule[];
+
+      const [sleeve] = builder.sleeves().buildAll(
+        metrics,
+        { ...context, aggregations: metrics },
+        {
+          outputAliasToRoot,
+          filters: [eq('main_region', 'US')],
+          paramPrefix: 'kgs',
+          reservedCteNames: ['sleeve_organizations__orgId'],
+        }
+      );
+
+      expect(sleeve.cteName).toBe('sleeve_organizations__orgId_2');
+      expect(normalizeSql(sleeve.sql)).toContain('WHERE main.main_region = @kgs0p0');
+      expect(sleeve.params).toEqual([{ name: 'kgs0p0', value: 'US' }]);
+    });
 
     it('C2 (COUNT_DISTINCT): the sleeve projects + groups by dimRefs.outer (dedup qualify ref), never the raw ref', () => {
       const builder = new TestBlendedWithRenderer();

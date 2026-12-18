@@ -155,3 +155,13 @@ describe('DuckDbClauseRenderer — percentile, STRING_AGG, and date-trunc aggreg
     });
   });
 });
+
+describe('duckdb BOOL_OR / BOOL_AND', () => {
+  const render = (fn: 'BOOL_OR' | 'BOOL_AND') =>
+    new DuckDbClauseRenderer().renderAggregateExpression(fn, '"flag"');
+
+  it('spells BOOL_OR and BOOL_AND for this storage', () => {
+    expect(render('BOOL_OR')).toBe('bool_or("flag")');
+    expect(render('BOOL_AND')).toBe('bool_and("flag")');
+  });
+});

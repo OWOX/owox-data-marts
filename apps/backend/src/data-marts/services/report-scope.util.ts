@@ -1,4 +1,5 @@
-import type { ReportLikeReadPlan } from '../dto/domain/report-like-read-plan';
+import type { ReportLike, ReportLikeReadPlan } from '../dto/domain/report-like-read-plan';
+import { collectSchemaFieldPaths } from '../data-storage-types/data-mart-schema.utils';
 import { joinedUniqueCountSources } from '../dto/schemas/unique-count-sources';
 import type { BlendableSchemaScope } from './join-path-hop';
 
@@ -33,4 +34,10 @@ export function collectReportScope(report: ReportScopeInput): BlendableSchemaSco
     columnNames: [...columnNames],
     aliasPaths: joinedUniqueCountSources(report.uniqueCountConfig),
   };
+}
+
+/** Whether a filter names a column the main Data Mart's schema lacks, such as a joined one. */
+export function filtersNameColumnOutsideMain(report: ReportLike): boolean {
+  const ownColumns = new Set(collectSchemaFieldPaths(report.dataMart.schema?.fields ?? []));
+  return (report.filterConfig ?? []).some(rule => !ownColumns.has(rule.column));
 }

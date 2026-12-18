@@ -102,7 +102,7 @@ describe('isSortResolvable', () => {
     expect(isSortResolvable('ghost', plainConfig(), ctx(['ghost']))).toBe(false);
   });
 
-  it("never resolves a joined Data Mart's calculated field, selected or not", () => {
+  it('never resolves an unavailable joined calculated field, selected or not', () => {
     const joined = ctx(['orders__roas'], {
       knownNames: new Set([...KNOWN, 'orders__roas']),
       joinedCalculatedNames: new Set(['orders__roas']),

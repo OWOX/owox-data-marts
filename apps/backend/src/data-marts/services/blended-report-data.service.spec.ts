@@ -25,10 +25,19 @@ import { UserProjectionsFetcherService } from './user-projections-fetcher.servic
 import { UserProjectionDto } from '../../idp/dto/domain/user-projection.dto';
 import { BigQueryBlendedQueryBuilder } from '../data-storage-types/bigquery/services/bigquery-blended-query-builder';
 import { BigQueryClauseRenderer } from '../data-storage-types/bigquery/services/bigquery-clause-renderer';
+import { DuckDbBlendedQueryBuilder } from '../data-storage-types/duckdb/services/duckdb-blended-query.builder';
+import { DuckDbClauseRenderer } from '../data-storage-types/duckdb/services/duckdb-clause-renderer';
+import {
+  createProductionDuckDbInstance,
+  readSerializedRows,
+} from '../data-storage-types/duckdb/__fixtures__/production-duckdb-instance';
 import {
   createFormulaFunctionDialectRegistry,
   FORMULA_FUNCTION_DIALECT_RESOLVER,
+  type FormulaFunctionDialect,
 } from '../calculated-fields/formula-function-dialect';
+import { buildJoinedReferenceIndex } from '../calculated-fields/calculated-field.utils';
+import type { JoinedFormulaTree } from '../calculated-fields/joined-formula-expansion';
 
 function makeReport(overrides: Partial<Report> = {}): Report {
   const storage = { id: 'storage-1', type: DataStorageType.GOOGLE_BIGQUERY } as DataStorage;
@@ -106,6 +115,7 @@ describe('BlendedReportDataService', () => {
           provide: BlendableSchemaService,
           useValue: {
             computeBlendableSchema: jest.fn(),
+            joinedFormulaTree: jest.fn(),
           },
         },
         {
@@ -168,6 +178,23 @@ describe('BlendedReportDataService', () => {
     outputControlsValidator = module.get(OutputControlsValidatorService);
     formulaDialects = module.get(FORMULA_FUNCTION_DIALECT_RESOLVER);
   });
+
+  /** As the producer builds it: the index from the schema it is handed, plus each path's raw fields. */
+  function mockFormulaTree(
+    rawFieldsByPath: Record<string, object[]>,
+    indexSchema?: BlendableSchemaDto
+  ): void {
+    blendableSchemaService.joinedFormulaTree.mockImplementation(async (_id, _projectId, schema) => {
+      const dialect = (await formulaDialects.resolve(
+        DataStorageType.GOOGLE_BIGQUERY
+      )) as FormulaFunctionDialect;
+      return {
+        index: buildJoinedReferenceIndex(indexSchema ?? schema),
+        rawFieldsByPath: new Map(Object.entries(rawFieldsByPath)),
+        isAggregateFunction: name => dialect.isAggregateFunction(name),
+      } as JoinedFormulaTree;
+    });
+  }
 
   describe('resolveBlendingDecision', () => {
     it('returns needsBlending=false when columnConfig is null', async () => {
@@ -3154,11 +3181,9 @@ describe('BlendedReportDataService', () => {
       });
     });
 
-    // A JOINED Data Mart's calculated field is a formula this path cannot render:
-    // only the main mart's formulas become `CalculatedFieldPlan`s, so a joined one is mapped to
-    // `targetFieldName: originalFieldName` and projected from the joined mart's PHYSICAL table.
-    // `BlendedFieldDto.isCalculated` documents the refusal ("It cannot be selected as an ordinary
-    // report column either"); nothing enforced it on any report surface.
+    // A JOINED Data Mart's calculated field reaches the builder through its formula: a metric as a
+    // calculated field, a row field as a column that its chain's raw CTE computes. Never as a
+    // column of the joined Data Mart's PHYSICAL table, which has none of that name or the wrong one.
     describe('resolveBlendingDecision — a joined Data Mart calculated field', () => {
       const CTR = 'SUM({{ref field="clicks"}}) / NULLIF(SUM({{ref field="impressions"}}), 0)';
       const accessor = { userId: 'user-1', roles: ['admin'] };
@@ -3194,11 +3219,26 @@ describe('BlendedReportDataService', () => {
         blendedQueryBuilderFacade.buildBlendedQuery.mockResolvedValue('SELECT ...');
       }
 
+      const ROW_CTR = '{{ref field="clicks"}} * 1.0';
+
       // `blended_field` is an ordinary joined column; `alias_1__ctr` is the joined mart's formula.
-      function schemaWithJoinedFormula(): BlendableSchemaDto {
+      function schemaWithJoinedFormula(level: 'metric' | 'column' = 'metric'): BlendableSchemaDto {
         const schema = makeBlendableSchema(['blended_field', 'alias_1__ctr']);
         schema.blendedFields[1].originalFieldName = 'ctr';
         schema.blendedFields[1].isCalculated = true;
+        schema.blendedFields[1].calculated = { level };
+        mockFormulaTree({
+          alias_1: [
+            { name: 'clicks', type: 'INTEGER', status: 'CONNECTED' },
+            { name: 'impressions', type: 'INTEGER', status: 'CONNECTED' },
+            {
+              name: 'ctr',
+              type: 'FLOAT',
+              status: 'CONNECTED',
+              calculated: { formula: level === 'metric' ? CTR : ROW_CTR, level },
+            },
+          ],
+        });
         return schema;
       }
 
@@ -3211,7 +3251,14 @@ describe('BlendedReportDataService', () => {
         throw new Error('expected a refusal, but the report composed');
       }
 
-      it('refuses a selected joined calculated field, naming it and the Data Mart it belongs to', async () => {
+      const ROW_CTR_PLAN = {
+        outputName: 'ctr',
+        type: 'FLOAT',
+        formula: ROW_CTR,
+        level: 'column',
+      };
+
+      it('renders a selected joined metric as a calculated field, not as a projected column', async () => {
         const report = makeReport({ columnConfig: ['date', 'blended_field', 'alias_1__ctr'] });
         report.dataMart.schema = makeMainSchema([
           { name: 'date', type: 'STRING', status: 'CONNECTED' },
@@ -3219,25 +3266,20 @@ describe('BlendedReportDataService', () => {
         blendableSchemaService.computeBlendableSchema.mockResolvedValue(schemaWithJoinedFormula());
         mockChains();
 
-        const error = await refusalOf(report);
+        const result = await service.resolveBlendingDecision(report, accessor);
 
-        expect(error).toBeInstanceOf(InvalidQueryColumnsException);
-        expect(error.message).toContain('`alias_1__ctr`');
-        expect(error.message).toContain('Target DM 1');
-        expect(error.errorDetails).toMatchObject({
-          dataMartId: 'dm-1',
-          joinedCalculatedColumns: ['alias_1__ctr'],
-        });
-        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+        expect(result.columnFilter).toEqual(['date', 'blended_field']);
+        expect(result.calculatedFields).toEqual([
+          expect.objectContaining({ outputName: 'alias_1__ctr', level: 'metric' }),
+        ]);
+        const projected = result.chains!.flatMap(c => c.blendedFields.map(f => f.targetFieldName));
+        expect(projected).not.toContain('ctr');
+        expect(blendedQueryBuilderFacade.buildBlendedQuery).toHaveBeenCalled();
       });
 
-      // A HIDDEN joined formula is the quiet case's own shape: the review's example is a formula
-      // named after a column that was since dropped or hidden, which is where the joined mart's
-      // table still carries a real `ctr` and the emitted SQL is VALID and wrong. Hidden also makes
-      // the field refusable for two different reasons, and the calculated one is the accurate one —
-      // the same precedence `joinedFieldState` applies to the same field inside a formula. Fails if
-      // the orphan check runs first, which would answer "repair this schema link" about a formula.
-      it('refuses a hidden joined calculated field as calculated, not as a broken schema link', async () => {
+      // A hidden joined calculated field is refused as a hidden joined column is: its formula is
+      // usable, the field is not in the report's list.
+      it('refuses a hidden joined calculated field as a hidden column', async () => {
         const report = makeReport({ columnConfig: ['date', 'alias_1__ctr'] });
         report.dataMart.schema = makeMainSchema([
           { name: 'date', type: 'STRING', status: 'CONNECTED' },
@@ -3249,18 +3291,16 @@ describe('BlendedReportDataService', () => {
 
         const error = await refusalOf(report);
 
-        expect(error.message).toContain('`alias_1__ctr`');
-        expect(error.errorDetails).toMatchObject({ joinedCalculatedColumns: ['alias_1__ctr'] });
+        expect(error).toBeInstanceOf(InvalidQueryColumnsException);
+        expect(error.errorDetails).toMatchObject({ unknownColumns: ['alias_1__ctr'] });
+        expect(error.errorDetails).not.toHaveProperty('joinedCalculatedColumns');
         expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
       });
 
       // A Totals plan carries its dimensions and metric filters in `groupRestriction`, not in
-      // `columnConfig` — and `referencedColumns` folds them in, so the chain projects them exactly
-      // as a selected column's. At base this composed, with the chain projecting
-      // `{ targetFieldName: 'ctr', outputAlias: 'alias_1__ctr' }`: the same quiet shape one door
-      // over. Unreachable through `composeTotals` today only by call order, which its own comment
-      // says out loud.
-      it('refuses one named only by a Totals plan’s group restriction', async () => {
+      // `columnConfig` — and `referencedColumns` folds them in, so the chain computes a joined row
+      // field there exactly as for a selected one.
+      it('computes a joined row field named only by a Totals plan’s group restriction', async () => {
         const report = {
           ...makeReport({ columnConfig: ['date'] }),
           groupRestriction: {
@@ -3271,16 +3311,21 @@ describe('BlendedReportDataService', () => {
         report.dataMart.schema = makeMainSchema([
           { name: 'date', type: 'STRING', status: 'CONNECTED' },
         ]);
-        blendableSchemaService.computeBlendableSchema.mockResolvedValue(schemaWithJoinedFormula());
+        blendableSchemaService.computeBlendableSchema.mockResolvedValue(
+          schemaWithJoinedFormula('column')
+        );
         mockChains();
 
-        const error = await refusalOf(report);
+        const result = await service.resolveBlendingDecision(report, accessor);
 
-        expect(error.errorDetails).toMatchObject({ joinedCalculatedColumns: ['alias_1__ctr'] });
-        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+        const chain = result.chains!.find(c => c.cteName === 'alias_1');
+        expect(chain).toMatchObject({ calculatedColumns: [ROW_CTR_PLAN], rawColumns: ['clicks'] });
+        expect(chain!.blendedFields).toEqual([
+          expect.objectContaining({ targetFieldName: 'ctr', outputAlias: 'alias_1__ctr' }),
+        ]);
       });
 
-      it('refuses one named as a havingGroupBy key', async () => {
+      it('computes a joined row field named as a havingGroupBy key', async () => {
         const report = {
           ...makeReport({
             columnConfig: ['date'],
@@ -3291,18 +3336,19 @@ describe('BlendedReportDataService', () => {
         report.dataMart.schema = makeMainSchema([
           { name: 'date', type: 'STRING', status: 'CONNECTED' },
         ]);
-        blendableSchemaService.computeBlendableSchema.mockResolvedValue(schemaWithJoinedFormula());
+        blendableSchemaService.computeBlendableSchema.mockResolvedValue(
+          schemaWithJoinedFormula('column')
+        );
         mockChains();
 
-        const error = await refusalOf(report);
+        const result = await service.resolveBlendingDecision(report, accessor);
 
-        expect(error).toBeInstanceOf(InvalidQueryColumnsException);
-        expect(error.errorDetails).toMatchObject({ joinedCalculatedColumns: ['alias_1__ctr'] });
-        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+        const chain = result.chains!.find(c => c.cteName === 'alias_1');
+        expect(chain).toMatchObject({ calculatedColumns: [ROW_CTR_PLAN], rawColumns: ['clicks'] });
       });
 
-      // The refusal keys off the JOINED field, not off calculated-ness: the main Data Mart's own
-      // formula still renders through the `calculatedFields` channel on the same report.
+      // The main Data Mart's own formula still renders through the `calculatedFields` channel
+      // beside a joined one that the report does not read.
       it("leaves the main Data Mart's own formula and an ordinary joined column alone", async () => {
         const report = makeReport({ columnConfig: ['ctr', 'blended_field'] });
         report.dataMart.schema = makeMainSchema([
@@ -3340,6 +3386,470 @@ describe('BlendedReportDataService', () => {
 
         expect(result.needsBlending).toBe(true);
         expect(blendedQueryBuilderFacade.buildBlendedQuery).toHaveBeenCalled();
+      });
+    });
+
+    // Contacts (A) join Users at `user`; Users join Orgs at `user.org`.
+    describe('resolveBlendingDecision — joined calculated fields', () => {
+      const accessor = { userId: 'user-1', roles: ['admin'] };
+      const RATE =
+        'COUNT({{ref field="activated_at"}}) * 1.0 / NULLIF(COUNT({{ref field="user_id"}}), 0)';
+      const RATE_IN_A =
+        'COUNT({{ref path="user" field="activated_at"}}) * 1.0 / ' +
+        'NULLIF(COUNT({{ref path="user" field="user_id"}}), 0)';
+      const col = (name: string, type = 'STRING', extra: object = {}) => ({
+        name,
+        type,
+        status: 'CONNECTED',
+        ...extra,
+      });
+      const calc = (name: string, formula: string, level = 'metric', type = 'FLOAT') =>
+        col(name, type, { calculated: { formula, level } });
+      const RAW = {
+        user: [
+          col('user_id'),
+          col('contact_id'),
+          col('activated_at', 'TIMESTAMP'),
+          col('secret', 'FLOAT', { isHiddenForReporting: true }),
+          calc('is_activated', '{{ref field="activated_at"}} IS NOT NULL', 'column', 'BOOLEAN'),
+          calc('activation_rate', RATE),
+          calc('secret_total', 'SUM({{ref field="secret"}})'),
+          calc('with_org', 'COUNT({{ref path="org" field="org_id"}})', 'metric', 'INTEGER'),
+          calc('broken', 'SUM({{ref field="gone"}})'),
+        ],
+        // Not published to A: only a joined formula reads Orgs.
+        'user.org': [col('org_id'), col('user_id')],
+      };
+      const IS_ACTIVATED_PLAN = {
+        outputName: 'is_activated',
+        type: 'BOOLEAN',
+        formula: '{{ref field="activated_at"}} IS NOT NULL',
+        level: 'column',
+      };
+
+      function joinedField(
+        name: string,
+        originalFieldName: string,
+        type: string,
+        extra: Partial<BlendedFieldDto> = {}
+      ): BlendedFieldDto {
+        return Object.assign(new BlendedFieldDto(), {
+          name,
+          sourceRelationshipId: 'rel-user',
+          sourceDataMartId: 'dm-users',
+          sourceDataMartTitle: 'Users',
+          targetAlias: 'user',
+          originalFieldName,
+          type,
+          isHidden: false,
+          aggregateFunction: 'STRING_AGG',
+          transitiveDepth: 1,
+          aliasPath: 'user',
+          outputPrefix: 'Users',
+          ...extra,
+        });
+      }
+      const metric = (name: string, type = 'FLOAT', extra: Partial<BlendedFieldDto> = {}) =>
+        joinedField(`user__${name}`, name, type, {
+          isCalculated: true,
+          calculated: { level: 'metric' },
+          ...extra,
+        });
+
+      function source(aliasPath: string, title: string, extra: Partial<AvailableSourceDto> = {}) {
+        return Object.assign(new AvailableSourceDto(), {
+          aliasPath,
+          title,
+          defaultAlias: aliasPath,
+          depth: aliasPath.split('.').length,
+          fieldCount: 1,
+          isIncluded: true,
+          isAccessibleForReporting: true,
+          relationshipId: aliasPath === 'user' ? 'rel-user' : 'rel-org',
+          dataMartId: aliasPath === 'user' ? 'dm-users' : 'dm-orgs',
+          ...extra,
+        });
+      }
+
+      function usersSchema(orgs: 'accessible' | 'denied' | 'absent' = 'accessible') {
+        return {
+          hiddenFieldNames: [],
+          nativeFields: [],
+          availableSources: [
+            source('user', 'Users'),
+            ...(orgs === 'absent'
+              ? []
+              : [source('user.org', 'Orgs', { isAccessibleForReporting: orgs === 'accessible' })]),
+          ],
+          blendedFields: [
+            joinedField('user__user_id', 'user_id', 'STRING'),
+            joinedField('user__is_activated', 'is_activated', 'BOOLEAN', {
+              isCalculated: true,
+              calculated: { level: 'column' },
+            }),
+            metric('activation_rate', 'FLOAT', { description: 'Share of activated users' }),
+            metric('secret_total'),
+            metric('with_org', 'INTEGER'),
+            metric('broken', 'FLOAT', { unavailableReason: 'broken' }),
+          ],
+        } as unknown as BlendableSchemaDto;
+      }
+
+      function contactsReport(overrides: Partial<Report> = {}): Report {
+        const report = makeReport({ columnConfig: ['region'], ...overrides });
+        report.dataMart.schema = {
+          type: 'bigquery-data-mart-schema',
+          fields: [
+            col('contact_id'),
+            col('region'),
+            calc('activated_share', '{{ref path="user" field="activation_rate"}} * 100'),
+          ],
+        } as unknown as DataMart['schema'];
+        return report;
+      }
+
+      function mockUsers(
+        orgs: 'accessible' | 'denied' | 'absent' = 'accessible',
+        tree: 'consistent' | 'stale' = 'consistent'
+      ): void {
+        blendableSchemaService.computeBlendableSchema.mockResolvedValue(usersSchema(orgs));
+        mockFormulaTree(RAW, tree === 'stale' ? usersSchema() : undefined);
+        relationshipService.findBySourceDataMartId.mockResolvedValue([
+          {
+            id: 'rel-user',
+            targetAlias: 'user',
+            sourceDataMart: { id: 'dm-1' },
+            targetDataMart: { id: 'dm-users', title: 'Users' },
+            joinConditions: [{ sourceFieldName: 'contact_id', targetFieldName: 'contact_id' }],
+          } as unknown as DataMartRelationship,
+        ]);
+        relationshipService.findByIds.mockResolvedValue([
+          {
+            id: 'rel-org',
+            targetAlias: 'org',
+            sourceDataMart: { id: 'dm-users' },
+            targetDataMart: { id: 'dm-orgs', title: 'Orgs' },
+            joinConditions: [{ sourceFieldName: 'user_id', targetFieldName: 'user_id' }],
+          } as unknown as DataMartRelationship,
+        ]);
+        tableReferenceService.resolveTableName.mockResolvedValue('table_ref');
+        blendedQueryBuilderFacade.buildBlendedQuery.mockResolvedValue('SELECT ...');
+      }
+
+      const chainOf = <C extends { cteName: string }>(result: { chains?: C[] }, cteName: string) =>
+        result.chains?.find(chain => chain.cteName === cteName);
+
+      it.each([
+        ['selected', { columnConfig: ['region', 'user__is_activated'] }],
+        [
+          'sliced',
+          {
+            filterConfig: [
+              { column: 'user__is_activated', operator: 'eq', value: true, placement: 'pre-join' },
+            ] as any,
+          },
+        ],
+      ])('computes a %s joined row field in its chain’s raw CTE', async (_, overrides) => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(contactsReport(overrides), accessor);
+
+        expect(chainOf(result, 'user')).toMatchObject({
+          calculatedColumns: [IS_ACTIVATED_PLAN],
+          rawColumns: ['activated_at'],
+        });
+        expect(result.calculatedFields).toBeUndefined();
+      });
+
+      it('plans a selected joined metric with its origins, its display name and no roll-up', async () => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['region', 'user__activation_rate'] }),
+          accessor
+        );
+
+        const plan = {
+          outputName: 'user__activation_rate',
+          type: 'FLOAT',
+          formula: RATE_IN_A,
+          formulaOrigins: [{ start: 0, end: RATE_IN_A.length, path: 'user' }],
+          level: 'metric',
+          rollupAggregations: [],
+          alias: 'Users activation_rate',
+          description: 'Share of activated users',
+          formulaOwnership: expect.objectContaining({ violations: [] }),
+        };
+        expect(result.calculatedFields).toEqual([plan]);
+        expect(result.columnFilter).toEqual(['region']);
+        const [, context] = blendedQueryBuilderFacade.buildBlendedQuery.mock.calls[0];
+        expect(context.calculatedFields).toEqual([plan]);
+        const chain = chainOf(result, 'user')!;
+        expect(chain.rawColumns).toEqual(['activated_at', 'user_id']);
+        expect(chain.blendedFields.map(f => f.targetFieldName)).not.toContain('activation_rate');
+      });
+
+      // The save's dry run composes one metric the same way: `columnConfig` = that metric alone.
+      it("inlines a joined metric into A's own formula with its origin", async () => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['activated_share'] }),
+          accessor
+        );
+
+        const [plan] = result.calculatedFields!;
+        expect(plan.formula).toBe(`(${RATE_IN_A}) * 100`);
+        expect(plan.formulaOrigins).toEqual([
+          { start: 1, end: 1 + RATE_IN_A.length, path: 'user' },
+        ]);
+        expect(plan.formulaOwnership?.plan.calls.map(c => c.owner)).toEqual([
+          { kind: 'joined', aliasPath: 'user' },
+          { kind: 'joined', aliasPath: 'user' },
+        ]);
+        expect(chainOf(result, 'user')?.rawColumns).toEqual(['activated_at', 'user_id']);
+      });
+
+      it('blends a report whose only joined item is a metric over hidden columns', async () => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['region', 'user__secret_total'] }),
+          accessor
+        );
+
+        expect(result.needsBlending).toBe(true);
+        expect(result.chains?.map(c => c.cteName)).toEqual(['user']);
+        expect(chainOf(result, 'user')).toMatchObject({
+          blendedFields: [],
+          rawColumns: ['secret'],
+        });
+      });
+
+      it('builds the chain of each path that a joined formula reads', async () => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['region', 'user__with_org'] }),
+          accessor
+        );
+
+        expect(result.chains?.map(c => c.cteName)).toEqual(['user', 'user_org']);
+        expect(chainOf(result, 'user_org')?.rawColumns).toEqual(['org_id']);
+      });
+
+      it('refuses an unavailable joined field with its reason', async () => {
+        mockUsers();
+
+        const error = service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['region', 'user__broken'] }),
+          accessor
+        );
+
+        await expect(error).rejects.toBeInstanceOf(InvalidQueryColumnsException);
+        await expect(error).rejects.toMatchObject({
+          message: '`user.broken` reads a field that does not exist.',
+          code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+          errorDetails: { dataMartId: 'dm-1', joinedCalculatedColumns: ['user__broken'] },
+        });
+        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['denied', 'a joined Data Mart that you cannot use in reports'],
+        ['absent', 'a join path that this report cannot use'],
+      ] as const)('refuses a metric that reads Orgs when Orgs is %s', async (orgs, why) => {
+        mockUsers(orgs);
+
+        await expect(
+          service.resolveBlendingDecision(
+            contactsReport({ columnConfig: ['region', 'user__with_org'] }),
+            accessor
+          )
+        ).rejects.toMatchObject({
+          message: `\`user.with_org\` reads \`user.org\`, ${why}.`,
+          code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+        });
+        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+      });
+
+      // The tree and the schema come from one load; the access check still covers each path a
+      // formula reads if they ever disagree.
+      it.each([
+        ['denied', /missing access to data marts: "Orgs"/],
+        ['absent', /join paths that this report cannot use: "user.org"/],
+      ] as const)(
+        'access-checks a formula path when the schema says it is %s',
+        async (orgs, message) => {
+          mockUsers(orgs, 'stale');
+
+          await expect(
+            service.resolveBlendingDecision(
+              contactsReport({ columnConfig: ['region', 'user__with_org'] }),
+              accessor
+            )
+          ).rejects.toThrow(message);
+          expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+        }
+      );
+
+      // org_share → org_count → user.with_org → user.org: C is read two own fields down.
+      it.each([
+        [
+          'consistent',
+          '`org_share` reads `user.org`, a joined Data Mart that you cannot use in reports.',
+        ],
+        ['stale', /missing access to data marts: "Orgs"/],
+      ] as const)(
+        "refuses a user with no access to Orgs through A's own dependency (%s tree)",
+        async (tree, message) => {
+          mockUsers('denied', tree);
+          const report = contactsReport({ columnConfig: ['region', 'org_share'] });
+          (report.dataMart.schema as unknown as { fields: object[] }).fields.push(
+            calc('org_count', '{{ref path="user" field="with_org"}}'),
+            calc('org_share', '{{ref field="org_count"}} * 100')
+          );
+
+          await expect(service.resolveBlendingDecision(report, accessor)).rejects.toThrow(message);
+          expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+        }
+      );
+
+      it('gives the restriction the plan of a joined metric that its having names', async () => {
+        mockUsers();
+        const report = {
+          ...contactsReport({
+            columnConfig: ['region', 'contact_id'],
+            filterConfig: [{ column: 'user__activation_rate', operator: 'lt', value: 1 }] as any,
+          }),
+          havingGroupBy: { column: ['region'] },
+        } as unknown as Report;
+
+        await service.resolveBlendingDecision(report, accessor);
+
+        const [, context] = blendedQueryBuilderFacade.buildBlendedQuery.mock.calls[0];
+        const plan = expect.objectContaining({
+          outputName: 'user__activation_rate',
+          formula: RATE_IN_A,
+        });
+        expect(context.groupRestriction?.having).toEqual([
+          expect.objectContaining({ column: 'user__activation_rate', clause: 'having' }),
+        ]);
+        expect(context.groupRestriction?.calculatedHavingMetrics).toEqual([plan]);
+        expect(context.calculatedFilterMetrics).toEqual([plan]);
+        expect(context.calculatedFields).toBeUndefined();
+      });
+
+      it('returns the header of a selected joined metric without building SQL', async () => {
+        mockUsers();
+
+        const result = await service.resolveBlendingDecision(
+          contactsReport({ columnConfig: ['region', 'user__activation_rate'] }),
+          accessor,
+          undefined,
+          undefined,
+          { headersOnly: true }
+        );
+
+        expect(result.calculatedFields).toEqual([
+          expect.objectContaining({
+            outputName: 'user__activation_rate',
+            alias: 'Users activation_rate',
+            description: 'Share of activated users',
+            type: 'FLOAT',
+            level: 'metric',
+            rollupAggregations: [],
+          }),
+        ]);
+        expect(result.blendedDataHeaders).toEqual([]);
+        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+      });
+
+      // No column names `user__is_activated`: only a formula reads it.
+      describe('a formula that reads a joined row field', () => {
+        const ACTIVATED_COUNT = 'SUM(CASE WHEN {{ref field="is_activated"}} THEN 1 ELSE 0 END)';
+        const ACTIVATED_CONTACTS =
+          'COUNT(CASE WHEN {{ref path="user" field="is_activated"}} THEN 1 END)';
+
+        function mockActivatedCount(): void {
+          mockUsers();
+          const schema = usersSchema();
+          // Any True in Join Settings, so A's COUNT reads one BOOLEAN per contact.
+          Object.assign(schema.blendedFields.find(f => f.name === 'user__is_activated')!, {
+            aggregateFunction: 'BOOL_OR',
+          });
+          schema.blendedFields.push(metric('activated_count', 'INTEGER'));
+          blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+          mockFormulaTree({
+            ...RAW,
+            user: [...RAW.user, calc('activated_count', ACTIVATED_COUNT, 'metric', 'INTEGER')],
+          });
+        }
+
+        function activatedReport(columnConfig: string[]): Report {
+          const report = contactsReport({ columnConfig });
+          (report.dataMart.schema as unknown as { fields: object[] }).fields.push(
+            calc('activated_contacts', ACTIVATED_CONTACTS, 'metric', 'INTEGER')
+          );
+          return report;
+        }
+
+        it.each([
+          ['a joined metric', 'user__activated_count'],
+          ["A's own formula", 'activated_contacts'],
+        ])('computes the field that %s reads in the users chain', async (_, column) => {
+          mockActivatedCount();
+
+          const result = await service.resolveBlendingDecision(
+            activatedReport(['region', column]),
+            accessor
+          );
+
+          const chain = chainOf(result, 'user')!;
+          expect(chain.calculatedColumns).toEqual([IS_ACTIVATED_PLAN]);
+          expect(chain.rawColumns).toContain('activated_at');
+        });
+
+        // c1 has an activated u1 and a not activated u2, c2 has no User, c3 has an activated u3.
+        it('gives the numbers of both formulas when DuckDB runs the composed query', async () => {
+          mockActivatedCount();
+          const tables: Record<string, string> = {
+            'dm-1': '"main"."contacts"',
+            'dm-users': '"main"."users"',
+          };
+          tableReferenceService.resolveTableName.mockImplementation(async id => tables[id]);
+          await service.resolveBlendingDecision(
+            activatedReport(['contact_id', 'user__activated_count', 'activated_contacts']),
+            accessor
+          );
+          const [, context] = blendedQueryBuilderFacade.buildBlendedQuery.mock.calls[0];
+          const instance = await createProductionDuckDbInstance();
+          const connection = await instance.connect();
+          try {
+            await connection.run(
+              `CREATE TABLE main.contacts (contact_id VARCHAR, region VARCHAR);` +
+                `INSERT INTO main.contacts VALUES ('c1', 'EU'), ('c2', 'EU'), ('c3', 'US');` +
+                `CREATE TABLE main.users (user_id VARCHAR, contact_id VARCHAR, activated_at TIMESTAMP);` +
+                `INSERT INTO main.users VALUES ('u1', 'c1', TIMESTAMP '2026-01-05 10:00:00'), ` +
+                `('u2', 'c1', NULL), ('u3', 'c3', TIMESTAMP '2026-02-01 09:00:00');`
+            );
+            const { sql } = new DuckDbBlendedQueryBuilder(
+              new DuckDbClauseRenderer()
+            ).buildBlendedQuery(context);
+            const rows = await readSerializedRows(connection, sql);
+
+            expect(
+              rows.sort((a, b) => String(a.contact_id).localeCompare(String(b.contact_id)))
+            ).toEqual([
+              { contact_id: 'c1', user__activated_count: 1, activated_contacts: 1 },
+              { contact_id: 'c2', user__activated_count: null, activated_contacts: 0 },
+              { contact_id: 'c3', user__activated_count: 1, activated_contacts: 1 },
+            ]);
+          } finally {
+            connection.closeSync();
+            instance.closeSync();
+          }
+        });
       });
     });
 
@@ -3454,6 +3964,28 @@ describe('BlendedReportDataService', () => {
             outputAlias: 'orders__amount',
             isHidden: true,
           }),
+        ]);
+      });
+
+      // A metric filter on `roi` renders its formula in HAVING, so the joined field it reads is
+      // projected and access-checked even when the report does not select `roi`.
+      it('joins the source that a filter-only metric reads', async () => {
+        const report = makeReport({
+          columnConfig: ['channel', 'cost'],
+          filterConfig: [{ column: 'roi', operator: 'gt', value: 1 }] as any,
+        });
+        report.dataMart.schema = makeMetricSchema(JOINED_FORMULA);
+        blendableSchemaService.computeBlendableSchema.mockResolvedValue(makeOrdersSchema());
+        mockOrdersChain();
+
+        const result = await service.resolveBlendingDecision(report, {
+          userId: 'user-1',
+          roles: ['admin'],
+        });
+
+        expect(result.needsBlending).toBe(true);
+        expect(result.chains?.[0].blendedFields).toEqual([
+          expect.objectContaining({ outputAlias: 'orders__amount', isHidden: true }),
         ]);
       });
 
@@ -3588,6 +4120,126 @@ describe('BlendedReportDataService', () => {
         await service.resolveBlendingDecision(report, { userId: 'user-1', roles: ['admin'] });
 
         expect(resolveSpy).not.toHaveBeenCalled();
+      });
+
+      describe("A's own dependency that reads a joined field", () => {
+        const accessor = { userId: 'user-1', roles: ['admin'] };
+        const REVENUE = 'SUM({{ref path="orders" field="amount"}})';
+        const COST_TOTAL_PLAN = {
+          outputName: 'cost_total',
+          type: 'FLOAT',
+          formula: 'SUM({{ref field="cost"}})',
+          level: 'metric',
+        };
+        const calc = (name: string, formula: string) => ({
+          name,
+          type: 'FLOAT',
+          status: 'CONNECTED',
+          calculated: { formula, level: 'metric' },
+        });
+
+        function dependencySchema(): DataMart['schema'] {
+          return {
+            type: 'bigquery-data-mart-schema',
+            fields: [
+              { name: 'cost', type: 'FLOAT', status: 'CONNECTED' },
+              { name: 'channel', type: 'STRING', status: 'CONNECTED' },
+              calc('revenue', REVENUE),
+              calc('cost_total', COST_TOTAL_PLAN.formula),
+              calc('roas', '{{ref field="revenue"}} / {{ref field="cost_total"}}'),
+              calc('roas_pct', '{{ref field="roas"}} * 100'),
+              calc('cpc', '{{ref field="cost_total"}} / 2'),
+            ],
+          } as unknown as DataMart['schema'];
+        }
+
+        function mockOrders(schema: 'consistent' | 'denied' | 'stale' = 'consistent'): void {
+          blendableSchemaService.computeBlendableSchema.mockResolvedValue(
+            makeOrdersSchema({ accessible: schema === 'consistent' })
+          );
+          mockFormulaTree(
+            { orders: [{ name: 'amount', type: 'FLOAT', status: 'CONNECTED' }] },
+            schema === 'stale' ? makeOrdersSchema() : undefined
+          );
+          mockOrdersChain();
+        }
+
+        async function resolve(columnConfig: string[]) {
+          const report = makeReport({ columnConfig });
+          report.dataMart.schema = dependencySchema();
+          return service.resolveBlendingDecision(report, accessor);
+        }
+
+        it('runs a metric over an own dependency that reads a joined column', async () => {
+          mockOrders();
+
+          const result = await resolve(['channel', 'roas']);
+
+          const [plan] = result.calculatedFields!;
+          expect(plan.formula).toBe(`(${REVENUE}) / {{ref field="cost_total"}}`);
+          expect(plan.formulaOrigins).toEqual([]);
+          expect(plan.dependencies).toEqual([COST_TOTAL_PLAN]);
+          expect(plan.formulaOwnership?.plan.calls.map(c => c.owner)).toEqual([
+            { kind: 'joined', aliasPath: 'orders' },
+          ]);
+          expect(result.needsBlending).toBe(true);
+          expect(result.chains?.map(c => c.cteName)).toEqual(['orders']);
+          expect(result.chains?.[0].blendedFields).toEqual([
+            expect.objectContaining({ outputAlias: 'orders__amount', isHidden: true }),
+          ]);
+          const [, context] = blendedQueryBuilderFacade.buildBlendedQuery.mock.calls[0];
+          expect(context.calculatedFields).toEqual([plan]);
+        });
+
+        it('inlines a joined read two dependencies down', async () => {
+          mockOrders();
+
+          const result = await resolve(['channel', 'roas_pct']);
+
+          const [plan] = result.calculatedFields!;
+          expect(plan.formula).toBe(`((${REVENUE}) / {{ref field="cost_total"}}) * 100`);
+          expect(plan.dependencies).toEqual([COST_TOTAL_PLAN]);
+          expect(result.chains?.map(c => c.cteName)).toEqual(['orders']);
+        });
+
+        // The same refusal as for `revenue` selected alone, whose formula needs no expansion.
+        it.each(['denied', 'stale'] as const)(
+          'refuses a dependency’s read of a source the user cannot access (%s tree)',
+          async schema => {
+            mockOrders(schema);
+            const refusalOf = (columns: string[]) =>
+              resolve(columns).then(
+                () => undefined,
+                (e: InvalidQueryColumnsException) => ({
+                  type: e.constructor.name,
+                  code: e.code,
+                  message: e.message,
+                })
+              );
+
+            const alone = await refusalOf(['channel', 'revenue']);
+
+            expect(alone?.message).toMatch(/missing access to data marts: "Orders"/);
+            expect(await refusalOf(['channel', 'roas'])).toEqual(alone);
+            expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+          }
+        );
+
+        it('keeps the plan of an own dependency that reads no joined data', async () => {
+          mockOrders();
+          const cpcOf = async (columnConfig: string[]) =>
+            (await resolve(columnConfig)).calculatedFields?.find(p => p.outputName === 'cpc');
+
+          const alone = await cpcOf(['channel', 'orders__amount', 'cpc']);
+          const beside = await cpcOf(['channel', 'orders__amount', 'cpc', 'roas']);
+
+          expect(beside).toEqual(alone);
+          expect(alone).toMatchObject({
+            formula: '{{ref field="cost_total"}} / 2',
+            dependencies: [COST_TOTAL_PLAN],
+          });
+          expect(alone).not.toHaveProperty('formulaOrigins');
+        });
       });
     });
 
@@ -4556,6 +5208,120 @@ describe('BlendedReportDataService', () => {
         expect(listed).toEqual(legacy);
         expect(JSON.stringify(listed)).toBe(JSON.stringify(legacy));
       });
+    });
+  });
+
+  describe('joinedMetricNamesFor', () => {
+    const accessor = { userId: 'user-1', roles: ['admin'] };
+    const OWN_FIELDS = [
+      { name: 'country', type: 'STRING', status: 'CONNECTED' },
+      { name: 'secret', type: 'STRING', status: 'CONNECTED' },
+      { name: 'revenue', type: 'FLOAT', status: 'CONNECTED' },
+    ];
+    const joinedMetricSchema = (): BlendableSchemaDto => {
+      const schema = makeBlendableSchema(['users__activation_rate', 'users__email']);
+      Object.assign(schema.blendedFields[0], {
+        isCalculated: true,
+        calculated: { level: 'metric' },
+      });
+      return schema;
+    };
+    const withOwnFields = <T extends Report>(report: T): T => {
+      report.dataMart.schema = {
+        type: 'bigquery-data-mart-schema',
+        fields: OWN_FIELDS,
+      } as unknown as DataMart['schema'];
+      return report;
+    };
+    const readPlanWith = (filterConfig: unknown[]): Report =>
+      withOwnFields({
+        ...makeReport({
+          columnConfig: ['country', 'users__email'],
+          filterConfig: filterConfig as any,
+          sortConfig: [{ column: 'revenue', direction: 'desc' }] as any,
+        }),
+        shownHiddenFields: ['secret'],
+      } as unknown as Report);
+
+    it("loads the schema with the report's hidden fields and scope when a filter names a joined column", async () => {
+      const schema = joinedMetricSchema();
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const report = readPlanWith([
+        { column: 'country', operator: 'eq', value: 'UA' },
+        { column: 'users__activation_rate', operator: 'gt', value: 0.5 },
+      ]);
+
+      const result = await service.joinedMetricNamesFor(report, accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm-1',
+        'project-1',
+        accessor,
+        {
+          showHiddenFields: ['secret'],
+          scope: {
+            columnNames: ['country', 'users__email', 'users__activation_rate', 'revenue'],
+            aliasPaths: [],
+          },
+        }
+      );
+      expect(result.names).toEqual(new Set(['users__activation_rate']));
+      expect(result.blendableSchema).toBe(schema);
+    });
+
+    it("does not load the schema when every filter column is in A's schema", async () => {
+      const report = readPlanWith([
+        { column: 'country', operator: 'eq', value: 'UA' },
+        { column: 'revenue', function: 'SUM', operator: 'gt', value: 100 },
+      ]);
+
+      const result = await service.joinedMetricNamesFor(report, accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).not.toHaveBeenCalled();
+      expect(result).toEqual({ names: new Set(), blendableSchema: undefined });
+    });
+
+    it('routes a filter on a joined metric to HAVING in the blending decision', async () => {
+      const where = { column: 'country', operator: 'eq', value: 'UA' };
+      const joined = { column: 'users__activation_rate', operator: 'gt', value: 0.5 };
+      const report = withOwnFields(
+        makeReport({
+          columnConfig: ['country', 'users__email'],
+          filterConfig: [where, joined] as any,
+        })
+      );
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(joinedMetricSchema());
+      mockFormulaTree({
+        alias_0: [
+          { name: 'id', type: 'STRING', status: 'CONNECTED' },
+          {
+            name: 'users__activation_rate',
+            type: 'FLOAT',
+            status: 'CONNECTED',
+            calculated: { formula: 'COUNT({{ref field="id"}})', level: 'metric' },
+          },
+        ],
+      });
+      relationshipService.findBySourceDataMartId.mockResolvedValue([
+        {
+          id: 'rel-0',
+          targetAlias: 'alias_0',
+          sourceDataMart: { id: 'dm-1' },
+          targetDataMart: { id: 'dm-target-0', title: 'Target DM 0' },
+          joinConditions: [],
+        } as unknown as DataMartRelationship,
+      ]);
+      tableReferenceService.resolveTableName.mockResolvedValue('table_ref');
+      blendedQueryBuilderFacade.buildBlendedQuery.mockResolvedValue('SELECT ...');
+
+      await service.resolveBlendingDecision(report, accessor);
+
+      const [, context] = blendedQueryBuilderFacade.buildBlendedQuery.mock.calls[0];
+      expect(context!.filters).toEqual([
+        { ...where, clause: 'where' },
+        { ...joined, clause: 'having' },
+      ]);
     });
   });
 });

@@ -45,6 +45,12 @@ describe('computeEffectiveType', () => {
     });
   });
 
+  it.each(['BOOL_OR', 'BOOL_AND'] as const)('%s on BOOLEAN keeps BOOLEAN', fn => {
+    expect(
+      computeEffectiveType(BigQueryFieldType.BOOLEAN, fn, DataStorageType.GOOGLE_BIGQUERY)
+    ).toBe(BigQueryFieldType.BOOLEAN);
+  });
+
   describe('COUNT and COUNT_DISTINCT yield storage-specific integer type', () => {
     it.each([
       [DataStorageType.GOOGLE_BIGQUERY, BigQueryFieldType.STRING, BigQueryFieldType.INTEGER],

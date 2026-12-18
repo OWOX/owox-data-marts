@@ -21,3 +21,14 @@ export type CalculatedFieldLevel = (typeof CALCULATED_FIELD_LEVELS)[number];
 export function isAggregateLevel(level: CalculatedFieldLevel | undefined): boolean {
   return level !== 'column';
 }
+
+/** A joined calculated field a report cannot use: it has a reason, or no level. */
+export function isUnavailableJoinedField(field: {
+  isCalculated?: boolean;
+  calculated?: { level: CalculatedFieldLevel };
+  unavailableReason?: string;
+}): boolean {
+  return (
+    Boolean(field.unavailableReason) || (field.isCalculated === true && !field.calculated?.level)
+  );
+}

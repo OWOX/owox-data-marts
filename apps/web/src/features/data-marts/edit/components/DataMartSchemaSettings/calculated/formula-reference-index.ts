@@ -7,9 +7,9 @@
  * aggregate-level one is legal bare and refused inside an aggregation, a row-level one the reverse.
  *
  * Joined fields come from the blendable schema instead, and `buildJoinedReferenceIndex` mirrors the
- * backend's on which of them resolve — including three deliberate asymmetries: a joined field
- * HIDDEN for reporting is refused, a source EXCLUDED from reporting is still referenceable, and a
- * joined CALCULATED field stays refused where an own one is allowed.
+ * backend's on which of them resolve — including two deliberate asymmetries: a joined field
+ * HIDDEN for reporting is refused, and a source EXCLUDED from reporting is still referenceable.
+ * An UNAVAILABLE joined calculated field is refused.
  */
 
 import {
@@ -21,6 +21,7 @@ import {
   effectiveComparisonType,
   isArrayFieldType,
 } from '../../ReportColumnPicker/output-controls-operators';
+import { isUnavailableJoinedField } from '../../../../shared/utils/calculated-field-level';
 
 /**
  * A schema field as this module needs to see it. Every concrete per-storage field type
@@ -50,6 +51,10 @@ export interface JoinedSchemaField {
    * calculated" — the same fail-open default the backend's own index takes.
    */
   isCalculated?: boolean;
+  /** The calculated field's level; absent on an old server, which makes it unavailable. */
+  calculated?: { level?: CalculatedFieldLevel };
+  /** Why a report cannot use the calculated field. */
+  unavailableReason?: string;
   /** The joined Data Mart's display name (its blend alias, or its title). */
   outputPrefix?: string;
   sourceDataMartTitle?: string;
@@ -68,7 +73,7 @@ export interface ReferenceableField {
   sourceLabel?: string;
   /**
    * Present on a CALCULATED field of this Data Mart, and the marker that it is one — absent on
-   * every other entry, joined ones included (a joined calculated field is never offered at all).
+   * every other entry. A joined calculated field carries it too, with its level.
    *
    * Its `level` is carried VERBATIM, so it is absent for a formula applied in this session, whose
    * level no save has derived yet. Not resolved here, because the two consumers want different
@@ -165,13 +170,8 @@ export function buildJoinedReferenceIndex(
 ): ReferenceableField[] {
   const out: ReferenceableField[] = [];
   for (const field of fields) {
-    // NOT the own-Data-Mart rule above, and the difference is deliberate: the refusal is
-    // lifted for the metric's OWN mart only. A JOINED formula is still answered with
-    // FORMULA_CALCULATED_REFERENCE — its text never crosses the wire to be substituted, and
-    // routing and `assertAllRequestedSourcesAccessible` are both decided from THIS formula's raw
-    // text, so a source reachable only through it would be joined without being access-checked.
-    // Offering one would resolve cleanly in the editor and then 400 at save.
-    if (field.isCalculated) continue;
+    // An unavailable calculated field would resolve here and then 400 at save.
+    if (isUnavailableJoinedField(field)) continue;
     if (field.isHidden) continue;
     // An empty aliasPath would make the entry indistinguishable from an own-Data-Mart field, both
     // in the precedence rule below and in the tag written for it.
@@ -183,6 +183,7 @@ export function buildJoinedReferenceIndex(
       type: field.type,
       isHidden: false,
       sourceLabel: sourceLabelOf(field),
+      ...(field.calculated ? { calculated: { level: field.calculated.level } } : {}),
     });
   }
   return out;
