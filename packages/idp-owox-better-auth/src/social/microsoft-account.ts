@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import type { AuthContext, BetterAuthPlugin } from 'better-auth';
-import { createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
+import { getCurrentAdapter, type AuthContext, type BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { decodeJwt } from 'jose';
 import { AUTH_BASE_PATH } from '../core/constants.js';
 import {
@@ -24,6 +24,7 @@ type Attempt = {
   creatingUser?: boolean;
   link?: { userId: string; email: string };
   confirmEmail?: boolean;
+  reservation?: { identifier: string; value: string };
   release?: () => Promise<unknown>;
 };
 const callback = new AsyncLocalStorage<Attempt>();
@@ -40,6 +41,13 @@ export const currentMicrosoftBinding = (): Binding | undefined => callback.getSt
 
 function conflict(): never {
   throw new Error('Microsoft account requires owner confirmation');
+}
+
+function rejectBinding(): never {
+  throw new APIError('CONFLICT', {
+    code: 'microsoft_binding_conflict',
+    message: 'Microsoft sign-in could not be completed. Please try again.',
+  });
 }
 
 function validOrigin(profile: Record<string, unknown>, config: MicrosoftProviderOptions): boolean {
@@ -98,6 +106,7 @@ async function reserveObjectId(ctx: AuthContext, scope: Attempt, oid: string): P
     });
     if (!(await reserve())) return conflict();
   }
+  scope.reservation = { identifier, value };
   scope.release = () =>
     ctx.adapter.deleteMany({
       model: 'verification',
@@ -240,12 +249,27 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
                   const attempt = callback.getStore();
                   if (
                     !attempt?.binding ||
+                    !attempt.reservation ||
                     attempt.binding.owner ||
                     attempt.binding.stored !== account.accountId ||
                     (!attempt.creatingUser && attempt.link?.userId !== account.userId)
                   ) {
-                    return false;
+                    return rejectBinding();
                   }
+                  // Use Better Auth's transaction (including on SQLite). Throwing
+                  // rolls back the new user too. Returning false only skips the account.
+                  const adapter = await getCurrentAdapter(ctx.adapter);
+                  const { identifier, value } = attempt.reservation;
+                  const owned = await adapter.findOne({
+                    model: 'verification',
+                    select: ['id'],
+                    where: [
+                      { field: 'identifier', value: identifier },
+                      { field: 'value', value },
+                      { field: 'expiresAt', operator: 'gt', value: new Date() },
+                    ],
+                  });
+                  if (!owned) return rejectBinding();
                 },
               },
             },

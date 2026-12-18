@@ -169,6 +169,16 @@ export class SqliteDatabaseStore implements DatabaseStore {
     // SQLite does not enforce VARCHAR lengths.
   }
 
+  async ensureMicrosoftAccountUniqueness(): Promise<void> {
+    await this.connect();
+    this.getDb()
+      .prepare(
+        `CREATE UNIQUE INDEX IF NOT EXISTS account_microsoft_subject_uq
+       ON account (accountId COLLATE NOCASE) WHERE providerId = 'microsoft'`
+      )
+      .run();
+  }
+
   async isHealthy(): Promise<boolean> {
     try {
       await this.connect();

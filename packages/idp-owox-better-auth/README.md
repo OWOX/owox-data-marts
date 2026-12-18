@@ -199,7 +199,11 @@ Entry point (OwoxBetterAuthIdp)
 
 The Microsoft callback uses `oid:tid` for new bindings and for the outgoing sign-in identity. Better Auth 1.7 resolves its database key through `accountSubject`. Changing `mapProfileToUser` alone would leave the database key as `oid`.
 
-The callback can reuse a legacy `oid` row when its stored tenant, issuer, audience, owner and verified mailbox agree with the new sign-in. It keeps the stored key intact. Conflicting owners and tenant mismatches stop sign-in before account creation. A matching email alone cannot link a Microsoft identity. The callback holds a temporary reservation in Better Auth's verification store to prevent concurrent creation for the same object ID.
+The callback can reuse a legacy `oid` row when its stored tenant, issuer, audience, owner and verified mailbox agree with the new sign-in. It keeps the stored key intact. Conflicting owners and tenant mismatches stop sign-in before account creation. A matching email alone cannot link a Microsoft identity.
+
+Each callback reserves the object ID in Better Auth's verification store for 60 seconds. Before inserting a binding, App checks the reservation owner and expiration inside the signup transaction. If the reservation was lost or the database rejects a duplicate, the transaction rolls back the new user and issues no session.
+
+When Microsoft is configured, IdP initialization ensures the unique index `account_microsoft_subject_uq` exists after Better Auth migrations. SQLite uses a partial index. MySQL indexes a SHA-256 digest of the entire lowercased Microsoft account ID because existing columns can be `TEXT`. Other providers are unrestricted. A short key and its full pair remain separate keys, so ownership checks and reconciliation are still required. Duplicate Microsoft keys stop initialization. App never picks an owner or deletes a binding to make the index succeed.
 
 For a returning user with the exact key, App can use the owner's verified address when the profile contains only a phone number or guest UPN. For a new binding without a verified mailbox claim, App offers email confirmation. The user requests a one-time email, confirms it, explicitly links Microsoft to the verified account, then signs in with Microsoft. Confirming the email alone creates no Microsoft binding. An existing account can also start the authenticated `/link-social` flow. Ordinary sign-in never links accounts by email alone.
 
@@ -211,10 +215,10 @@ For a tenant domain, App resolves the GUID at initialization through the configu
 
 Older instances write short keys and ignore the new reservation. A rolling deployment with live Microsoft callbacks can create two bindings or two users.
 
-1. Before the maintenance window, compare App and downstream keys and owners. Resolve conflicting owners, missing evidence and duplicate keys separately. Verify discovery and email delivery in the target environment.
+1. Before the maintenance window, compare App and downstream keys and owners. Resolve conflicting owners, missing evidence and duplicate keys separately, including case variants. Verify discovery and email delivery in the target environment. For MySQL, verify functional index support (MySQL 8.0.13 or later) and DDL privileges. Rehearse the index build on a representative copy and allow for locking and startup time on the entire account table.
 2. Pause Microsoft sign-in and linking at ingress for both App and Platform, including direct token requests. Drain callbacks already in flight, then block callbacks too. Stop other writers of Microsoft bindings. Verify the old instances have no requests in flight before reconciling keys.
 3. Run the separately approved reconciliation with verified tenant evidence. Check each owner and compare again. Stop on any unexplained difference. This package never rewrites historical rows.
-4. Replace every serving instance. Verify the image revision on every backend and ensure no old instance can receive callbacks. Keep traffic paused while comparing keys and owners again. Require zero unexplained differences.
+4. Start one updated instance and verify the Microsoft unique index before replacing the remaining instances. If initialization fails, keep traffic paused and investigate. Verify the image revision on every backend and ensure no old instance can receive callbacks. Compare keys and owners again. Require zero unexplained differences.
 5. Allow only test accounts first. Check repeat sign-in, explicit linking, registration, App and Platform refresh, and unchanged owner and binding counts on retries. Resume traffic only after these checks pass. Monitor failed sign-ins, short keys and duplicate owners.
 
 For rollback, pause and drain again before switching versions. Keep Microsoft traffic closed until the serving version and the reconciled keys are compatible. Routing existing pairs to an old short-key writer can recreate duplicates.

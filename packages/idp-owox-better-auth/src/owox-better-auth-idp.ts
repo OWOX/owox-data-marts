@@ -409,6 +409,9 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     await this.store.initialize();
     await runMigrations();
     await this.store.ensureVerificationIdLength();
+    if (this.config.betterAuth.socialProviders?.microsoft) {
+      await this.store.ensureMicrosoftAccountUniqueness();
+    }
   }
 
   registerRoutes(app: Express): void {

@@ -129,6 +129,7 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     );
     mail.setAuth(auth);
     await (await getMigrations(auth.options)).runMigrations();
+    await store.ensureMicrosoftAccountUniqueness();
     const provider = (await auth.$context).socialProviders.find(p => p.id === 'microsoft')!;
     // Stub only the exchange with Microsoft. No network or real credentials.
     provider.validateAuthorizationCode = async ({ code }) => ({
@@ -398,6 +399,117 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     );
     expect(counts()).toEqual({ users: 2, links: 2, sessions: 2 });
   });
+
+  it('rolls back a delayed registration after another callback takes its expired reservation', async () => {
+    const adapter = (await auth.$context).internalAdapter;
+    const lookup = adapter.findUserByEmail.bind(adapter);
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    // Let the first callback finish both ownership checks and pause before
+    // Better Auth opens the user + account transaction.
+    const spy = jest
+      .spyOn(adapter, 'findUserByEmail')
+      .mockImplementation(async (address, options) => {
+        const result = await lookup(address, options);
+        if (address === email && options?.includeAccounts) {
+          paused.resolve();
+          await resume.promise;
+        }
+        return result;
+      });
+    const delayed = withSocialCallback(() => callback({}));
+    const winner = { email: 'winner@example.com' };
+    try {
+      await Promise.race([
+        paused.promise,
+        delayed.then(() => {
+          throw new Error('Registration did not pause');
+        }),
+      ]);
+      expect(
+        db
+          .prepare("UPDATE verification SET expiresAt = 0 WHERE identifier LIKE 'ms-signin:%'")
+          .run().changes
+      ).toBe(1);
+      expect(await login(winner)).toBe(pair);
+    } finally {
+      spy.mockRestore();
+      resume.resolve();
+    }
+    const response = await delayed;
+    expect(response.headers.get('location')).toContain('microsoft_binding_conflict');
+    expect(sessionCookie(response)).toBe('');
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
+    expect(db.prepare('SELECT email FROM user').all()).toEqual([winner]);
+    expect(await login(winner)).toBe(pair);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 2 });
+  });
+
+  it.each(['expired', 'replaced'])(
+    'aborts the entire signup if the reservation is %s',
+    async state => {
+      const adapter = (await auth.$context).internalAdapter;
+      const insert = adapter.createAccount.bind(adapter);
+      jest.spyOn(adapter, 'createAccount').mockImplementationOnce(async account => {
+        expect(counts()).toEqual({ users: 1, links: 0, sessions: 0 });
+        const update = state === 'expired' ? 'expiresAt = 0' : "value = 'another-callback'";
+        db.prepare(`UPDATE verification SET ${update} WHERE identifier LIKE 'ms-signin:%'`).run();
+        return insert(account);
+      });
+      const response = await withSocialCallback(() => callback({}));
+      expect(response.headers.get('location')).toContain('microsoft_binding_conflict');
+      expect(counts()).toEqual({ users: 0, links: 0, sessions: 0 });
+      expect(await login()).toBe(pair);
+    }
+  );
+
+  it('rolls back the new user if the unique index rejects the binding despite a valid reservation', async () => {
+    expect(await login()).toBe(pair);
+    db.prepare('UPDATE account SET accountId = ?').run(tid + ':' + tid);
+    const adapter = (await auth.$context).internalAdapter;
+    const lookup = adapter.findUserByEmail.bind(adapter);
+    // Simulate an independent writer committing the pair after the last read.
+    const spy = jest
+      .spyOn(adapter, 'findUserByEmail')
+      .mockImplementation(async (address, options) => {
+        const result = await lookup(address, options);
+        if (options?.includeAccounts) db.prepare('UPDATE account SET accountId = ?').run(pair);
+        return result;
+      });
+    const response = await withSocialCallback(() => callback({ email: 'late@example.com' }));
+    spy.mockRestore();
+    expect(response.headers.get('location')).toContain('unable_to_create_user');
+    expect(sessionCookie(response)).toBe('');
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
+    expect(await login()).toBe(pair);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 2 });
+  });
+
+  it('stops initialization without modifying existing duplicate bindings', async () => {
+    expect(await login()).toBe(pair);
+    db.exec('DROP INDEX account_microsoft_subject_uq');
+    db.exec(`INSERT INTO account(id,userId,providerId,accountId,createdAt,updatedAt)
+             SELECT 'duplicate',userId,providerId,accountId,1,1 FROM account`);
+    await expect(store.ensureMicrosoftAccountUniqueness()).rejects.toThrow(/unique/i);
+    expect(counts()).toEqual({ users: 1, links: 2, sessions: 1 });
+  });
+
+  it('enforces Microsoft uniqueness on insert and update without restricting other providers', async () => {
+    await store.ensureMicrosoftAccountUniqueness();
+    expect(await login()).toBe(pair);
+    const copy = db.prepare(
+      'INSERT INTO account(id,userId,providerId,accountId,createdAt,updatedAt) SELECT ?,userId,?,?,1,1 FROM account LIMIT 1'
+    );
+    expect(() => copy.run('duplicate', 'microsoft', pair)).toThrow(/unique/i);
+    copy.run('another', 'google', pair);
+    copy.run('other-google', 'google', pair);
+    copy.run('short', 'microsoft', oid);
+    expect(() =>
+      db.prepare("UPDATE account SET accountId = ? WHERE id = 'short'").run(pair)
+    ).toThrow(/unique/i);
+    expect(counts()).toEqual({ users: 1, links: 4, sessions: 1 });
+  });
+
   it('keeps the first reservation until its callback finishes and permits a retry', async () => {
     expect(
       await login({}, async () => {
