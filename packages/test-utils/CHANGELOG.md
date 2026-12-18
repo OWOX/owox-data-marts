@@ -1,5 +1,11 @@
 # @owox/test-utils
 
+## 28.0.0
+
+### Patch Changes
+
+- @owox/idp-protocol@0.49.0
+
 ## 27.0.0
 
 ### Patch Changes 27.0.0

@@ -1,5 +1,12 @@
 # @owox/ctl
 
+## 0.49.0
+
+### Patch Changes
+
+- @owox/internal-helpers@0.49.0
+- @owox/api-client@0.49.0
+
 ## 0.48.0
 
 ### Patch Changes 0.48.0
