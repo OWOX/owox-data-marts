@@ -1547,6 +1547,20 @@ describe('links to tabs and blocks, and table order', () => {
     expect(links.find(anchors, '')).toBeNull();
   });
 
+  it('leads an empty address back to the first tab and ignores an unknown name', () => {
+    const { links } = open();
+    const anchors = links.anchors([
+      { title: 'Overview', components: [{ type: 'trend', id: 'orders', metric: 'revenue' }] },
+      { title: 'Products', components: [{ type: 'notes', items: ['n'] }] },
+    ] as never);
+    // Back from a tab chosen in a page that opened without a hash leaves an empty hash.
+    expect(links.route(anchors, '')).toEqual({ page: 0, block: null });
+    expect(links.route(anchors, '#')).toEqual({ page: 0, block: null });
+    expect(links.route(anchors, '#products')).toEqual({ page: 1, block: null });
+    expect(links.route(anchors, '#overview--orders')).toEqual({ page: 0, block: 'orders' });
+    expect(links.route(anchors, '#comment-12')).toBeNull();
+  });
+
   it('opens on the tab of a link and ignores a tab that does not exist', async () => {
     open(1);
     expect(view.reader.activePage).toBe(1);

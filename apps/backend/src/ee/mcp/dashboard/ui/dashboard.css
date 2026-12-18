@@ -701,7 +701,8 @@ body.grid-bg {
 .bact__note:empty {
   display: none;
 }
-.block {
+.block,
+.cards {
   scroll-margin-top: 12px;
 }
 /* A block opened from a link is outlined for a moment. */
@@ -719,7 +720,8 @@ body.grid-bg {
 body.has-full-block {
   overflow: hidden;
 }
-.block--full {
+/* Two classes outrank .block--sticky, which comes later in this file. */
+.block.block--full {
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -1515,6 +1517,17 @@ th[aria-sort] {
 }
 .block--full .table-scroll {
   max-height: calc(100vh - 150px);
+}
+/* On paper a table shows all its rows, and the block icons are hidden. */
+@media print {
+  .table-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+  .bact,
+  .bact__note {
+    display: none;
+  }
 }
 td.num {
   font-size: 12.5px;

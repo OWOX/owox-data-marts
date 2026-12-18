@@ -170,6 +170,10 @@ export function createTestDashboard(
       anchors: { tab: string; blocks: Record<string, string> }[],
       hash: string
     ) => { page: number; block: string | null } | null,
+    route: runInContext('dashboardRouteTarget', context) as (
+      anchors: { tab: string; blocks: Record<string, string> }[],
+      hash: string
+    ) => { page: number; block: string | null } | null,
     sortRows: runInContext('dashboardSortRows', context) as <T>(
       rows: T[],
       value: (row: T) => unknown,

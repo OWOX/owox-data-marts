@@ -151,6 +151,12 @@ function dashboardFindAnchor(anchors, hash) {
   }
   return null;
 }
+// Where a change of address leads: an empty hash is the first tab, as when the page opened without
+// one, and an unknown name leads nowhere.
+function dashboardRouteTarget(anchors, hash) {
+  if (!String(hash || '').replace(/^#/, '')) return { page: 0, block: null };
+  return dashboardFindAnchor(anchors, hash);
+}
 
 // Table rows in the chosen order. Empty cells stay at the bottom in both directions, equal values
 // keep their order, and text compares the numbers inside it as numbers.
@@ -1331,6 +1337,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   }
   const ANCHORS = dashboardAnchors(PAGES);
   const start = dashboardFindAnchor(ANCHORS, window.location.hash);
+  // The page and the full-screen block that renderAll drew last.
+  const rendered = { page: null, full: null, scroll: new Map() };
   const reader = createDashboardReader(CFG, app, session, renderAll, log, start?.page);
   const {
     D,
@@ -1933,9 +1941,14 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   }
   const anchorOf = Object.assign(Object.create(null), ...ANCHORS.map(a => a.blocks));
   let fullId = null;
-  // In full screen a line or bar chart takes the height of the frame under the bars.
+  // In full screen a line or bar chart takes the height of the frame under the bars. A host can
+  // size its frame to the whole page, so the height never goes past the screen.
+  const viewHeight = () => Math.min(window.innerHeight, window.screen?.availHeight || Infinity);
   const chartHeight = (c, base) =>
-    c.id === fullId ? Math.max(base, Math.round(window.innerHeight - 190)) : base;
+    c.id === fullId ? Math.max(base, Math.round(viewHeight() - 190)) : base;
+  // In a chat preview only the inner frame gets the hash, so a copied address would not open the
+  // block. The preview has no link icon; a saved Artifact or Site has.
+  const linkable = !app?.preview;
   let linkNote = null;
   function actionButton(cls, label, name, onClick) {
     const b = el('button', 'bact ' + cls);
@@ -1955,7 +1968,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
         () => (on ? exitFull() : enterFull(c.id))
       ),
     ];
-    const name = anchorOf[c.id];
+    const name = linkable && anchorOf[c.id];
     if (name) {
       out.push(
         actionButton('bact--link', 'Copy a link to this block', 'link', () => copyLink(c.id))
@@ -2013,6 +2026,18 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     bar.append(x);
     return bar;
   }
+  // While a block is in full screen, everything else is inert, so Tab and Shift+Tab stay in it.
+  let inertNodes = [];
+  function isolate(node) {
+    for (const n of inertNodes) n.inert = false;
+    inertNodes = [];
+    for (let n = node; n && n.parentElement && n !== document.body; n = n.parentElement)
+      for (const sib of n.parentElement.children)
+        if (sib !== n && !sib.inert) {
+          sib.inert = true;
+          inertNodes.push(sib);
+        }
+  }
   function enterFull(id) {
     fullId = id;
     document.body.classList.add('has-full-block');
@@ -2038,9 +2063,14 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     },
     { signal: session.signal }
   );
-  session.signal.addEventListener('abort', () => document.body.classList.remove('has-full-block'), {
-    once: true,
-  });
+  session.signal.addEventListener(
+    'abort',
+    () => {
+      document.body.classList.remove('has-full-block');
+      isolate(null);
+    },
+    { once: true }
+  );
 
   // Opening #<tab>--<block> shows the tab, scrolls to the block and marks it for a moment. Answers
   // that arrive later grow the blocks above it, so the block stays at the top until the viewer
@@ -2071,7 +2101,7 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
   function route() {
     if (window.location.hash === '#' + ownHash) return;
     ownHash = null;
-    const target = dashboardFindAnchor(ANCHORS, window.location.hash);
+    const target = dashboardRouteTarget(ANCHORS, window.location.hash);
     if (!target) return;
     held = target.block ? holdFor(target.block) : null;
     if (fullId) exitFull();
@@ -3551,6 +3581,8 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       const wrap = el('section', 'cards span-6');
       wrap.id = `c-${c.id}`;
       wrap.setAttribute('aria-label', c.title || 'Key numbers');
+      // The row has a link and is outlined when opened from it, but it has no head for icons.
+      if (held && held.id === c.id && Date.now() < held.flash) wrap.classList.add('block--target');
       (c.metrics || []).forEach(id => METRICS[id] && wrap.append(scorecard(id, c)));
       return wrap;
     }
@@ -3587,6 +3619,11 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
     for (const host of old.querySelectorAll('.chart')) chartObserver.unobserve(host);
     old.replaceWith(renderComponent(c));
   }
+  // A table is known by its block and its place among that block's tables.
+  function tableKey(node, all) {
+    const host = node.closest('[id]');
+    return `${host?.id}|${[...all].filter(n => n.closest('[id]') === host).indexOf(node)}`;
+  }
   function renderAll() {
     chartObserver.disconnect();
     const holder = $('pages');
@@ -3597,6 +3634,16 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       )
     );
     const scroll = window.scrollY;
+    // Each answer rebuilds the page. Tables and a full-screen block keep their own scroll while the
+    // same page is drawn again, also across a draw that shows a block loading without its table.
+    const sameView = rendered.page === reader.activePage;
+    if (!sameView) rendered.scroll.clear();
+    holder.querySelectorAll('.table-scroll').forEach((n, i, all) => {
+      const key = tableKey(n, all);
+      rendered.scroll.set(key, [n.scrollTop, n.scrollLeft]);
+    });
+    const fullScroll =
+      sameView && rendered.full === fullId ? holder.querySelector('.block--full')?.scrollTop : 0;
     holder.replaceChildren();
     const p = PAGES[reader.activePage];
     if (!p) return;
@@ -3616,6 +3663,17 @@ dashboardUi.mountDashboard = function (mount, CFG, app, session, publicOrigin) {
       const host = d.closest('[id]');
       if (host && openIds.has(host.id + '|' + [...d.parentNode.children].indexOf(d))) d.open = true;
     });
+    holder.querySelectorAll('.table-scroll').forEach((n, i, all) => {
+      const kept = rendered.scroll.get(tableKey(n, all));
+      if (!kept) return;
+      n.scrollTop = kept[0];
+      n.scrollLeft = kept[1];
+    });
+    const full = holder.querySelector('.block--full');
+    if (full && fullScroll) full.scrollTop = fullScroll;
+    rendered.page = reader.activePage;
+    rendered.full = fullId;
+    isolate(full);
     window.scrollTo(0, scroll);
     keepHeld();
     renderSummary();
