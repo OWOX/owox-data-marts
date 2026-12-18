@@ -327,6 +327,7 @@ export class BlendableSchemaService {
       // The tree's index has no reasons yet, and the issues must read them.
       joinedReferenceIndex = issueIndexOf();
     }
+    const dialect = await this.formulaDialects.resolve(graph.storageType);
 
     // The formula-scoped walk above only feeds the issues; the client gets the first level.
     const rootLevel =
@@ -356,7 +357,7 @@ export class BlendableSchemaService {
         (issues, field) => {
           const missing = [
             ...brokenReferencesOf(field, rawSchemaFields),
-            ...brokenJoinedReferencesOf(field, joinedReferenceIndex, rawSchemaFields),
+            ...brokenJoinedReferencesOf(field, joinedReferenceIndex, rawSchemaFields, dialect),
           ];
           if (missing.length > 0) issues.push({ field: field.name, missing });
           return issues;

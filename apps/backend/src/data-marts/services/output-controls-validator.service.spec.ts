@@ -6290,6 +6290,31 @@ describe('OutputControlsValidatorService', () => {
             }),
           ]);
         });
+
+        // Saved while `order_count` was row-level; the joined Data Mart then made it a metric.
+        it('rejects an aggregation over it after it became a metric', async () => {
+          const errors = await validate(
+            [
+              {
+                name: 'roi',
+                type: 'FLOAT',
+                calculated: {
+                  formula: 'SUM({{ref path="orders" field="order_count"}})',
+                  level: 'metric',
+                },
+              },
+            ],
+            { columnConfig: ['roi'], ...ordersTree, blendedFields: [orderCount] }
+          );
+
+          expect(errors).toEqual([
+            expect.objectContaining({
+              code: 'CALCULATED_FIELD_BROKEN_REFERENCES',
+              column: 'roi',
+              message: expect.stringContaining('orders.order_count'),
+            }),
+          ]);
+        });
       });
 
       // An unrelated broken metric elsewhere in the schema is not this report's problem — the same

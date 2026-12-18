@@ -3711,6 +3711,23 @@ describe('BlendableSchemaService', () => {
         ]);
       });
 
+      // `total` is a metric of Users, so the save-time rule refuses an aggregation over it.
+      it('reports a formula that reads a joined field where its level does not allow', async () => {
+        useTree({
+          mainFields: [calculated('summed', 'SUM({{ref path="users" field="total"}})')],
+        });
+
+        const result = await service.computeBlendableSchema(
+          'dm-main',
+          'project-1',
+          defaultAccessor
+        );
+
+        expect(result.calculatedFieldIssues).toEqual([
+          { field: 'summed', missing: ['users.total'] },
+        ]);
+      });
+
       it('reports it when a draft target is returned too', async () => {
         useTree({ draftOrgs: true, mainFields: MAIN_FORMULAS });
 

@@ -12,7 +12,11 @@ import {
   isUnavailableJoinedField,
   type CalculatedFieldLevel,
 } from './formula-level';
-import { isUniversalAggregateFunction } from './formula-function-dialect';
+import { analyzeFormula, type ReferenceState } from './formula-analyzer';
+import {
+  isUniversalAggregateFunction,
+  type FormulaFunctionDialect,
+} from './formula-function-dialect';
 import {
   classifyFormulaRollup,
   rollupAggregationsOfClass,
@@ -563,6 +567,13 @@ function joinedFieldState(
   return field.calculated?.level === 'metric' ? 'metric' : 'ok';
 }
 
+/** The save-time rules on where a reference may stand for its level. */
+const POSITION_RULES = new Set([
+  'FORMULA_LEVEL_MIXING',
+  'FORMULA_AGGREGATE_ON_AGGREGATE',
+  'FORMULA_JOINED_REFERENCE_ROW_LEVEL',
+]);
+
 /**
  * Joined references of a calculated field that no longer resolve against the Data Mart's JOIN TREE
  * — the half `brokenReferencesOf` deliberately skips, because it only ever sees one Data Mart's own
@@ -570,7 +581,8 @@ function joinedFieldState(
  *
  * Broken means the alias names no source, the source is no longer readable by this user, or the
  * field is gone / unavailable / hidden / ambiguous — the same states save time refuses. A joined
- * `unique_count` is broken too: the measure exists but no slice can render it.
+ * `unique_count` is broken too: the measure exists but no slice can render it. So is a field whose
+ * level no longer allows where it stands, by the analyzer's own rule.
  *
  * Only LIVE references count. An unparseable formula returns nothing here — `brokenReferencesOf`
  * already reports the field itself.
@@ -578,9 +590,21 @@ function joinedFieldState(
 export function brokenJoinedReferencesOf(
   field: CalculatedSchemaField,
   index: JoinedReferenceIndex,
-  schemaFields: readonly DataMartSchemaField[]
+  schemaFields: readonly DataMartSchemaField[],
+  dialect: FormulaFunctionDialect
 ): string[] {
   const broken: string[] = [];
+  const add = (label: string) => {
+    if (!broken.includes(label)) broken.push(label);
+  };
+  const own = new Map(calculatedFieldsOf(schemaFields).map(f => [f.name, f]));
+  const knownField = (path: string, name: string): ReferenceState => {
+    if (path) return index.get(path)?.fields.get(name) === 'metric' ? 'calculated-metric' : 'ok';
+    const dependency = own.get(name);
+    return dependency && isAggregateLevel(calculatedFieldLevelOf(dependency, schemaFields))
+      ? 'calculated-metric'
+      : 'ok';
+  };
   // The run inlines an own dependency that reads joined data, so its joined references count too.
   const formulas = [
     field.calculated.formula,
@@ -593,13 +617,19 @@ export function brokenJoinedReferencesOf(
     } catch {
       continue;
     }
+    const joined = references.filter(ref => ref.path).map(ref => `${ref.path}.${ref.field}`);
+    if (joined.length === 0) continue;
     for (const ref of references) {
       if (ref.path === '') continue;
       const source = index.get(ref.path);
       const state = source?.isAccessible ? source.fields.get(ref.field) : undefined;
       if (state === 'ok' || state === 'metric') continue;
-      const label = `${ref.path}.${ref.field}`;
-      if (!broken.includes(label)) broken.push(label);
+      add(`${ref.path}.${ref.field}`);
+    }
+    // The joined Data Mart can change a field's level after the save, so the save-time position rule runs again.
+    const { errors } = analyzeFormula({ fieldName: field.name, formula, dialect, knownField });
+    for (const { code, subject } of errors) {
+      if (subject && POSITION_RULES.has(code) && joined.includes(subject)) add(subject);
     }
   }
   return broken;
