@@ -1,4 +1,10 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Inject } from '@nestjs/common';
+import { TypeResolver } from '../../common/resolver/type-resolver';
+import {
+  createFormulaFunctionDialectRegistry,
+  FORMULA_FUNCTION_DIALECT_RESOLVER,
+  type FormulaFunctionDialect,
+} from '../calculated-fields/formula-function-dialect';
 import { FilterConfig, FilterConfigSchema, FilterRule } from '../dto/schemas/filter-config.schema';
 import { SortConfig, SortConfigSchema, SortRule } from '../dto/schemas/sort-config.schema';
 import {
@@ -361,7 +367,13 @@ export function summarizeValidationErrors(errors: readonly ValidationError[]): s
 export class OutputControlsValidatorService {
   constructor(
     private readonly capabilityService: OutputControlsCapabilityService,
-    private readonly blendableSchemaService: BlendableSchemaService
+    private readonly blendableSchemaService: BlendableSchemaService,
+    // The default serves a caller that builds the service without Nest.
+    @Inject(FORMULA_FUNCTION_DIALECT_RESOLVER)
+    private readonly formulaDialects: TypeResolver<
+      DataStorageType,
+      FormulaFunctionDialect
+    > = createFormulaFunctionDialectRegistry()
   ) {}
 
   validateFilters(
@@ -1148,11 +1160,12 @@ export class OutputControlsValidatorService {
           // mart's column name against `main` — an unrecognised name when main has no such column,
           // and a plausible WRONG NUMBER when it happens to have one. Same channel, same message.
           const joinedReferenceIndex = buildJoinedReferenceIndex(blendableSchema);
+          const dialect = await this.formulaDialects.resolve(args.storageType);
           for (const [name, field] of calculated) {
             if (!usedNames.has(name)) continue;
             const missing = [
               ...brokenReferencesOf(field, metricSchemaFields),
-              ...brokenJoinedReferencesOf(field, joinedReferenceIndex, metricSchemaFields),
+              ...brokenJoinedReferencesOf(field, joinedReferenceIndex, metricSchemaFields, dialect),
             ];
             if (missing.length > 0) {
               // NOT "gone from the Data Mart" any more: `brokenReferencesOf` is transitive,
