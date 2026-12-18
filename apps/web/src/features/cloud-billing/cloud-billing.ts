@@ -161,6 +161,7 @@ export type CreditsLinkSource =
   | 'data_quality'
   | 'data_marts_list'
   | 'looker_studio_report'
+  | 'quick_setup'
   | 'credit_consumption';
 
 export function trackCreditsLinkClick(source: CreditsLinkSource): void {

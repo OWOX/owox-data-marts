@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from '../../../../app/api';
 import { ApiService } from '../../../../services';
 import type {
   CreateDataDestinationRequestDto,
@@ -46,8 +47,11 @@ export class DataDestinationService extends ApiService {
    * @param id Data destination ID
    * @returns Promise with data destination response
    */
-  async getDataDestinationById(id: string): Promise<DataDestinationResponseDto> {
-    return this.get<DataDestinationResponseDto>(`/${id}`);
+  async getDataDestinationById(
+    id: string,
+    config?: AxiosRequestConfig
+  ): Promise<DataDestinationResponseDto> {
+    return this.get<DataDestinationResponseDto>(`/${id}`, undefined, config);
   }
 
   /**

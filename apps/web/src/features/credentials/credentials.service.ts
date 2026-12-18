@@ -26,8 +26,8 @@ class CredentialsService extends ApiService {
     };
   }
 
-  getById(id: string): Promise<Credential> {
-    return this.get<Credential>(`/${id}`);
+  getById(id: string, config?: AxiosRequestConfig): Promise<Credential> {
+    return this.get<Credential>(`/${id}`, undefined, config);
   }
 
   listDefinitions(): Promise<CredentialDefinition[]> {

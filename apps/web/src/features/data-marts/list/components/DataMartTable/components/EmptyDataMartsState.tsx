@@ -7,6 +7,7 @@ import {
   buildMcpPrompt,
   useIsMcpSetupPromoAvailable,
 } from '../../../../../mcp-promo';
+import { OpenSetupForSiteHint, useQuickSetupEnabled } from '../../../../../quick-setup';
 import { dataMartPresetsList } from '../../../../shared/utils/data-mart-presets';
 import { DataMartDefinitionType } from '../../../../shared';
 import {
@@ -25,6 +26,14 @@ import {
 export function EmptyDataMartsState() {
   const { scope, projectId } = useProjectRoute();
   const isAiAvailable = useIsMcpSetupPromoAvailable();
+  // A newcomer's pick starts the quick setup with it; a blank Data Mart is made by hand
+  const quickSetup = useQuickSetupEnabled();
+  const presetLink = (key: string) =>
+    scope(
+      !quickSetup || key === 'blank'
+        ? `/data-marts/create?preset=${key}`
+        : `/quick-setup?new&preset=${key}`
+    );
 
   // Split presets for visual grouping
   const connectorPresets = dataMartPresetsList.filter(
@@ -37,6 +46,7 @@ export function EmptyDataMartsState() {
 
   return (
     <EmptyStateCard>
+      {quickSetup && <OpenSetupForSiteHint />}
       {!(projectId && isAiAvailable) && (
         <EmptyStateCardIllustration>
           <DataMartPlusIcon className='animate-icon-entrance' />
@@ -58,7 +68,7 @@ export function EmptyDataMartsState() {
             {connectorPresets.map(preset => (
               <EmptyStateCardActionButton
                 key={preset.key}
-                href={scope(`/data-marts/create?preset=${preset.key}`)}
+                href={presetLink(preset.key)}
                 icon={preset.icon && <preset.icon className='h-4 w-4' />}
                 title={preset.title}
                 variant='outline'
@@ -76,7 +86,7 @@ export function EmptyDataMartsState() {
             {otherPresets.map(preset => (
               <EmptyStateCardActionButton
                 key={preset.key}
-                href={scope(`/data-marts/create?preset=${preset.key}`)}
+                href={presetLink(preset.key)}
                 icon={preset.icon && <preset.icon className='h-4 w-4' />}
                 title={preset.title}
                 variant='outline'
