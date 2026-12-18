@@ -13,9 +13,14 @@ import type { ReportLike } from '../dto/domain/report-like-read-plan';
 /** Moves metric filters to a restriction at the `havingGroupBy` grain, else keeps the plan's. */
 export function filtersAndRestrictionOf(
   report: ReportLike,
-  schemaFields: readonly DataMartSchemaField[]
+  schemaFields: readonly DataMartSchemaField[],
+  joinedMetricNames?: ReadonlySet<string>
 ): { filters: RoutedFilterRule[]; groupRestriction?: RoutedGroupRestriction } {
-  const routed = routeFilterClauses(report.filterConfig ?? undefined, schemaFields);
+  const routed = routeFilterClauses(
+    report.filterConfig ?? undefined,
+    schemaFields,
+    joinedMetricNames
+  );
   const ownRestriction = 'groupRestriction' in report ? report.groupRestriction : undefined;
   const grain = 'havingGroupBy' in report ? report.havingGroupBy : undefined;
   if (!grain) return { filters: routed, groupRestriction: ownRestriction };

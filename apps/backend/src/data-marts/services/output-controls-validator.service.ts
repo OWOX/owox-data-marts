@@ -1,4 +1,9 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Inject } from '@nestjs/common';
+import { TypeResolver } from '../../common/resolver/type-resolver';
+import {
+  FORMULA_FUNCTION_DIALECT_RESOLVER,
+  type FormulaFunctionDialect,
+} from '../calculated-fields/formula-function-dialect';
 import { FilterConfig, FilterConfigSchema, FilterRule } from '../dto/schemas/filter-config.schema';
 import { SortConfig, SortConfigSchema, SortRule } from '../dto/schemas/sort-config.schema';
 import {
@@ -63,13 +68,15 @@ import {
   brokenJoinedReferencesOf,
   brokenReferencesOf,
   buildJoinedReferenceIndex,
-  type CalculatedSchemaField,
   calculatedFieldLevelOf,
   calculatedFieldsOf,
   joinedCalculatedFieldRefusals,
-  readsJoinedDataMart,
 } from '../calculated-fields/calculated-field.utils';
-import { routeFilterClauses } from '../calculated-fields/filter-clause-routing';
+import {
+  joinedCalculatedLevelsOf,
+  joinedMetricNamesOf,
+  routeFilterClauses,
+} from '../calculated-fields/filter-clause-routing';
 import { isHavingFilterRule, type RoutedFilterRule } from '../dto/domain/filter-clause';
 import { isAggregateLevel, type CalculatedFieldLevel } from '../calculated-fields/formula-level';
 import type { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
@@ -253,23 +260,16 @@ export type ValidationError =
   // that no longer resolves (see `brokenReferencesOf`) — fails the query explicitly rather than
   // returning NULL.
   | { code: 'CALCULATED_FIELD_BROKEN_REFERENCES'; column: string; message: string }
-  // A filter names an AGGREGATE-level Calculated Field whose formula aggregates a JOINED Data
-  // Mart. Exactly its ordinary-metric twin above, one shape further out: that
-  // aggregate is lifted into a metric sleeve — recomputed at the report's grain from the raw,
-  // pre-dedup path — while the predicate would be rendered from the dedup CTE, so it would filter
-  // on a different value than the SELECT prints. Not expressible through the twin: the twin is
-  // keyed on the (column, function) pair, and this rule carries no function and never can.
+  // A report surface names a JOINED Data Mart's calculated field that this report cannot use (it has an
+  // `unavailableReason`), or slices on a joined calculated metric (see
+  // `joinedCalculatedFieldRefusals`).
   | {
-      code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED';
+      code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED';
       column: string;
       message: string;
-    }
-  // A report surface — projection, filter, sort, aggregation or date bucket — names a JOINED Data
-  // Mart's calculated field. Every code above keys off the MAIN Data Mart's own fields, so none of
-  // them ever saw a blended name, and the field was then projected from the joined mart's physical
-  // table by its `originalFieldName`: an unrecognised name, or a silently wrong number where that
-  // table still carries a column of that name (see `joinedCalculatedFieldRefusals`).
-  | { code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED'; column: string; message: string };
+      /** Set when a slice names a joined metric: the field is listed, so the repair differs. */
+      placement?: 'pre-join';
+    };
 
 // Why a joined source cannot supply the metric. EXHAUSTIVE over every non-`available` verdict, not
 // `Partial`: an unmapped value would fall through the `if (!reason)` skip below and silently let the
@@ -366,7 +366,9 @@ export function summarizeValidationErrors(errors: readonly ValidationError[]): s
 export class OutputControlsValidatorService {
   constructor(
     private readonly capabilityService: OutputControlsCapabilityService,
-    private readonly blendableSchemaService: BlendableSchemaService
+    private readonly blendableSchemaService: BlendableSchemaService,
+    @Inject(FORMULA_FUNCTION_DIALECT_RESOLVER)
+    private readonly formulaDialects: TypeResolver<DataStorageType, FormulaFunctionDialect>
   ) {}
 
   validateFilters(
@@ -943,25 +945,64 @@ export class OutputControlsValidatorService {
     // actualized yet, and a refusal about what a formula DOES needs no warehouse schema at all.
     const metricSchemaFields = args.dataMartSchemaFields ?? [];
     const calculated = new Map(calculatedFieldsOf(metricSchemaFields).map(f => [f.name, f]));
+    const needsSchema =
+      parsedFilters.length > 0 ||
+      parsedSort.length > 0 ||
+      parsedAggregations.length > 0 ||
+      parsedDateTruncs.length > 0 ||
+      mayProjectUniqueCountColumn ||
+      mayCarryCalculatedField ||
+      normalizeUniqueCountSources(args.uniqueCountConfig).length > 0;
+    // Loaded before the filters are routed: a filter on a joined calculated metric is a HAVING
+    // rule, and only the schema knows the name is one.
+    const blendableSchema = needsSchema
+      ? (args.precomputedBlendableSchema ??
+        (await this.blendableSchemaService.computeBlendableSchema(
+          args.dataMartId,
+          args.projectId,
+          args.accessor,
+          {
+            showHiddenFields: args.showHiddenFields,
+            scope: collectReportScope({ ...args, havingGroupBy: args.havingGroupBy ?? undefined }),
+          }
+        )))
+      : undefined;
+    const joinedLevels = joinedCalculatedLevelsOf(blendableSchema, metricSchemaFields);
+    // The level of any report column: an own calculated field, or a usable joined one.
+    const levelOf = (column: string): CalculatedFieldLevel | undefined => {
+      const own = calculated.get(column);
+      return own ? calculatedFieldLevelOf(own, metricSchemaFields) : joinedLevels.get(column);
+    };
+    const isAggregateColumn = (column: string): boolean => {
+      const level = levelOf(column);
+      return level !== undefined && isAggregateLevel(level);
+    };
+    // Names whose date bucket takes no time zone: a calculated field has no time zone to convert.
+    const calculatedColumnNames = new Set([...calculated.keys(), ...joinedLevels.keys()]);
     // The clause each rule belongs in, decided once from the rule and the field's LEVEL and
     // carried on the rule — the same seat the composer stamps with, so what this
     // validates and what the builder renders cannot disagree about which clause a predicate is in.
-    const routedFilters = routeFilterClauses(parsedFilters, metricSchemaFields);
+    const joinedMetricNames = joinedMetricNamesOf(blendableSchema, metricSchemaFields);
+    const routedFilters = routeFilterClauses(parsedFilters, metricSchemaFields, joinedMetricNames);
     const havingGroupByKeyErrors = args.havingGroupBy
-      ? this.validateHavingGroupByKeys(
-          args.havingGroupBy,
-          routedFilters,
-          calculated,
-          metricSchemaFields
-        )
+      ? this.validateHavingGroupByKeys(args.havingGroupBy, routedFilters, isAggregateColumn)
       : [];
     errors.push(...havingGroupByKeyErrors);
     // Columns whose filter rule is refused below, so no second verdict is stacked on them.
     const refusedCalculatedFilterColumns = new Set<string>();
     for (const rule of routedFilters) {
-      const field = calculated.get(rule.column);
-      if (!field) continue;
-      if (!isAggregateLevel(calculatedFieldLevelOf(field, metricSchemaFields))) continue;
+      if (!isAggregateColumn(rule.column)) continue;
+      // A joined metric exists only after its join, so no slice (a pre-join rule) can read it.
+      if (rule.placement === 'pre-join' && !calculated.has(rule.column)) {
+        refusedCalculatedFilterColumns.add(rule.column);
+        errors.push({
+          code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+          column: rule.column,
+          placement: 'pre-join',
+          message: `\`${rule.column}\` is a calculated metric of a joined Data Mart. A slice filters rows before the join, and this metric exists only after the join. Use a metric filter instead.`,
+        });
+        continue;
+      }
       // An aggregation ON an aggregate-level field, arriving through a filter rather than through
       // `aggregationConfig`. Raised with the aggregation code rather than left to
       // HAVING_FILTER_NOT_AGGREGATED, which would answer "add the matching aggregation" — the one
@@ -974,23 +1015,7 @@ export class OutputControlsValidatorService {
           level: 'metric',
           message: `\`${rule.column}\` is a calculated field and is already aggregated.`,
         });
-        continue;
       }
-      // Built on the LEVEL plus what the formula READS, never on the column-plus-function
-      // key the ordinary-metric twin uses: this rule carries no function, so that key is blind
-      // to it by construction.
-      if (!readsJoinedDataMart(field)) continue;
-      refusedCalculatedFilterColumns.add(rule.column);
-      errors.push({
-        code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED',
-        column: rule.column,
-        message:
-          `Filter on the calculated field "${rule.column}", whose formula aggregates a joined ` +
-          '(blended) Data Mart, is not yet supported: the post-join filter cannot be routed ' +
-          'through the same dedup-safe computation used for the SELECT value, so it would filter ' +
-          'on a different, incorrect value. Remove this filter, or filter on a MAIN ' +
-          '(non-blended) column instead.',
-      });
     }
 
     // A filter on an aggregate-level Calculated Field flips the query to the aggregated shape,
@@ -1006,13 +1031,9 @@ export class OutputControlsValidatorService {
       parsedDateTruncs.length === 0 &&
       normalizeUniqueCountSources(args.uniqueCountConfig).length === 0
     ) {
-      const forcing = routedFilters.find(rule => {
-        if (refusedCalculatedFilterColumns.has(rule.column)) return false;
-        const field = calculated.get(rule.column);
-        return (
-          field !== undefined && isAggregateLevel(calculatedFieldLevelOf(field, metricSchemaFields))
-        );
-      });
+      const forcing = routedFilters.find(
+        rule => !refusedCalculatedFilterColumns.has(rule.column) && isAggregateColumn(rule.column)
+      );
       if (forcing) {
         errors.push({
           code: 'CALCULATED_FIELD_FILTER_REQUIRES_COLUMN_CONFIG',
@@ -1025,27 +1046,7 @@ export class OutputControlsValidatorService {
       }
     }
 
-    const needsSchema =
-      parsedFilters.length > 0 ||
-      parsedSort.length > 0 ||
-      parsedAggregations.length > 0 ||
-      parsedDateTruncs.length > 0 ||
-      mayProjectUniqueCountColumn ||
-      mayCarryCalculatedField ||
-      normalizeUniqueCountSources(args.uniqueCountConfig).length > 0;
-    if (needsSchema) {
-      const blendableSchema =
-        args.precomputedBlendableSchema ??
-        (await this.blendableSchemaService.computeBlendableSchema(
-          args.dataMartId,
-          args.projectId,
-          args.accessor,
-          {
-            showHiddenFields: args.showHiddenFields,
-            scope: collectReportScope({ ...args, havingGroupBy: args.havingGroupBy ?? undefined }),
-          }
-        ));
-
+    if (needsSchema && blendableSchema) {
       const hasActualizedSchema =
         blendableSchema.nativeFields.length > 0 || blendableSchema.blendedFields.length > 0;
 
@@ -1104,20 +1105,17 @@ export class OutputControlsValidatorService {
         // Resolved against the Data Mart's OWN schema fields, never `blendableSchema.nativeFields`
         // — that list has hidden fields stripped, and a hidden field is legal inside a formula, so
         // using it reports every metric over a hidden column as broken.
-        if (calculated.size > 0) {
+        if (calculated.size > 0 || joinedLevels.size > 0) {
           // An aggregate-level field IS an aggregate; wrapping it in another one is the same error
           // as aggregating an already-aggregated Unique Count. A ROW-LEVEL one is not refused —
           // it reaches `validateAggregations` like any column, where its DECLARED type decides the
           // menu.
           for (const rule of parsedAggregations) {
-            const field = calculated.get(rule.column);
-            if (!field) continue;
-            const level = calculatedFieldLevelOf(field, metricSchemaFields);
-            if (!isAggregateLevel(level)) continue;
+            if (!isAggregateColumn(rule.column)) continue;
             errors.push({
               code: 'AGGREGATION_ON_CALCULATED_FIELD',
               column: rule.column,
-              level,
+              level: 'metric',
               message: `\`${rule.column}\` is a calculated field and is already aggregated.`,
             });
           }
@@ -1132,14 +1130,11 @@ export class OutputControlsValidatorService {
           // was measured turning a loud Redshift refusal into `2026-05-01` for a value meaning the
           // 5th of August.
           for (const rule of parsedDateTruncs) {
-            const field = calculated.get(rule.column);
-            if (!field) continue;
-            const level = calculatedFieldLevelOf(field, metricSchemaFields);
-            if (!isAggregateLevel(level)) continue;
+            if (!isAggregateColumn(rule.column)) continue;
             errors.push({
               code: 'CALCULATED_FIELD_AS_DIMENSION',
               column: rule.column,
-              level,
+              level: 'metric',
               message: calculatedFieldAsDimensionMessage(rule.column),
             });
           }
@@ -1160,11 +1155,12 @@ export class OutputControlsValidatorService {
           // mart's column name against `main` — an unrecognised name when main has no such column,
           // and a plausible WRONG NUMBER when it happens to have one. Same channel, same message.
           const joinedReferenceIndex = buildJoinedReferenceIndex(blendableSchema);
+          const dialect = await this.formulaDialects.resolve(args.storageType);
           for (const [name, field] of calculated) {
             if (!usedNames.has(name)) continue;
             const missing = [
               ...brokenReferencesOf(field, metricSchemaFields),
-              ...brokenJoinedReferencesOf(field, joinedReferenceIndex),
+              ...brokenJoinedReferencesOf(field, joinedReferenceIndex, metricSchemaFields, dialect),
             ];
             if (missing.length > 0) {
               // NOT "gone from the Data Mart" any more: `brokenReferencesOf` is transitive,
@@ -1188,12 +1184,11 @@ export class OutputControlsValidatorService {
           // Filtering BY a calculated field used to be refused here, at both levels. It is not any
           // more: the published reason described an ALIAS, and a predicate's
           // left-hand side is already an opaque SQL string — the rule's LHS is the field's own
-          // formula, measured compiling identically on all five storages. What remains of the
-          // refusal is the narrow sleeve-routed case, raised ABOVE this branch so a non-actualized schema
-          // cannot skip it, and the ordinary type check the rule now reaches like any column's.
+          // formula, measured compiling identically on all five storages. What remains is the
+          // ordinary type check the rule now reaches like any column's.
         }
 
-        // A JOINED Data Mart's calculated field is refused on every surface that can name one.
+        // A JOINED Data Mart's calculated field is refused on every surface that can name one only when it is unavailable.
         // Outside the `calculated.size > 0` block above, because those guards key on the MAIN
         // mart's own fields and this refusal holds whether or not it owns one. The projection is
         // only checked opportunistically here; `BlendedReportDataService` refuses it
@@ -1206,6 +1201,7 @@ export class OutputControlsValidatorService {
             ...parsedSort.map(rule => rule.column),
             ...parsedAggregations.map(rule => rule.column),
             ...parsedDateTruncs.map(rule => rule.column),
+            ...(args.havingGroupBy?.column ?? []),
           ],
           new Set(connectedNativeNames)
         );
@@ -1323,13 +1319,7 @@ export class OutputControlsValidatorService {
           // anything else renders as a bare column outside GROUP BY, a warehouse error. An
           // AGGREGATE-level calculated field forces that shape on its own, selected or filtered on,
           // with no aggregation rule in sight.
-          const forcesAggregation = (column: string): boolean => {
-            const field = calculated.get(column);
-            return (
-              field !== undefined &&
-              isAggregateLevel(calculatedFieldLevelOf(field, metricSchemaFields))
-            );
-          };
+          const forcesAggregation = isAggregateColumn;
           const isAggregatedShape =
             aggregationsToValidate.length > 0 ||
             dateTruncsToValidate.length > 0 ||
@@ -1391,7 +1381,11 @@ export class OutputControlsValidatorService {
             // always had. A name absent from the schema is still reported below as disconnected.
             const sortableColumns =
               args.columnConfig.length > 0 ? new Set(knownOutputColumns) : new Set<string>();
-            for (const name of [...calculated.keys(), ...uniqueCountOutputColumns]) {
+            for (const name of [
+              ...calculated.keys(),
+              ...joinedMetricNames,
+              ...uniqueCountOutputColumns,
+            ]) {
               if (!selectedColumns.has(name)) sortableColumns.delete(name);
             }
             errors.push(
@@ -1437,7 +1431,7 @@ export class OutputControlsValidatorService {
               selectedSet,
               col => homeFieldTypes.get(col),
               aggregatedColumns,
-              new Set(calculated.keys())
+              calculatedColumnNames
             )
           );
         }
@@ -1446,7 +1440,7 @@ export class OutputControlsValidatorService {
             ...this.validateHavingGroupByTypes(
               args.havingGroupBy,
               col => homeFieldTypes.get(col),
-              new Set(calculated.keys()),
+              calculatedColumnNames,
               new Set(
                 havingGroupByKeyErrors.flatMap(e =>
                   e.code === 'CALCULATED_FIELD_AS_DIMENSION' ? [e.column] : []
@@ -1558,8 +1552,7 @@ export class OutputControlsValidatorService {
   private validateHavingGroupByKeys(
     grain: HavingGroupBy,
     routedFilters: readonly RoutedFilterRule[],
-    calculated: ReadonlyMap<string, CalculatedSchemaField>,
-    metricSchemaFields: DataMartSchema['fields']
+    isAggregateColumn: (column: string) => boolean
   ): ValidationError[] {
     const errors: ValidationError[] = [];
     // Read the routed clause: a filter on an aggregate-level field has no `function`.
@@ -1572,8 +1565,7 @@ export class OutputControlsValidatorService {
       });
     }
     for (const column of grain.column) {
-      const field = calculated.get(column);
-      if (!field || !isAggregateLevel(calculatedFieldLevelOf(field, metricSchemaFields))) continue;
+      if (!isAggregateColumn(column)) continue;
       errors.push({
         code: 'CALCULATED_FIELD_AS_DIMENSION',
         column,

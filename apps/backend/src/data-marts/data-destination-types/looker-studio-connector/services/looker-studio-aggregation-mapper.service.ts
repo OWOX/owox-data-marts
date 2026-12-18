@@ -118,6 +118,8 @@ export class LookerStudioAggregationMapperService {
         return { conceptType: FieldConceptType.METRIC, isReaggregatable: false };
       case 'STRING_AGG':
       case 'ANY_VALUE':
+      case 'BOOL_OR':
+      case 'BOOL_AND':
         return { conceptType: FieldConceptType.DIMENSION };
       case 'P25':
       case 'P50':

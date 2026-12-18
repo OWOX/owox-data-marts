@@ -18,3 +18,14 @@ interface WithOptionalLevel {
 export function isRowLevelCalculatedField(calculated: WithOptionalLevel | undefined): boolean {
   return calculated?.level === 'column';
 }
+
+/** Mirrors the backend: a joined calculated field with a reason, or with no level (old server). */
+export function isUnavailableJoinedField(field: {
+  isCalculated?: boolean;
+  calculated?: WithOptionalLevel;
+  unavailableReason?: string;
+}): boolean {
+  return (
+    Boolean(field.unavailableReason) || (field.isCalculated === true && !field.calculated?.level)
+  );
+}

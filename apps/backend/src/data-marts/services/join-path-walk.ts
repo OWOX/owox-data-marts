@@ -52,6 +52,7 @@ export function collectWildcardColumns(
       const hop = buildHop(graph, state, rel);
       if (hop.source.isIncluded) {
         for (const field of hop.fields) {
+          // A wildcard skips calculated fields; an explicit name still works.
           if (!field.isHidden && !field.isCalculated) names.push(field.name);
         }
         if (names.length > cap) throwTooManyWildcardColumnsError(cap);

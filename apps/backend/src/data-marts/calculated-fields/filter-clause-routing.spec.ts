@@ -1,9 +1,10 @@
-import { routeFilterClauses } from './filter-clause-routing';
+import { joinedMetricNamesOf, routeFilterClauses } from './filter-clause-routing';
 import { filterClauseOf, isHavingFilterRule, isWhereFilterRule } from '../dto/domain/filter-clause';
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import type { FilterRule } from '../dto/schemas/filter-config.schema';
 import type { RoutedDataMartQueryOptions } from '../data-storage-types/interfaces/data-mart-query-builder.interface';
 import type { RoutedBlendedQueryContext } from '../data-storage-types/interfaces/blended-query-builder.interface';
+import type { BlendableSchemaDto } from '../dto/domain/blendable-schema.dto';
 
 const CTR_FORMULA = 'SUM({{ref field="clicks"}}) / NULLIF(SUM({{ref field="impressions"}}), 0)';
 const SESSION_KEY_FORMULA = 'CONCAT({{ref field="user_id"}}, {{ref field="session_id"}})';
@@ -104,6 +105,73 @@ describe('the one seat that decides a filter rule clause', () => {
     it('is idempotent', () => {
       const once = routeFilterClauses([{ column: 'ctr', operator: 'gt', value: 0.5 }], SCHEMA);
       expect(routeFilterClauses(once, SCHEMA)).toEqual(once);
+    });
+  });
+
+  describe('a joined metric', () => {
+    const joinedRule: FilterRule = { column: 'user__activation_rate', operator: 'gt', value: 0.5 };
+    const joinedNames = new Set(['user__activation_rate']);
+
+    it('routes a function-less rule on a joined metric to HAVING', () => {
+      expect(routeFilterClauses([joinedRule], SCHEMA, joinedNames)[0].clause).toBe('having');
+    });
+
+    it('routes as before when no joined metric names are given', () => {
+      expect(routeFilterClauses([joinedRule], SCHEMA)[0].clause).toBe('where');
+      const rules: FilterRule[] = [
+        { column: 'channel', operator: 'eq', value: 'paid' },
+        { column: 'ctr', operator: 'gt', value: 0.5 },
+        { column: 'session_key', operator: 'eq', value: 'a1' },
+      ];
+      expect(routeFilterClauses(rules, SCHEMA, joinedNames)).toEqual(
+        routeFilterClauses(rules, SCHEMA)
+      );
+    });
+
+    it('takes the joined metric names from the blendable schema', () => {
+      const schema = {
+        blendedFields: [
+          { name: 'user__activation_rate', isCalculated: true, calculated: { level: 'metric' } },
+          { name: 'user__full_name', isCalculated: true, calculated: { level: 'column' } },
+          { name: 'user__email', isCalculated: false },
+        ],
+      } as unknown as BlendableSchemaDto;
+      expect(joinedMetricNamesOf(schema, SCHEMA)).toEqual(new Set(['user__activation_rate']));
+      expect(joinedMetricNamesOf(undefined, SCHEMA)).toEqual(new Set());
+    });
+
+    it('leaves out an unavailable joined metric', () => {
+      const schema = {
+        blendedFields: [
+          {
+            name: 'user__rate',
+            isCalculated: true,
+            calculated: { level: 'metric' },
+            unavailableReason: 'it counts a Unique Count',
+          },
+        ],
+      } as unknown as BlendableSchemaDto;
+
+      expect(joinedMetricNamesOf(schema, SCHEMA)).toEqual(new Set());
+    });
+
+    it("keeps a WHERE on A's own column whose name a joined metric also folds to", () => {
+      const schema = {
+        blendedFields: [
+          { name: 'orders__total', isCalculated: true, calculated: { level: 'metric' } },
+        ],
+      } as unknown as BlendableSchemaDto;
+      const fields = [...SCHEMA, field('orders__total', { type: 'INTEGER' })];
+      const names = joinedMetricNamesOf(schema, fields);
+
+      expect(names).toEqual(new Set());
+      expect(
+        routeFilterClauses(
+          [{ column: 'orders__total', operator: 'gt', value: 5 }],
+          fields,
+          names
+        )[0].clause
+      ).toBe('where');
     });
   });
 

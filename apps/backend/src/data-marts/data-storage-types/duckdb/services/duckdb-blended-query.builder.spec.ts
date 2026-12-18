@@ -2,14 +2,26 @@ import type { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { RoutedFilterRule } from '../../../dto/domain/filter-clause';
 import { DataStorageType } from '../../enums/data-storage-type.enum';
-import type { BlendedQueryContext } from '../../interfaces/blended-query-builder.interface';
+import type {
+  BlendedQueryContext,
+  ResolvedRelationshipChain,
+} from '../../interfaces/blended-query-builder.interface';
+import type { CalculatedFieldPlan } from '../../utils/sql-clause-renderer';
 import {
   createBuildContext,
   makeChain,
   makeRelationship,
+  routedRules,
 } from '../../interfaces/__fixtures__/blended-query-builder-fixtures';
 import { buildBlendedFieldIndex } from '../../../services/blended-field-index';
 import { buildFormulaOwnerPlan } from '../../../calculated-fields/formula-owner-plan';
+import { isCalculatedField } from '../../../calculated-fields/calculated-field.utils';
+import {
+  expandJoinedCalculatedField,
+  type JoinedFormulaTree,
+} from '../../../calculated-fields/joined-formula-expansion';
+import type { DataMartSchemaField } from '../../data-mart-schema.type';
+import { DataMartSchemaFieldStatus } from '../../enums/data-mart-schema-field-status.enum';
 import { createFormulaFunctionDialectRegistry } from '../../../calculated-fields/formula-function-dialect';
 import { DuckDbBlendedQueryBuilder } from './duckdb-blended-query.builder';
 import { DuckDbClauseRenderer } from './duckdb-clause-renderer';
@@ -19,6 +31,135 @@ import {
 } from '../__fixtures__/production-duckdb-instance';
 
 const buildContext = createBuildContext('"mydb"."customers"');
+
+/**
+ * Contacts (A) join Users (B, alias `user`) on contact_id. Users join Orgs (C, alias `org`) on
+ * user_id. c1 has an activated admin u1 and a not activated u2. c2 has no User. c3 has an
+ * activated u3. Only u1 has Orgs (o1, o2). c1 and c2 are in EU, c3 is in US.
+ */
+const CONTACTS_TABLE = '"main"."contacts"';
+
+async function seedContactsUsersOrgs(connection: DuckDBConnection): Promise<void> {
+  await connection.run(
+    `CREATE TABLE main.contacts (contact_id VARCHAR, region VARCHAR);` +
+      `INSERT INTO main.contacts VALUES ('c1', 'EU'), ('c2', 'EU'), ('c3', 'US');` +
+      `CREATE TABLE main.users (user_id VARCHAR, contact_id VARCHAR, activated_at TIMESTAMP, is_admin BOOLEAN);` +
+      `INSERT INTO main.users VALUES ('u1', 'c1', TIMESTAMP '2026-01-05 10:00:00', true), ` +
+      `('u2', 'c1', NULL, false), ('u3', 'c3', TIMESTAMP '2026-02-01 09:00:00', false);` +
+      `CREATE TABLE main.orgs (org_id VARCHAR, user_id VARCHAR);` +
+      `INSERT INTO main.orgs VALUES ('o1', 'u1'), ('o2', 'u1');`
+  );
+}
+
+/** B's row-level `is_activated`, relative to Users. */
+const isActivatedPlan = (): CalculatedFieldPlan => ({
+  outputName: 'is_activated',
+  type: 'BOOLEAN',
+  formula: '{{ref field="activated_at"}} IS NOT NULL',
+  level: 'column',
+});
+
+/** The `user` chain, with `is_activated` computed in `user_raw`. */
+function usersChain(
+  blendedFields: ResolvedRelationshipChain['blendedFields'],
+  overrides: Partial<ResolvedRelationshipChain> = {}
+): ResolvedRelationshipChain {
+  return makeChain({
+    relationship: makeRelationship({
+      id: 'rel-user',
+      targetAlias: 'user',
+      joinConditions: [{ sourceFieldName: 'contact_id', targetFieldName: 'contact_id' }],
+    }),
+    targetTableReference: '"main"."users"',
+    parentAlias: 'main',
+    blendedFields,
+    calculatedColumns: [isActivatedPlan()],
+    rawColumns: ['activated_at'],
+    ...overrides,
+  });
+}
+
+const usersFieldIndex = buildBlendedFieldIndex({
+  blendedFields: [
+    {
+      name: 'user__is_activated',
+      aliasPath: 'user',
+      originalFieldName: 'is_activated',
+      type: 'BOOLEAN',
+      sourceFieldType: 'BOOLEAN',
+    },
+    { name: 'user__user_id', aliasPath: 'user', originalFieldName: 'user_id', type: 'VARCHAR' },
+  ],
+  availableSources: [{ aliasPath: 'user', isIncluded: true }],
+} as never);
+
+/** Users at `user` and Orgs at `user.org`, with the raw fields each Data Mart owns. */
+function contactsTree(isAggregateFunction: (name: string) => boolean): JoinedFormulaTree {
+  const col = (name: string): DataMartSchemaField =>
+    ({ name, type: 'STRING', status: DataMartSchemaFieldStatus.CONNECTED }) as DataMartSchemaField;
+  const metric = (name: string, formula: string): DataMartSchemaField =>
+    ({
+      name,
+      type: 'FLOAT',
+      status: DataMartSchemaFieldStatus.CONNECTED,
+      calculated: { formula, level: 'metric' },
+    }) as unknown as DataMartSchemaField;
+  const fields: Record<string, DataMartSchemaField[]> = {
+    user: [
+      col('user_id'),
+      col('contact_id'),
+      col('activated_at'),
+      metric(
+        'activation_rate',
+        'COUNT({{ref field="activated_at"}}) * 1.0 / NULLIF(COUNT({{ref field="user_id"}}), 0)'
+      ),
+      metric(
+        'activated_share',
+        'AVG(CASE WHEN {{ref field="activated_at"}} IS NOT NULL THEN 1 ELSE 0 END)'
+      ),
+      metric(
+        'activated_count',
+        'SUM(CASE WHEN {{ref field="activated_at"}} IS NOT NULL THEN 1 ELSE 0 END)'
+      ),
+      metric('with_org', 'COUNT({{ref path="org" field="org_id"}})'),
+      metric('orgs_seen', '{{ref path="org" field="org_count"}}'),
+    ],
+    'user.org': [
+      col('org_id'),
+      col('user_id'),
+      metric('org_count', 'COUNT({{ref field="org_id"}})'),
+    ],
+  };
+  return {
+    index: new Map(
+      Object.entries(fields).map(([path, list]) => [
+        path,
+        {
+          isAccessible: true,
+          fields: new Map(list.map(f => [f.name, isCalculatedField(f) ? 'metric' : 'ok'])),
+          reasons: new Map(),
+        },
+      ])
+    ),
+    rawFieldsByPath: new Map(Object.entries(fields)),
+    isAggregateFunction,
+    storageType: DataStorageType.DUCKDB,
+  };
+}
+
+/** The `org` chain under `user`, joined on user_id. */
+const orgsChain = (rawColumns: string[]): ResolvedRelationshipChain =>
+  makeChain({
+    relationship: makeRelationship({
+      id: 'rel-org',
+      targetAlias: 'org',
+      joinConditions: [{ sourceFieldName: 'user_id', targetFieldName: 'user_id' }],
+    }),
+    targetTableReference: '"main"."orgs"',
+    parentAlias: 'user',
+    blendedFields: [],
+    rawColumns,
+  });
 
 describe('DuckDbBlendedQueryBuilder', () => {
   let builder: DuckDbBlendedQueryBuilder;
@@ -456,6 +597,347 @@ describe('DuckDbBlendedQueryBuilder', () => {
           groupRestriction: { dimensions: ['segment'], having: [sumRevenueAbove100] },
         })
       ).toThrow(/buildBlendedQuery ungrouped query: \[revenue\] are routed to HAVING/);
+    });
+  });
+
+  describe('joined calculated fields over contacts, users and orgs, on DuckDB', () => {
+    let instance: DuckDBInstance;
+    let connection: DuckDBConnection;
+
+    beforeEach(async () => {
+      instance = await createProductionDuckDbInstance();
+      connection = await instance.connect();
+      await seedContactsUsersOrgs(connection);
+    });
+
+    afterEach(() => {
+      connection.closeSync();
+      instance.closeSync();
+    });
+
+    const isActivatedField = (aggregateFunction: 'BOOL_OR' | 'BOOL_AND') => ({
+      targetFieldName: 'is_activated',
+      targetFieldType: 'BOOLEAN',
+      outputAlias: 'user__is_activated',
+      aggregateFunction,
+      isHidden: false,
+    });
+    const userIdField = {
+      targetFieldName: 'user_id',
+      outputAlias: 'user__user_id',
+      aggregateFunction: 'STRING_AGG' as const,
+      isHidden: false,
+    };
+    const readPerContact = (
+      chain: ResolvedRelationshipChain,
+      controls: Partial<BlendedQueryContext> = {}
+    ) => {
+      const { sql } = builder.buildBlendedQuery({
+        ...createBuildContext(CONTACTS_TABLE)(
+          [chain],
+          ['contact_id', ...chain.blendedFields.map(f => f.outputAlias)]
+        ),
+        fieldIndex: usersFieldIndex,
+        sort: [{ column: 'contact_id', direction: 'asc' }],
+        ...controls,
+      });
+      return readSerializedRows(connection, sql);
+    };
+
+    it('collapses the computed field per contact with BOOL_OR and BOOL_AND', async () => {
+      expect(await readPerContact(usersChain([isActivatedField('BOOL_OR')]))).toEqual([
+        { contact_id: 'c1', user__is_activated: true },
+        { contact_id: 'c2', user__is_activated: null },
+        { contact_id: 'c3', user__is_activated: true },
+      ]);
+      expect(await readPerContact(usersChain([isActivatedField('BOOL_AND')]))).toEqual([
+        { contact_id: 'c1', user__is_activated: false },
+        { contact_id: 'c2', user__is_activated: null },
+        { contact_id: 'c3', user__is_activated: true },
+      ]);
+    });
+
+    it('drops the users a slice on the computed field rejects, before the join', async () => {
+      const rows = await readPerContact(usersChain([isActivatedField('BOOL_AND'), userIdField]), {
+        filters: [
+          { column: 'user__is_activated', operator: 'eq', value: true, placement: 'pre-join' },
+        ],
+      });
+
+      expect(rows).toEqual([
+        { contact_id: 'c1', user__is_activated: true, user__user_id: 'u1' },
+        { contact_id: 'c2', user__is_activated: null, user__user_id: null },
+        { contact_id: 'c3', user__is_activated: true, user__user_id: 'u3' },
+      ]);
+    });
+
+    describe('a joined metric', () => {
+      /**
+       * A report on contacts that selects the joined metrics `fields` and filters on `filtered`, with
+       * the chains their formulas read.
+       */
+      const readJoinedMetrics = async (
+        fields: string[],
+        columns: string[],
+        controls: Partial<BlendedQueryContext> = {},
+        filtered: string[] = []
+      ) => {
+        const dialect = await createFormulaFunctionDialectRegistry().resolve(
+          DataStorageType.DUCKDB
+        );
+        const isAggregate = (name: string) => dialect.isAggregateFunction(name);
+        const tree = contactsTree(isAggregate);
+        const rawColumns = new Map<string, Set<string>>([
+          ['user', new Set(['activated_at'])],
+          ['user.org', new Set()],
+        ]);
+        const planOf = (field: string): CalculatedFieldPlan => {
+          const result = expandJoinedCalculatedField('user', field, tree);
+          if (result.kind !== 'metric') throw new Error(`user.${field}: ${JSON.stringify(result)}`);
+          const { formula, origins } = result.expanded;
+          for (const [path, names] of result.expanded.rawColumnsByPath) {
+            names.forEach(name => rawColumns.get(path)!.add(name));
+          }
+          return {
+            outputName: `user__${field}`,
+            type: 'FLOAT',
+            formula,
+            level: 'metric',
+            formulaOwnership: buildFormulaOwnerPlan(formula, isAggregate),
+            formulaOrigins: origins,
+          };
+        };
+        const plans = fields.map(planOf);
+        const filterPlans = filtered.map(planOf);
+        const chains = [
+          usersChain([], { rawColumns: [...rawColumns.get('user')!] }),
+          orgsChain([...rawColumns.get('user.org')!]),
+        ];
+        const { sql } = builder.buildBlendedQuery({
+          ...createBuildContext(CONTACTS_TABLE)(chains, columns),
+          fieldIndex: usersFieldIndex,
+          calculatedFields: plans,
+          calculatedFilterMetrics: filterPlans,
+          sort: columns.map(column => ({ column, direction: 'asc' as const })),
+          ...controls,
+        });
+        return readSerializedRows(connection, sql);
+      };
+
+      it('computes B’s formula over the users of each contact, NULL with no user', async () => {
+        expect(await readJoinedMetrics(['activation_rate'], ['contact_id'])).toEqual([
+          { contact_id: 'c1', user__activation_rate: 0.5 },
+          { contact_id: 'c2', user__activation_rate: null },
+          { contact_id: 'c3', user__activation_rate: 1 },
+        ]);
+      });
+
+      // c2 has no user. Its all-NULL row would make the EU value 1 / 3.
+      it('does not count a contact with no user in AVG(CASE … ELSE 0 END)', async () => {
+        expect(await readJoinedMetrics(['activated_share'], ['region'])).toEqual([
+          { region: 'EU', user__activated_share: 0.5 },
+          { region: 'US', user__activated_share: 1 },
+        ]);
+      });
+
+      // u1 has two orgs and u2 has none: B's COUNT over C counts the users with an org.
+      it('counts the users with an org for B’s COUNT over C', async () => {
+        expect(await readJoinedMetrics(['with_org'], ['contact_id'])).toEqual([
+          { contact_id: 'c1', user__with_org: 1 },
+          { contact_id: 'c2', user__with_org: 0 },
+          { contact_id: 'c3', user__with_org: 0 },
+        ]);
+      });
+
+      it('counts the orgs for C’s COUNT that B reads', async () => {
+        expect(await readJoinedMetrics(['orgs_seen'], ['contact_id'])).toEqual([
+          { contact_id: 'c1', user__orgs_seen: 2 },
+          { contact_id: 'c2', user__orgs_seen: 0 },
+          { contact_id: 'c3', user__orgs_seen: 0 },
+        ]);
+      });
+
+      it('computes Totals over all linked users, not from the per-contact values', async () => {
+        const [totals] = await readJoinedMetrics(['activation_rate'], []);
+
+        expect(totals.user__activation_rate).toBeCloseTo(2 / 3);
+      });
+
+      it('keeps the contacts whose activation rate passes a metric filter, sorted by it', async () => {
+        const rows = await readJoinedMetrics(
+          ['activation_rate'],
+          ['contact_id'],
+          {
+            filters: routedRules([
+              { column: 'user__activation_rate', operator: 'gte', value: 0.5, clause: 'having' },
+            ]),
+            sort: [{ column: 'user__activation_rate', direction: 'desc' }],
+          },
+          ['activation_rate']
+        );
+
+        expect(rows).toEqual([
+          { contact_id: 'c3', user__activation_rate: 1 },
+          { contact_id: 'c1', user__activation_rate: 0.5 },
+        ]);
+      });
+
+      it('filters on the activation rate without selecting it', async () => {
+        const rows = await readJoinedMetrics(
+          [],
+          ['contact_id'],
+          {
+            filters: routedRules([
+              { column: 'user__activation_rate', operator: 'gt', value: 0.5, clause: 'having' },
+            ]),
+          },
+          ['activation_rate']
+        );
+
+        expect(rows).toEqual([{ contact_id: 'c3' }]);
+      });
+
+      // By region the rate is EU 0.5 and US 1; `< 1` keeps EU, so c2 stays although it has no rate.
+      const byRegionBelowOne: Partial<BlendedQueryContext> = {
+        groupRestriction: {
+          dimensions: ['region'],
+          having: routedRules([
+            { column: 'user__activation_rate', operator: 'lt', value: 1, clause: 'having' },
+          ]),
+        },
+      };
+
+      it('keeps the contacts of the regions whose activation rate passes a havingGroupBy filter', async () => {
+        const rows = await readJoinedMetrics(
+          ['activation_rate'],
+          ['contact_id'],
+          byRegionBelowOne,
+          ['activation_rate']
+        );
+
+        expect(rows).toEqual([
+          { contact_id: 'c1', user__activation_rate: 0.5 },
+          { contact_id: 'c2', user__activation_rate: null },
+        ]);
+      });
+
+      it('applies the havingGroupBy filter on the activation rate without selecting it', async () => {
+        const rows = await readJoinedMetrics([], ['contact_id'], byRegionBelowOne, [
+          'activation_rate',
+        ]);
+
+        expect(rows).toEqual([{ contact_id: 'c1' }, { contact_id: 'c2' }]);
+      });
+
+      // The slice drops u2 before the join, so c1's rate is over u1 alone.
+      it('narrows a joined metric with a slice on the joined Data Mart', async () => {
+        const rows = await readJoinedMetrics(['activation_rate'], ['contact_id'], {
+          filters: [
+            { column: 'user__is_activated', operator: 'eq', value: true, placement: 'pre-join' },
+          ],
+        });
+
+        expect(rows).toEqual([
+          { contact_id: 'c1', user__activation_rate: 1 },
+          { contact_id: 'c2', user__activation_rate: null },
+          { contact_id: 'c3', user__activation_rate: 1 },
+        ]);
+      });
+
+      /**
+       * Contacts get a second c1 row and a row with a NULL key. Users get u4 of c9, a contact that
+       * does not exist, and u5 with a NULL key. Both are activated, so counting them moves a number.
+       */
+      describe('with unlinked users, NULL join keys and a repeated contact', () => {
+        beforeEach(async () => {
+          await connection.run(
+            `INSERT INTO main.contacts VALUES ('c1', 'EU'), (NULL, 'US');` +
+              `INSERT INTO main.users VALUES ('u4', 'c9', TIMESTAMP '2026-03-01 08:00:00', false), ` +
+              `('u5', NULL, TIMESTAMP '2026-03-02 08:00:00', false);`
+          );
+        });
+
+        // Linked are u1, u2, u3: 2 of 3 activated, once each. With u4 and u5 the rate is 4 / 5.
+        it('counts only the linked users, once each, in Totals', async () => {
+          const [totals] = await readJoinedMetrics(['activation_rate', 'activated_count'], []);
+
+          expect(totals.user__activation_rate).toBeCloseTo(2 / 3);
+          expect(totals.user__activated_count).toBe(2);
+        });
+
+        // The NULL-key contact matches no user: the guard gives NULL where AVG would read a 0.
+        it('gives NULL to a contact with a NULL key and keeps Totals', async () => {
+          expect(await readJoinedMetrics(['activated_share'], ['contact_id'])).toEqual([
+            { contact_id: 'c1', user__activated_share: 0.5 },
+            { contact_id: 'c2', user__activated_share: null },
+            { contact_id: 'c3', user__activated_share: 1 },
+            { contact_id: null, user__activated_share: null },
+          ]);
+          const [totals] = await readJoinedMetrics(['activated_share'], []);
+          expect(totals.user__activated_share).toBeCloseTo(2 / 3);
+        });
+
+        // EU reads c1 twice, but u1 is one user: the sum is 1, not 2.
+        it('does not multiply a joined metric by repeated contacts', async () => {
+          expect(await readJoinedMetrics(['activated_count'], ['region'])).toEqual([
+            { region: 'EU', user__activated_count: 1 },
+            { region: 'US', user__activated_count: 1 },
+          ]);
+        });
+      });
+
+      it('does not count a contact with no user in A’s own CASE … ELSE 0 formula', async () => {
+        const dialect = await createFormulaFunctionDialectRegistry().resolve(
+          DataStorageType.DUCKDB
+        );
+        const formula =
+          'AVG(CASE WHEN {{ref path="user" field="activated_at"}} IS NOT NULL THEN 1 ELSE 0 END)';
+        const rows = await readPerContact(usersChain([]), {
+          columns: ['region'],
+          sort: [{ column: 'region', direction: 'asc' }],
+          calculatedFields: [
+            {
+              outputName: 'share',
+              type: 'FLOAT',
+              formula,
+              level: 'metric',
+              formulaOwnership: buildFormulaOwnerPlan(formula, n => dialect.isAggregateFunction(n)),
+            },
+          ],
+        });
+
+        expect(rows).toEqual([
+          { region: 'EU', share: 0.5 },
+          { region: 'US', share: 1 },
+        ]);
+      });
+    });
+
+    // A physical column that B's schema does not list can share the computed name. A nested
+    // field forces `SELECT *`, and DuckDB reads the first of two same-named columns.
+    it('reads the formula, not a same-named physical column, under SELECT *', async () => {
+      await connection.run(
+        `CREATE TABLE main.users_shadowed AS SELECT *, activated_at IS NULL AS is_activated, ` +
+          `{'country': 'UA'} AS profile FROM main.users`
+      );
+      const chain = usersChain(
+        [
+          isActivatedField('BOOL_AND'),
+          {
+            targetFieldName: 'profile.country',
+            outputAlias: 'user__profile_country',
+            aggregateFunction: 'MAX',
+            isHidden: false,
+          },
+        ],
+        { targetTableReference: '"main"."users_shadowed"' }
+      );
+
+      expect(await readPerContact(chain)).toEqual([
+        { contact_id: 'c1', user__is_activated: false, user__profile_country: 'UA' },
+        { contact_id: 'c2', user__is_activated: null, user__profile_country: null },
+        { contact_id: 'c3', user__is_activated: true, user__profile_country: 'UA' },
+      ]);
     });
   });
 });

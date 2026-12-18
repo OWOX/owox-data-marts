@@ -9,7 +9,7 @@ Combine fields from multiple Data Marts in a single report — without writing a
 - **Build cross-source reports without SQL.** Once a relationship is set up, a campaign report can pull spend from your Ads Data Mart and matching orders from your CRM Data Mart — you pick the joined columns from the same picker as native ones.
 - **Reuse a relationship across many reports.** Define the join once on the Data Mart; the same joined fields become available in the column picker of every report built on it.
 - **Chain Data Marts transitively.** If `A` joins `B` and `B` joins `C`, fields from `C` become available for selection in any report on `A` — nothing is added until you pick them.
-- **Stay in control of aggregation.** Choose how a joined field collapses to one value per join key — its [Dedup](#dedup): `ANY_VALUE`, `SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `COUNT_DISTINCT`, `STRING_AGG`.
+- **Stay in control of aggregation.** Choose how a joined field collapses to one value per join key — its [Dedup](#dedup): `ANY_VALUE`, `SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `COUNT_DISTINCT`, `STRING_AGG`, and for true/false fields `BOOL_OR`, `BOOL_AND`.
 - **Promote a joined report to a Data Mart.** One click turns the generated SQL into a new SQL-based Data Mart you can schedule, share, and build on top of.
 - **Visualize the relationship graph.** A diagram view shows every Data Mart you've joined and how the keys connect.
 
@@ -124,10 +124,10 @@ Hover over the **Dedup** column header for a short reminder with a link back to 
 The Dedup function decides three things:
 
 - **The value in a report column.** A joined field selected as a plain column shows its collapsed value — one per row of the source Data Mart.
-- **The field's type, and with it Σ available.** `COUNT` and `COUNT_DISTINCT` turn any field into an integer, `STRING_AGG` into text and `AVG` into a float; the other functions keep the field's type. The **Type** column in this tab keeps showing the source type — the type a report sees follows the Dedup. Change the Dedup across types and **Σ available** switches to that type's defaults — set a text `hit_id` to `COUNT_DISTINCT` and a report can `Sum` it.
+- **The field's type, and with it Σ available.** `COUNT` and `COUNT_DISTINCT` turn any field into an integer, `STRING_AGG` into text and `AVG` into a float; `BOOL_OR` and `BOOL_AND` give a true/false value; the other functions keep the field's type. The **Type** column in this tab keeps showing the source type — the type a report sees follows the Dedup. Change the Dedup across types and **Σ available** switches to that type's defaults — set a text `hit_id` to `COUNT_DISTINCT` and a report can `Sum` it.
 - **What a report's aggregations read.** With `ANY_VALUE`, a report's `Sum`, `Average`, `Min`, `Max`, `Combined` and percentiles are computed over the joined Data Mart's own rows. With any other Dedup they are computed over the collapsed values, one per join key. Either way each joined row or key counts once, however many source rows it matches. A report's `Count Unique` counts the joined Data Mart's own values rather than the collapsed ones; its `Count` counts the source rows that got a joined value. The aggregation popover warns about that while **Count** is ticked — see [Counting rows in a group](report-aggregations.md#counting-rows-in-a-group).
 
-A new field starts with `SUM` for numbers, `MAX` for dates, times and timestamps and `STRING_AGG` for everything else. Array fields always collapse into a JSON array — see [Joined array columns](#joined-array-columns).
+A new field starts with `SUM` for numbers, `MAX` for dates, times and timestamps and `STRING_AGG` for everything else. `BOOL_OR` and `BOOL_AND` are never the default. Select them for a true/false field when you need them. Array fields always collapse into a JSON array — see [Joined array columns](#joined-array-columns).
 
 | Dedup            | Collapses the rows of one join key into                                                                                                                                         | Type          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -138,8 +138,10 @@ A new field starts with `SUM` for numbers, `MAX` for dates, times and timestamps
 | `COUNT`          | The number of rows with a value.                                                                                                                                                | Integer       |
 | `COUNT_DISTINCT` | The number of distinct values.                                                                                                                                                  | Integer       |
 | `STRING_AGG`     | All values, sorted, as one comma-separated text, e.g. `paid, paid, shipped`.                                                                                                    | Text          |
+| `BOOL_OR`        | `TRUE` when any value is `TRUE` (Any True). True/false fields only.                                                                                                             | Boolean       |
+| `BOOL_AND`       | `TRUE` when all values are `TRUE` (All True). True/false fields only.                                                                                                           | Boolean       |
 
-The editor offers every function for any field, so it does not stop you from picking `SUM` or `AVG` for text or dates; a report that reads such a field fails when it runs.
+The editor offers every function except `BOOL_OR` and `BOOL_AND` for any field, so it does not stop you from picking `SUM` or `AVG` for text or dates; a report that reads such a field fails when it runs. The editor offers `BOOL_OR` and `BOOL_AND` for true/false fields only, and a save through the API or the MCP server refuses them on another type. A setting saved before on another type stays, and falls back to the default for that type.
 
 #### Choosing a Dedup
 

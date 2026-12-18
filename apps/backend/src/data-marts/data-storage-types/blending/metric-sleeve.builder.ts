@@ -154,6 +154,10 @@ export class MetricSleeveBuilder {
        * FILTERED but not selected has no plan there and would otherwise reach no sleeve at all.
        */
       calculatedExpressions?: ReadonlyMap<string, CalculatedPredicateOperand>;
+      /** Stem of each sleeve's bound-param prefix (`<stem><i>p`); unique per sleeve set. */
+      paramPrefix?: string;
+      /** CTE names another sleeve set in the same WITH clause already took. */
+      reservedCteNames?: readonly string[];
     }
   ): SleeveResult[] {
     const { outputAliasToRoot, filters, resolveColumnType, keptGroups, calculatedDimensions } =
@@ -307,6 +311,7 @@ export class MetricSleeveBuilder {
           ...this.buildFormulaSleeveCte(
             {
               ownerCteName: plan.ownerCteName,
+              identityCteName: plan.identityCteName,
               dimensions,
               fn: plan.call.fn,
               distinct: plan.distinct,
@@ -327,7 +332,8 @@ export class MetricSleeveBuilder {
     ];
     const finalSleeveNames = disambiguateSleeveCteNames(
       sleevePlans.map(p => p.baseName),
-      context.chains
+      context.chains,
+      opts.reservedCteNames
     );
     // each sleeve reproduces the report's post-join WHERE inside its own subquery.
     // A UNIQUE param prefix per sleeve keeps named-parameter dialects from colliding when the
@@ -336,7 +342,7 @@ export class MetricSleeveBuilder {
       p.build(finalSleeveNames[i], {
         filters,
         resolveColumnType,
-        whereParamPrefix: `slv${i}p`,
+        whereParamPrefix: `${opts.paramPrefix ?? 'slv'}${i}p`,
         keptGroups,
         calculatedExpressions: opts.calculatedExpressions,
       })
@@ -646,14 +652,17 @@ export class MetricSleeveBuilder {
     // `COUNT_DISTINCT` is the report picklist's spelling of the same thing, and every dialect
     // already spells it — reusing it keeps one definition of `COUNT(DISTINCT …)` per warehouse.
     const outerFn = group.distinct ? 'COUNT_DISTINCT' : fn;
+    // A plain COUNT counts presence, so its slot is 1 and DISTINCT never compares a JSON value.
+    const guard = fn === 'COUNT' && !group.distinct ? 'presence' : 'value';
     return this.buildDedupValueSleeveCte({
       caller: 'buildFormulaSleeveCte',
       computes: `${fn}(${group.distinct ? 'DISTINCT ' : ''}${group.valueSql})`,
       ownerCteName: group.ownerCteName,
+      identityCteName: group.identityCteName,
       dimensions: group.dimensions,
       cteName,
       isIdentity,
-      slots: [{ alias: slotAlias, sql: group.valueSql }],
+      slots: [{ alias: slotAlias, sql: group.valueSql, guard }],
       outer: {
         // A formula may spell any aggregate ITS warehouse offers (`FormulaFunctionDialect`), not
         // the report builder's closed picklist; `buildAggregation` spells the ones it knows per
@@ -686,6 +695,8 @@ export class MetricSleeveBuilder {
     /** What this sleeve computes (`SUM(col), AVG(col)`), for those guards and the CTE's comment. */
     computes: string;
     ownerCteName: string;
+    /** The chain whose raw-row identity keys the DISTINCT; defaults to the owner. */
+    identityCteName?: string;
     dimensions: string[];
     cteName: string;
     /**
@@ -693,8 +704,8 @@ export class MetricSleeveBuilder {
      * fan-out identity source — or off the owner's own dedup CTE. See the two branches below.
      */
     isIdentity: boolean;
-    /** The inner `SELECT DISTINCT`'s value slots, in emission order. */
-    slots: { alias: string; sql: string }[];
+    /** The inner `SELECT DISTINCT`'s value slots; a guarded one is NULL on a row with no owner row. */
+    slots: { alias: string; sql: string; guard?: 'value' | 'presence' }[];
     /** The outer aggregates over those slots, and the output columns they feed. */
     outer: { items: string[]; pulls: SleevePull[] };
     context: BlendedQueryContext;
@@ -705,14 +716,20 @@ export class MetricSleeveBuilder {
   }): SleeveResult {
     const { caller, computes, ownerCteName, dimensions, cteName, isIdentity } = spec;
     const { context, outputAliasToRoot, filterOpts } = spec;
-    const ownerChain = context.chains.find(c => c.cteName === ownerCteName);
-    if (!ownerChain) {
-      throw new Error(
-        `${caller}: no chain found for owner cteName='${ownerCteName}' ` +
-          `of metric(s) [${computes}] ` +
-          `(fieldIndex and context.chains are out of sync)`
-      );
-    }
+    const identityCteName = spec.identityCteName ?? ownerCteName;
+    const chainOf = (name: string): ResolvedRelationshipChain => {
+      const chain = context.chains.find(c => c.cteName === name);
+      if (!chain) {
+        throw new Error(
+          `${caller}: no chain found for owner cteName='${name}' ` +
+            `of metric(s) [${computes}] ` +
+            `(fieldIndex and context.chains are out of sync)`
+        );
+      }
+      return chain;
+    };
+    const ownerChain = chainOf(ownerCteName);
+    const identityChain = chainOf(identityCteName);
 
     const qualify = createColumnQualifier(this.dialect, outputAliasToRoot);
 
@@ -785,21 +802,24 @@ export class MetricSleeveBuilder {
     // can be sitting in the database. A bare Error would surface as a 500 whose body carries no
     // message at all — the user is told nothing and cannot act; a BusinessViolationException
     // names the relationship and the repair.
-    if (ownerChain.relationship.joinConditions.length === 0) {
+    const keyless = [ownerChain, identityChain].find(
+      c => c.relationship.joinConditions.length === 0
+    );
+    if (keyless) {
       throw new BusinessViolationException(
-        `Joined source '${ownerCteName}' has no join conditions, so ` +
+        `Joined source '${keyless.cteName}' has no join conditions, so ` +
           `[${computes}] cannot be ` +
           `de-duplicated and would be undercounted. Edit the relationship to add a join condition`
       );
     }
-    const rawOwnerAlias = this.dialect.quoteIdentifier(`${ownerCteName}_raw`);
+    const rawIdentityAlias = this.dialect.quoteIdentifier(`${identityCteName}_raw`);
     // Same resolver the raw-CTE builder used to decide what to project.
-    const ownerIdentity = valueSleeveIdentityFor(ownerChain);
+    const ownerIdentity = valueSleeveIdentityFor(identityChain);
     if (isIdentity && ownerIdentity.kind === 'primary-key') {
       const pkRefs = ownerIdentity.columns.map(
-        c => `${rawOwnerAlias}.${this.dialect.quoteFieldRef(c)}`
+        c => `${rawIdentityAlias}.${this.dialect.quoteFieldRef(c)}`
       );
-      const surrogateRef = `${rawOwnerAlias}.${this.dialect.quoteIdentifier(ROW_SURROGATE_ALIAS)}`;
+      const surrogateRef = `${rawIdentityAlias}.${this.dialect.quoteIdentifier(ROW_SURROGATE_ALIAS)}`;
       // A declared key with a NULL component is not an identity: those rows must stay apart
       // instead of collapsing into one DISTINCT row and losing their values from the SUM. The key
       // rides as one slot PER COLUMN, so nothing has to be cast to text or concatenated.
@@ -809,8 +829,8 @@ export class MetricSleeveBuilder {
       // and `identityScopingJoinKeyColumns` then emits no slot at all.
       const partitionKeyRefs = identityScopingJoinKeyColumns(
         ownerIdentity.columns,
-        ownerChain.relationship.joinConditions.map(jc => jc.targetFieldName)
-      ).map(col => `${rawOwnerAlias}.${this.dialect.quoteFieldRef(col)}`);
+        identityChain.relationship.joinConditions.map(jc => jc.targetFieldName)
+      ).map(col => `${rawIdentityAlias}.${this.dialect.quoteFieldRef(col)}`);
       const pkAliasNames = identity.keyParts.map((_, i) => `_oid_k${i}`);
       const keyAliasNames = partitionKeyRefs.map((_, i) => `_oid_key_${i}`);
       oidAliasNames = ['_oid', ...pkAliasNames, ...keyAliasNames];
@@ -824,13 +844,13 @@ export class MetricSleeveBuilder {
         ),
       ];
     } else if (isIdentity) {
-      const ownerIdRef = `${rawOwnerAlias}.${this.dialect.quoteIdentifier(ROW_SURROGATE_ALIAS)}`;
+      const ownerIdRef = `${rawIdentityAlias}.${this.dialect.quoteIdentifier(ROW_SURROGATE_ALIAS)}`;
       // The surrogate is numbered PER parent-join-key group (`buildRawCte` partitions the
       // window there), so it identifies a row only together with that key: without the key in
       // the tuple, row 1 of key A and row 1 of key B carrying the same value would collapse
       // into one DISTINCT row and the SUM would silently lose one of them.
-      const partitionKeyRefs = ownerChain.relationship.joinConditions.map(
-        jc => `${rawOwnerAlias}.${this.dialect.quoteFieldRef(jc.targetFieldName)}`
+      const partitionKeyRefs = identityChain.relationship.joinConditions.map(
+        jc => `${rawIdentityAlias}.${this.dialect.quoteFieldRef(jc.targetFieldName)}`
       );
       const keyAliasNames = partitionKeyRefs.map((_, i) => `_oid_key_${i}`);
       oidAliasNames = ['_oid', ...keyAliasNames];
@@ -894,8 +914,16 @@ export class MetricSleeveBuilder {
       );
     }
 
+    // Join keys match with plain `=`, so a real owner row never has a NULL first key.
+    const ownerKey = `${this.dialect.quoteIdentifier(isIdentity ? `${ownerCteName}_raw` : ownerCteName)}.${this.dialect.quoteFieldRef(ownerChain.relationship.joinConditions[0].targetFieldName)}`;
+    const slotSql = (s: (typeof spec.slots)[number]): string => {
+      if (s.guard === 'presence') {
+        return `CASE WHEN ${ownerKey} IS NOT NULL AND (${s.sql}) IS NOT NULL THEN 1 END`;
+      }
+      return s.guard === 'value' ? `CASE WHEN ${ownerKey} IS NOT NULL THEN ${s.sql} END` : s.sql;
+    };
     const innerValueItems = spec.slots.map(
-      s => `${s.sql} AS ${this.dialect.quoteIdentifier(s.alias)}`
+      s => `${slotSql(s)} AS ${this.dialect.quoteIdentifier(s.alias)}`
     );
     const innerSelectItems = [...selectDims, ...oidItems, ...innerValueItems];
 

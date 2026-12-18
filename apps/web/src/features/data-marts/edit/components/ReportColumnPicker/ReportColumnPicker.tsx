@@ -71,7 +71,10 @@ import { RowAggregationIcon } from './RowAggregationIcon';
 import { isArrayFieldType, isFilterableType } from './output-controls-operators';
 import { resolveColumnAllowedAggregations } from '../../../shared/utils/aggregation-governance';
 import { describeMissingReferences } from '../../../shared/utils/calculated-field-issues';
-import { isRowLevelCalculatedField } from '../../../shared/utils/calculated-field-level';
+import {
+  isRowLevelCalculatedField,
+  isUnavailableJoinedField,
+} from '../../../shared/utils/calculated-field-level';
 import { flattenNativeFields } from '../../../shared/utils/flatten-native-fields';
 import { resolveAutoCollapse, autoAggregationByColumn } from '../../../shared/utils/auto-collapse';
 import {
@@ -452,17 +455,9 @@ interface BlendedFieldRowProps {
   removeOnly?: boolean;
 }
 
-/**
- * Why a joined Data Mart's formula is refused here, in the words the backend's own refusal uses
- * (`joinedCalculatedFieldRefusals`). The refusal covers every surface a report can name a column on
- * — projection, filter, sort, aggregation, date bucket — so the row may only ever clear one.
- */
-function joinedCalculatedHint(dataMartName: string): string {
-  return (
-    `A calculated field of ${dataMartName}: its formula belongs to that Data Mart and is not ` +
-    'available here, so this report can only read that Data Mart’s real columns.\n' +
-    'Remove it from the report, or add the same calculation to this Data Mart.'
-  );
+/** A slice filters joined rows before the join, where a joined metric has no value yet. */
+function canSliceJoinedField(field: BlendedField): boolean {
+  return !isUnavailableJoinedField(field) && field.calculated?.level !== 'metric';
 }
 
 const BlendedFieldRow = memo(function BlendedFieldRow({
@@ -483,13 +478,18 @@ const BlendedFieldRow = memo(function BlendedFieldRow({
 }: BlendedFieldRowProps) {
   const noteId = useId();
   const dataMartName = field.outputPrefix.trim() || field.sourceDataMartTitle;
-  const hint = field.isCalculated === true ? joinedCalculatedHint(dataMartName) : undefined;
+  // The server refuses an unavailable field on every surface, with this same reason.
+  const hint = isUnavailableJoinedField(field)
+    ? (field.unavailableReason ??
+      `This report cannot use this calculated field of ${dataMartName}.`)
+    : undefined;
   // Same shape as an inaccessible source's row: every path that could CREATE a reference is closed,
   // every path that removes one stays open — a saved selection is the analyst's to clear, and
   // nothing else prunes `columnConfig` for them.
   const isRemoveOnly = removeOnly || !!hint;
   const effectiveAddFilter = isRemoveOnly ? undefined : onAddFilter;
   const effectiveReplaceFilter = isRemoveOnly ? undefined : onReplaceFilterAt;
+  const sliceable = canSliceJoinedField(field);
   const aggIcon =
     checked &&
     !isRemoveOnly &&
@@ -530,13 +530,14 @@ const BlendedFieldRow = memo(function BlendedFieldRow({
           unifiedFieldName: field.name,
           existingSlices: preJoinSlices.rules,
           existingSliceIndices: preJoinSlices.indices,
-          onAddSlice: effectiveAddFilter,
+          onAddSlice: sliceable ? effectiveAddFilter : undefined,
           onRemoveSliceAt: onRemoveFilterAt,
-          onReplaceSliceAt: effectiveReplaceFilter
-            ? (localIndex, rule) => {
-                effectiveReplaceFilter(preJoinSlices.indices[localIndex], rule);
-              }
-            : undefined,
+          onReplaceSliceAt:
+            sliceable && effectiveReplaceFilter
+              ? (localIndex, rule) => {
+                  effectiveReplaceFilter(preJoinSlices.indices[localIndex], rule);
+                }
+              : undefined,
         }}
       />
     ) : null;
@@ -881,23 +882,41 @@ export function ReportColumnPicker({
     [schema]
   );
 
-  // Every native field that is calculated, by NAME, so consumers below can test membership without
-  // re-walking the schema. Declared early because several of them read it in a dependency array,
-  // which is evaluated at render time rather than when the callback runs.
+  // A usable joined metric aggregates like this Data Mart's own, so it joins both sets below.
+  const joinedMetricNames = useMemo(() => {
+    // A native column may own the name a blended name folds to, and the native column wins.
+    const nativeFieldNames = new Set(nativeFields.map(f => f.name));
+    return new Set(
+      (schema?.blendedFields ?? [])
+        .filter(
+          f =>
+            f.calculated?.level === 'metric' &&
+            !isUnavailableJoinedField(f) &&
+            !nativeFieldNames.has(f.name)
+        )
+        .map(f => f.name)
+    );
+  }, [schema, nativeFields]);
+
+  // Every native calculated field and joined metric, by NAME, so consumers below can test
+  // membership without re-walking the schema. Declared early because several of them read it in a
+  // dependency array, which is evaluated at render time rather than when the callback runs.
   const calculatedFieldNames = useMemo(
-    () => new Set(nativeFields.filter(f => f.calculated).map(f => f.name)),
-    [nativeFields]
+    () =>
+      new Set([...nativeFields.filter(f => f.calculated).map(f => f.name), ...joinedMetricNames]),
+    [nativeFields, joinedMetricNames]
   );
   // The AGGREGATE-level subset: selecting or filtering on one of these turns the query into a
   // GROUP BY on its own, which decides what a sort may name (`isAggregatedShape`).
   const aggregateCalculatedFieldNames = useMemo(
     () =>
-      new Set(
-        nativeFields
+      new Set([
+        ...nativeFields
           .filter(f => f.calculated && !isRowLevelCalculatedField(f.calculated))
-          .map(f => f.name)
-      ),
-    [nativeFields]
+          .map(f => f.name),
+        ...joinedMetricNames,
+      ]),
+    [nativeFields, joinedMetricNames]
   );
 
   // The backend's own verdict, not a client-side re-derivation: `brokenReferencesOf`
@@ -1016,11 +1035,10 @@ export function ReportColumnPicker({
     return names;
   }, [nativeFields, schema]);
 
-  // Calculated fields of JOINED Data Marts: the backend refuses them on every report surface,
-  // so a sort on one never resolves, selected or not.
+  // Unavailable joined calculated fields: the backend refuses them on every report surface, so a
+  // sort on one never resolves, selected or not.
   const joinedCalculatedNames = useMemo(
-    () =>
-      new Set((schema?.blendedFields ?? []).filter(f => f.isCalculated === true).map(f => f.name)),
+    () => new Set((schema?.blendedFields ?? []).filter(isUnavailableJoinedField).map(f => f.name)),
     [schema]
   );
 
@@ -1129,10 +1147,9 @@ export function ReportColumnPicker({
   const knownSliceKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const f of schema?.blendedFields ?? []) {
-      // Same exclusion as the Slices picker above, and it has to be here too: a slice rule on a
-      // joined calculated field can never be saved, so counting it as KNOWN is what kept
-      // `unresolvedSlices` silent about a report that already carries one.
-      if (f.isCalculated === true) continue;
+      // Same exclusion as the Slices picker: such a slice can never be saved, so counting it as
+      // KNOWN would keep `unresolvedSlices` silent about a report that already carries one.
+      if (!canSliceJoinedField(f)) continue;
       if (!f.isHidden) keys.add(f.name);
     }
     return keys;
@@ -1596,12 +1613,8 @@ export function ReportColumnPicker({
     for (const field of schema.blendedFields) {
       const entry = byPath.get(field.aliasPath);
       if (!entry || !field.type || field.isHidden) continue;
-      // A JOINED Data Mart's calculated field is refused on every report surface, and the backend
-      // says so with JOINED_CALCULATED_FIELD_UNSUPPORTED. Without this the Slices picker offered
-      // one, it looked healthy all the way through Apply, and only Save failed — every other
-      // surface in this file decides `isCalculated` explicitly, and this loop was the one that
-      // never had to.
-      if (field.isCalculated === true) continue;
+      // The backend refuses this slice with JOINED_CALCULATED_FIELD_UNSUPPORTED, only at Save.
+      if (!canSliceJoinedField(field)) continue;
       const sourceType = field.sourceFieldType ?? field.type;
       if (isArrayFieldType(sourceType)) continue;
       entry.dataMartName ??= field.outputPrefix.trim() || field.sourceDataMartTitle;
@@ -1659,14 +1672,9 @@ export function ReportColumnPicker({
       if (!availableSourceByPath.get(f.aliasPath)?.isAccessibleForReporting) continue;
       const sourceType = f.sourceFieldType ?? f.type;
       if (isArrayFieldType(sourceType)) continue;
-      // No LEVEL travels with a joined formula, and none is needed: the backend refuses one on
-      // EVERY surface a report can name a column on, whichever level it turned out to be. So all
-      // three flags are raised together, and the aggregation sets are forced empty rather than
-      // left to the type-derived default — an entry offering nothing is what keeps it out of the Σ
-      // menu and out of the Aggregations panel's own picker. `isCalculated` is required on the
-      // wire; absent only on a response cached before it existed, which reads as an ordinary
-      // column.
-      const isCalculated = f.isCalculated === true;
+      // A joined metric already aggregates and an unavailable one is refused: no Σ, no bucket.
+      const isUnavailable = isUnavailableJoinedField(f);
+      const offersNoAggregation = isUnavailable || f.calculated?.level === 'metric';
       const dataMartName = f.outputPrefix.trim() || f.sourceDataMartTitle;
       const label = fieldDisplayLabel(f.alias, f.originalFieldName);
       cols.push({
@@ -1695,11 +1703,12 @@ export function ReportColumnPicker({
         }),
         path: [...f.aliasPath.split('.'), f.originalFieldName],
         aggregationRole: f.aggregationRole,
-        allowedAggregations: isCalculated ? [] : f.allowedAggregations,
-        postJoinAggregations: isCalculated ? [] : f.postJoinAggregations,
-        isCalculated,
-        isAggregateLevelCalculated: isCalculated,
-        isJoinedCalculated: isCalculated,
+        allowedAggregations: offersNoAggregation ? [] : f.allowedAggregations,
+        postJoinAggregations: offersNoAggregation ? [] : f.postJoinAggregations,
+        // Either level is refused the bucket time zone, as this Data Mart's own formulas are.
+        isCalculated: f.isCalculated === true,
+        isAggregateLevelCalculated: offersNoAggregation,
+        isJoinedCalculated: isUnavailable,
       });
     }
     return cols;
@@ -1834,10 +1843,15 @@ export function ReportColumnPicker({
         ? autoAggregationByColumn(
             // The RAW schema, not the flattened `nativeFields` above: the resolver walks and
             // filters it itself, exactly as its extension twin does on the same input.
-            resolveAutoCollapse(schema.nativeFields as NativeField[], value, outputConfig)
+            resolveAutoCollapse(
+              schema.nativeFields as NativeField[],
+              value,
+              outputConfig,
+              joinedMetricNames
+            )
           )
         : EMPTY_AUTO_AGGREGATIONS,
-    [collapsesOnDelivery, schema, value, outputConfig]
+    [collapsesOnDelivery, schema, value, outputConfig, joinedMetricNames]
   );
 
   // What we actually wrote into the config on the analyst's behalf, kept for this editing session
@@ -2123,14 +2137,19 @@ export function ReportColumnPicker({
 
   // A slice is addressed through a join, so it can only be orphaned by something on the joined
   // side — but "hidden there" is one of those things, and `hiddenFieldNames` lists it under the
-  // same unified name the rule carries. A joined calculated field is left out: the backend
+  // same unified name the rule carries. A field no slice may name is left out: the backend
   // refuses it by name, with its own error, whatever anyone hid.
+  const unsliceableJoinedNames = useMemo(
+    () =>
+      new Set((schema?.blendedFields ?? []).filter(f => !canSliceJoinedField(f)).map(f => f.name)),
+    [schema]
+  );
   const hiddenUnresolvedSlices = useMemo(
     () =>
       visibleUnresolvedSlices.filter(
-        slice => hiddenColumnNames.has(slice.column) && !joinedCalculatedNames.has(slice.column)
+        slice => hiddenColumnNames.has(slice.column) && !unsliceableJoinedNames.has(slice.column)
       ),
-    [visibleUnresolvedSlices, hiddenColumnNames, joinedCalculatedNames]
+    [visibleUnresolvedSlices, hiddenColumnNames, unsliceableJoinedNames]
   );
 
   const disconnectedUnresolvedSlices = useMemo(
@@ -2220,7 +2239,7 @@ export function ReportColumnPicker({
   );
 
   // The names a BULK action must not add to the selection: a metric the backend has already told
-  // us is broken, and a JOINED Data Mart's formula, which it refuses outright. `NativeFieldRow` and
+  // us is broken, and an unavailable joined formula, which it refuses outright. `NativeFieldRow` and
   // `BlendedFieldRow` block a direct click on those for the same reasons; this is the bulk-path
   // twin of both guards, built off the SAME facts the rows read, so a field a row refuses to let a
   // user check by hand can never be swept in by "Select all" (or any bulk action added later).
@@ -2230,7 +2249,7 @@ export function ReportColumnPicker({
       if (calculatedFieldIssuesByName.has(name)) blocked.add(name);
     }
     for (const field of includedBlendedFields) {
-      if (field.isCalculated === true) blocked.add(field.name);
+      if (isUnavailableJoinedField(field)) blocked.add(field.name);
     }
     return blocked;
   }, [calculatedFieldNames, calculatedFieldIssuesByName, includedBlendedFields]);

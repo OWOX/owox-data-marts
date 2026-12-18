@@ -11,6 +11,7 @@ import {
   fixtureEventsUsersOrgs,
   makeChain,
   makeRelationship,
+  routedRules,
 } from './__fixtures__/blended-query-builder-fixtures';
 import { ResolvedRelationshipChain, BlendedQueryContext } from './blended-query-builder.interface';
 import { CalculatedFieldPlan, SqlParameter } from '../utils/sql-clause-renderer';
@@ -199,6 +200,38 @@ describe('AbstractBlendedQueryBuilder', () => {
 
       const { sql } = builder.buildBlendedQuery(buildContext([chain], ['order_names']));
       expect(sql).toContain('),\n\n');
+    });
+  });
+
+  describe('BOOL_OR / BOOL_AND roll-up', () => {
+    it('spells the dedup CTE roll-up through the clause renderer, not as a bare BOOL_OR', () => {
+      const chain = makeChain({
+        relationship: makeRelationship(),
+        targetTableReference: 'orders_table',
+        parentAlias: 'main',
+        blendedFields: [
+          {
+            targetFieldName: 'is_paid',
+            outputAlias: 'any_paid',
+            isHidden: false,
+            aggregateFunction: 'BOOL_OR',
+          },
+          {
+            targetFieldName: 'is_shipped',
+            outputAlias: 'all_shipped',
+            isHidden: false,
+            aggregateFunction: 'BOOL_AND',
+          },
+        ],
+      });
+
+      const { sql } = new TestBlendedWithRenderer().buildBlendedQuery(
+        buildContext([chain], ['any_paid', 'all_shipped'])
+      );
+
+      expect(sql).toContain('LOGICAL_OR(');
+      expect(sql).toContain('LOGICAL_AND(');
+      expect(sql).not.toMatch(/\bBOOL_(OR|AND)\(/);
     });
   });
 
@@ -3876,7 +3909,9 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
     // the own-Data-Mart SUM, which gets no sleeve.
     expect(s).toContain('sleeve_fx_roi_1 AS (');
     // The call's argument, rendered against the OWNER's raw rows, deduped per raw order row.
-    expect(s).toContain('orders_raw.amount AS _val');
+    expect(s).toContain(
+      'CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.amount END AS _val'
+    );
     expect(s).toContain('orders_raw.__owox_rid AS _oid');
     expect(s).toContain('SELECT DISTINCT main.channel AS _owox_dim_0');
     expect(s).toContain('SUM(_val) AS _fx_roi_1');
@@ -3924,7 +3959,7 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
     const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('buyers', formula)]));
     const s = normalizeSql(sql);
 
-    expect(s).toContain('orders_raw.id AS _val');
+    expect(s).toContain('CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.id END AS _val');
     expect(s).not.toContain('DISTINCT orders_raw.id AS _val');
     expect(s).toContain('COUNT(DISTINCT _val) AS _fx_buyers_0');
     // A count over zero joined rows is 0, not "no value" — the outer ANY_VALUE would read NULL.
@@ -3971,20 +4006,6 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
         ] satisfies RoutedFilterRule[],
       })
     ).toThrow(/reads more than one Data Mart/);
-  });
-
-  // The other half: nothing lifts a filter-only formula's joined call into a sleeve, so its
-  // reference has nowhere to be routed and must be refused rather than qualified against `main`.
-  it('refuses an unrouted joined reference on a formula that is only FILTERED', () => {
-    expect(() =>
-      builder.buildBlendedQuery({
-        ...joinedContext([]),
-        calculatedFilterMetrics: [metricPlan('roi', ROI_FORMULA)],
-        filters: [
-          { column: 'roi', operator: 'gt', value: 1, clause: 'having' },
-        ] satisfies RoutedFilterRule[],
-      })
-    ).toThrow(/orders\.amount/);
   });
 
   // Outside every aggregate there is no call to route and no grain to read it at, so the reference
@@ -4089,13 +4110,18 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
           .split(alias)
           .join('<value>');
 
-      expect(withoutAlias(formulaSql, 'sleeve_fx_total_0', '_fx_total_0')).toBe(
-        withoutAlias(reportSql, 'sleeve_orders__sessions', '`orders__sessions | SUM`')
-      );
+      // Only the formula sleeve guards its slot against a main row with no order; a SUM is the same.
+      const guarded = 'CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__sessions END';
+      expect(
+        withoutAlias(formulaSql, 'sleeve_fx_total_0', '_fx_total_0').replace(
+          guarded,
+          'orders.orders__sessions'
+        )
+      ).toBe(withoutAlias(reportSql, 'sleeve_orders__sessions', '`orders__sessions | SUM`'));
       // ...and that shared body is the ROLLED-UP column keyed by the join key it was rolled up per,
       // not the raw rows, which is what an unchanged `orders_raw` would mean here.
       const body = normalizeSql(extractCteBody(formulaSql, 'sleeve_fx_total_0'));
-      expect(body).toContain('orders.orders__sessions AS _val');
+      expect(body).toContain(`${guarded} AS _val`);
       expect(body).toContain('orders.order_id AS _oid');
       expect(body).not.toContain('orders_raw');
     });
@@ -4117,7 +4143,9 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
       const formula = 'SUM({{ref path="orders" field="sessions"}} * 2)';
       const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('total', formula)]));
 
-      expect(normalizeSql(sql)).toContain('orders.orders__sessions * 2 AS _val');
+      expect(normalizeSql(sql)).toContain(
+        'CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__sessions * 2 END AS _val'
+      );
     });
 
     // Each column was collapsed separately, one value per join key, so a product of sums is not a
@@ -4174,7 +4202,9 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
       const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('weighted', formula)]));
       const s = normalizeSql(sql);
 
-      expect(s).toContain('orders_raw.amount * orders_raw.rate AS _val');
+      expect(s).toContain(
+        'CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.amount * orders_raw.rate END AS _val'
+      );
       expect(s).toContain('orders_raw.__owox_rid AS _oid');
     });
 
@@ -4195,7 +4225,9 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
       (formula, outer) => {
         const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('reach', formula)]));
 
-        expect(normalizeSql(sql)).toContain('orders_raw.sessions AS _val');
+        expect(normalizeSql(sql)).toContain(
+          'CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.sessions END AS _val'
+        );
         expect(normalizeSql(sql)).toContain(outer);
       }
     );
@@ -4242,6 +4274,386 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
         'COUNT(orders.orders__amount) + COALESCE(ANY_VALUE(sleeve_fx_both_1._fx_both_1), 0) AS `both`'
       );
       expect(normalizeSql(sql)).toContain('COUNT(DISTINCT _val) AS _fx_both_1');
+    });
+  });
+
+  /** A joined metric of Orders, as the expansion gives it: Orders wrote all of its text. */
+  const fromOrders = (outputName: string, formula: string): CalculatedFieldPlan => ({
+    ...metricPlan(outputName, formula),
+    formulaOrigins: [{ start: 0, end: formula.length, path: 'orders' }],
+  });
+
+  // A joined Data Mart's formula reads its own raw rows, as in its own reports: the Join Settings
+  // dedup of its fields does not apply inside it.
+  describe('a formula that the joined Data Mart wrote', () => {
+    it('reads a field with a SUM dedup off the raw rows', () => {
+      const { sql } = builder.buildBlendedQuery(
+        joinedContext([fromOrders('refunded', 'SUM({{ref path="orders" field="refunds"}})')])
+      );
+      const body = normalizeSql(extractCteBody(sql, 'sleeve_fx_refunded_0'));
+
+      expect(body).toContain(
+        'CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.refunds END AS _val'
+      );
+      expect(body).toContain('orders_raw.__owox_rid AS _oid');
+      expect(extractCteBody(sql, 'orders_raw')).toContain('__owox_rid');
+    });
+
+    it('does not refuse two fields with a dedup roll-up in one call', () => {
+      const formula =
+        'SUM({{ref path="orders" field="sessions"}} * {{ref path="orders" field="refunds"}})';
+      const { sql } = builder.buildBlendedQuery(joinedContext([fromOrders('mixed', formula)]));
+
+      expect(normalizeSql(sql)).toContain(
+        'THEN orders_raw.sessions * orders_raw.refunds END AS _val'
+      );
+    });
+
+    it('gives its COUNT a sleeve that counts the raw rows', () => {
+      const formula = 'COUNT({{ref path="orders" field="amount"}}) / 2';
+      const { sql } = builder.buildBlendedQuery(joinedContext([fromOrders('lines', formula)]));
+
+      expect(sql).toContain('COALESCE(ANY_VALUE(sleeve_fx_lines_0._fx_lines_0), 0) / 2 AS `lines`');
+      expect(normalizeSql(sql)).toContain(
+        'CASE WHEN orders_raw.order_id IS NOT NULL AND (orders_raw.amount) IS NOT NULL THEN 1 END AS _val'
+      );
+    });
+  });
+
+  // A metric filter compares the same spliced expression the SELECT projects, so the HAVING reads
+  // the sleeve pulls and not the dedup CTE.
+  describe('a metric filter on a formula-sleeve metric', () => {
+    const LINES = 'COUNT({{ref path="orders" field="amount"}}) / 2';
+    const LINES_PULL = 'COALESCE(ANY_VALUE(sleeve_fx_lines_0._fx_lines_0), 0)';
+    const RATE =
+      'COUNT({{ref path="orders" field="amount"}}) * 1.0 / ' +
+      'NULLIF(COUNT({{ref path="orders" field="id"}}), 0)';
+    const above = (column: string, value: number): RoutedFilterRule => ({
+      column,
+      operator: 'gt',
+      value,
+      clause: 'having',
+    });
+    const lines = (): CalculatedFieldPlan => ({ ...fromOrders('lines', LINES), type: 'INTEGER' });
+    const count = (sql: string, part: string): number => sql.split(part).length - 1;
+
+    it('compares a joined metric with its sleeve pulls in HAVING', () => {
+      const { sql } = builder.buildBlendedQuery({
+        ...joinedContext([lines()]),
+        calculatedFilterMetrics: [lines()],
+        filters: [above('lines', 1)],
+      });
+
+      expect(sql).toContain(`HAVING (${LINES_PULL} / 2) > @h0`);
+      expect(sql).toContain(`${LINES_PULL} / 2 AS \`lines\``);
+      // One set of sleeves for the metric that is selected and filtered.
+      expect(count(sql, 'sleeve_fx_lines_0 AS (')).toBe(1);
+      expect(count(sql, 'LEFT JOIN sleeve_fx_lines_0 ON')).toBe(1);
+    });
+
+    it('gives a filtered metric that is not selected its sleeves, once', () => {
+      const { sql } = builder.buildBlendedQuery({
+        ...joinedContext([]),
+        calculatedFilterMetrics: [lines()],
+        filters: [above('lines', 1)],
+      });
+
+      expect(count(sql, 'sleeve_fx_lines_0 AS (')).toBe(1);
+      expect(count(sql, 'LEFT JOIN sleeve_fx_lines_0 ON')).toBe(1);
+      expect(sql).toContain(`HAVING (${LINES_PULL} / 2) > @h0`);
+      expect(sql).not.toContain('AS `lines`');
+      expect(sql).not.toContain('COUNT(orders.orders__amount)');
+    });
+
+    // The filter's operand wins in the sort, so it must be the spliced one: the in-place
+    // `COUNT(orders.orders__amount)` sorts other rows under a LIMIT.
+    it('sorts a filtered FLOAT ratio by its spliced expression', () => {
+      const rate = fromOrders('rate', RATE);
+      const { sql } = builder.buildBlendedQuery({
+        ...joinedContext([rate]),
+        calculatedFilterMetrics: [rate],
+        filters: [above('rate', 0.5)],
+        sort: [{ column: 'rate', direction: 'desc' }],
+      });
+      const spliced =
+        'CAST((COALESCE(ANY_VALUE(sleeve_fx_rate_0._fx_rate_0), 0) * 1.0 / ' +
+        'NULLIF(COALESCE(ANY_VALUE(sleeve_fx_rate_1._fx_rate_1), 0), 0)) AS FLOAT64)';
+
+      expect(sql).toContain(`HAVING ${spliced} > CAST(@h0 AS FLOAT64)`);
+      expect(sql).toContain(`ORDER BY\n  ${spliced} DESC`);
+      expect(sql).not.toContain('COUNT(orders.orders__');
+    });
+
+    it('filters A’s own metric that reads a joined SUM, selected or not', () => {
+      const having =
+        'HAVING CAST((SUM(main.cost) * 2 * ANY_VALUE(sleeve_fx_roi_1._fx_roi_1)) AS FLOAT64) > ' +
+        'CAST(@h0 AS FLOAT64)';
+      const roi = metricPlan('roi', ROI_FORMULA);
+
+      for (const selected of [[roi], []]) {
+        const { sql } = builder.buildBlendedQuery({
+          ...joinedContext(selected),
+          calculatedFilterMetrics: [roi],
+          filters: [above('roi', 1)],
+        });
+
+        expect(sql).toContain(having);
+        expect(count(sql, 'sleeve_fx_roi_1 AS (')).toBe(1);
+      }
+    });
+
+    // Only HAVING and ORDER BY read the spliced map. A WHERE holds row-level fields alone, and the
+    // sleeves repeat it, so it never carries a sleeve pull.
+    it('keeps the pre-splice expression in every WHERE', () => {
+      const doubled: CalculatedFieldPlan = {
+        outputName: 'doubled',
+        type: 'INTEGER',
+        formula: '{{ref field="cost"}} * 2',
+        level: 'column',
+      };
+      const { sql } = builder.buildBlendedQuery({
+        ...joinedContext([lines()]),
+        calculatedFilterMetrics: [lines(), doubled],
+        filters: routedRules([
+          { column: 'doubled', operator: 'gt', value: 4, clause: 'where' },
+          above('lines', 1),
+        ]),
+      });
+      const outerWhere = sql.slice(sql.lastIndexOf('\nWHERE '), sql.lastIndexOf('\nGROUP BY'));
+
+      expect(outerWhere).toBe('\nWHERE (main.cost * 2) > @p0');
+      expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'))).toContain(
+        'WHERE (main.cost * 2) >'
+      );
+    });
+
+    // Totals and `havingGroupBy` check the metric filter in `_kept_groups`, with sleeves at its grain.
+    describe('in the restriction of Totals and havingGroupBy', () => {
+      const keptGroups = (sql: string): string => normalizeSql(extractCteBody(sql, '_kept_groups'));
+      const restrictedContext = (
+        selected: CalculatedFieldPlan[],
+        columns: string[],
+        dimensions: string[]
+      ): BlendedQueryContext => ({
+        ...joinedContext(selected, columns),
+        calculatedFilterMetrics: [lines()],
+        groupRestriction: { dimensions, having: [above('lines', 1)] },
+      });
+
+      it('reads the restriction pulls in the _kept_groups HAVING of a selected metric', () => {
+        const { sql } = builder.buildBlendedQuery(restrictedContext([lines()], [], ['channel']));
+        const kept = keptGroups(sql);
+
+        expect(kept).toContain(`HAVING (${LINES_PULL} / 2) > @kgh0`);
+        expect(kept).toContain(
+          'LEFT JOIN sleeve_fx_lines_0 ON ((main.channel) = (sleeve_fx_lines_0._owox_dim_0) ' +
+            'OR ((main.channel) IS NULL AND (sleeve_fx_lines_0._owox_dim_0) IS NULL))'
+        );
+        expect(kept).not.toContain('COUNT(orders.orders__amount)');
+        // The restriction sleeve groups by the restriction's grain.
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'))).toContain(
+          'SELECT DISTINCT main.channel AS _owox_dim_0'
+        );
+        // The Totals SELECT reads its own sleeve, under a name the restriction did not take.
+        expect(sql).toContain(
+          'COALESCE(ANY_VALUE(sleeve_fx_lines_0_2._fx_lines_0), 0) / 2 AS `lines`'
+        );
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0_2'))).toContain(
+          'JOIN _kept_groups ON'
+        );
+        // WITH order: restriction sleeves, `_kept_groups`, report sleeves.
+        expect(sql.indexOf('sleeve_fx_lines_0 AS (')).toBeLessThan(
+          sql.indexOf('_kept_groups AS (')
+        );
+        expect(sql.indexOf('_kept_groups AS (')).toBeLessThan(
+          sql.indexOf('sleeve_fx_lines_0_2 AS (')
+        );
+      });
+
+      it('reads the restriction pulls for a metric that the report does not select', () => {
+        const { sql } = builder.buildBlendedQuery(restrictedContext([], ['channel'], ['region']));
+
+        expect(keptGroups(sql)).toContain(`HAVING (${LINES_PULL} / 2) > @kgh0`);
+        expect(count(sql, 'sleeve_fx_lines_0 AS (')).toBe(1);
+        expect(sql).not.toContain('sleeve_fx_lines_0_2');
+        // The restriction sleeve reads raw order rows, so `orders_raw` carries their identity.
+        expect(extractCteBody(sql, 'orders_raw')).toContain('__owox_rid');
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'))).toContain(
+          'orders_raw.__owox_rid AS _oid'
+        );
+      });
+
+      it('groups the restriction sleeve at the havingGroupBy grain, not the report’s', () => {
+        const { sql } = builder.buildBlendedQuery(
+          restrictedContext([lines()], ['channel'], ['region'])
+        );
+
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'))).toContain(
+          'SELECT DISTINCT main.region AS _owox_dim_0'
+        );
+        expect(keptGroups(sql)).toContain('LEFT JOIN sleeve_fx_lines_0 ON ((main.region) =');
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0_2'))).toContain(
+          'SELECT DISTINCT main.channel AS _owox_dim_0'
+        );
+        expect(sql).toContain('LEFT JOIN sleeve_fx_lines_0_2 ON ((main.channel) =');
+      });
+
+      it('puts a calculated grouping key of the restriction into the sleeve’s grain once', () => {
+        const sessionKey: CalculatedFieldPlan = {
+          outputName: 'session_key',
+          type: 'STRING',
+          level: 'column',
+          formula: 'CONCAT({{ref field="session_id"}}, {{ref field="user_id"}})',
+        };
+        const context = restrictedContext([], ['channel'], ['channel', 'session_key']);
+        const { sql } = builder.buildBlendedQuery({
+          ...context,
+          groupRestriction: { ...context.groupRestriction!, calculatedDimensions: [sessionKey] },
+        });
+        const sleeve = normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'));
+
+        expect(sleeve).toContain(
+          'SELECT DISTINCT main.channel AS _owox_dim_0, ' +
+            'CONCAT(main.session_id, main.user_id) AS _owox_dim_1,'
+        );
+        expect(sleeve).not.toContain('_owox_dim_2');
+        expect(sleeve).not.toContain('session_key');
+        expect(keptGroups(sql)).toContain(
+          'AND ((CONCAT(main.session_id, main.user_id)) = (sleeve_fx_lines_0._owox_dim_1)'
+        );
+      });
+
+      // Each sleeve set repeats the WHERE, so its own prefix keeps the bound names apart.
+      it('binds the restriction sleeves’ WHERE as kgs<i>p, ahead of _kept_groups', () => {
+        const { sql, params } = builder.buildBlendedQuery({
+          ...restrictedContext([lines()], [], ['channel']),
+          filters: routedRules([
+            { column: 'channel', operator: 'eq', value: 'paid', clause: 'where' },
+          ]),
+        });
+
+        expect(normalizeSql(extractCteBody(sql, 'sleeve_fx_lines_0'))).toContain(
+          'WHERE main.channel = @kgs0p0'
+        );
+        expect(params.map(p => p.name)).toEqual(['kgs0p0', 'kgp0', 'kgh0', 'slv0p0', 'p0']);
+      });
+
+      it('holds a restriction sleeve to the grain of _kept_groups', () => {
+        const drifted = new TestBlendedWithDriftedSleeve(sleeve =>
+          sleeve.cteName === 'sleeve_fx_lines_0' ? { ...sleeve, dimRefs: [] } : sleeve
+        );
+
+        expect(() =>
+          drifted.buildBlendedQuery(restrictedContext([lines()], [], ['channel']))
+        ).toThrow(/groups by 0 dimension\(s\) but the _kept_groups query groups by 1/);
+      });
+
+      // A selected metric has report pulls, so only the restriction's own check catches this.
+      it('refuses a selected metric whose restriction sleeve went missing', () => {
+        const lost = new TestBlendedWithDriftedSleeve(sleeve =>
+          sleeve.cteName === 'sleeve_fx_lines_0' ? { ...sleeve, formulaCall: undefined } : sleeve
+        );
+
+        expect(() => lost.buildBlendedQuery(restrictedContext([lines()], [], ['channel']))).toThrow(
+          /reads \[orders\.amount\] from a joined Data Mart/
+        );
+      });
+
+      // No formula-sleeve metric in the restriction: the SQL is the same as before this change.
+      it('changes nothing when the restriction names no formula-sleeve metric', () => {
+        const { sql, params } = builder.buildBlendedQuery({
+          ...joinedContext([metricPlan('roi', ROI_FORMULA)], []),
+          filters: routedRules([
+            { column: 'channel', operator: 'eq', value: 'paid', clause: 'where' },
+          ]),
+          calculatedFilterMetrics: [metricPlan('spend', 'SUM({{ref field="cost"}})')],
+          groupRestriction: { dimensions: ['channel'], having: [above('spend', 10)] },
+        });
+
+        expect(sql).toBe(
+          [
+            'WITH',
+            '  -- Test Main',
+            '  -- /ui/proj/data-marts/main-1/data-setup',
+            '  main AS (',
+            '    SELECT',
+            '      channel,',
+            '      cost,',
+            '      order_id',
+            '    FROM main_table',
+            '  ),',
+            '',
+            '  -- Test Subsidiary',
+            '  -- /ui/proj/data-marts/sub-1/data-setup',
+            '  orders_raw AS (',
+            '    SELECT',
+            '      amount,',
+            '      id,',
+            '      order_id,',
+            '      rate,',
+            '      refunds,',
+            '      sessions,',
+            '      ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY 1) AS __owox_rid',
+            '    FROM orders_table',
+            '  ),',
+            '',
+            '  orders AS (',
+            '    SELECT',
+            '      order_id,',
+            '      ANY_VALUE(amount) AS orders__amount,',
+            '      ANY_VALUE(id) AS orders__id,',
+            '      ANY_VALUE(rate) AS orders__rate,',
+            '      COUNT(DISTINCT sessions) AS orders__sessions,',
+            '      SUM(refunds) AS orders__refunds',
+            '    FROM orders_raw',
+            '    GROUP BY order_id',
+            '  ),',
+            '',
+            '  -- groups that pass the metric filter(s); only their rows are read',
+            '  _kept_groups AS (',
+            '    SELECT',
+            '      main.channel AS _owox_kg_0',
+            '    FROM main',
+            '    LEFT JOIN orders ON main.order_id = orders.order_id',
+            '    WHERE main.channel = @kgp0',
+            '    GROUP BY',
+            '      main.channel',
+            '    HAVING CAST((SUM(main.cost)) AS FLOAT64) > CAST(@kgh0 AS FLOAT64)',
+            '  ),',
+            '',
+            '  -- calculation: SUM(orders_raw.amount) de-duplicated before aggregating,',
+            "  -- so the join's fan-out cannot distort it",
+            '  sleeve_fx_roi_1 AS (',
+            '    SELECT',
+            '      SUM(_val) AS _fx_roi_1',
+            '    FROM (',
+            '      SELECT DISTINCT',
+            '        orders_raw.__owox_rid AS _oid,',
+            '        orders_raw.order_id AS _oid_key_0,',
+            '        CASE WHEN orders_raw.order_id IS NOT NULL THEN orders_raw.amount END AS _val',
+            '      FROM main',
+            '      LEFT JOIN orders_raw ON main.order_id = orders_raw.order_id',
+            '      JOIN _kept_groups ON ((main.channel) = (_kept_groups._owox_kg_0) OR ((main.channel) IS NULL AND (_kept_groups._owox_kg_0) IS NULL))',
+            '      WHERE main.channel = @slv0p0',
+            '    ) _dedup',
+            '  )',
+            '',
+            'SELECT',
+            '  SUM(main.cost) * 2 * ANY_VALUE(sleeve_fx_roi_1._fx_roi_1) AS `roi`',
+            'FROM main',
+            'LEFT JOIN orders ON main.order_id = orders.order_id',
+            'JOIN _kept_groups ON ((main.channel) = (_kept_groups._owox_kg_0) OR ((main.channel) IS NULL AND (_kept_groups._owox_kg_0) IS NULL))',
+            'CROSS JOIN sleeve_fx_roi_1',
+            'WHERE main.channel = @p0',
+          ].join('\n')
+        );
+        expect(params).toEqual([
+          { name: 'kgp0', value: 'paid' },
+          { name: 'kgh0', value: 10 },
+          { name: 'slv0p0', value: 'paid' },
+          { name: 'p0', value: 'paid' },
+        ]);
+      });
     });
   });
 

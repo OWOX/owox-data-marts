@@ -71,11 +71,11 @@ export interface OutputSettingsDropdownColumn {
   /** DM-level post-join allowed aggregation set; present only on joined fields. */
   postJoinAggregations?: ReportAggregateFunction[];
   /**
-   * True for a JOINED Data Mart's calculated field, which the backend refuses on every surface a
-   * report can name a column on (`JOINED_CALCULATED_FIELD_UNSUPPORTED`) — filters included — so it
-   * must never enter the "add filter" picker. NOT raised for this Data Mart's OWN calculated
-   * fields: those are filterable at either level. An EXISTING rule referencing a
-   * refused column still renders normally, since this only gates the addable-columns list.
+   * True for an UNAVAILABLE joined calculated field (`isUnavailableJoinedField`), which the backend
+   * refuses on every surface a report can name a column on (`JOINED_CALCULATED_FIELD_UNSUPPORTED`),
+   * so it must never enter the "add filter" or "add sort" picker. A usable joined field of either
+   * level is filterable and sortable. An EXISTING rule referencing a refused column still renders
+   * normally, since this only gates the addable-columns list.
    */
   isJoinedCalculated?: boolean;
 }
@@ -447,7 +447,7 @@ function SortSection({ sort, sortableColumns, isSortResolvable, onChange }: Sort
   const resolves = isSortResolvable ?? ((column: string) => sortableColumnSet.has(column));
   const labelByName = new Map(sortableColumns.map(c => [c.name, c.label]));
   const dataMartByName = new Map(sortableColumns.map(c => [c.name, c.dataMartName]));
-  // The same exclusion FiltersSection makes above: a JOINED Data Mart's calculated field is
+  // The same exclusion FiltersSection makes above: an unavailable joined calculated field is
   // refused on every report surface, so offering it here only produces a second rule the save
   // will reject. Already-sorted ones stay listed so a legacy report can remove them.
   const available = sortableColumns.filter(c => !sortColumns.has(c.name) && !c.isJoinedCalculated);

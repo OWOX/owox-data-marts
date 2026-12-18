@@ -436,8 +436,10 @@ export class CalculatedFieldValidatorService {
       return refuse(FormulaViolations.joinedFieldUnknown(metricName, label, path));
     }
     if (state === 'hidden') return refuse(FormulaViolations.joinedFieldHidden(metricName, label));
-    if (state === 'calculated') {
-      return refuse(FormulaViolations.calculatedReference(metricName, label));
+    if (state === 'unavailable') {
+      return refuse(
+        FormulaViolations.calculatedReference(metricName, label, source.reasons.get(refField))
+      );
     }
     if (state === 'ambiguous') {
       return refuse(
@@ -448,7 +450,7 @@ export class CalculatedFieldValidatorService {
         )
       );
     }
-    return 'ok';
+    return state === 'metric' ? 'calculated-metric' : 'ok';
   }
 
   /**

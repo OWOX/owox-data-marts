@@ -4,12 +4,16 @@ import {
   createBuildContext,
   makeChain,
   makeRelationship,
+  routedRules,
 } from '../../interfaces/__fixtures__/blended-query-builder-fixtures';
 import { AthenaBlendedQueryBuilder } from './athena-blended-query-builder';
 import { AthenaClauseRenderer } from './athena-clause-renderer';
 import { BlendedQueryContext } from '../../interfaces/blended-query-builder.interface';
 import { buildBlendedFieldIndex } from '../../../services/blended-field-index';
 import type { AggregationRule } from '../../../dto/schemas/aggregation-config.schema';
+import type { CalculatedFieldPlan } from '../../utils/sql-clause-renderer';
+import { buildFormulaOwnerPlan } from '../../../calculated-fields/formula-owner-plan';
+import { extractCteBody } from '@owox/test-utils';
 
 const buildContext = createBuildContext('"mydb"."customers"');
 
@@ -536,6 +540,80 @@ describe('AthenaBlendedQueryBuilder — output controls', () => {
     const outerFromAt = sql.lastIndexOf('FROM main');
     expect(sleeveAt).toBeGreaterThan(-1);
     expect(sleeveAt).toBeLessThan(outerFromAt);
+  });
+
+  // Each sleeve set repeats the WHERE, so the positional values must follow the WITH order.
+  it('keeps positional params in WITH order with restriction sleeves', () => {
+    const chain = makeChain({
+      relationship: makeRelationship({
+        targetAlias: 'orders',
+        joinConditions: [{ sourceFieldName: 'order_id', targetFieldName: 'order_id' }],
+      }),
+      targetTableReference: '"mydb"."orders"',
+      parentAlias: 'main',
+      blendedFields: [
+        {
+          targetFieldName: 'amount',
+          outputAlias: 'orders__amount',
+          isHidden: false,
+          aggregateFunction: 'ANY_VALUE',
+        },
+      ],
+    });
+    const fieldIndex = buildBlendedFieldIndex({
+      blendedFields: [
+        {
+          name: 'orders__amount',
+          aliasPath: 'orders',
+          originalFieldName: 'amount',
+          type: 'NUMERIC',
+        },
+      ],
+      availableSources: [{ aliasPath: 'orders', isIncluded: true }],
+    } as never);
+    const formula = 'COUNT({{ref path="orders" field="amount"}}) / 2';
+    const lines: CalculatedFieldPlan = {
+      outputName: 'lines',
+      type: 'INTEGER',
+      formula,
+      level: 'metric',
+      formulaOwnership: buildFormulaOwnerPlan(formula, name => name.toUpperCase() === 'COUNT'),
+      formulaOrigins: [{ start: 0, end: formula.length, path: 'orders' }],
+    };
+
+    const { sql, params } = builder.buildBlendedQuery(
+      ctx({
+        chains: [chain],
+        columns: [],
+        fieldIndex,
+        calculatedFields: [lines],
+        calculatedFilterMetrics: [lines],
+        filters: routedRules([{ column: 'country', operator: 'eq', value: 'US', clause: 'where' }]),
+        groupRestriction: {
+          dimensions: ['country'],
+          having: routedRules([{ column: 'lines', operator: 'gt', value: 1, clause: 'having' }]),
+        },
+      })
+    );
+    const placeholders = (cte: string): number =>
+      (extractCteBody(sql, cte).match(/\?/g) ?? []).length;
+
+    expect((sql.match(/\?/g) ?? []).length).toBe(params.length);
+    expect(params).toEqual([
+      { name: 'kgs0p0', value: 'US' },
+      { name: 'kgp0', value: 'US' },
+      { name: 'kgh0', value: 1 },
+      { name: 'slv0p0', value: 'US' },
+      { name: 'p0', value: 'US' },
+    ]);
+    expect(placeholders('sleeve_fx_lines_0')).toBe(1);
+    expect(placeholders('_kept_groups')).toBe(2);
+    expect(placeholders('sleeve_fx_lines_0_2')).toBe(1);
+    expect(sql.indexOf('sleeve_fx_lines_0 AS (')).toBeLessThan(sql.indexOf('_kept_groups AS ('));
+    expect(sql.indexOf('_kept_groups AS (')).toBeLessThan(sql.indexOf('sleeve_fx_lines_0_2 AS ('));
+    expect(extractCteBody(sql, '_kept_groups')).toContain(
+      'HAVING (COALESCE(arbitrary(sleeve_fx_lines_0._fx_lines_0), 0) / 2) > ?'
+    );
   });
 
   it('casts a post-join date filter placeholder via columnTypes.postJoin', () => {

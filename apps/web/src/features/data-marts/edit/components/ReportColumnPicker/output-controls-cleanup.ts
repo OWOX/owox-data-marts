@@ -41,9 +41,10 @@ export interface SortResolutionContext {
   /** The enabled Unique Count metrics the picker offers as sort targets (synthetic columns). */
   syntheticSortNames: ReadonlySet<string>;
   /**
-   * Calculated fields of JOINED Data Marts. The backend refuses a report surface naming one on
-   * every path (`JOINED_CALCULATED_FIELD_UNSUPPORTED`), selected or not, so a sort on one never
-   * resolves. Optional: a context built where the join tree is unknown reads as none.
+   * UNAVAILABLE joined calculated fields (`isUnavailableJoinedField`). The backend refuses a report
+   * surface naming one on every path (`JOINED_CALCULATED_FIELD_UNSUPPORTED`), selected or not, so a
+   * sort on one never resolves. A usable joined metric goes in `calculatedFields` instead.
+   * Optional: a context built where the join tree is unknown reads as none.
    */
   joinedCalculatedNames?: ReadonlySet<string>;
 }

@@ -77,6 +77,13 @@ export function safeMcpDataMartErrorMessage(error: unknown): string | undefined 
   if (!(error instanceof BadRequestException || error instanceof BusinessViolationException)) {
     return undefined;
   }
+  // Fixed text with the join path and field the caller sent, and that field's type.
+  if (
+    error instanceof BusinessViolationException &&
+    error.code === 'BLENDED_FIELD_FUNCTION_TYPE_INVALID'
+  ) {
+    return error.message;
+  }
   if (
     error instanceof BusinessViolationException &&
     error.message === 'Calculated field validation failed' &&
