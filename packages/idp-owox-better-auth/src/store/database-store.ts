@@ -29,6 +29,8 @@ export interface DatabaseStore {
    * Returns all accounts linked to the user, ordered by update time desc if available.
    */
   getAccountsByUserId(userId: string): Promise<DatabaseAccount[]>;
+  /** Three matches already exceed the allowed short key + tenant-qualified key. */
+  getMicrosoftBindingsByOid(oid: string): Promise<Pick<DatabaseAccount, 'accountId' | 'userId'>[]>;
   getAccountByUserIdAndProvider(
     userId: string,
     providerId: string

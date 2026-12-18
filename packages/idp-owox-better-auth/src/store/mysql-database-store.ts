@@ -209,6 +209,15 @@ export class MysqlDatabaseStore implements DatabaseStore {
     return (rows as Array<Record<string, unknown>>).map(row => this.mapAccount(row));
   }
 
+  async getMicrosoftBindingsByOid(oid: string) {
+    const pool = await this.getPool();
+    const [rows] = await pool.execute(
+      "SELECT accountId, userId FROM account WHERE providerId = 'microsoft' AND accountId LIKE ? LIMIT 3",
+      [oid + '%']
+    );
+    return rows as { accountId: string; userId: string }[];
+  }
+
   async getAccountByUserIdAndProvider(
     userId: string,
     providerId: string

@@ -11,7 +11,9 @@ import { AUTH_BASE_PATH, SOURCE } from '../../core/constants.js';
 import { AuthenticationException } from '../../core/exceptions.js';
 import type { OwoxTokenFacade } from '../../facades/owox-token-facade.js';
 import type { DatabaseAccount, DatabaseUser } from '../../types/database-models.js';
-import type { UserContextService } from './../core/user-context-service.js';
+import { UserContextService } from '../core/user-context-service.js';
+import { UserAccountResolver } from '../core/user-account-resolver.js';
+import type { DatabaseStore } from '../../store/database-store.js';
 import { ProtocolRoute } from '../../../../idp-protocol/src/index.js';
 
 const baseConfig: IdpOwoxConfig = {
@@ -139,6 +141,70 @@ describe('PkceFlowOrchestrator', () => {
     expect(url?.toString()).toContain('state=state-1');
     expect(tokenFacade.setTokenToCookie).toHaveBeenCalled();
   });
+
+  const oid = '00000000-0000-0000-0000-000000000057';
+  const tid = '10000000-0000-0000-0000-000000000001';
+  const pair = oid + ':' + tid;
+  it.each([
+    [[pair], true],
+    [[oid, pair], true],
+    [[oid], false],
+    [[pair, pair], false],
+    [[pair, tid], false],
+    [[pair, oid + ':' + oid], false],
+  ] as [string[], boolean][])(
+    'preserves refresh and selects only a proven Microsoft pair from %j',
+    async (ids, complete) => {
+      const user = { id: 'u1', email: 'fixture@example.com', emailVerified: true };
+      const accounts = ids.map(accountId => ({
+        userId: user.id,
+        providerId: 'microsoft',
+        accountId,
+      }));
+      const store = {
+        getUserByEmail: async () => user,
+        getAccountsByUserId: async () => accounts,
+        getMicrosoftBindingsByOid: async () => accounts,
+      } as unknown as DatabaseStore;
+      tokenFacade.refreshToken.mockResolvedValue({
+        accessToken: 'access',
+        refreshToken: 'rotated',
+        accessTokenExpiresIn: 100,
+        refreshTokenExpiresIn: 120,
+      });
+      tokenFacade.parseToken = jest.fn<typeof tokenFacade.parseToken>().mockResolvedValue({
+        email: user.email,
+        signinProvider: 'microsoft',
+      } as Awaited<ReturnType<typeof tokenFacade.parseToken>>);
+      const context = new UserContextService(new UserAccountResolver(store), tokenFacade);
+      const flow = new PkceFlowOrchestrator(
+        baseConfig,
+        tokenFacade,
+        context,
+        platformAuthFlowClient,
+        betterAuthSessionService
+      );
+      platformAuthFlowClient.completeAuthFlow.mockResolvedValue({ code: 'ok' });
+      const req = createReq();
+      const res = createRes();
+      const url = await flow.completeWithIdentityRefreshToken(
+        'old',
+        { source: SOURCE.PLATFORM },
+        req,
+        res
+      );
+      expect(tokenFacade.setTokenToCookie).toHaveBeenCalledWith(res, req, 'rotated', 120);
+      expect(tokenFacade.revokeToken).not.toHaveBeenCalled();
+      if (complete) {
+        expect(url?.searchParams.get('code')).toBe('ok');
+        expect(platformAuthFlowClient.completeAuthFlow.mock.calls[0]?.[0].userInfo.uid).toBe(pair);
+      } else {
+        expect(url).toBeNull();
+        expect(platformAuthFlowClient.completeAuthFlow).not.toHaveBeenCalled();
+        expect(res.clearCookie).not.toHaveBeenCalled();
+      }
+    }
+  );
 
   it('redirects to sign-in and revokes token when user not found for access token', async () => {
     const req = createReq();

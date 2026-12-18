@@ -1,8 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import type { BetterAuthPlugin } from 'better-auth';
+import type { AuthContext, BetterAuthPlugin } from 'better-auth';
+import { createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { decodeJwt } from 'jose';
-import { MicrosoftProvider, type MicrosoftProviderOptions } from './microsoft-provider.js';
+import { AUTH_BASE_PATH } from '../core/constants.js';
+import {
+  consistentMicrosoftBindings,
+  microsoftSubject,
+  MicrosoftProvider,
+  type MicrosoftProviderOptions,
+} from './microsoft-provider.js';
 
 interface Binding {
   stored: string;
@@ -12,7 +19,13 @@ interface Binding {
 
 // Keep the provider decision local to this callback, including async PKCE completion.
 // A second callback for the same owner must not change the first one's account.
-type Attempt = { binding?: Binding; creatingUser?: boolean; release?: () => Promise<unknown> };
+type Attempt = {
+  binding?: Binding;
+  creatingUser?: boolean;
+  link?: { userId: string; email: string };
+  confirmEmail?: boolean;
+  release?: () => Promise<unknown>;
+};
 const callback = new AsyncLocalStorage<Attempt>();
 export async function withSocialCallback<T>(run: () => Promise<T>): Promise<T> {
   const attempt: Attempt = {};
@@ -66,46 +79,71 @@ function legacyMatches(
   }
 }
 
+async function reserveObjectId(ctx: AuthContext, scope: Attempt, oid: string): Promise<void> {
+  // Serialize callbacks across App instances via Better Auth's atomic
+  // reservation. Do not retain a plaintext provider id in the marker.
+  const identifier = 'ms-signin:' + createHash('sha256').update(oid.toLowerCase()).digest('hex');
+  const value = randomUUID();
+  const marker = { field: 'identifier', value: identifier };
+  const reserve = () =>
+    ctx.internalAdapter.reserveVerificationValue({
+      identifier,
+      value,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+  if (!(await reserve())) {
+    await ctx.adapter.deleteMany({
+      model: 'verification',
+      where: [marker, { field: 'expiresAt', operator: 'lt', value: new Date() }],
+    });
+    if (!(await reserve())) return conflict();
+  }
+  scope.release = () =>
+    ctx.adapter.deleteMany({
+      model: 'verification',
+      where: [marker, { field: 'value', value }],
+    });
+}
+
 export function microsoftAccountPlugin(config: MicrosoftProviderOptions): BetterAuthPlugin {
   const mapper = new MicrosoftProvider(config);
   return {
     id: 'owox-microsoft-account',
+    hooks: {
+      after: [
+        {
+          matcher: c =>
+            !!c.path?.startsWith('/callback/') && callback.getStore()?.confirmEmail === true,
+          handler: createAuthMiddleware(async c => {
+            throw c.redirect(`${AUTH_BASE_PATH}/microsoft/confirm`);
+          }),
+        },
+      ],
+      before: [
+        {
+          matcher: c =>
+            c.path === '/link-social' && c.body?.provider === 'microsoft' && !!c.body.idToken,
+          handler: createAuthMiddleware(async c => {
+            // A direct ID-token link has no redirect state. Only use the session
+            // of the explicit link endpoint, never a cookie on ordinary sign-in.
+            const scope = callback.getStore();
+            const session = await getSessionFromCtx(c);
+            if (scope && session)
+              scope.link = { userId: session.user.id, email: session.user.email };
+          }),
+        },
+      ],
+    },
     init(ctx) {
       const microsoft = ctx.socialProviders.find(provider => provider.id === 'microsoft');
       if (!microsoft) throw new Error('Missing Microsoft provider');
-      // 1.7 derives the actual database key from accountSubject, independently
-      // of mapProfileToUser. Only change the Microsoft provider on this instance.
-      microsoft.accountSubject = async ({ profile }) => {
-        const claims = profile as Record<string, unknown>;
+      const resolve = async (claims: Record<string, unknown>) => {
         if (!validOrigin(claims, config)) return conflict();
         const { accountId: subject, email, emailVerified } = mapper.mapProfile(claims);
         const oid = subject.slice(0, 36);
         const scope = callback.getStore();
-        if (!scope || scope.release || !email) return conflict();
-        // Serialize callbacks across App instances via Better Auth's atomic
-        // reservation. Do not retain a plaintext provider id in the marker.
-        const identifier =
-          'ms-signin:' + createHash('sha256').update(oid.toLowerCase()).digest('hex');
-        const value = randomUUID();
-        const marker = { field: 'identifier', value: identifier };
-        const reserve = () =>
-          ctx.internalAdapter.reserveVerificationValue({
-            identifier,
-            value,
-            expiresAt: new Date(Date.now() + 60_000),
-          });
-        if (!(await reserve())) {
-          await ctx.adapter.deleteMany({
-            model: 'verification',
-            where: [marker, { field: 'expiresAt', operator: 'lt', value: new Date() }],
-          });
-          if (!(await reserve())) return conflict();
-        }
-        scope.release = () =>
-          ctx.adapter.deleteMany({
-            model: 'verification',
-            where: [marker, { field: 'value', value }],
-          });
+        if (!scope || scope.release) return conflict();
+        await reserveObjectId(ctx, scope, oid);
         const entries = await ctx.adapter.findMany<{ accountId: string; userId: string }>({
           model: 'account',
           select: ['accountId', 'userId'],
@@ -115,18 +153,32 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
           ],
           limit: 3,
         });
-        if (
-          entries.length > 2 ||
-          entries.some(e => e.accountId !== subject && e.accountId !== oid) ||
-          new Set(entries.map(e => e.userId)).size > 1 ||
-          new Set(entries.map(e => e.accountId)).size !== entries.length
-        )
-          return conflict();
+        if (!consistentMicrosoftBindings(entries, subject)) return conflict();
         const owner = entries[0]?.userId;
-        const byEmail = await ctx.internalAdapter.findUserByEmail(email.toLowerCase());
+        const byEmail = email
+          ? await ctx.internalAdapter.findUserByEmail(email.toLowerCase())
+          : null;
         if (owner && byEmail && byEmail.user.id !== owner) return conflict();
-        if (!owner && !emailVerified) return conflict();
+        // Better Auth writes link from the authenticated /link-social session
+        // and restores it only after validating the callback state.
+        const link = (await getOAuthState())?.link ?? scope.link;
+        if (link) {
+          const user = await ctx.internalAdapter.findUserById(link.userId);
+          if (
+            !user?.emailVerified ||
+            link.email !== user.email ||
+            (email && byEmail?.user.id !== user.id) ||
+            (owner && owner !== user.id)
+          )
+            return conflict();
+          scope.link = link;
+        } else if (!owner && (!emailVerified || byEmail)) {
+          scope.confirmEmail = true;
+          return conflict();
+        }
         const stored = owner && !entries.some(e => e.accountId === subject) ? oid : subject;
+        // A confirmed local mailbox takes precedence over a mutable profile.
+        let verifiedEmail = link?.email ?? (emailVerified ? email : null);
         if (owner) {
           const previous = await ctx.internalAdapter.findAccountOwnerByKey({
             providerId: 'microsoft',
@@ -140,9 +192,32 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
               (!byEmail || !legacyMatches(previous.account.idToken, subject, config)))
           )
             return conflict();
+          verifiedEmail = previous.user.email;
         }
+        if (!verifiedEmail) return conflict();
         scope.binding = { stored, subject, owner };
-        return stored;
+        return verifiedEmail;
+      };
+      // 1.7 reads userInfo.email before provisioning and derives the database
+      // key separately. Resolve both from the same verified callback decision.
+      const getUserInfo = microsoft.getUserInfo.bind(microsoft);
+      microsoft.getUserInfo = async tokens => {
+        try {
+          const info = await getUserInfo(tokens);
+          if (!info) return null;
+          const email = await resolve(info.data as Record<string, unknown>);
+          return { ...info, user: { ...info.user, email, emailVerified: true } };
+        } catch {
+          // Better Auth maps null to a controlled OAuth error. Never log claims.
+          return null;
+        }
+      };
+      microsoft.accountSubject = ({ profile }) => {
+        const binding = currentMicrosoftBinding();
+        if (!binding || microsoftSubject(profile as Record<string, unknown>) !== binding.subject) {
+          return conflict();
+        }
+        return binding.stored;
       };
       // Only a new user in this callback or a confirmed owner can acquire a
       // Microsoft binding. A matching email alone cannot link an account.
@@ -153,21 +228,21 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
               create: {
                 before: async () => {
                   const attempt = callback.getStore();
-                  if (attempt?.binding?.owner) return false;
+                  if (attempt?.binding?.owner || attempt?.link) return false;
                   if (attempt?.binding) attempt.creatingUser = true;
                 },
               },
             },
             account: {
               create: {
-                before: async (account, context) => {
+                before: async account => {
                   if (account.providerId !== 'microsoft') return;
                   const attempt = callback.getStore();
                   if (
                     !attempt?.binding ||
                     attempt.binding.owner ||
                     attempt.binding.stored !== account.accountId ||
-                    (!attempt.creatingUser && context?.context.session?.user.id !== account.userId)
+                    (!attempt.creatingUser && attempt.link?.userId !== account.userId)
                   ) {
                     return false;
                   }

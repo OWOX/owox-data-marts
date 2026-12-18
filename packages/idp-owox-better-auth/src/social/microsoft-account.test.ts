@@ -1,12 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import Database from 'better-sqlite3';
+import { generateKeyPair, SignJWT } from 'jose';
 import { getMigrations } from 'better-auth/db/migration';
 import { SqliteDatabaseStore } from '../store/sqlite-database-store.js';
-import { UserAccountResolver } from '../services/core/user-account-resolver.js';
+import {
+  MicrosoftSignInRequired,
+  UserAccountResolver,
+} from '../services/core/user-account-resolver.js';
+import { MagicLinkService } from '../services/auth/magic-link-service.js';
+import type { MagicLinkEmailService } from '../services/email/magic-link-email-service.js';
+import type { MagicLinkEmailPayload } from '../types/index.js';
+import { MAGIC_LINK_INTENT } from '../core/constants.js';
 import { BetterAuthSessionService } from '../services/auth/better-auth-session-service.js';
 import type { PlatformAuthFlowClient } from '../services/auth/platform-auth-flow-client.js';
 import { createBetterAuthConfig } from '../config/idp-better-auth-config.js';
-import { MicrosoftProvider } from './microsoft-provider.js';
+import { MicrosoftProvider, resolveMicrosoftTenant } from './microsoft-provider.js';
 import { withSocialCallback } from './microsoft-account.js';
 
 const base = 'http://localhost:3000';
@@ -29,6 +37,36 @@ const profile = (data: object) =>
   'test.' + Buffer.from(JSON.stringify(data)).toString('base64url') + '.test';
 
 describe('Microsoft profile', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  it('resolves a configured domain only from the configured authority', async () => {
+    const discovery = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ issuer: claims.iss }));
+    for (const tenantId of [tid, 'common', 'organizations', 'consumers']) {
+      expect((await resolveMicrosoftTenant({ ...config, tenantId })).tenantId).toBe(tenantId);
+    }
+    expect(discovery).not.toHaveBeenCalled();
+    const options = { ...config, tenantId: 'contoso.onmicrosoft.com' };
+    expect((await resolveMicrosoftTenant(options)).tenantId).toBe(tid);
+    expect(discovery).toHaveBeenCalledWith(
+      'https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration',
+      expect.objectContaining({ redirect: 'error' })
+    );
+    for (const issuer of [
+      'https://other.invalid/' + tid + '/v2.0',
+      claims.iss.replace(tid, 'common'),
+    ]) {
+      discovery.mockResolvedValueOnce(Response.json({ issuer }));
+      await expect(resolveMicrosoftTenant(options)).rejects.toThrow('Unexpected tenant issuer');
+    }
+    discovery.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(resolveMicrosoftTenant(options)).rejects.toThrow('Tenant discovery failed');
+    await expect(
+      resolveMicrosoftTenant({ ...options, tenantId: 'example.com/other' })
+    ).rejects.toThrow('Invalid tenant');
+  });
   const provider = new MicrosoftProvider(config);
   it.each([{ oid: 'missing' }, { tid: undefined }, { tid: oid + ':bad' }, { oid: 42 }])(
     'requires both GUIDs',
@@ -65,23 +103,42 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
   let db: InstanceType<typeof Database>;
   let resolver: UserAccountResolver;
   let sessions: BetterAuthSessionService;
+  let mail: MagicLinkService;
+  let messages: MagicLinkEmailPayload[];
   beforeEach(async () => {
     store = new SqliteDatabaseStore(':memory:');
     db = (await store.getAdapter()) as InstanceType<typeof Database>;
+    messages = [];
+    mail = new MagicLinkService(
+      store,
+      {
+        async send(message: MagicLinkEmailPayload) {
+          messages.push(message);
+        },
+      } as MagicLinkEmailService,
+      base
+    );
     auth = await createBetterAuthConfig(
       {
         baseURL: base,
         secret: 'x'.repeat(40),
         database: { type: 'sqlite', filename: ':memory:' },
-        socialProviders: { microsoft: config },
+        socialProviders: { microsoft: config, google: config },
       },
-      { adapter: db }
+      { adapter: db, magicLinkSender: mail.buildSender() }
     );
+    mail.setAuth(auth);
     await (await getMigrations(auth.options)).runMigrations();
     const provider = (await auth.$context).socialProviders.find(p => p.id === 'microsoft')!;
     // Stub only the exchange with Microsoft. No network or real credentials.
     provider.validateAuthorizationCode = async ({ code }) => ({
       idToken: profile(JSON.parse(code)),
+    });
+    const google = (await auth.$context).socialProviders.find(p => p.id === 'google')!;
+    google.validateAuthorizationCode = async () => ({ accessToken: 'fixture' });
+    google.getUserInfo = async () => ({
+      user: { id: 'google-id', name: 'Example', email, emailVerified: true },
+      data: { sub: 'google-id', name: 'Example', email, email_verified: true },
     });
     resolver = new UserAccountResolver(store);
     const platform = {
@@ -98,40 +155,54 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
       )
       .get();
   }
+  async function callback(
+    overrides: Record<string, unknown>,
+    cookie = '',
+    provider = 'microsoft',
+    link = false
+  ) {
+    const start = await auth.handler(
+      new Request(path + (link ? '/link-social' : '/sign-in/social'), {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json', cookie },
+        body: JSON.stringify({
+          provider,
+          callbackURL: base + '/done',
+          disableRedirect: true,
+        }),
+      })
+    );
+    const dest = (await start.json()) as { url: string };
+    const state = new URL(dest.url).searchParams.get('state')!;
+    const cookies = start.headers
+      .getSetCookie()
+      .map(c => c.split(';')[0])
+      .join('; ');
+    const target = new URL(path + '/callback/' + provider);
+    target.searchParams.set('state', state);
+    target.searchParams.set('code', JSON.stringify({ ...claims, ...overrides }));
+    const result = await auth.handler(new Request(target, { headers: { cookie: cookies } }));
+    expect(result.status).toBe(302);
+    return result;
+  }
+  function sessionCookie(response: Response) {
+    return (
+      response.headers
+        .getSetCookie()
+        .find(c => c.startsWith('better-auth.session_token='))
+        ?.split(';')[0] ?? ''
+    );
+  }
   async function login(overrides: Record<string, unknown> = {}, after?: () => Promise<void>) {
     return withSocialCallback(async () => {
-      const start = await auth.handler(
-        new Request(path + '/sign-in/social', {
-          method: 'POST',
-          headers: { origin: base, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            provider: 'microsoft',
-            callbackURL: base + '/done',
-            disableRedirect: true,
-          }),
-        })
-      );
-      const dest = (await start.json()) as { url: string };
-      const state = new URL(dest.url).searchParams.get('state')!;
-      const cookies = start.headers
-        .getSetCookie()
-        .map(c => c.split(';')[0])
-        .join('; ');
-      const target = new URL(path + '/callback/microsoft');
-      target.searchParams.set('state', state);
-      target.searchParams.set('code', JSON.stringify({ ...claims, ...overrides }));
-      const result = await auth.handler(new Request(target, { headers: { cookie: cookies } }));
-      const session = result.headers
-        .getSetCookie()
-        .find(c => c.startsWith('better-auth.session_token='));
+      const result = await callback(overrides);
+      const session = sessionCookie(result);
       if (!session) {
-        expect(result.headers.get('location')).toContain('error');
+        expect(result.headers.get('location')).toMatch(/error|^\/auth\/microsoft\/confirm$/);
         return null;
       }
       if (after) await after();
-      const sessionToken = decodeURIComponent(
-        session.split(';')[0]!.slice('better-auth.session_token='.length)
-      );
+      const sessionToken = decodeURIComponent(session.slice('better-auth.session_token='.length));
       const app = await sessions.resolveVerifiedIdentity(sessionToken, 'fixture', 'microsoft');
       const platform = await sessions.completeAuthFlowWithSessionToken(
         sessionToken,
@@ -194,6 +265,105 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(await login()).toBeNull();
     expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
   });
+  it('uses the verified owner of the exact key for a missing email, phone or guest UPN', async () => {
+    expect(await login()).toBe(pair);
+    for (const preferred_username of [
+      undefined,
+      '+12025550123',
+      'guest_example.com#EXT#@contoso.onmicrosoft.com',
+    ]) {
+      expect(await login({ email: undefined, preferred_username })).toBe(pair);
+    }
+    expect(await login({ oid: 'malformed' })).toBeNull();
+    expect(await login({ tid: undefined })).toBeNull();
+    expect(db.prepare('SELECT email FROM user').all()).toEqual([{ email }]);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 4 });
+  });
+  it('requires a matching mailbox for the historical short key', async () => {
+    await legacy();
+    expect(await login({ email: undefined, preferred_username: '+12025550123' })).toBeNull();
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
+  });
+  it('links Microsoft to the authenticated Google owner only through explicit link state', async () => {
+    const google = await withSocialCallback(() => callback({}, '', 'google'));
+    const cookie = sessionCookie(google);
+    expect(cookie).toBeTruthy();
+    const implicit = await withSocialCallback(() => callback({}, cookie));
+    expect(sessionCookie(implicit)).toBe('');
+    const different = await withSocialCallback(() =>
+      callback({ email: 'different@example.com' }, cookie, 'microsoft', true)
+    );
+    expect(different.headers.get('location')).toContain('error');
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
+    const linked = await withSocialCallback(() => callback({}, cookie, 'microsoft', true));
+    expect(linked.headers.get('location')).toBe(base + '/done');
+    expect(sessionCookie(linked)).toBe('');
+    expect(await login()).toBe(pair);
+    expect(counts()).toEqual({ users: 1, links: 2, sessions: 2 });
+  });
+  it.each([
+    { email_verified: undefined },
+    { email_verified: false },
+    { email: undefined, preferred_username: email },
+    { email: undefined, preferred_username: '+12025550123' },
+  ])('continues via mailbox verification and explicit linking with %j', async overrides => {
+    await withSocialCallback(async () => {
+      const result = await callback(overrides);
+      expect(sessionCookie(result)).toBe('');
+      expect(result.headers.get('location')).toBe('/auth/microsoft/confirm');
+    });
+    expect(messages).toHaveLength(0);
+    expect(await mail.requestMagicLink(email, MAGIC_LINK_INTENT.MICROSOFT)).toEqual({ sent: true });
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.intent).toBe(MAGIC_LINK_INTENT.MICROSOFT);
+    expect(counts()).toEqual({ users: 0, links: 0, sessions: 0 });
+    const confirm = new URL(messages[0]!.magicLink);
+    const verification = new URL(path + '/magic-link/verify');
+    verification.searchParams.set('token', confirm.searchParams.get('token')!);
+    verification.searchParams.set('callbackURL', confirm.searchParams.get('callbackURL')!);
+    const verified = await auth.handler(new Request(verification));
+    expect(verified.headers.get('location')).toBe(base + '/auth/microsoft/link?intent=microsoft');
+    const cookie = sessionCookie(verified);
+    expect(cookie).toBeTruthy();
+    expect(sessionCookie(await auth.handler(new Request(verification)))).toBe('');
+    expect(counts()).toEqual({ users: 1, links: 0, sessions: 1 });
+    const linked = await withSocialCallback(() => callback(overrides, cookie, 'microsoft', true));
+    expect(linked.headers.get('location')).toBe(base + '/done');
+    expect(await login(overrides)).toBe(pair);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 2 });
+  });
+
+  it('only accepts direct Microsoft linking with a verified token and an explicit owner session', async () => {
+    const cookie = sessionCookie(await withSocialCallback(() => callback({}, '', 'google')));
+    const provider = (await auth.$context).socialProviders.find(p => p.id === 'microsoft')!;
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    if (!provider.idToken || !('jwks' in provider.idToken))
+      throw new Error('Expected Microsoft JWKS');
+    provider.idToken.jwks = async () => publicKey;
+    const token = await new SignJWT({ ...claims, sub: 'synthetic' })
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .setProtectedHeader({ alg: 'RS256', kid: 'local' })
+      .sign(privateKey);
+    const submit = (route: string, value: string, ownerCookie: string) =>
+      withSocialCallback(() =>
+        auth.handler(
+          new Request(path + route, {
+            method: 'POST',
+            headers: { origin: base, 'content-type': 'application/json', cookie: ownerCookie },
+            body: JSON.stringify({ provider: 'microsoft', idToken: { token: value } }),
+          })
+        )
+      );
+    expect((await submit('/link-social', token, '')).ok).toBe(false);
+    expect((await submit('/link-social', 'invalid', cookie)).ok).toBe(false);
+    expect((await submit('/sign-in/social', token, cookie)).ok).toBe(false);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
+    expect((await submit('/link-social', token, cookie)).status).toBe(200);
+    expect((await submit('/sign-in/social', token, '')).status).toBe(200);
+    expect(counts()).toEqual({ users: 1, links: 2, sessions: 2 });
+  });
+
   it('blocks implicit linking by email and unverified account creation', async () => {
     expect(await login({ email_verified: false })).toBeNull();
     expect(await login({ email: undefined, preferred_username: email })).toBeNull();
@@ -202,7 +372,7 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(await login()).toBeNull();
     expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
   });
-  it('does not let the newest row select the subject and rejects ambiguous refresh', async () => {
+  it('keeps the canonical key for a callback and refresh even with a newer short key', async () => {
     await login();
     const id = (db.prepare('SELECT id FROM user').get() as { id: string }).id;
     const delayed = await login({}, async () => {
@@ -211,7 +381,7 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
       ).run(id, oid);
     });
     expect(delayed).toBe(pair);
-    expect(await resolver.resolveByUserId(id, 'microsoft')).toBeNull();
+    expect((await resolver.resolveByUserId(id, 'microsoft'))?.account.accountId).toBe(pair);
     expect(await login()).toBe(pair);
     expect(counts()).toEqual({ users: 1, links: 2, sessions: 3 });
   });
@@ -223,6 +393,9 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(await login({ email: another })).toBeNull();
     db.prepare('UPDATE account SET accountId=? WHERE accountId=?').run(oid, other + ':' + tid);
     expect(await login()).toBeNull();
+    await expect(resolver.resolveByEmail(email, 'microsoft')).rejects.toThrow(
+      MicrosoftSignInRequired
+    );
     expect(counts()).toEqual({ users: 2, links: 2, sessions: 2 });
   });
   it('keeps the first reservation until its callback finishes and permits a retry', async () => {
@@ -245,7 +418,9 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     ).toBe(pair);
     expect((await resolver.resolveByEmail(email, 'microsoft'))?.account.accountId).toBe(pair);
     db.prepare('UPDATE account SET accountId=? WHERE accountId=?').run(oid, pair);
-    expect(await resolver.resolveByEmail(email, 'microsoft')).toBeNull();
+    await expect(resolver.resolveByEmail(email, 'microsoft')).rejects.toThrow(
+      MicrosoftSignInRequired
+    );
     expect(counts()).toEqual({ users: 2, links: 2, sessions: 2 });
   });
 });

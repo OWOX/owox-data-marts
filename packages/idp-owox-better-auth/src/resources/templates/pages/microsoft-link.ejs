@@ -1,0 +1,33 @@
+<div class="space-y-6 min-w-[300px] max-w-md">
+  <h1 class="text-2xl font-semibold text-foreground">Link Microsoft to OWOX</h1>
+  <p>Choose your Microsoft account to add it as a sign-in method for <strong><%= email %></strong>.</p>
+  <button id="link-microsoft" type="button" class="w-full rounded-md px-4 py-2.5 text-white bg-primary hover:bg-primary-hover">
+    Choose and link Microsoft account
+  </button>
+  <p id="link-status" class="text-sm text-red-600" role="alert"></p>
+  <a href="/auth/sign-in?prompt=login" class="text-primary underline">Cancel and return to sign-in</a>
+</div>
+<script>
+  const linkButton = document.getElementById('link-microsoft');
+  linkButton.addEventListener('click', async () => {
+    linkButton.disabled = true;
+    try {
+      const response = await fetch('/auth/better-auth/link-social', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'microsoft',
+          callbackURL: '/auth/sign-in?prompt=login&info=Microsoft+linked.+Sign+in+with+Microsoft+to+continue.',
+          disableRedirect: true,
+        }),
+      });
+      if (!response.ok) throw new Error();
+      const { url } = await response.json();
+      if (!url) throw new Error();
+      window.location.assign(url);
+    } catch {
+      document.getElementById('link-status').textContent = 'Could not start linking. Confirm your email again and retry.';
+      linkButton.disabled = false;
+    }
+  });
+</script>

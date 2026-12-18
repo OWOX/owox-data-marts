@@ -20,6 +20,18 @@ export class MagicLinkEmailService {
   }
 
   private buildContent(payload: MagicLinkEmailPayload): ActionEmailContent {
+    if (payload.intent === MAGIC_LINK_INTENT.MICROSOFT) {
+      return {
+        subject: 'Confirm your email for Microsoft sign-in',
+        title: 'Confirm your email for Microsoft sign-in',
+        description:
+          'Confirm your email, then choose the Microsoft account you want to link to OWOX.',
+        buttonText: 'Confirm email',
+        actionUrl: payload.magicLink,
+        footer:
+          'If you did not request this, ignore this email. Your Microsoft account will stay unlinked.',
+      };
+    }
     const intent: MagicLinkIntent =
       payload.intent === MAGIC_LINK_INTENT.RESET ? MAGIC_LINK_INTENT.RESET : payload.intent;
     const isReset = intent === MAGIC_LINK_INTENT.RESET;

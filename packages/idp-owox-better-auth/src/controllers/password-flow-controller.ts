@@ -230,6 +230,16 @@ export class PasswordFlowController {
   }
 
   registerRoutes(express: Express): void {
+    express.get(`${AUTH_BASE_PATH}/microsoft/link`, async (req, res) => {
+      const session = await this.auth.api.getSession({ headers: convertExpressHeaders(req) });
+      if (!session?.user.emailVerified) {
+        return res.redirect(`${AUTH_BASE_PATH}/microsoft/confirm`);
+      }
+      sendSecureHtml(
+        res,
+        TemplateService.renderMicrosoftLink(session.user.email, this.gtmContainerId)
+      );
+    });
     express.post(`${AUTH_BASE_PATH}/api/magic-link`, this.sendMagicLink.bind(this));
     express.get(`${AUTH_BASE_PATH}/password/setup`, this.passwordSetupPage.bind(this));
     express.post(`${AUTH_BASE_PATH}/password/setup`, this.setPassword.bind(this));

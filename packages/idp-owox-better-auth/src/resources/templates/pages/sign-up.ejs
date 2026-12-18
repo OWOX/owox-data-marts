@@ -2,7 +2,7 @@
 <div class="space-y-6 min-w-[300px] max-w-md">
   <!-- Page Heading -->
   <h1 class="text-2xl font-semibold text-foreground tracking-tight">
-    Sign Up to OWOX
+    <%= magicLinkSignupIntent === 'microsoft' ? 'Confirm your email for Microsoft sign-in' : 'Sign Up to OWOX' %>
   </h1>
   <% const enabledProviders = providers || {}; %>
   <% if (errorMessage) { %>
@@ -17,6 +17,7 @@
   <% } %>
 
   <!-- Social Authentication Buttons -->
+  <% if (enabledProviders.google || enabledProviders.microsoft) { %>
   <div class="space-y-3">
     <% if (enabledProviders.google) { %>
       <button
@@ -49,9 +50,11 @@
     <% } %>
     <p id="social-auth-status" class="text-sm text-red-600" aria-live="polite"></p>
   </div>
+  <% } %>
 
   <% if (enabledProviders.email) { %>
     <!-- OR Divider -->
+    <% if (enabledProviders.google || enabledProviders.microsoft) { %>
     <div class="relative">
       <div class="absolute inset-0 flex items-center">
         <div class="w-full border-t border-border"></div>
@@ -61,6 +64,7 @@
       </div>
     </div>
 
+    <% } %>
     <form id="signup-form" class="space-y-4" novalidate>
       <div class="space-y-1">
         <label for="signup-email" class="block text-sm font-medium text-foreground">Email</label>
@@ -79,7 +83,7 @@
         type="submit"
         class="w-full inline-flex justify-center items-center gap-2 py-2 px-4 rounded-md text-sm font-medium text-primary-foreground bg-primary hover:bg-primary/90 transition-colors disabled:opacity-60"
       >
-        Send me a sign-up link
+        <%= magicLinkSignupIntent === 'microsoft' ? 'Send confirmation email' : 'Send me a sign-up link' %>
       </button>
       <p id="signup-status" class="text-sm min-h-[20px]" aria-live="polite"></p>
     </form>
@@ -232,7 +236,7 @@
 
       // Success - start 60 second timer
       startTimer(60);
-      setSignupStatus('We sent you a sign-up link.', 'success');
+      setSignupStatus(magicLinkSignupIntent === 'microsoft' ? 'Check your email to continue.' : 'We sent you a sign-up link.', 'success');
     } catch (error) {
       console.error('Sign-up access link failed', error);
       setSignupStatus('Unable to send sign-up link. Please try again.');

@@ -1,6 +1,9 @@
 import { createServiceLogger } from '../../core/logger.js';
 import { currentMicrosoftBinding } from '../../social/microsoft-account.js';
-import { isMicrosoftSubject } from '../../social/microsoft-provider.js';
+import {
+  consistentMicrosoftBindings,
+  isMicrosoftSubject,
+} from '../../social/microsoft-provider.js';
 import type { DatabaseStore } from '../../store/database-store.js';
 import type { DatabaseAccount, DatabaseUser } from '../../types/index.js';
 
@@ -8,6 +11,8 @@ export interface UserAccountPair {
   user: DatabaseUser;
   account: DatabaseAccount;
 }
+
+export class MicrosoftSignInRequired extends Error {}
 
 interface AccountResolutionStrategy {
   name: string;
@@ -58,7 +63,7 @@ export class UserAccountResolver {
     }
 
     const account = await this.resolveAccountForUser(user, preferredLoginMethod);
-    if (!account) {
+    if (!account || account === 'interactive') {
       this.logger.warn('No account found for user', { userId });
       return null;
     }
@@ -81,6 +86,7 @@ export class UserAccountResolver {
     }
 
     const account = await this.resolveAccountForUser(user, preferredLoginMethod);
+    if (account === 'interactive') throw new MicrosoftSignInRequired();
     if (!account) {
       this.logger.warn('No account found for user', { userId: user.id, email });
       return null;
@@ -101,7 +107,7 @@ export class UserAccountResolver {
   private async resolveAccountForUser(
     user: DatabaseUser,
     preferredLoginMethod?: string
-  ): Promise<DatabaseAccount | null> {
+  ): Promise<DatabaseAccount | 'interactive' | null> {
     const userId = user.id;
     const binding = currentMicrosoftBinding();
     if (binding) {
@@ -118,22 +124,30 @@ export class UserAccountResolver {
       return match && matches.length === 1 ? { ...match, accountId: binding.subject } : null;
     }
 
-    // Outside a callback (for example a refresh), never guess between keys.
-    const soleMicrosoftAccount = async () => {
+    // A refresh carries no fresh tenant claim. Only a unique stored pair can
+    // establish it, even if a newer short key exists for the same owner.
+    const microsoftAccount = async (): Promise<DatabaseAccount | 'interactive' | null> => {
       const accounts = (await this.store.getAccountsByUserId(userId)).filter(
         a => a.providerId === 'microsoft'
       );
-      const [account] = accounts;
-      return account && accounts.length === 1 && isMicrosoftSubject(account.accountId)
-        ? account
-        : null;
+      if (!accounts.length || !user.emailVerified) return null;
+      const pair = accounts.find(row => isMicrosoftSubject(row.accountId));
+      if (!pair || !consistentMicrosoftBindings(accounts, pair.accountId)) return 'interactive';
+      const bindings = await this.store.getMicrosoftBindingsByOid(pair.accountId.slice(0, 36));
+      if (
+        !consistentMicrosoftBindings(bindings, pair.accountId) ||
+        !bindings.some(row => row.accountId === pair.accountId && row.userId === userId)
+      ) {
+        return 'interactive';
+      }
+      return pair;
     };
 
     // Try each strategy in priority order
     for (const strategy of PRIORITY_STRATEGIES) {
       const providerId = normalizeProviderId(strategy.getProviderId(user, preferredLoginMethod));
       if (!providerId) continue;
-      if (providerId === 'microsoft') return soleMicrosoftAccount();
+      if (providerId === 'microsoft') return microsoftAccount();
 
       const account = await this.store.getAccountByUserIdAndProvider(userId, providerId);
       if (account) {
@@ -152,7 +166,7 @@ export class UserAccountResolver {
 
     // Fallback to getAccountByUserId() (latest account)
     const fallbackAccount = await this.store.getAccountByUserId(userId);
-    if (fallbackAccount?.providerId === 'microsoft') return soleMicrosoftAccount();
+    if (fallbackAccount?.providerId === 'microsoft') return microsoftAccount();
     if (fallbackAccount) {
       this.logger.debug('Resolved account from fallback (latest)', {
         userId,

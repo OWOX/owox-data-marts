@@ -231,6 +231,15 @@ export class SqliteDatabaseStore implements DatabaseStore {
     return rows.map(row => this.mapAccount(row));
   }
 
+  async getMicrosoftBindingsByOid(oid: string) {
+    await this.connect();
+    return this.getDb()
+      .prepare(
+        "SELECT accountId, userId FROM account WHERE providerId = 'microsoft' AND accountId LIKE ? LIMIT 3"
+      )
+      .all(oid + '%') as { accountId: string; userId: string }[];
+  }
+
   async getAccountByUserIdAndProvider(
     userId: string,
     providerId: string

@@ -201,7 +201,23 @@ The Microsoft callback uses `oid:tid` for new bindings and for the outgoing sign
 
 The callback can reuse a legacy `oid` row when its stored tenant, issuer, audience, owner and verified mailbox agree with the new sign-in. It keeps the stored key intact. Conflicting owners and tenant mismatches stop sign-in before account creation. A matching email alone cannot link a Microsoft identity. The callback holds a temporary reservation in Better Auth's verification store to prevent concurrent creation for the same object ID.
 
-Before rollout, reconcile historical keys with the downstream identity store and resolve conflicting records. Outside the callback, a Microsoft lookup requires one unambiguous `oid:tid` binding. A short key or multiple rows require reconciliation before a token refresh can select a Microsoft account.
+For a returning user with the exact key, App can use the owner's verified address when the profile contains only a phone number or guest UPN. For a new binding without a verified mailbox claim, App offers email confirmation. The user requests a one-time email, confirms it, explicitly links Microsoft to the verified account, then signs in with Microsoft. Confirming the email alone creates no Microsoft binding. An existing account can also start the authenticated `/link-social` flow. Ordinary sign-in never links accounts by email alone.
+
+Platform refresh uses a unique stored pair, including when its matching short key belongs to the same user. A short key alone or ambiguous keys require interactive sign-in. App preserves the refreshed session cookie and never infers a tenant from the short key.
+
+For a tenant domain, App resolves the GUID at initialization through the configured HTTPS authority's OpenID metadata. Startup fails if discovery is unavailable or returns an unexpected issuer. A tenant GUID, `common`, `organizations` or `consumers` needs no discovery request.
+
+##### Coordinated release
+
+Older instances write short keys and ignore the new reservation. A rolling deployment with live Microsoft callbacks can create two bindings or two users.
+
+1. Before the maintenance window, compare App and downstream keys and owners. Resolve conflicting owners, missing evidence and duplicate keys separately. Verify discovery and email delivery in the target environment.
+2. Pause Microsoft sign-in and linking at ingress for both App and Platform, including direct token requests. Drain callbacks already in flight, then block callbacks too. Stop other writers of Microsoft bindings. Verify the old instances have no requests in flight before reconciling keys.
+3. Run the separately approved reconciliation with verified tenant evidence. Check each owner and compare again. Stop on any unexplained difference. This package never rewrites historical rows.
+4. Replace every serving instance. Verify the image revision on every backend and ensure no old instance can receive callbacks. Keep traffic paused while comparing keys and owners again. Require zero unexplained differences.
+5. Allow only test accounts first. Check repeat sign-in, explicit linking, registration, App and Platform refresh, and unchanged owner and binding counts on retries. Resume traffic only after these checks pass. Monitor failed sign-ins, short keys and duplicate owners.
+
+For rollback, pause and drain again before switching versions. Keep Microsoft traffic closed until the serving version and the reconciled keys are compatible. Routing existing pairs to an old short-key writer can recreate duplicates.
 
 ## Customizing the auth UI
 

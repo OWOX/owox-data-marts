@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MicrosoftProviderConfig } from '../types/index.js';
 import { Profile, SocialProvider, SocialUser } from './social-provider.js';
 
 export type MicrosoftProviderOptions = {
@@ -12,6 +13,34 @@ export type MicrosoftProviderOptions = {
 
 const guid = z.guid();
 
+// Entra accepts a domain as the configured tenant, but returns a GUID in
+// tid and iss. Resolve that domain once for both Better Auth and our checks.
+export async function resolveMicrosoftTenant(
+  options: MicrosoftProviderConfig
+): Promise<MicrosoftProviderConfig> {
+  const tenant = (options.tenantId || 'common').toLowerCase();
+  if (['common', 'organizations', 'consumers'].includes(tenant) || guid.safeParse(tenant).success) {
+    return { ...options, tenantId: tenant };
+  }
+  if (!z.hostname().safeParse(tenant).success || !tenant.includes('.')) {
+    throw new Error('[microsoft] Invalid tenant domain or tenant ID');
+  }
+  const authority = (options.authority ?? 'https://login.microsoftonline.com').replace(/\/+$/, '');
+  if (new URL(authority).protocol !== 'https:')
+    throw new Error('[microsoft] HTTPS authority required');
+  const response = await fetch(`${authority}/${tenant}/v2.0/.well-known/openid-configuration`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('[microsoft] Tenant discovery failed');
+  const { issuer } = z.object({ issuer: z.string() }).parse(await response.json());
+  const tenantId = issuer.split('/').at(-2);
+  if (!guid.safeParse(tenantId).success || issuer !== `${authority}/${tenantId}/v2.0`) {
+    throw new Error('[microsoft] Unexpected tenant issuer');
+  }
+  return { ...options, tenantId };
+}
+
 export function microsoftSubject(profile: { oid?: unknown; tid?: unknown }): string {
   if (!guid.safeParse(profile.oid).success || !guid.safeParse(profile.tid).success) {
     throw new Error('Invalid Microsoft identity');
@@ -22,6 +51,19 @@ export function microsoftSubject(profile: { oid?: unknown; tid?: unknown }): str
 export function isMicrosoftSubject(key: string): boolean {
   const parts = key.split(':');
   return parts.length === 2 && parts.every(part => guid.safeParse(part).success);
+}
+
+export function consistentMicrosoftBindings(
+  entries: { accountId: string; userId: string }[],
+  subject: string
+): boolean {
+  const oid = subject.slice(0, 36);
+  return (
+    entries.length <= 2 &&
+    entries.every(e => e.accountId === subject || e.accountId === oid) &&
+    new Set(entries.map(e => e.userId)).size <= 1 &&
+    new Set(entries.map(e => e.accountId)).size === entries.length
+  );
 }
 
 /** Maps Microsoft Entra ID profile data into the app user format. */
@@ -59,10 +101,9 @@ export class MicrosoftProvider implements SocialProvider {
 
   mapProfile(profile: Profile): SocialUser {
     const accountId = microsoftSubject(profile);
-    const email = profile.email ?? profile.preferred_username;
-    if (typeof email !== 'string' || !z.email().safeParse(email).success) {
-      throw new Error('[microsoft] Email is required in profile');
-    }
+    // A guest UPN or a phone number is not a mailbox. The account key
+    // remains usable for a returning user who already has a verified email.
+    const email = z.email().safeParse(profile.email ?? profile.preferred_username).data ?? null;
     const verified = [profile.verified_primary_email, profile.verified_secondary_email].some(
       list => Array.isArray(list) && list.includes(email)
     );
@@ -72,6 +113,7 @@ export class MicrosoftProvider implements SocialProvider {
       name: typeof profile.name === 'string' ? profile.name : null,
       image: null,
       emailVerified:
+        !!email &&
         profile.email === email &&
         (profile.email_verified === true ||
           (profile.email_verified === undefined &&

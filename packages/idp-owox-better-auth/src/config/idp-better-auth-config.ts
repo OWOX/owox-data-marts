@@ -9,7 +9,7 @@ import {
 } from '../core/constants.js';
 import { createServiceLogger } from '../core/logger.js';
 import { GoogleProvider } from '../social/google-provider.js';
-import { MicrosoftProvider } from '../social/microsoft-provider.js';
+import { MicrosoftProvider, resolveMicrosoftTenant } from '../social/microsoft-provider.js';
 import { microsoftAccountPlugin } from '../social/microsoft-account.js';
 import { BetterAuthConfig } from '../types/index.js';
 import { resolveNameWithFallback } from '../utils/email-utils.js';
@@ -188,11 +188,15 @@ export async function createBetterAuthConfig(
   const defaultRedirect = (provider: string): string =>
     `${config.baseURL.replace(/\/$/, '')}${basePath}/callback/${provider}`;
 
-  const socialProviders = buildSocialProviders(config, defaultRedirect);
+  const microsoft = config.socialProviders?.microsoft
+    ? await resolveMicrosoftTenant(config.socialProviders.microsoft)
+    : undefined;
+  const socialProviders = buildSocialProviders(
+    { ...config, socialProviders: { ...config.socialProviders, microsoft } },
+    defaultRedirect
+  );
   if (socialProviders) authConfig.socialProviders = socialProviders;
-  if (config.socialProviders?.microsoft) {
-    plugins.push(microsoftAccountPlugin(config.socialProviders.microsoft));
-  }
+  if (microsoft) plugins.push(microsoftAccountPlugin(microsoft));
 
   plugins.push(
     magicLink({
