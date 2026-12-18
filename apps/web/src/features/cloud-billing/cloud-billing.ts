@@ -23,11 +23,35 @@ export function getCloudBillingOrigin(flags: Record<string, unknown> | null): st
   }
 }
 
+type BillingLocalDate = [year: number, month: number, day: number];
+
+export interface UnusedOneTimeCredits {
+  credits: number;
+  /** The last day the credits can be used. Null when they do not expire. */
+  expirationDate: BillingLocalDate | null;
+}
+
+/** One-time credits can be used until the end of their last day in UTC. */
+export function getExpirationTime([year, month, day]: BillingLocalDate): string {
+  return new Date(Date.UTC(year, month - 1, day + 1) - 1).toISOString();
+}
+
 export interface CreditBalance {
   subscriptionPlanType: 'PAID' | 'FREE' | 'NOT_PAID';
   availableCredits: number;
   consumedCredits: number;
   creditUsagePercentage: number;
+  /** Unused top-up credits and the starting credits of the Free plan. Older backends omit it. */
+  remainingOneTimeCredits?: number;
+  /** The same credits by their last day, the soonest to expire first. Older backends omit it. */
+  unusedOneTimeCredits?: UnusedOneTimeCredits[];
+}
+
+/** Plans without credits, such as internal ones, have only usage to show. */
+export function hasCredits({ subscriptionPlanType, availableCredits }: CreditBalance): boolean {
+  return (
+    subscriptionPlanType === 'FREE' || (subscriptionPlanType === 'PAID' && availableCredits > 0)
+  );
 }
 
 export interface ConsumptionBranch {
@@ -67,7 +91,10 @@ export interface ConsumptionSummary {
   products: ConsumptionProduct[];
 }
 
-type BillingLocalDate = [year: number, month: number, day: number];
+export interface RunPrice {
+  /** The highest rate of the project's run types. Null when its prices do not cover Data Marts runs. */
+  creditsPerRun: number | null;
+}
 
 export interface SubscriptionDetails {
   billingAccount: string | null;
@@ -90,11 +117,29 @@ export interface SubscriptionDetails {
   subscribeReason: string | null;
 }
 
+/** Whether the plan gives new credits every month. Pay As You Go renews too, but has no credits. */
+export function hasMonthlyCredits(subscription: SubscriptionDetails | null | undefined): boolean {
+  return subscription?.billingCycle !== 'NON_RECURRING' && (subscription?.creditsPerMonth ?? 0) > 0;
+}
+
+export const cycleNames: Record<
+  Exclude<SubscriptionDetails['billingCycle'], 'NON_RECURRING'>,
+  string
+> = {
+  MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
+  SEMIANNUAL: 'Every 6 months',
+  NINE_MONTHLY: 'Every 9 months',
+  YEARLY: 'Yearly',
+};
+
 type BillingEndpoint =
   | '/api/bi-projects/balance'
   | '/api/consumption/project-summary'
+  | '/api/consumption/run-price'
   | '/api/billing/subscription-details'
   | '/api/stripe/app-pricing'
+  | '/api/stripe/app-top-up'
   | `/api/stripe/app-checkout-sessions/${string}`;
 
 export function useCloudBillingQuery<T>(

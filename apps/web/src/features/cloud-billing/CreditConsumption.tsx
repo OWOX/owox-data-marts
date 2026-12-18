@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown, Gem } from 'lucide-react';
+import { Link } from 'react-router';
 import { Button } from '@owox/ui/components/button';
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { CardAction, CardContent, CardHeader, CardTitle } from '@owox/ui/components/card';
@@ -23,13 +24,19 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@owox/ui/components/accordion';
+import { cn } from '@owox/ui/lib/utils';
 import { BaseTable } from '../../shared/components/Table/BaseTable';
+import { useProjectRoute } from '../../shared/hooks/useProjectRoute';
+import { topUpLinkState, useIsTopUpOnSale } from './app-pricing';
+import { BalanceSummary } from './BalanceSummary';
 import { BillingLoadState } from './BillingLoadState';
 import { formatDateShort } from '../../utils/date-formatters';
 import { PricingAction } from './PricingAction';
 import { ConsumptionDetails } from './ConsumptionDetails';
 import { consumptionOperationTitle, consumptionProductTitle } from './consumption-labels';
 import {
+  hasCredits,
+  hasMonthlyCredits,
   trackCreditsLinkClick,
   useCloudBillingQuery,
   useCreditsUsedUp,
@@ -37,6 +44,7 @@ import {
   type ConsumptionSummary,
   type ConsumptionUnit,
   type CreditBalance,
+  type SubscriptionDetails,
 } from './cloud-billing';
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
@@ -155,7 +163,14 @@ export function CreditConsumption({ origin }: { origin: string }) {
   const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
   const month = months[Number(selected)];
   const creditsUsedUp = useCreditsUsedUp();
+  const { scope } = useProjectRoute();
+  const isTopUpOnSale = useIsTopUpOnSale(origin);
   const balance = useCloudBillingQuery<CreditBalance | null>(origin, '/api/bi-projects/balance');
+  const isFree = balance.isSuccess && balance.data?.subscriptionPlanType === 'FREE';
+  const subscription = useCloudBillingQuery<SubscriptionDetails | null>(
+    origin,
+    '/api/billing/subscription-details'
+  ).data;
   const summary = useCloudBillingQuery<ConsumptionSummary>(
     origin,
     '/api/consumption/project-summary',
@@ -175,43 +190,23 @@ export function CreditConsumption({ origin }: { origin: string }) {
       <div className='dm-card flex flex-col gap-4'>
         <CardHeader className='px-0'>
           <CardTitle role='heading' aria-level={2}>
-            Credit balance
+            {balance.data && !hasCredits(balance.data) ? 'Credit usage' : 'Credit balance'}
           </CardTitle>
         </CardHeader>
         <CardContent className='space-y-4 px-0'>
           {creditsUsedUp && (
             <p className='text-sm'>
-              This project used all its credits. OWOX Data Marts restricts new runs until the
-              project gets more credits.
+              This project has no credits left. OWOX Data Marts restricts new runs until the project
+              gets more credits.
             </p>
           )}
           <div className='flex flex-col gap-4 sm:flex-row sm:items-center'>
             <div className='min-w-0 flex-1'>
               {balance.data ? (
-                <dl className='grid gap-4 sm:grid-cols-3'>
-                  <div>
-                    <dt className='text-muted-foreground text-sm'>Credits consumed</dt>
-                    <dd className='text-xl font-semibold tabular-nums'>
-                      {number.format(balance.data.consumedCredits)}
-                    </dd>
-                  </div>
-                  {balance.data.subscriptionPlanType !== 'NOT_PAID' && (
-                    <>
-                      <div>
-                        <dt className='text-muted-foreground text-sm'>Available credits</dt>
-                        <dd className='text-xl font-semibold tabular-nums'>
-                          {number.format(balance.data.availableCredits)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className='text-muted-foreground text-sm'>Credit usage</dt>
-                        <dd className='text-xl font-semibold tabular-nums'>
-                          {number.format(balance.data.creditUsagePercentage)}%
-                        </dd>
-                      </div>
-                    </>
-                  )}
-                </dl>
+                <BalanceSummary
+                  balance={balance.data}
+                  planRenews={hasMonthlyCredits(subscription)}
+                />
               ) : balance.isSuccess ? (
                 <Empty>
                   <EmptyHeader>
@@ -229,13 +224,22 @@ export function CreditConsumption({ origin }: { origin: string }) {
                 />
               )}
             </div>
-            <PricingAction
-              planType={balance.data?.subscriptionPlanType}
-              primary={balance.isSuccess && balance.data?.subscriptionPlanType === 'FREE'}
-              onClick={() => {
-                trackCreditsLinkClick('credit_consumption');
-              }}
-            />
+            <div className={cn('flex shrink-0 items-center', isFree ? 'gap-2' : 'gap-4')}>
+              {balance.data && isTopUpOnSale && (
+                <Button asChild variant='outline' size='sm'>
+                  <Link to={scope('/project-settings/subscription')} state={topUpLinkState}>
+                    Buy top-up credits
+                  </Link>
+                </Button>
+              )}
+              <PricingAction
+                planType={balance.data?.subscriptionPlanType}
+                primary={isFree}
+                onClick={() => {
+                  trackCreditsLinkClick('credit_consumption');
+                }}
+              />
+            </div>
           </div>
         </CardContent>
       </div>

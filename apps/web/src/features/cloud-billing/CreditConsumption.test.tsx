@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../../app/api/apiClient';
 import { trackEvent } from '../../utils/data-layer';
+import { topUpLinkState, type CreditPacks } from './app-pricing';
 import { CreditConsumption } from './CreditConsumption';
 import type { PluginGalleryEntry } from '../plugins/types';
 import type {
@@ -11,6 +12,7 @@ import type {
   ConsumptionProjection,
   ConsumptionUnit,
   CreditBalance,
+  SubscriptionDetails,
 } from './cloud-billing';
 
 vi.mock('../../app/api/apiClient', () => ({ default: { get: vi.fn() } }));
@@ -254,8 +256,7 @@ it('shows operations immediately and renders paginated Process Run details on ro
   );
 
   const operation = await screen.findByRole('button', { name: 'Process Run' });
-  expect(screen.getByText('Credits consumed')).toBeInTheDocument();
-  expect(screen.queryByText('Available credits')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Credit usage' })).toBeInTheDocument();
   expect(operation).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByText('Last calculated Nov 10, 2026, 01:12 PM')).toBeInTheDocument();
   expect(screen.queryByRole('table', { name: 'Process Run details' })).not.toBeInTheDocument();
@@ -427,19 +428,19 @@ describe('Credit balance card', () => {
     );
   });
 
-  it('says the project used all its credits while it is blocked', async () => {
+  it('says the project has no credits left while it is blocked', async () => {
     creditsUsedUp = true;
     renderCredits([], {});
     expect(
       await screen.findByText(
-        'This project used all its credits. OWOX Data Marts restricts new runs until the project gets more credits.'
+        'This project has no credits left. OWOX Data Marts restricts new runs until the project gets more credits.'
       )
     ).toBeInTheDocument();
   });
 
   it('has no credits line while the project has credits', async () => {
     const client = renderCredits([], {});
-    await screen.findByText('Credits consumed');
+    await screen.findByText('0 of 500 used this month');
     await waitFor(() => {
       const state = client
         .getQueryCache()
@@ -447,6 +448,215 @@ describe('Credit balance card', () => {
       expect(state?.fetchStatus).toBe('idle');
       expect(state?.status).toBe('success');
     });
-    expect(screen.queryByText(/used all its credits/)).toBeNull();
+    expect(screen.queryByText(/has no credits left/)).toBeNull();
+  });
+});
+
+/** The block as it is read: the text of the paragraphs and "name: credits, note" for each part. */
+async function renderBalance(
+  balance: Partial<CreditBalance>,
+  {
+    subscription = { billingCycle: 'MONTHLY', creditsPerMonth: 60 },
+    packs = { available: true, offers: [pack] },
+  }: {
+    subscription?: Pick<SubscriptionDetails, 'billingCycle' | 'creditsPerMonth'> | null;
+    packs?: CreditPacks | Error;
+  } = {}
+) {
+  const answers: Record<string, unknown> = {
+    '/projects/settings/credits-status': { creditsUsedUp: false },
+    '/api/bi-projects/balance': {
+      subscriptionPlanType: 'PAID',
+      consumedCredits: 0,
+      availableCredits: 0,
+      creditUsagePercentage: 0,
+      ...balance,
+    },
+    '/api/billing/subscription-details': subscription,
+    '/api/stripe/app-top-up': packs,
+    '/api/consumption/project-summary': { credits: 0, products: [] },
+  };
+  vi.mocked(apiClient.get).mockImplementation((url: string) =>
+    answers[url] instanceof Error
+      ? Promise.reject(answers[url])
+      : Promise.resolve({ data: answers[url] })
+  );
+  const router = createMemoryRouter([
+    { path: '*', element: <CreditConsumption origin='https://billing.example.test' /> },
+  ]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+  await screen.findByText(/^[\d.]+$/, { selector: 'p > span' });
+  // The subscription and the packs arrive separately from the balance.
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  });
+  const title = screen.getByRole('heading', { name: /^Credit (balance|usage)$/ });
+  const card = title.closest<HTMLElement>('.dm-card');
+  if (!card) throw new Error('No balance card');
+  return {
+    router,
+    title: title.textContent,
+    lines: [...card.querySelectorAll('p')].map(line => line.textContent),
+    parts: within(card)
+      .queryAllByRole('term')
+      .map(
+        term =>
+          `${term.textContent}: ${[...(term.parentElement?.querySelectorAll('dd') ?? [])]
+            .map(value => value.textContent)
+            .join(', ')}`
+      ),
+  };
+}
+
+const pack = { priceId: 'price_pack', currency: 'usd', amountMinor: 5000, credits: 15 };
+const bought = (credits: number) => ({
+  credits,
+  expirationDate: [2027, 12, 9] as [number, number, number],
+});
+const undated = (credits: number) => ({ credits, expirationDate: null });
+const oneTime = (...unusedOneTimeCredits: NonNullable<CreditBalance['unusedOneTimeCredits']>) => ({
+  remainingOneTimeCredits: unusedOneTimeCredits.reduce((sum, { credits }) => sum + credits, 0),
+  unusedOneTimeCredits,
+});
+const free = { subscriptionPlanType: 'FREE' as const };
+const freeSubscription = { billingCycle: 'NON_RECURRING' as const, creditsPerMonth: 30 };
+
+describe('Credit balance summary', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-09T12:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    [
+      'Free with starting credits only',
+      { ...free, consumedCredits: 4, availableCredits: 11, ...oneTime(undated(7)) },
+      freeSubscription,
+      ['7 credits left', '4 used this month'],
+      [],
+    ],
+    [
+      'Free after a purchase',
+      { ...free, consumedCredits: 4, availableCredits: 31, ...oneTime(bought(20), undated(7)) },
+      freeSubscription,
+      ['27 credits left', '4 used this month'],
+      [
+        'Starting credits: 7, No expiration date',
+        'Top-up credits: 20, Used after starting credits',
+      ],
+    ],
+    [
+      'Free with purchased credits only',
+      { ...free, consumedCredits: 30, availableCredits: 31, ...oneTime(bought(1)) },
+      freeSubscription,
+      ['1 credit left', '30 used this month'],
+      [],
+    ],
+    [
+      'Free without credits',
+      { ...free, consumedCredits: 0, availableCredits: 0, ...oneTime() },
+      freeSubscription,
+      ['0 credits left', '0 used this month'],
+      [],
+    ],
+    [
+      'Free that keeps the credits of a canceled plan until the end of the month',
+      { ...free, consumedCredits: 10, availableCredits: 87, ...oneTime(bought(20), undated(7)) },
+      freeSubscription,
+      ['77 credits left', '10 used this month'],
+      [
+        'Plan credits: 50, Valid until Dec 31',
+        'Starting credits: 7, Used after plan credits',
+        'Top-up credits: 20, Used after starting credits',
+      ],
+    ],
+    [
+      'a paid plan without top-up credits',
+      { consumedCredits: 10, availableCredits: 60, ...oneTime() },
+      undefined,
+      ['50 credits left', '10 of 60 used this month'],
+      [],
+    ],
+    [
+      'a paid plan with top-up credits, with or without a date',
+      { consumedCredits: 10, availableCredits: 87, ...oneTime(bought(20), undated(7)) },
+      undefined,
+      ['77 credits left', '10 of 87 used this month'],
+      ['Plan credits: 50, Valid until Dec 31', 'Top-up credits: 27, Used after plan credits'],
+    ],
+    [
+      'a paid plan that used its monthly credits',
+      { consumedCredits: 65.3, availableCredits: 80.5, ...oneTime(bought(15.2)) },
+      undefined,
+      ['15.2 credits left', '65.3 of 80.5 used this month'],
+      ['Plan credits: 0, Used up this month', 'Top-up credits: 15.2, Used after plan credits'],
+    ],
+    [
+      'a paid plan with one-time credits only',
+      { consumedCredits: 200, availableCredits: 1000, ...oneTime(bought(800)) },
+      { billingCycle: 'NON_RECURRING' as const, creditsPerMonth: 1000 },
+      ['800 credits left', '200 of 1,000 used this month'],
+      [],
+    ],
+    [
+      'a paid plan over its credits',
+      { consumedCredits: 75, availableCredits: 60, ...oneTime() },
+      undefined,
+      ['0 credits left', '75 of 60 used this month'],
+      [],
+    ],
+  ] as const)('shows %s', async (_, balance, subscription, lines, parts) => {
+    const block = await renderBalance(balance as Partial<CreditBalance>, { subscription });
+
+    expect(block.title).toBe('Credit balance');
+    expect(block.lines).toEqual(lines);
+    expect(block.parts).toEqual(parts);
+  });
+
+  it.each([
+    ['pay as you go', { consumedCredits: 42 }],
+    [
+      'internal plans',
+      { subscriptionPlanType: 'NOT_PAID' as const, consumedCredits: 42, availableCredits: 100 },
+    ],
+  ])('shows only the usage for %s', async (_, balance) => {
+    const block = await renderBalance(balance);
+
+    expect(block.title).toBe('Credit usage');
+    expect(block.lines).toEqual(['42 credits used this month']);
+    expect(block.parts).toEqual([]);
+  });
+
+  it('does not name the parts while the billing API does not return them', async () => {
+    const block = await renderBalance({ ...free, consumedCredits: 4, availableCredits: 11 });
+
+    expect(block.lines).toEqual(['7 credits left', '4 used this month']);
+    expect(block.parts).toEqual([]);
+  });
+
+  // This file renders the page for a viewer: the role does not hide the link.
+  it('leads to the top-up block, which then blinks', async () => {
+    const { router } = await renderBalance(free);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Buy top-up credits' }));
+    expect(router.state.location.pathname).toBe('/ui/cloud-project/project-settings/subscription');
+    expect(router.state.location.state).toEqual(topUpLinkState);
+  });
+
+  it.each([
+    ['the plan cannot buy credits', { available: false, offers: [pack] }],
+    ['nothing is sold', { available: true, offers: [] }],
+    ['the billing API has no top-up credits', new Error('404')],
+  ])('has no purchase link when %s', async (_, packs) => {
+    await renderBalance(free, { packs });
+
+    expect(screen.getByRole('link', { name: 'Upgrade' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Buy top-up credits' })).not.toBeInTheDocument();
   });
 });
