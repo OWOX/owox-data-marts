@@ -130,7 +130,8 @@ export class UserAccountResolver {
       const accounts = (await this.store.getAccountsByUserId(userId)).filter(
         a => a.providerId === 'microsoft'
       );
-      if (!accounts.length || !user.emailVerified) return null;
+      if (!accounts.length) return null;
+      if (!user.emailVerified) return 'interactive';
       const pair = accounts.find(row => isMicrosoftSubject(row.accountId));
       if (!pair || !consistentMicrosoftBindings(accounts, pair.accountId)) return 'interactive';
       const bindings = await this.store.getMicrosoftBindingsByOid(pair.accountId.slice(0, 36));
@@ -147,7 +148,11 @@ export class UserAccountResolver {
     for (const strategy of PRIORITY_STRATEGIES) {
       const providerId = normalizeProviderId(strategy.getProviderId(user, preferredLoginMethod));
       if (!providerId) continue;
-      if (providerId === 'microsoft') return microsoftAccount();
+      if (providerId === 'microsoft') {
+        const account = await microsoftAccount();
+        if (account) return account;
+        continue;
+      }
 
       const account = await this.store.getAccountByUserIdAndProvider(userId, providerId);
       if (account) {

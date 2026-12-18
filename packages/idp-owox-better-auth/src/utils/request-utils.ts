@@ -127,6 +127,11 @@ export function parseSerializedAuthFlowParams(value: unknown): AuthFlowParams | 
   return undefined;
 }
 
+/** Reads only the server-persisted auth-flow parameters, never request query values. */
+export function readAuthFlowParamsCookie(req: Request): AuthFlowParams | undefined {
+  return parseSerializedAuthFlowParams(getCookie(req, AUTH_FLOW_PARAMS_COOKIE));
+}
+
 export function serializeAuthFlowParams(params?: AuthFlowParams): string | null {
   const parsed = parseAuthFlowParams(params);
   if (!parsed) return null;
@@ -339,8 +344,7 @@ export function extractAuthFlowParams(
   }
   const resolvedExtraParams = Object.keys(extraParams).length > 0 ? extraParams : undefined;
 
-  const cookiePayload = includeCookie ? getCookie(req, AUTH_FLOW_PARAMS_COOKIE) : undefined;
-  const cookieParams = parseSerializedAuthFlowParams(cookiePayload) ?? {};
+  const cookieParams = (includeCookie ? readAuthFlowParamsCookie(req) : undefined) ?? {};
 
   const redirectTo =
     (typeof req.query?.['redirect-to'] === 'string' && req.query['redirect-to']) ||

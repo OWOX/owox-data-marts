@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import { generateKeyPair, SignJWT } from 'jose';
 import { getMigrations } from 'better-auth/db/migration';
 import { SqliteDatabaseStore } from '../store/sqlite-database-store.js';
@@ -14,7 +15,11 @@ import { MAGIC_LINK_INTENT } from '../core/constants.js';
 import { BetterAuthSessionService } from '../services/auth/better-auth-session-service.js';
 import type { PlatformAuthFlowClient } from '../services/auth/platform-auth-flow-client.js';
 import { createBetterAuthConfig } from '../config/idp-better-auth-config.js';
-import { MicrosoftProvider, resolveMicrosoftTenant } from './microsoft-provider.js';
+import {
+  MicrosoftProvider,
+  resolveMicrosoftTenant,
+  type MicrosoftProviderOptions,
+} from './microsoft-provider.js';
 import { withSocialCallback } from './microsoft-account.js';
 
 const base = 'http://localhost:3000';
@@ -22,7 +27,10 @@ const path = base + '/auth/better-auth';
 const oid = '00000000-0000-0000-0000-000000000001';
 const tid = '10000000-0000-0000-0000-000000000002';
 const email = 'fixture@example.com';
-const config = { clientId: 'fixture', clientSecret: 'fixture' };
+const config: MicrosoftProviderOptions = {
+  clientId: 'fixture',
+  clientSecret: 'fixture',
+};
 const claims = {
   oid,
   tid,
@@ -285,6 +293,12 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(await login({ email: undefined, preferred_username: '+12025550123' })).toBeNull();
     expect(counts()).toEqual({ users: 1, links: 1, sessions: 1 });
   });
+  it('uses a matching UPN only as an owner hint for the proven historical short key', async () => {
+    await legacy();
+    expect(await login({ email: undefined, preferred_username: email })).toBe(pair);
+    expect(db.prepare('SELECT email FROM user').all()).toEqual([{ email }]);
+    expect(counts()).toEqual({ users: 1, links: 1, sessions: 2 });
+  });
   it('links Microsoft to the authenticated Google owner only through explicit link state', async () => {
     const google = await withSocialCallback(() => callback({}, '', 'google'));
     const cookie = sessionCookie(google);
@@ -306,6 +320,7 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     { email_verified: undefined },
     { email_verified: false },
     { email: undefined, preferred_username: email },
+    { email: undefined, preferred_username: 'upn-is-not-mailbox@example.com' },
     { email: undefined, preferred_username: '+12025550123' },
   ])('continues via mailbox verification and explicit linking with %j', async overrides => {
     await withSocialCallback(async () => {
@@ -332,6 +347,24 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(linked.headers.get('location')).toBe(base + '/done');
     expect(await login(overrides)).toBe(pair);
     expect(counts()).toEqual({ users: 1, links: 1, sessions: 2 });
+  });
+
+  it('does not treat a different unverified email claim as a username hint when linking', async () => {
+    const overrides = { email: 'different@example.com', email_verified: false };
+    await withSocialCallback(async () => {
+      const result = await callback(overrides);
+      expect(result.headers.get('location')).toBe('/auth/microsoft/confirm');
+    });
+    expect(await mail.requestMagicLink(email, MAGIC_LINK_INTENT.MICROSOFT)).toEqual({ sent: true });
+    const confirm = new URL(messages[0]!.magicLink);
+    const verification = new URL(path + '/magic-link/verify');
+    verification.searchParams.set('token', confirm.searchParams.get('token')!);
+    verification.searchParams.set('callbackURL', confirm.searchParams.get('callbackURL')!);
+    const cookie = sessionCookie(await auth.handler(new Request(verification)));
+    expect(cookie).toBeTruthy();
+    const linked = await withSocialCallback(() => callback(overrides, cookie, 'microsoft', true));
+    expect(linked.headers.get('location')).toContain('error');
+    expect(counts()).toEqual({ users: 1, links: 0, sessions: 1 });
   });
 
   it('only accepts direct Microsoft linking with a verified token and an explicit owner session', async () => {
@@ -386,12 +419,103 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     expect(await login()).toBe(pair);
     expect(counts()).toEqual({ users: 1, links: 2, sessions: 3 });
   });
-  it('blocks keys with conflicting owners and conflicting email addresses', async () => {
+  it('keeps pre-existing pairs usable with provider proof but refuses a new second pair', async () => {
+    expect(await login()).toBe(pair);
+    const userId = (db.prepare('SELECT id FROM user').get() as { id: string }).id;
+    const otherOid = '00000000-0000-0000-0000-000000000057';
+    const otherPair = otherOid + ':' + tid;
+    db.prepare(
+      "INSERT INTO account(id,userId,providerId,accountId,createdAt,updatedAt) VALUES ('other-pair',?,'microsoft',?,1,1)"
+    ).run(userId, otherPair);
+    expect(await login({ oid: otherOid })).toBe(otherPair);
+    expect(await login()).toBe(pair);
+    await expect(resolver.resolveByEmail(email, 'microsoft')).rejects.toThrow(
+      MicrosoftSignInRequired
+    );
+
+    const thirdOid = '00000000-0000-0000-0000-000000000058';
+    const cookie = sessionCookie(await withSocialCallback(() => callback({})));
+    expect(cookie).toBeTruthy();
+    const linked = await withSocialCallback(() =>
+      callback({ oid: thirdOid }, cookie, 'microsoft', true)
+    );
+    expect(linked.headers.get('location')).toContain('error');
+    expect(db.prepare("SELECT accountId FROM account WHERE providerId='microsoft'").all()).toEqual([
+      { accountId: pair },
+      { accountId: otherPair },
+    ]);
+    expect(counts()).toEqual({ users: 1, links: 2, sessions: 4 });
+  });
+  it('lets only one concurrent explicit link create the owner Microsoft row', async () => {
+    const google = await withSocialCallback(() => callback({}, '', 'google'));
+    const cookie = sessionCookie(google);
+    const userId = (db.prepare('SELECT id FROM user').get() as { id: string }).id;
+    const otherOid = '00000000-0000-0000-0000-000000000057';
+    const otherPair = otherOid + ':' + tid;
+    const rowId = 'msl_' + createHash('sha256').update(userId).digest('hex').slice(0, 32);
+    expect(rowId).toHaveLength(36);
+    const googleRow = db.prepare("SELECT id FROM account WHERE providerId='google'").get();
+    const adapter = (await auth.$context).adapter;
+    const insert = adapter.create.bind(adapter);
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const spy = jest.spyOn(adapter, 'create').mockImplementation(async input => {
+      if (input.model === 'account' && input.data.accountId === pair) {
+        expect(input.data.id).toBe(rowId);
+        paused.resolve();
+        await resume.promise;
+      }
+      return insert(input);
+    });
+    const first = withSocialCallback(() => callback({}, cookie, 'microsoft', true));
+    let second: Response;
+    try {
+      await Promise.race([
+        paused.promise,
+        first.then(() => {
+          throw new Error('First link did not pause before insert');
+        }),
+      ]);
+      second = await withSocialCallback(() =>
+        callback({ oid: otherOid }, cookie, 'microsoft', true)
+      );
+    } finally {
+      resume.resolve();
+    }
+    expect(second!.headers.get('location')).toBe(base + '/done');
+    const rejected = await first;
+    spy.mockRestore();
+    expect(rejected.headers.get('location')).toBe('/auth/error?error=unable_to_link_account');
+    expect(
+      db.prepare("SELECT id,accountId FROM account WHERE providerId='microsoft'").all()
+    ).toEqual([{ id: rowId, accountId: otherPair }]);
+    expect(db.prepare("SELECT id FROM account WHERE providerId='google'").get()).toEqual(googleRow);
+
+    const retry = await withSocialCallback(() => callback({}, cookie, 'microsoft', true));
+    expect(retry.headers.get('location')).toContain('error');
+    expect(await login({ oid: otherOid })).toBe(otherPair);
+    expect(counts()).toEqual({ users: 1, links: 2, sessions: 2 });
+  });
+  it('uses the verified owner of the exact key when the token email belongs to a reconciled user', async () => {
     await login();
     const other = '00000000-0000-0000-0000-000000000003';
     const another = 'other@example.com';
     expect(await login({ oid: other, email: another })).toBe(other + ':' + tid);
-    expect(await login({ email: another })).toBeNull();
+    db.prepare('DELETE FROM account WHERE accountId=?').run(other + ':' + tid);
+    expect(await login({ email: another })).toBe(pair);
+    expect(db.prepare('SELECT email FROM user ORDER BY email').all()).toEqual([
+      { email: email },
+      { email: another },
+    ]);
+    expect(db.prepare('SELECT accountId FROM account').all()).toEqual([{ accountId: pair }]);
+    expect(counts()).toEqual({ users: 2, links: 1, sessions: 3 });
+  });
+
+  it('blocks the exact and short keys when they have conflicting owners', async () => {
+    await login();
+    const other = '00000000-0000-0000-0000-000000000003';
+    const another = 'other@example.com';
+    expect(await login({ oid: other, email: another })).toBe(other + ':' + tid);
     db.prepare('UPDATE account SET accountId=? WHERE accountId=?').run(oid, other + ':' + tid);
     expect(await login()).toBeNull();
     await expect(resolver.resolveByEmail(email, 'microsoft')).rejects.toThrow(
@@ -490,7 +614,15 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     db.exec('DROP INDEX account_microsoft_subject_uq');
     db.exec(`INSERT INTO account(id,userId,providerId,accountId,createdAt,updatedAt)
              SELECT 'duplicate',userId,providerId,accountId,1,1 FROM account`);
-    await expect(store.ensureMicrosoftAccountUniqueness()).rejects.toThrow(/unique/i);
+    await expect(store.ensureMicrosoftAccountUniqueness()).rejects.toMatchObject({
+      code: 'SQLITE_CONSTRAINT_UNIQUE',
+      message: expect.stringContaining('UNIQUE constraint failed: account.accountId'),
+    });
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?")
+        .get('account_microsoft_subject_uq')
+    ).toBeUndefined();
     expect(counts()).toEqual({ users: 1, links: 2, sessions: 1 });
   });
 

@@ -9,23 +9,38 @@ export type MicrosoftProviderOptions = {
   tenantId?: string;
   authority?: string;
   prompt?: string;
+  resolveTenantId?: () => Promise<string>;
+};
+
+export type MicrosoftTenantResolverConfig = MicrosoftProviderConfig & {
+  resolveTenantId?: () => Promise<string>;
 };
 
 const guid = z.guid();
+const DEFAULT_MICROSOFT_AUTHORITY = 'https://login.microsoftonline.com';
+const BUILT_IN_MICROSOFT_TENANTS = ['common', 'organizations', 'consumers'];
 
-// Entra accepts a domain as the configured tenant, but returns a GUID in
-// tid and iss. Resolve that domain once for both Better Auth and our checks.
+function normalizedMicrosoftAuthority(authority: string | undefined): string {
+  return (authority?.trim() || DEFAULT_MICROSOFT_AUTHORITY).replace(/\/+$/, '');
+}
+
+function normalizedMicrosoftTenant(tenantId: string | undefined): string {
+  return (tenantId?.trim() || 'common').toLowerCase();
+}
+
+// Entra accepts a domain as the configured tenant, but returns a GUID in tid
+// and iss. Resolve the domain before checking callback claims.
 export async function resolveMicrosoftTenant(
   options: MicrosoftProviderConfig
 ): Promise<MicrosoftProviderConfig> {
-  const tenant = (options.tenantId || 'common').toLowerCase();
-  if (['common', 'organizations', 'consumers'].includes(tenant) || guid.safeParse(tenant).success) {
-    return { ...options, tenantId: tenant };
+  const tenant = normalizedMicrosoftTenant(options.tenantId);
+  const authority = normalizedMicrosoftAuthority(options.authority);
+  if (BUILT_IN_MICROSOFT_TENANTS.includes(tenant) || guid.safeParse(tenant).success) {
+    return { ...options, tenantId: tenant, authority };
   }
   if (!z.hostname().safeParse(tenant).success || !tenant.includes('.')) {
     throw new Error('[microsoft] Invalid tenant domain or tenant ID');
   }
-  const authority = (options.authority ?? 'https://login.microsoftonline.com').replace(/\/+$/, '');
   if (new URL(authority).protocol !== 'https:')
     throw new Error('[microsoft] HTTPS authority required');
   const response = await fetch(`${authority}/${tenant}/v2.0/.well-known/openid-configuration`, {
@@ -38,7 +53,46 @@ export async function resolveMicrosoftTenant(
   if (!guid.safeParse(tenantId).success || issuer !== `${authority}/${tenantId}/v2.0`) {
     throw new Error('[microsoft] Unexpected tenant issuer');
   }
-  return { ...options, tenantId };
+  return { ...options, tenantId, authority };
+}
+
+/**
+ * Keeps tenant-domain discovery on the Microsoft callback path. Fixed tenant
+ * identifiers need no network request. A domain is resolved once, concurrent
+ * callbacks share that request, and a failed request is cleared so a later
+ * Microsoft callback can recover without restarting the other auth methods.
+ */
+export function createMicrosoftTenantResolver(
+  options: MicrosoftProviderConfig
+): MicrosoftTenantResolverConfig {
+  const tenantId = normalizedMicrosoftTenant(options.tenantId);
+  const authority = normalizedMicrosoftAuthority(options.authority);
+  const normalized = { ...options, tenantId, authority };
+
+  if (BUILT_IN_MICROSOFT_TENANTS.includes(tenantId) || guid.safeParse(tenantId).success) {
+    return normalized;
+  }
+
+  let resolvedTenantId: string | undefined;
+  let pending: Promise<string> | undefined;
+  return {
+    ...normalized,
+    resolveTenantId: () => {
+      if (resolvedTenantId) return Promise.resolve(resolvedTenantId);
+      if (!pending) {
+        pending = resolveMicrosoftTenant(normalized)
+          .then(resolved => {
+            resolvedTenantId = resolved.tenantId;
+            if (!resolvedTenantId) throw new Error('[microsoft] Tenant discovery returned no ID');
+            return resolvedTenantId;
+          })
+          .finally(() => {
+            pending = undefined;
+          });
+      }
+      return pending;
+    },
+  };
 }
 
 export function microsoftSubject(profile: { oid?: unknown; tid?: unknown }): string {
@@ -88,8 +142,8 @@ export class MicrosoftProvider implements SocialProvider {
       clientId: this.opts.clientId,
       clientSecret: this.opts.clientSecret,
       redirectURI: this.opts.redirectURI,
-      tenantId: this.opts.tenantId ?? 'common',
-      authority: this.opts.authority ?? 'https://login.microsoftonline.com',
+      tenantId: normalizedMicrosoftTenant(this.opts.tenantId),
+      authority: normalizedMicrosoftAuthority(this.opts.authority),
       prompt: this.opts.prompt ?? 'select_account',
       mapProfileToUser: (profile: Record<string, unknown>) => {
         const mapped = this.mapProfile(profile);

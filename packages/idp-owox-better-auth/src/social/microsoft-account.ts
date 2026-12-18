@@ -23,6 +23,7 @@ type Attempt = {
   binding?: Binding;
   creatingUser?: boolean;
   link?: { userId: string; email: string };
+  redirectLink?: boolean;
   confirmEmail?: boolean;
   reservation?: { identifier: string; value: string };
   release?: () => Promise<unknown>;
@@ -50,9 +51,14 @@ function rejectBinding(): never {
   });
 }
 
-function validOrigin(profile: Record<string, unknown>, config: MicrosoftProviderOptions): boolean {
+async function validOrigin(
+  profile: Record<string, unknown>,
+  config: MicrosoftProviderOptions
+): Promise<boolean> {
   const authority = (config.authority ?? 'https://login.microsoftonline.com').replace(/\/+$/, '');
-  const tenant = config.tenantId ?? 'common';
+  const tenant = config.resolveTenantId
+    ? await config.resolveTenantId()
+    : (config.tenantId ?? 'common');
   const personal = profile.tid === '9188040d-6c67-4c5b-b112-36a304b66dad';
   if (
     typeof profile.tid !== 'string' ||
@@ -67,11 +73,11 @@ function validOrigin(profile: Record<string, unknown>, config: MicrosoftProvider
 
 // The fresh OAuth response identifies the account. The historical ID token is
 // only a consistency check on an existing, exact oid, never a login credential.
-function legacyMatches(
+async function legacyMatches(
   token: string | null | undefined,
   subject: string,
   config: MicrosoftProviderOptions
-): boolean {
+): Promise<boolean> {
   if (!token) return false;
   try {
     const claims = decodeJwt(token);
@@ -80,7 +86,7 @@ function legacyMatches(
       typeof oid === 'string' &&
       typeof tid === 'string' &&
       subject === `${oid}:${tid}` &&
-      validOrigin(claims, config)
+      (await validOrigin(claims, config))
     );
   } catch {
     return false;
@@ -114,6 +120,38 @@ async function reserveObjectId(ctx: AuthContext, scope: Attempt, oid: string): P
     });
 }
 
+async function hasMicrosoftAccount(
+  adapter: Pick<AuthContext['adapter'], 'findMany'>,
+  userId: string
+): Promise<boolean> {
+  const existing = await adapter.findMany({
+    model: 'account',
+    select: ['id'],
+    where: [
+      { field: 'providerId', value: 'microsoft' },
+      { field: 'userId', value: userId },
+    ],
+    limit: 1,
+  });
+  return existing.length > 0;
+}
+
+function microsoftLinkAccountRowId(userId: string): string {
+  // Better Auth preserves a forced id and its MySQL migrations use VARCHAR(36).
+  // One stable row id per owner makes concurrent new links first-writer-wins.
+  return 'msl_' + createHash('sha256').update(userId).digest('hex').slice(0, 32);
+}
+
+function isDuplicateKey(error: unknown): boolean {
+  const { code, errno } = (error ?? {}) as { code?: unknown; errno?: unknown };
+  return (
+    code === 'SQLITE_CONSTRAINT_PRIMARYKEY' ||
+    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+    code === 'ER_DUP_ENTRY' ||
+    errno === 1062
+  );
+}
+
 export function microsoftAccountPlugin(config: MicrosoftProviderOptions): BetterAuthPlugin {
   const mapper = new MicrosoftProvider(config);
   return {
@@ -131,14 +169,40 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
       before: [
         {
           matcher: c =>
-            c.path === '/link-social' && c.body?.provider === 'microsoft' && !!c.body.idToken,
+            (c.path === '/link-social' || c.path === '/sign-in/social') &&
+            c.body?.provider === 'microsoft' &&
+            !!c.body.idToken,
           handler: createAuthMiddleware(async c => {
             // A direct ID-token link has no redirect state. Only use the session
             // of the explicit link endpoint, never a cookie on ordinary sign-in.
             const scope = callback.getStore();
-            const session = await getSessionFromCtx(c);
-            if (scope && session)
-              scope.link = { userId: session.user.id, email: session.user.email };
+            if (c.path === '/link-social') {
+              const session = await getSessionFromCtx(c);
+              if (scope && session)
+                scope.link = { userId: session.user.id, email: session.user.email };
+            }
+            if (config.resolveTenantId) {
+              let tenantId: string;
+              try {
+                tenantId = await config.resolveTenantId();
+              } catch {
+                throw new APIError('SERVICE_UNAVAILABLE', {
+                  code: 'microsoft_tenant_unavailable',
+                  message: 'Microsoft sign-in is temporarily unavailable. Please try again.',
+                });
+              }
+              const microsoft = c.context.socialProviders.find(
+                provider => provider.id === 'microsoft'
+              );
+              if (!microsoft?.idToken || !('jwks' in microsoft.idToken)) {
+                throw new Error('Missing Microsoft ID token verifier');
+              }
+              const authority = (config.authority ?? 'https://login.microsoftonline.com').replace(
+                /\/+$/,
+                ''
+              );
+              microsoft.idToken.issuer = `${authority}/${tenantId}/v2.0`;
+            }
           }),
         },
       ],
@@ -146,8 +210,32 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
     init(ctx) {
       const microsoft = ctx.socialProviders.find(provider => provider.id === 'microsoft');
       if (!microsoft) throw new Error('Missing Microsoft provider');
+      const create = ctx.adapter.create.bind(ctx.adapter);
+      ctx.adapter.create = async input => {
+        try {
+          return await create(input);
+        } catch (error) {
+          const attempt = callback.getStore();
+          if (
+            !attempt?.link ||
+            input.model !== 'account' ||
+            input.data.providerId !== 'microsoft' ||
+            attempt.link.userId !== input.data.userId ||
+            input.data.id !== microsoftLinkAccountRowId(attempt.link.userId) ||
+            !isDuplicateKey(error)
+          )
+            throw error;
+          if (attempt.redirectLink) {
+            const headers = new Headers({
+              location: `${AUTH_BASE_PATH}/error?error=unable_to_link_account`,
+            });
+            throw new APIError('FOUND', undefined, headers);
+          }
+          return rejectBinding();
+        }
+      };
       const resolve = async (claims: Record<string, unknown>) => {
-        if (!validOrigin(claims, config)) return conflict();
+        if (!(await validOrigin(claims, config))) return conflict();
         const { accountId: subject, email, emailVerified } = mapper.mapProfile(claims);
         const oid = subject.slice(0, 36);
         const scope = callback.getStore();
@@ -163,29 +251,38 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
           limit: 3,
         });
         if (!consistentMicrosoftBindings(entries, subject)) return conflict();
+        const exact = entries.some(entry => entry.accountId === subject);
         const owner = entries[0]?.userId;
-        const byEmail = email
+        // preferred_username is a mutable sign-in hint, not a mailbox claim.
+        const claimedEmail = typeof claims.email === 'string' ? email : null;
+        const byProfileEmail = email
           ? await ctx.internalAdapter.findUserByEmail(email.toLowerCase())
           : null;
-        if (owner && byEmail && byEmail.user.id !== owner) return conflict();
+        const byClaimedEmail = claimedEmail ? byProfileEmail : null;
+        if (owner && !exact && byProfileEmail && byProfileEmail.user.id !== owner) {
+          return conflict();
+        }
         // Better Auth writes link from the authenticated /link-social session
         // and restores it only after validating the callback state.
-        const link = (await getOAuthState())?.link ?? scope.link;
+        const oauthLink = (await getOAuthState())?.link;
+        const link = oauthLink ?? scope.link;
         if (link) {
           const user = await ctx.internalAdapter.findUserById(link.userId);
           if (
             !user?.emailVerified ||
             link.email !== user.email ||
-            (email && byEmail?.user.id !== user.id) ||
+            (claimedEmail && byClaimedEmail?.user.id !== user.id) ||
             (owner && owner !== user.id)
           )
             return conflict();
+          if (!owner && (await hasMicrosoftAccount(ctx.adapter, link.userId))) return conflict();
           scope.link = link;
-        } else if (!owner && (!emailVerified || byEmail)) {
+          scope.redirectLink = !!oauthLink;
+        } else if (!owner && (!emailVerified || byClaimedEmail)) {
           scope.confirmEmail = true;
           return conflict();
         }
-        const stored = owner && !entries.some(e => e.accountId === subject) ? oid : subject;
+        const stored = owner && !exact ? oid : subject;
         // A confirmed local mailbox takes precedence over a mutable profile.
         let verifiedEmail = link?.email ?? (emailVerified ? email : null);
         if (owner) {
@@ -196,9 +293,12 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
           if (
             previous?.kind !== 'owned' ||
             previous.user.id !== owner ||
-            !previous.user.emailVerified ||
-            (stored === oid &&
-              (!byEmail || !legacyMatches(previous.account.idToken, subject, config)))
+            !previous.user.emailVerified
+          )
+            return conflict();
+          if (
+            stored === oid &&
+            (!byProfileEmail || !(await legacyMatches(previous.account.idToken, subject, config)))
           )
             return conflict();
           verifiedEmail = previous.user.email;
@@ -270,6 +370,9 @@ export function microsoftAccountPlugin(config: MicrosoftProviderOptions): Better
                     ],
                   });
                   if (!owned) return rejectBinding();
+                  if (attempt.link) {
+                    return { data: { id: microsoftLinkAccountRowId(account.userId) } };
+                  }
                 },
               },
             },

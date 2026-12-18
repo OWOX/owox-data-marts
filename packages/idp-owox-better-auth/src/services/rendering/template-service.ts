@@ -88,11 +88,16 @@ export class TemplateService {
     });
   }
 
-  public static renderMicrosoftLink(email: string, gtmContainerId?: string): string {
+  public static renderMicrosoftLink(data: {
+    email: string;
+    callbackURL: string;
+    cancelURL: string;
+    gtmContainerId?: string;
+  }): string {
     return this.renderWithLayout('pages/microsoft-link.ejs', 'layouts/auth.ejs', {
       pageTitle: 'Link Microsoft to OWOX',
-      email,
-      gtmContainerId,
+      ...data,
+      gtmContainerId: data.gtmContainerId,
     });
   }
 

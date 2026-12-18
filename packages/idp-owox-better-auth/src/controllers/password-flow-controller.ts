@@ -8,13 +8,14 @@ import {
 import type { createBetterAuthConfig } from '../config/index.js';
 import { AUTH_BASE_PATH, MAGIC_LINK_INTENT, parseMagicLinkIntent } from '../core/constants.js';
 import { createServiceLogger } from '../core/logger.js';
+import { isAppSignInState } from '../core/pkce.js';
 import type { BetterAuthSessionService } from '../services/auth/better-auth-session-service.js';
 import { MagicLinkService } from '../services/auth/magic-link-service.js';
 import { TemplateService } from '../services/rendering/template-service.js';
 import type { MagicLinkIntent } from '../types/index.js';
 import { maskEmail } from '../utils/email-utils.js';
 import { convertExpressHeaders } from '../utils/express-compat.js';
-import { clearBetterAuthCookies } from '../utils/request-utils.js';
+import { clearBetterAuthCookies, extractStateFromCookie } from '../utils/request-utils.js';
 type BetterAuthInstance = Awaited<ReturnType<typeof createBetterAuthConfig>>;
 
 /**
@@ -40,7 +41,12 @@ export class PasswordFlowController {
     private readonly revokePlatformSession?: (
       req: ExpressRequest,
       res: ExpressResponse
-    ) => Promise<void>
+    ) => Promise<void>,
+    /** Starts a fresh App state from server-persisted parameters after the previous state expired. */
+    private readonly resumeAppSignIn?: (
+      req: ExpressRequest,
+      res: ExpressResponse
+    ) => Promise<string | undefined>
   ) {}
 
   async sendMagicLink(req: ExpressRequest, res: ExpressResponse): Promise<void> {
@@ -229,17 +235,48 @@ export class PasswordFlowController {
     );
   }
 
+  private microsoftLinkReturnPaths(state: string | undefined): {
+    callbackURL: string;
+    cancelURL: string;
+  } {
+    const continuation = `${AUTH_BASE_PATH}${ProtocolRoute.SIGN_IN}`;
+    const params = new URLSearchParams(
+      state && isAppSignInState(state) ? { state } : { prompt: 'login' }
+    );
+    const cancelURL = `${continuation}?${params.toString()}`;
+    params.set('info', 'Microsoft linked. Sign in with Microsoft to continue.');
+    return {
+      callbackURL: `${continuation}?${params.toString()}`,
+      cancelURL,
+    };
+  }
+
+  async microsoftLinkPage(
+    req: ExpressRequest,
+    res: ExpressResponse
+  ): Promise<void | ExpressResponse> {
+    const session = await this.auth.api.getSession({ headers: convertExpressHeaders(req) });
+    if (!session?.user.emailVerified) {
+      return res.redirect(`${AUTH_BASE_PATH}/microsoft/confirm`);
+    }
+    const cookieState = extractStateFromCookie(req);
+    const continuationState = isAppSignInState(cookieState)
+      ? cookieState
+      : !cookieState
+        ? await this.resumeAppSignIn?.(req, res)
+        : undefined;
+    sendSecureHtml(
+      res,
+      TemplateService.renderMicrosoftLink({
+        email: session.user.email,
+        ...this.microsoftLinkReturnPaths(continuationState),
+        gtmContainerId: this.gtmContainerId,
+      })
+    );
+  }
+
   registerRoutes(express: Express): void {
-    express.get(`${AUTH_BASE_PATH}/microsoft/link`, async (req, res) => {
-      const session = await this.auth.api.getSession({ headers: convertExpressHeaders(req) });
-      if (!session?.user.emailVerified) {
-        return res.redirect(`${AUTH_BASE_PATH}/microsoft/confirm`);
-      }
-      sendSecureHtml(
-        res,
-        TemplateService.renderMicrosoftLink(session.user.email, this.gtmContainerId)
-      );
-    });
+    express.get(`${AUTH_BASE_PATH}/microsoft/link`, this.microsoftLinkPage.bind(this));
     express.post(`${AUTH_BASE_PATH}/api/magic-link`, this.sendMagicLink.bind(this));
     express.get(`${AUTH_BASE_PATH}/password/setup`, this.passwordSetupPage.bind(this));
     express.post(`${AUTH_BASE_PATH}/password/setup`, this.setPassword.bind(this));

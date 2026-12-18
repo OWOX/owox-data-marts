@@ -123,6 +123,58 @@ describe('PasswordFlowController.passwordSetupPage', () => {
   });
 });
 
+describe('PasswordFlowController Microsoft linking', () => {
+  const appState = `app-${'a'.repeat(43)}`;
+
+  function createController(emailVerified = true) {
+    const auth = {
+      api: {
+        getSession: jest.fn(async () => ({
+          user: { id: 'user-id', email: 'user@example.com', emailVerified },
+        })),
+      },
+    } as unknown as BetterAuthInstance;
+    return new PasswordFlowController(auth, {} as BetterAuthSessionService, {} as MagicLinkService);
+  }
+
+  it('returns to the existing App state after explicit Microsoft linking', async () => {
+    const req = {
+      headers: { cookie: `idp-owox-state=${appState}` },
+      query: {},
+      protocol: 'https',
+      hostname: 'app.test',
+    } as unknown as Request;
+    const res = createResponseMock();
+
+    await createController().microsoftLinkPage(req, res);
+
+    const html = String(res.body);
+    expect(html).toContain(
+      `data-callback="/auth/sign-in?state=${appState}&amp;info=Microsoft+linked.+Sign+in+with+Microsoft+to+continue."`
+    );
+    expect(html).toContain(`href="/auth/sign-in?state=${appState}"`);
+    expect(html).not.toContain('data-callback="/auth/sign-in?prompt=login');
+  });
+
+  it('keeps the existing standalone fallback when there is no App state', async () => {
+    const req = {
+      headers: { cookie: 'idp-owox-state=legacy-platform-state' },
+      query: {},
+      protocol: 'https',
+      hostname: 'app.test',
+    } as unknown as Request;
+    const res = createResponseMock();
+
+    await createController().microsoftLinkPage(req, res);
+
+    const html = String(res.body);
+    expect(html).toContain(
+      'data-callback="/auth/sign-in?prompt=login&amp;info=Microsoft+linked.+Sign+in+with+Microsoft+to+continue."'
+    );
+    expect(html).toContain('href="/auth/sign-in?prompt=login"');
+  });
+});
+
 describe('PasswordFlowController.setPassword', () => {
   const baseHeaders = { cookie: 'session=token' };
   type ResetPasswordParams = { headers?: Headers; body?: unknown };

@@ -464,8 +464,9 @@ function buildSocialProviders(
     social.microsoft = {
       clientId: env.IDP_BETTER_AUTH_MICROSOFT_CLIENT_ID,
       clientSecret: env.IDP_BETTER_AUTH_MICROSOFT_CLIENT_SECRET,
-      tenantId: env.IDP_BETTER_AUTH_MICROSOFT_TENANT_ID ?? 'common',
-      authority: env.IDP_BETTER_AUTH_MICROSOFT_AUTHORITY ?? 'https://login.microsoftonline.com',
+      tenantId: env.IDP_BETTER_AUTH_MICROSOFT_TENANT_ID?.trim() || 'common',
+      authority:
+        env.IDP_BETTER_AUTH_MICROSOFT_AUTHORITY?.trim() || 'https://login.microsoftonline.com',
       prompt: env.IDP_BETTER_AUTH_MICROSOFT_PROMPT ?? 'select_account',
       redirectURI: baseURL
         ? `${baseURL.replace(/\/$/, '')}${BETTER_AUTH_BASE_PATH}/callback/microsoft`

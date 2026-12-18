@@ -37,6 +37,19 @@ describe('loadBetterAuthProviderConfigFromEnv', () => {
     ).not.toThrow();
   });
 
+  it('uses the default Microsoft authority when the deployment value is blank', () => {
+    const config = loadBetterAuthProviderConfigFromEnv({
+      ...baseEnv(),
+      IDP_BETTER_AUTH_MICROSOFT_CLIENT_ID: 'microsoft-client',
+      IDP_BETTER_AUTH_MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+      IDP_BETTER_AUTH_MICROSOFT_AUTHORITY: '   ',
+    });
+
+    expect(config.betterAuth.socialProviders?.microsoft?.authority).toBe(
+      'https://login.microsoftonline.com'
+    );
+  });
+
   it('keeps extension routes disabled unless explicitly enabled', () => {
     const config = loadBetterAuthProviderConfigFromEnv(baseEnv());
 

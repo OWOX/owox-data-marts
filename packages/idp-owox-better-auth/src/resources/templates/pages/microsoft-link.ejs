@@ -1,11 +1,11 @@
 <div class="space-y-6 min-w-[300px] max-w-md">
   <h1 class="text-2xl font-semibold text-foreground">Link Microsoft to OWOX</h1>
   <p>Choose your Microsoft account to add it as a sign-in method for <strong><%= email %></strong>.</p>
-  <button id="link-microsoft" type="button" class="w-full rounded-md px-4 py-2.5 text-white bg-primary hover:bg-primary-hover">
+  <button id="link-microsoft" type="button" data-callback="<%= callbackURL %>" class="w-full rounded-md px-4 py-2.5 text-white bg-primary hover:bg-primary-hover">
     Choose and link Microsoft account
   </button>
   <p id="link-status" class="text-sm text-red-600" role="alert"></p>
-  <a href="/auth/sign-in?prompt=login" class="text-primary underline">Cancel and return to sign-in</a>
+  <a href="<%= cancelURL %>" class="text-primary underline">Cancel and return to sign-in</a>
 </div>
 <script>
   const linkButton = document.getElementById('link-microsoft');
@@ -17,7 +17,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider: 'microsoft',
-          callbackURL: '/auth/sign-in?prompt=login&info=Microsoft+linked.+Sign+in+with+Microsoft+to+continue.',
+          callbackURL: linkButton.dataset.callback,
           disableRedirect: true,
         }),
       });

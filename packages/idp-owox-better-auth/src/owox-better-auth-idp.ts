@@ -93,6 +93,7 @@ import {
   extractStateFromCookie,
   getStateManager,
   persistAuthFlowParams,
+  readAuthFlowParamsCookie,
   resetAuthFlowForRetry,
   type AuthFlowParams,
 } from './utils/request-utils.js';
@@ -241,7 +242,8 @@ export class OwoxBetterAuthIdp implements IdpProvider {
       this.betterAuthSessionService,
       this.magicLinkService,
       this.config.gtmContainerId,
-      this.revokePlatformRefreshTokenFromRequest.bind(this)
+      this.revokePlatformRefreshTokenFromRequest.bind(this),
+      this.resumeAppSignInFromCookie.bind(this)
     );
     this.authFlowMiddleware = new AuthFlowMiddleware(
       this.pageController,
@@ -658,6 +660,20 @@ export class OwoxBetterAuthIdp implements IdpProvider {
     if (explicitlyReauthenticate) clearAuthFlowCookies(res, req);
     getStateManager(req).persist(res, state);
     persistAuthFlowParams(req, res, params);
+    return state;
+  }
+
+  private async resumeAppSignInFromCookie(
+    req: e.Request,
+    res: e.Response
+  ): Promise<string | undefined> {
+    const params = readAuthFlowParamsCookie(req);
+    if (!params || (!params.redirectTo && !params.appRedirectTo && !params.projectId)) {
+      return undefined;
+    }
+
+    const state = await this.appSignInService.start(params);
+    getStateManager(req).persist(res, state);
     return state;
   }
 
