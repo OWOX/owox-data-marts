@@ -119,6 +119,16 @@ const GRAIN_CAVEAT_PREFIX =
   'Caveat to pass on to the user with this number — a change to its formula belongs in the ' +
   'Data Mart:';
 
+const makeUsageField = () =>
+  z
+    .string()
+    .optional()
+    .describe(
+      'Present on a field that needs reading before you query it: one the Data Mart has ' +
+        'ALREADY computed for you, one whose number a join can distort, or both. Read it ' +
+        'before writing a query that mentions this field.'
+    );
+
 const DataMartFieldSchema = z
   .object({
     name: z.string(),
@@ -129,14 +139,7 @@ const DataMartFieldSchema = z
     category: makeCategoryField(),
     allowedAggregations: makeAllowedAggregationsField(),
     calculated: makeCalculatedField(),
-    usage: z
-      .string()
-      .optional()
-      .describe(
-        'Present on a field that needs reading before you query it: one the Data Mart has ' +
-          'ALREADY computed for you, one whose number a join can distort, or both. Read it ' +
-          'before writing a query that mentions this field.'
-      ),
+    usage: makeUsageField(),
   })
   .passthrough();
 
@@ -176,6 +179,8 @@ const JoinedFieldSchema = z
         'Category of "sliceType" — the operators_by_category key for SLICE operators on this field. Omitted for array fields; otherwise present when sliceType is.'
       ),
     allowedAggregations: makeAllowedAggregationsField(),
+    calculated: makeCalculatedField(),
+    usage: makeUsageField(),
   })
   .passthrough();
 
@@ -254,7 +259,7 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
     joined_fields: z
       .array(JoinedFieldSchema)
       .describe(
-        'Fields available from joined/blended data marts when joined_fields_included is true. Reference each by its exact "name" in query_data_mart. Controllable joined fields may also be used in "slices"; an array field without category can only be used in "fields".'
+        'Fields available from joined/blended data marts when joined_fields_included is true. Reference each by its exact "name" in query_data_mart. Controllable joined fields may also be used in "slices", except a joined metric (calculated level metric), which cannot be a slice: use filters; an array field without category can only be used in "fields".'
       ),
     joins: z
       .array(JoinSchema)

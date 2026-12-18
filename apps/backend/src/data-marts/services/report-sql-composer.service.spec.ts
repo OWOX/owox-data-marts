@@ -16,6 +16,7 @@ import { OutputControlsValidatorService } from './output-controls-validator.serv
 import { OutputControlsCapabilityService } from './output-controls-capability.service';
 import { BigQueryBlendedQueryBuilder } from '../data-storage-types/bigquery/services/bigquery-blended-query-builder';
 import { createFormulaFunctionDialectRegistry } from '../calculated-fields/formula-function-dialect';
+import { buildJoinedReferenceIndex } from '../calculated-fields/calculated-field.utils';
 import { passThroughSqlReferenceResolver } from '../sql-references/__fixtures__/pass-through-sql-reference-resolver';
 
 describe('ReportSqlComposerService', () => {
@@ -310,6 +311,116 @@ describe('ReportSqlComposerService', () => {
       expect(outputControlsValidator.validateForReport).toHaveBeenCalledWith(
         expect.objectContaining({ havingGroupBy: { column: ['status'] } })
       );
+    });
+  });
+
+  describe('a filter on a joined metric', () => {
+    const accessor = { userId: 'user-1', roles: ['admin'] };
+    const joinedRule = { column: 'users__activation_rate', operator: 'gt', value: 0.5 };
+    const schema = {
+      nativeFields: [],
+      availableSources: [],
+      blendedFields: [
+        {
+          name: 'users__activation_rate',
+          type: 'FLOAT',
+          isHidden: false,
+          isCalculated: true,
+          calculated: { level: 'metric' },
+          postJoinAggregations: [],
+        },
+      ],
+    } as never;
+    const dataMart = {
+      id: 'dm-1',
+      projectId: 'project-1',
+      definition: { sqlQuery: 'SELECT 1' },
+      storage: { id: 'storage-1', type: 'GOOGLE_BIGQUERY' },
+      schema: {
+        fields: [
+          { name: 'status', type: 'STRING', status: 'CONNECTED' },
+          { name: 'country', type: 'STRING', status: 'CONNECTED' },
+          { name: 'revenue', type: 'FLOAT', status: 'CONNECTED' },
+        ],
+      },
+    };
+
+    it('loads the schema before Totals route it, and moves it to the restriction', async () => {
+      const { service, blendableSchemaService, blendedReportDataService } = createService({
+        needsBlending: false,
+        columnFilter: ['revenue'],
+      });
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const report = buildReport({
+        columnConfig: ['country', 'revenue'],
+        filterConfig: [joinedRule],
+        dataMart,
+      } as never);
+
+      await service.composeTotals(report, accessor);
+
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledTimes(1);
+      expect(blendableSchemaService.computeBlendableSchema).toHaveBeenCalledWith(
+        'dm-1',
+        'project-1',
+        accessor,
+        {
+          showHiddenFields: [],
+          scope: { columnNames: ['country', 'revenue', 'users__activation_rate'], aliasPaths: [] },
+        }
+      );
+      const [totalsPlan, , precomputed] = blendedReportDataService.resolveBlendingDecision.mock
+        .calls[0] as unknown as [
+        { filterConfig: unknown; groupRestriction: unknown },
+        unknown,
+        unknown,
+      ];
+      expect(totalsPlan.filterConfig).toBeNull();
+      expect(totalsPlan.groupRestriction).toEqual(
+        expect.objectContaining({
+          dimensions: ['country', 'revenue'],
+          having: [{ ...joinedRule, clause: 'having' }],
+        })
+      );
+      expect(precomputed).toBe(schema);
+    });
+
+    it('restricts Totals at the havingGroupBy grain', async () => {
+      const { service, blendableSchemaService, queryBuilderFacade } = createService({
+        needsBlending: false,
+        columnFilter: ['revenue'],
+      });
+      blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+      const plan = {
+        dataMart,
+        columnConfig: ['country', 'revenue'],
+        filterConfig: [{ column: 'country', operator: 'eq', value: 'UA' }, joinedRule],
+        havingGroupBy: { column: ['status'] },
+      } as never;
+
+      await service.composeTotals(plan, accessor);
+
+      const options = queryBuilderFacade.buildQuery.mock.calls[0][2];
+      expect(options.filters).toEqual([
+        { column: 'country', operator: 'eq', value: 'UA', clause: 'where' },
+      ]);
+      expect(options.groupRestriction?.dimensions).toEqual(['status']);
+      expect(options.groupRestriction?.having).toEqual([{ ...joinedRule, clause: 'having' }]);
+    });
+
+    it('hands the names lookup to the blending service with the caller identity', async () => {
+      const { service, blendedReportDataService } = createService({ needsBlending: false });
+      const names = { names: new Set(['users__activation_rate']), blendableSchema: schema };
+      Object.assign(blendedReportDataService, {
+        joinedMetricNamesFor: jest.fn().mockResolvedValue(names),
+      });
+      const report = buildReport({ filterConfig: [joinedRule], dataMart } as never);
+
+      await expect(service.joinedMetricNamesFor(report, accessor)).resolves.toBe(names);
+      expect(
+        (blendedReportDataService as unknown as { joinedMetricNamesFor: jest.Mock })
+          .joinedMetricNamesFor
+      ).toHaveBeenCalledWith(report, accessor);
     });
   });
 
@@ -2201,6 +2312,19 @@ describe('ReportSqlComposerService', () => {
         };
         const blendableSchemaService = {
           computeBlendableSchema: jest.fn().mockResolvedValue(blendableSchema),
+          // As the producer builds it, for the formulas whose own dependency reads `orders`.
+          joinedFormulaTree: jest.fn().mockImplementation(async () => {
+            const dialect = await createFormulaFunctionDialectRegistry().resolve(
+              DataStorageType.GOOGLE_BIGQUERY
+            );
+            return {
+              index: buildJoinedReferenceIndex(blendableSchema),
+              rawFieldsByPath: new Map([
+                ['orders', [{ name: 'amount', type: 'FLOAT', status: 'CONNECTED' }]],
+              ]),
+              isAggregateFunction: (name: string) => dialect.isAggregateFunction(name),
+            };
+          }),
         };
         const tableReferenceService = {
           resolveTableName: jest
@@ -2321,6 +2445,42 @@ describe('ReportSqlComposerService', () => {
         );
 
         expect(sql).toContain('AS `avg_cost`');
+      });
+
+      // The single-field dry run after a failed combined one: flat, the renderer refused the
+      // dependency's joined read and hid the warehouse's own error.
+      it('composes a metric whose own dependency reads a joined field through the blended path', async () => {
+        const { composer } = makeRealComposer();
+        const withRoas = withFields(fields => [
+          ...fields,
+          {
+            name: 'revenue',
+            type: 'FLOAT',
+            status: 'CONNECTED',
+            calculated: { formula: 'SUM({{ref path="orders" field="amount"}})', level: 'metric' },
+          },
+          {
+            name: 'roas',
+            type: 'FLOAT',
+            status: 'CONNECTED',
+            calculated: {
+              formula: '{{ref field="revenue"}} / NULLIF(SUM({{ref field="cost"}}), 0)',
+              level: 'metric',
+            },
+          },
+        ]);
+
+        const { sql } = await composer.composeMetricsOnly(withRoas as never, ['roas'], {
+          userId: 'user-1',
+          roles: ['editor'],
+        });
+
+        expect(sql).toContain('main AS (');
+        expect(sql).toContain('sleeve_fx_roas_0 AS (');
+        expect(sql).toContain(
+          '(ANY_VALUE(sleeve_fx_roas_0._fx_roas_0)) / NULLIF(SUM(main.cost), 0) AS `roas`'
+        );
+        expect(sql).not.toContain('main.amount');
       });
 
       it('refreshes each Data Mart table reference once per save, not once per composed query', async () => {

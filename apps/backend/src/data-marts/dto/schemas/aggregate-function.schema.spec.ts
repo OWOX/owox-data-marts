@@ -1,4 +1,5 @@
 import {
+  AGGREGATE_FUNCTIONS,
   NUMERIC_ARGUMENT_FUNCTIONS,
   REPORT_AGGREGATE_FUNCTIONS,
   SLEEVE_ROUTED_FUNCTIONS,
@@ -14,6 +15,8 @@ describe('SLEEVE_ROUTING', () => {
     expect([...SLEEVE_ROUTED_FUNCTIONS].sort()).toEqual(
       [
         'AVG',
+        'BOOL_AND',
+        'BOOL_OR',
         'COUNT_DISTINCT',
         'MAX',
         'MIN',
@@ -39,6 +42,8 @@ describe('SLEEVE_ROUTING', () => {
       'STRING_AGG',
       'MIN',
       'MAX',
+      'BOOL_OR',
+      'BOOL_AND',
     ] as ReportAggregateFunction[]) {
       expect(sleeveShapeFor(fn)).toBe('value');
     }
@@ -94,6 +99,36 @@ describe('DOES_ARITHMETIC_ON_ARGUMENT', () => {
     for (const fn of REPORT_AGGREGATE_FUNCTIONS) {
       expect(NUMERIC_ARGUMENT_FUNCTIONS.has(fn)).toBe(doesArithmeticOnArgument(fn));
     }
+  });
+});
+
+describe('function tuples', () => {
+  it('lists BOOL_OR and BOOL_AND before the percentiles in both tuples', () => {
+    expect([...AGGREGATE_FUNCTIONS]).toEqual([
+      'STRING_AGG',
+      'MAX',
+      'MIN',
+      'SUM',
+      'AVG',
+      'COUNT',
+      'COUNT_DISTINCT',
+      'ANY_VALUE',
+      'BOOL_OR',
+      'BOOL_AND',
+    ]);
+    expect(REPORT_AGGREGATE_FUNCTIONS.slice(-6)).toEqual([
+      'BOOL_OR',
+      'BOOL_AND',
+      'P25',
+      'P50',
+      'P75',
+      'P95',
+    ]);
+  });
+
+  it('does not cast the argument of BOOL_OR and BOOL_AND', () => {
+    expect(doesArithmeticOnArgument('BOOL_OR')).toBe(false);
+    expect(doesArithmeticOnArgument('BOOL_AND')).toBe(false);
   });
 });
 

@@ -57,6 +57,8 @@ export interface ValueSleeveGroup {
  */
 export interface FormulaSleeveGroup {
   ownerCteName: string;
+  /** The chain whose raw-row identity keys the inner DISTINCT. Defaults to the owner. */
+  identityCteName?: string;
   dimensions: string[];
   fn: string;
   /**

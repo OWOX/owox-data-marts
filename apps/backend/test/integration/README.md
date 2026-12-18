@@ -10,7 +10,7 @@ integration/
 ├── setup-env.ts                                       # Loads root .env.tests via dotenv (Jest setupFiles)
 ├── bigquery.integration.ts                            # Google BigQuery: 6 tests (access, dry run, schema)
 ├── athena.integration.ts                              # AWS Athena: 6 tests (access, dry run, schema)
-├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast AND filters on a calculated field, on all 5 storages: 180 tests (36 per storage)
+├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast, filters on a calculated field AND calculated fields of a joined Data Mart, on all 5 storages: 230 tests (46 per storage)
 ├── google-sheets.integration.ts                       # Google Sheets: 4 tests (metadata CRUD) - [NOT WORKING, DO NOT ENABLE ON CI]
 └── google-sheets-column-preservation.integration.ts   # Google Sheets diff-based writer: 8 tests (DoD A/B/C: imported-rectangle isolation, column-order preservation, fill-down)
 ```
@@ -28,16 +28,19 @@ npm run test:integration -w @owox/backend
 ```
 
 Counts below are for the four suites documented in this README (16 tests) plus
-`row-level-calculated-field-real` (180 tests, 36 per storage) — 196 in total.
+`row-level-calculated-field-real` (230 tests, 46 per storage) — 246 in total.
 
-- **Without credentials:** All 196 tests skip gracefully, exit code 0
-- **With BigQuery only:** 6 BQ + 36 calculated-field pass, 154 skip
-- **With Athena only:** 6 Athena + 36 calculated-field pass, 154 skip
-- **With Google Sheets only:** 4 GS pass, 192 skip [Warning: These tests are currently not in working condition]
-- **With all credentials:** All 196 pass — measured storage by storage on 2026-08-24, 36/36 on each
-  of BigQuery, Athena, Redshift, Snowflake and Databricks. Test 24 (§6.1) was red on Snowflake
-  between 2026-08-24 and the ruling that followed it; it now asserts the refusal that ruling
-  produced, and reaches no warehouse at all. See the "Test 24 asserts a refusal, and why" note below.
+- **Without credentials:** All 246 tests skip. The process can still exit 1, from a `snowflake-sdk`
+  error after the Jest environment is torn down.
+- **With BigQuery only:** 6 BQ + 46 calculated-field pass, 194 skip
+- **With Athena only:** 6 Athena + 46 calculated-field pass, 194 skip
+- **With Google Sheets only:** 4 GS pass, 242 skip [Warning: These tests are currently not in working condition]
+- **With all credentials:** All 246 are expected to pass; tests 23 and 37-46 are not yet measured.
+  The first 36 calculated-field tests were measured storage by storage on 2026-08-24, 36/36 on each
+  of BigQuery, Athena, Redshift, Snowflake and Databricks; since then test 23 changed from a refusal
+  to the formula's value, and tests 37-46 (calculated fields of a joined Data Mart) were added. Test 24
+  (§6.1) was red on Snowflake between 2026-08-24 and the ruling that followed it; it now asserts the
+  refusal that ruling produced, and reaches no warehouse at all. See the "Test 24 asserts a refusal, and why" note below.
 
 > [!WARNING]
 > **Run the Snowflake block FIRST when running blocks one at a time.** The account carries a
@@ -267,7 +270,7 @@ Loaded by Jest via `setupFiles` in `jest-integration.json`. Runs before any test
 - **Pre-cleanup:** Always `DROP TABLE IF EXISTS` before creating — handles leftover state from crashed/interrupted test runs
 - **Manual dependency wiring:** Same as BigQuery — `AthenaApiAdapterFactory`, `S3ApiAdapterFactory`, `AthenaQueryBuilder`, `AthenaDataMartSchemaProvider` instantiated directly
 
-### `row-level-calculated-field-real.integration.ts` — 180 tests (36 per storage)
+### `row-level-calculated-field-real.integration.ts` — 230 tests (46 per storage)
 
 Live proof of the Calculated Field slices (#6732, Slices 1, 2, 3, "a formula referencing another
 formula", "date bucketing + the declared-type cast" and item 15, "filters on a Calculated Field") on
@@ -278,12 +281,16 @@ tests 10-13 cover a report that applies an **aggregation** to the row-level fiel
 being a grouping key; tests 14-17 cover a formula whose references are themselves Calculated Fields;
 tests 18-24 cover **bucketing a row-level formula by date** and the **cast that imposes the declared
 type** on an arithmetic aggregation; tests 25-36 cover **filtering by a Calculated Field** — the
-clause it lands in, the metric sleeve it has to reach, and the TYPE the comparison runs under.
+clause it lands in, the metric sleeve it has to reach, and the TYPE the comparison runs under;
+tests 37-46 cover the **calculated fields of a joined Data Mart** — a joined row-level field under
+Any True / All True, a joined metric per main row and in Totals, a formula that reads a joined
+metric, and the metric filter on one.
 
 **Setup (`beforeAll`, 600s):** one shared `createTestApp()` for the whole file (calling it twice in a
 worker process conflicts on the TypeORM DataSource singleton). Per storage: pre-drop, create and seed
 a 5-row main table, a 4-row `orders` table, Slice 3's 8-row table, slice 3b's 9-row table AND item
-15's 8-row table, then
+15's 8-row table, and the three tables of the joined-calculated-field block (contacts, users,
+orgs), then
 provision storage → **seven** data marts → TABLE definition → publish → schema actualization through
 the **HTTP API**,
 then `POST /api/data-marts/:id/relationships` joining each main mart to `orders` on `customer_id`
@@ -303,7 +310,16 @@ own. The **seventh** reads slice 3b's table again but joins an EIGHTH mart over 
 whose `ctr` field is a FORMULA — the quiet shape of D12, kept off the shared `orders` mart so that
 nothing tests 6-17 assert can move.
 
-**Teardown (`afterAll`, 90s):** drops all five seed tables (and, for Athena, sweeps the run's S3
+**Tests 37-46 have a `beforeAll` of their own** (600s), in a nested `describe`. It provisions four
+more marts: orgs (C), users (B), contacts (A), and a second contacts mart over the same table. It
+relates users to orgs on `user_id` (`targetAlias: 'org'`) and each contacts mart to users on
+`contact_id` (`targetAlias: 'app_user'` — `user` is a reserved word on Redshift). Then
+`PUT /api/data-marts/:id/blended-fields-config` sets the Join Settings dedup of the joined
+`is_activated` to `BOOL_OR` (Any True) on the first contacts mart and to `BOOL_AND` (All True) on the
+second, and `PUT /schema` saves the calculated fields of C, then B, then A — each save asserts the
+derived level and `warehouseValidation: 'passed'`.
+
+**Teardown (`afterAll`, 90s):** drops all eight seed tables (and, for Athena, sweeps the run's S3
 prefix); wrapped in `try/catch`.
 
 **The fixture is the proof.** Main table (`channel`, `customer_id`, `part_a`, `part_b`, `amount`,
@@ -320,7 +336,8 @@ prefix); wrapped in `try/catch`.
 `orders` (one row per customer, so the grain is the only variable): c1=100, c2=11, c3=30, c4=7 —
 true total 148. It carries one more column, `ctr` (0.11 / 0.22 / 0.33 / 0.44), which no test selects:
 it exists so that a SECOND Data Mart over the same table can give a FORMULA that name, which is the
-one configuration where a joined calculated field returns a plausible number instead of an error.
+one configuration where SQL that read the joined column instead of the formula returns a plausible
+number instead of an error.
 
 Three properties, each load-bearing:
 
@@ -497,6 +514,53 @@ for reasons that have nothing to do with this slice. Yesterday rather than today
 zone up to a day either side of UTC (Snowflake defaults to America/Los_Angeles) cannot push the row
 out of the three-day window.
 
+**The joined-calculated-field block seeds three tables of its own.** Contacts (A) join Users (B) on
+`contact_id`, and Users join Orgs (C) on `user_id`:
+
+| contact_id | region | created_at |
+| ---------- | ------ | ---------- |
+| c1         | EU     | 2026-01-15 |
+| c2         | EU     | 2026-02-15 |
+| c3         | US     | 2026-03-15 |
+
+| user_id | contact_id | activated_at        | is_admin |
+| ------- | ---------- | ------------------- | -------- |
+| u1      | c1         | 2026-01-05 10:00:00 | true     |
+| u2      | c1         | — (NULL)            | false    |
+| u3      | c3         | 2026-02-01 09:00:00 | false    |
+
+Orgs: `o1` and `o2`, both for `u1`. `is_admin` is a native BOOLEAN column on all five storages.
+
+Five properties, each load-bearing:
+
+- `c2` has no User. `activation_rate` on that main row is NULL, not a division error, and
+  `AVG(CASE … ELSE 0.0 END)` must not count it: EU reads 0.5, where the LEFT JOIN's all-NULL User
+  would make it 1/3.
+- `c1` has one activated and one not activated User, so Any True and All True disagree on it (true
+  and false). A slice `is_activated = true` drops `u2` before the join, and All True then reads true.
+- Totals of `activation_rate` read all linked Users: 2 of 3. The mean of the per-contact values is
+  0.75, a different number.
+- `u1` has two Orgs. B's `COUNT` over C counts `u1` once (1); C's own `org_count`, read by B, counts
+  both Orgs (2).
+- Each contact has its own month, so a report grouped by `created_at` has one group per contact.
+
+Its calculated fields. `1.0` and not `1`, because Redshift's `AVG` over an integer returns an integer:
+
+| Data Mart    | field             | formula                                                                                         | level    |
+| ------------ | ----------------- | ----------------------------------------------------------------------------------------------- | -------- |
+| orgs (C)     | `org_count`       | `COUNT(org_id)`                                                                                 | `metric` |
+| users (B)    | `is_activated`    | `activated_at IS NOT NULL`                                                                      | `column` |
+| users (B)    | `activation_rate` | `COUNT(activated_at) * 1.0 / NULLIF(COUNT(user_id), 0)`                                         | `metric` |
+| users (B)    | `activated_share` | `AVG(CASE WHEN activated_at IS NOT NULL THEN 1.0 ELSE 0.0 END)`                                 | `metric` |
+| users (B)    | `with_org`        | `COUNT({{ref path="org" field="org_id"}})`                                                      | `metric` |
+| users (B)    | `orgs_seen`       | `{{ref path="org" field="org_count"}}`                                                          | `metric` |
+| contacts (A) | `activation_pct`  | `{{ref path="app_user" field="activation_rate"}} * 100`                                         | `metric` |
+| contacts (A) | `user_share`      | `AVG(CASE WHEN {{ref path="app_user" field="activated_at"}} IS NOT NULL THEN 1.0 ELSE 0.0 END)` | `metric` |
+
+A bare column name in this table stands for `{{ref field="<name>"}}`. The users mart also opens
+Any True and All True on `is_admin` through `allowedAggregations`, because a BOOLEAN supports them
+but does not allow them by default.
+
 **Tests:**
 
 | #   | Spec    | Test                             | The number it asserts                                                                     |
@@ -523,7 +587,7 @@ out of the three-day window.
 | 20  | 3b D19  | Numeric strings under `SUM`      | 20.25 under the float declaration AND every exact one; never 17; plus D19a's ten digits   |
 | 21  | 3b D19b | An INTEGER declaration           | 23.5 under float and integer alike, never 26 or 21; over TEXT, the per-dialect status quo |
 | 22  | 3b §3.1 | The exact-decimal trade          | `1e30` sums under float and RAISES under the exact declaration                            |
-| 23  | 3b D12  | Joined formula, quiet shape      | Refused — the joined table really carries `ctr`, so the SQL would have been valid         |
+| 23  | 3b D12  | Joined formula, quiet shape      | 9 rows of the formula's 200 / 22 / 60 / 14, never the column's 0.11-0.44; `SUM` validates |
 | 24  | 3b §6.1 | `05/08/2026` under a time zone   | Refused before any SQL — and the same bucket without the zone still saves                 |
 | 25  | 15 §2   | Row-level filter, PLAIN report   | 5 of 8 rows — amounts 5/6/10/20/30; 40/7/8 gone, and 20 and 6 (expression-only) present   |
 | 26  | 15 §4   | Blended, filtered field SELECTED | Joined `COUNT_DISTINCT` 2 / 1 and revenue 111 / 7 — never the unfiltered 3 / 3, 141 / 48  |
@@ -537,6 +601,16 @@ out of the three-day window.
 | 34  | 15 D23  | `IS NULL` beside a comparison    | `is_null` 1 row (30) and `is_not_null` 7, both fine; the `> 5` comparison raises on five  |
 | 35  | 15 D24  | `MIN(<date formula>) >=`         | BQ/Athena/Databricks RAISE; Redshift 0 groups both ways; **Snowflake 2 then 0** — MDY     |
 | 36  | 15 D24  | `relative_date` on a TIMESTAMP   | 1 row (amount 10); the LHS is `DATE((formula))` on BigQuery and bare on the other four    |
+| 37  | joined  | Joined row field, dedup          | `is_activated` per contact: Any True c1 true / c3 true, All True c1 false; c2 NULL        |
+| 38  | joined  | Pre-join slice on it             | All True with `is_true`: c1 reads `u1` only and turns true; all 3 contacts stay           |
+| 39  | joined  | Group by it beside a metric      | By `created_at` month: one group per contact, rate 0.5 / NULL / 1                         |
+| 40  | joined  | Joined metric and Totals         | `activation_rate` 0.5 / NULL / 1; Totals 2/3 over all Users, never the 0.75 mean          |
+| 41  | joined  | A's formula over B's metric      | `activation_pct` 50 / NULL / 100                                                          |
+| 42  | joined  | Metric filter, alone + Totals    | `>= 0.5` sorted desc keeps c3, c1; `> 0.5` not selected keeps c3; Totals 1, not 2/3       |
+| 43  | joined  | `havingGroupBy` at region grain  | `< 1` by region keeps EU (0.5): c1 0.5 and c2 NULL; US (1) gone                           |
+| 44  | joined  | B's COUNT over C, C's own COUNT  | `with_org` 1 / 0 / 0 (Users with an Org); `orgs_seen` 2 / 0 / 0 (Org rows)                |
+| 45  | joined  | No User is not counted           | `activated_share` and A's `user_share` by region: EU 0.5 (not 1/3), US 1                  |
+| 46  | joined  | Report-level Any / All True      | Users mart, native `is_admin`: c1 true / false, c3 false / false                          |
 
 **Test 27, not test 26, is the one the metric sleeve's own predicate decides — measured by
 mutation.** With the filtered field SELECTED it is a grouping key, so it is part of the SLEEVE's
@@ -681,11 +755,13 @@ the outer query groups by 1`), while **test 12 passes with correct numbers**: wi
   Redshift returns the truncated 17, Snowflake and Databricks return the true 20.25 — while the same
   field declared FLOAT returns 20.25 everywhere.
 
-- **The D12 refusal is measured in its QUIET shape.** The joined `orders` TABLE really carries a
-  `ctr` column, and a second Data Mart over that table declares a FORMULA of the same name, so the
-  SQL a missing refusal composes is valid and serves 0.11 / 0.22 / 0.33 / 0.44 where the formula
-  means 200 / 22 / 60 / 14. Both seats are asserted: the compose path refuses a bare projection, and
-  `validateForReport` answers `JOINED_CALCULATED_FIELD_UNSUPPORTED` on the aggregation surface.
+- **Test 23 measures a joined calculated field in its QUIET shape.** The joined `orders` TABLE
+  really carries a `ctr` column, and a second Data Mart over that table declares a FORMULA of the
+  same name, so SQL that read the column instead of the formula is valid and serves
+  0.11 / 0.22 / 0.33 / 0.44 where the formula means 200 / 22 / 60 / 14. This test used to assert the
+  D12 refusal. Now that joined calculated fields are supported, it asserts the formula's value on a
+  bare projection, and that `SUM` on it validates with no codes and returns the formula's value per
+  customer.
 
 - **Test 24 asserts a refusal, and why.** It used to ask the five warehouses what they made of a
   `05/08/2026` bucketed under a time zone, and log the answer (`[#6732 §6.1] <storage>: …`). Four of
@@ -744,7 +820,8 @@ exceeded its quota`), and it was the one that mattered.
      `assertNoJoinedCalculatedColumns` call), on BigQuery: the report **succeeded**, returning nine
      rows of `{"customer_id": "c1", "orders__ctr": 0.11}` and friends — the joined table's physical
      column, where the formula means 200 / 22 / 60 / 14. Valid SQL, no warehouse error, and a
-     plausible per-customer rate.
+     plausible per-customer rate. The refusal is gone now; test 23 asserts the formula's value, so
+     this 0.11 is what a regression to reading the column would show.
 
 ### `google-sheets.integration.ts` — 4 tests
 

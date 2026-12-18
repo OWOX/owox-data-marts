@@ -80,6 +80,30 @@ describe('resolveAutoCollapse', () => {
     expect(plan).toEqual({ kind: 'none', reason: 'analyst-aggregated' });
   });
 
+  // The server's `joinedMetricNames`: a filter on a joined metric is a HAVING, as on an own metric.
+  it('leaves a report alone when a FILTER names a joined metric', () => {
+    const plan = resolveAutoCollapse(
+      [field('country', 'STRING'), field('sessions', 'INTEGER')],
+      ['country', 'sessions'],
+      { ...EMPTY, filterConfig: [{ column: 'b__roas', operator: 'gt', value: 1 }] },
+      new Set(['b__roas'])
+    );
+    expect(plan).toEqual({ kind: 'none', reason: 'analyst-aggregated' });
+  });
+
+  it('lets a native column win over a joined metric of the same name', () => {
+    const plan = resolveAutoCollapse(
+      [field('b__roas', 'STRING'), field('sessions', 'INTEGER')],
+      ['b__roas', 'sessions'],
+      { ...EMPTY, filterConfig: [{ column: 'b__roas', operator: 'eq', value: 'x' }] },
+      new Set(['b__roas'])
+    );
+    expect(plan).toEqual({
+      kind: 'aggregate',
+      aggregations: [{ column: 'sessions', function: 'SUM' }],
+    });
+  });
+
   it('still draws the ghost for a report filtered on an ordinary column', () => {
     const plan = resolveAutoCollapse(
       [field('country', 'STRING'), field('sessions', 'INTEGER')],

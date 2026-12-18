@@ -20,6 +20,7 @@ import {
 } from './data-mart-table-reference.service';
 import { CalculatedFieldPlan, SqlParameter } from '../data-storage-types/utils/sql-clause-renderer';
 import {
+  calculatedDependencyPlans,
   calculatedFieldLevelOf,
   calculatedFieldsOf,
   excludeCalculatedFieldNames,
@@ -29,10 +30,13 @@ import { isAggregateLevel } from '../calculated-fields/formula-level';
 import { hasLiveJoinedReference } from '../calculated-fields/formula-live-reference';
 import { isCalculatedGroupingKey } from '../calculated-fields/calculated-plan-grain';
 import { buildCalculatedFieldPlans } from '../calculated-fields/calculated-field-plans';
-import { routeFilterClauses } from '../calculated-fields/filter-clause-routing';
+import {
+  joinedMetricNamesOf,
+  routeFilterClauses,
+} from '../calculated-fields/filter-clause-routing';
 import { isHavingFilterRule, isWhereFilterRule } from '../dto/domain/filter-clause';
 import { filtersAndRestrictionOf } from './having-group-by.util';
-import { collectReportScope } from './report-scope.util';
+import { collectReportScope, filtersNameColumnOutsideMain } from './report-scope.util';
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import { OutputControlsCapabilityService } from './output-controls-capability.service';
 import { OutputControlsValidatorService } from './output-controls-validator.service';
@@ -419,13 +423,28 @@ export class ReportSqlComposerService {
       return null;
     }
 
+    const loadBlendableSchema = async (): Promise<BlendableSchemaDto> =>
+      (blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
+        report.dataMart.id,
+        report.dataMart.projectId,
+        accessor,
+        { showHiddenFields: shownHiddenFieldsOf(report), scope: collectReportScope(report) }
+      ));
+    // A filter on a column A lacks may name a joined metric, which routes to HAVING.
+    if (filtersNameColumnOutsideMain(report)) await loadBlendableSchema();
+    const joinedMetricNames = joinedMetricNamesOf(
+      blendableSchema,
+      report.dataMart.schema?.fields ?? []
+    );
+
     // Split on the clause each rule CARRIES, never on `rule.function`: an aggregate-level
     // Calculated Field's rule has none and never can, so a `function` split leaves it in the Totals
     // plan's WHERE and builds no restriction — Totals then summarise rows the report hides. Quiet
     // either way, since Totals errors are swallowed.
     const allFilters = routeFilterClauses(
       report.filterConfig ?? undefined,
-      report.dataMart.schema?.fields ?? []
+      report.dataMart.schema?.fields ?? [],
+      joinedMetricNames
     );
     const whereFilters = allFilters.filter(isWhereFilterRule);
     const havingFilters = allFilters.filter(isHavingFilterRule);
@@ -438,12 +457,7 @@ export class ReportSqlComposerService {
     // CTE, the wrong value, with nothing to say so. Validated here against one schema, which the
     // decision in `compose` below reuses.
     if (havingFilters.length > 0) {
-      blendableSchema ??= await this.blendableSchemaService.computeBlendableSchema(
-        report.dataMart.id,
-        report.dataMart.projectId,
-        accessor,
-        { showHiddenFields: shownHiddenFieldsOf(report), scope: collectReportScope(report) }
-      );
+      await loadBlendableSchema();
       await this.outputControlsValidator.validateForReport({
         storageType: report.dataMart.storage.type,
         dataMartId: report.dataMart.id,
@@ -472,7 +486,10 @@ export class ReportSqlComposerService {
     // plain dimensions alone is coarser and keeps a different row set.
     const reportSchemaFields = report.dataMart.schema?.fields ?? [];
     const reportColumns = report.columnConfig ?? [];
-    const calculatedNames = new Set(calculatedFieldsOf(reportSchemaFields).map(f => f.name));
+    const calculatedNames = new Set([
+      ...calculatedFieldsOf(reportSchemaFields).map(f => f.name),
+      ...joinedMetricNames,
+    ]);
     const columnDimensions = reportColumns.filter(
       column =>
         !calculatedNames.has(column) &&
@@ -506,7 +523,7 @@ export class ReportSqlComposerService {
     // A havingGroupBy read checks its metric filters at that grain, so Totals keep the same groups.
     const grainRead =
       havingGroupBy && havingFilters.length > 0
-        ? filtersAndRestrictionOf(report, reportSchemaFields)
+        ? filtersAndRestrictionOf(report, reportSchemaFields, joinedMetricNames)
         : undefined;
 
     const totalsPlan: ReportLikeReadPlan = {
@@ -642,6 +659,7 @@ export class ReportSqlComposerService {
     const blendedByName = blendableSchema
       ? this.collectBlendedAllowedSets(blendableSchema, aggregatedColumns)
       : new Map<string, ReportAggregateFunction[]>();
+    const joinedMetricNames = joinedMetricNamesOf(blendableSchema, totalsSchemaFields);
 
     // A calculated field is excluded from the legacy (no explicit columnConfig) fallback the
     // same way `HttpDataColumnResolver`'s implicit-all resolution excludes it:
@@ -677,7 +695,8 @@ export class ReportSqlComposerService {
         // deliberately EMPTY: a visible absence rather than a number at a grain nobody asked for.
         continue;
       }
-      if (descriptor && isCalculatedField(descriptor.field)) {
+      // A joined metric is an aggregate as A's own metric is, and has no post-join aggregation.
+      if (descriptor ? isCalculatedField(descriptor.field) : joinedMetricNames.has(name)) {
         // Already an aggregate: Totals renders it through the SAME formula-
         // substitution channel as the main report (`compose()`'s `calculatedFields`, keyed off
         // this very `columns` list), never through an invented SUM/AVG/MIN/MAX — that would both
@@ -805,6 +824,14 @@ export class ReportSqlComposerService {
     };
   }
 
+  /** See `BlendedReportDataService.joinedMetricNamesFor`; for callers that hold only this service. */
+  joinedMetricNamesFor(
+    report: ReportLike,
+    accessor: BlendableSchemaAccessor
+  ): Promise<{ names: Set<string>; blendableSchema?: BlendableSchemaDto }> {
+    return this.blendedReportDataService.joinedMetricNamesFor(report, accessor);
+  }
+
   /**
    * A metrics-only plan for the warehouse dry run at schema-save time: the given metric names, no
    * dimensions, this Data Mart as main.
@@ -814,9 +841,11 @@ export class ReportSqlComposerService {
    * when main has no such column, a read of a DIFFERENT column when it does, stamping
    * `warehouseValidation: 'passed'` for a query nobody ran.
    *
-   * A live joined reference makes the decision resolve as for a report, which needs the SAVING
-   * user's identity: `computeBlendableSchema` UPSERTS a default role scope for whatever user id it
-   * is handed. Without an identity the dry run is refused rather than falling back to the flat path.
+   * A live joined reference, in the formula or in a formula it reads, makes the decision resolve
+   * as for a report: flat, the renderer refuses a dependency's joined read and hides the warehouse
+   * error. That needs the SAVING user's identity: `computeBlendableSchema` UPSERTS a default role
+   * scope for whatever user id it is handed. Without an identity the dry run is refused rather than
+   * falling back to the flat path.
    *
    * PRECONDITION, silent: `dataMart.schema` is read AS GIVEN — from a stale one, an edited formula's
    * OLD text is dry-run while the new one is saved as `passed`.
@@ -833,8 +862,14 @@ export class ReportSqlComposerService {
       columnConfig: metricNames,
     };
 
-    const joinedMetrics = calculatedFieldsOf(dataMart.schema?.fields ?? []).filter(
-      f => metricNames.includes(f.name) && hasLiveJoinedReference(f.calculated.formula)
+    const schemaFields = dataMart.schema?.fields ?? [];
+    const joinedMetrics = calculatedFieldsOf(schemaFields).filter(
+      f =>
+        metricNames.includes(f.name) &&
+        [
+          f.calculated.formula,
+          ...(calculatedDependencyPlans(f, schemaFields) ?? []).map(p => p.formula),
+        ].some(hasLiveJoinedReference)
     );
 
     if (joinedMetrics.length === 0) {

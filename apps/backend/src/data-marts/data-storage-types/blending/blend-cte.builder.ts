@@ -1,7 +1,12 @@
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
 import { FilterRule } from '../../dto/schemas/filter-config.schema';
 import { ResolvedRelationshipChain } from '../interfaces/blended-query-builder.interface';
-import { ColumnRefResolver, ColumnTypeResolver, SqlParameter } from '../utils/sql-clause-renderer';
+import {
+  CalculatedFieldPlan,
+  ColumnRefResolver,
+  ColumnTypeResolver,
+  SqlParameter,
+} from '../utils/sql-clause-renderer';
 import { sanitizeSqlComment } from './sql-comment.utils';
 import { BlendTreeNode, PassthroughField, ROW_SURROGATE_ALIAS } from './blended-query.types';
 import { Logger } from '@nestjs/common';
@@ -154,7 +159,8 @@ export class BlendCteBuilder {
       // window is computed per key group instead of once over the whole joined mart. The
       // value sleeve carries the same key alongside `__owox_rid` in its DISTINCT tuple, which
       // is what keeps two different owners' identical row numbers apart.
-      chain.relationship.joinConditions.map(jc => jc.targetFieldName)
+      chain.relationship.joinConditions.map(jc => jc.targetFieldName),
+      chain.calculatedColumns
     );
     ctes.push(rawCte.sql);
     params.push(...rawCte.params);
@@ -254,7 +260,8 @@ export class BlendCteBuilder {
     preJoinParamPrefix?: string,
     resolveColumnType?: ColumnTypeResolver,
     includeRowSurrogate?: boolean,
-    rowSurrogatePartitionColumns?: readonly string[]
+    rowSurrogatePartitionColumns?: readonly string[],
+    calculatedColumns: readonly CalculatedFieldPlan[] = []
   ): { sql: string; params: SqlParameter[] } {
     // Reserved: a value-sleeve owner's raw CTE projects the surrogate as `__owox_rid` (below).
     // A real source column of the same name would silently collide with it — fail loud. This
@@ -270,7 +277,9 @@ export class BlendCteBuilder {
     // a name that would technically have worked on one of them.
     const foldedSurrogateAlias = ROW_SURROGATE_ALIAS.toLowerCase();
     const surrogateCollision = includeRowSurrogate
-      ? columns.find(c => c.toLowerCase() === foldedSurrogateAlias)
+      ? [...columns, ...calculatedColumns.map(p => p.outputName)].find(
+          c => c.toLowerCase() === foldedSurrogateAlias
+        )
       : undefined;
     if (surrogateCollision) {
       throw new BusinessViolationException(
@@ -313,9 +322,24 @@ export class BlendCteBuilder {
     }
     const paramPrefix = preJoinParamPrefix ?? '';
     const qualifyForRawCte: ColumnRefResolver = column => this.dialect.quoteFieldRef(column);
+    if (calculatedColumns.length > 0 && !renderer) {
+      throw new Error(`buildRawCte(${alias}): computed columns need a clause renderer`);
+    }
+    const computedOptions = { qualifyColumn: qualifyForRawCte };
+    const computedProjections = calculatedColumns.map(
+      plan =>
+        `${renderer!.renderRowLevelDimensionExpression(plan, computedOptions)} AS ${this.dialect.quoteIdentifier(plan.outputName)}`
+    );
+    // A pre-join rule on a computed name compares the formula: WHERE cannot read a SELECT alias.
     const where =
       preJoinFilters?.length && renderer
-        ? renderer.renderWhere(preJoinFilters, qualifyForRawCte, paramPrefix, resolveColumnType)
+        ? renderer.renderWhere(
+            preJoinFilters,
+            qualifyForRawCte,
+            paramPrefix,
+            resolveColumnType,
+            renderer.buildCalculatedPredicateExpressions(calculatedColumns, computedOptions)
+          )
         : { sql: '', params: [] as SqlParameter[] };
 
     // Re-indent every line of the WHERE (it can be multi-line: `WHERE …\n  AND …`)
@@ -334,9 +358,12 @@ export class BlendCteBuilder {
       ? `${this.dialect.buildRowSurrogate(partitionRefs)} AS ${this.dialect.quoteIdentifier(ROW_SURROGATE_ALIAS)}`
       : undefined;
 
+    const surrogate = rowSurrogateProjection ? [rowSurrogateProjection] : [];
+    // Computed columns go BEFORE `*`: a physical column the schema does not list can share the
+    // name, and DuckDB then reads the first of the two.
     const body = safeForExplicitProjection
-      ? `${header}    SELECT\n      ${[...columns.map(c => this.dialect.quoteIdentifier(c)), ...(rowSurrogateProjection ? [rowSurrogateProjection] : [])].join(',\n      ')}\n    FROM ${tableReference}`
-      : `${header}    SELECT *${rowSurrogateProjection ? `, ${rowSurrogateProjection}` : ''} FROM ${tableReference}`;
+      ? `${header}    SELECT\n      ${[...columns.map(c => this.dialect.quoteIdentifier(c)), ...computedProjections, ...surrogate].join(',\n      ')}\n    FROM ${tableReference}`
+      : `${header}    SELECT ${[...computedProjections, '*', ...surrogate].join(', ')} FROM ${tableReference}`;
 
     return { sql: `${body}${indentedWhere}\n  )`, params: where.params };
   }
@@ -364,14 +391,19 @@ export class BlendCteBuilder {
     // selected field — so the sleeve's dedup columns must be projected explicitly.
     identityColumns: readonly string[] = []
   ): string[] {
+    // A computed name is a SELECT alias of `_raw`, never a column of the table.
+    const computed = new Set((chain.calculatedColumns ?? []).map(plan => plan.outputName));
     const refs = new Set<string>();
     for (const jc of chain.relationship.joinConditions) refs.add(jc.targetFieldName);
-    for (const field of chain.blendedFields) refs.add(field.targetFieldName);
+    for (const field of chain.blendedFields) {
+      if (!computed.has(field.targetFieldName)) refs.add(field.targetFieldName);
+    }
     for (const child of children) {
       for (const jc of child.chain.relationship.joinConditions) refs.add(jc.sourceFieldName);
     }
-    for (const col of preJoinColumns) refs.add(col);
+    for (const col of preJoinColumns) if (!computed.has(col)) refs.add(col);
     for (const col of identityColumns) refs.add(col);
+    for (const col of chain.rawColumns ?? []) refs.add(col);
     return Array.from(refs).sort();
   }
 

@@ -100,9 +100,9 @@ import { TypeResolver } from 'src/common/resolver/type-resolver';
  *  21. An INTEGER declaration is NOT cast. Asserted on a float-returning formula, whose
  *      total keeps its fractional part, and on the named cost: over TEXT it still raises on
  *      BigQuery and Athena where the same field declared FLOAT now returns a number.
- *  22. A JOINED Data Mart's calculated field is refused even in the quiet
- *      shape, where the joined table still carries a real column of the formula's name and the SQL
- *      would be valid.
+ *  22. A JOINED Data Mart's calculated field returns its FORMULA's value even in the quiet
+ *      shape, where the joined table still carries a real column of the formula's name, so SQL
+ *      that read the column would be valid too.
  *  23. The day-ambiguous `05/08/2026` under a time zone, now REFUSED before any SQL is
  *      composed. Snowflake read it as May on 2026-08-24; `CONVERT_TIMEZONE` is the only string
  *      shape it ever returned a value for, so the zone was the door and the zone is what went.
@@ -724,11 +724,10 @@ const exactFieldName = (index: number): string => `num_exact_${index}`;
 const ORDERS_CUSTOMER_ID_COUNT_DISTINCT = `${ORDERS_CUSTOMER_ID} | COUNTUNIQUE`;
 
 /**
- * The QUIET shape of the joined-calculated refusal. `ctr` is a real DOUBLE column of the `orders` TABLE, and a SECOND Data
- * Mart over that same table declares a calculated field of the same name — the "formula named
- * after a column since added" configuration. A report joining that mart and selecting the field
- * composes VALID SQL that serves these numbers in place of the formula's, which is why the refusal
- * has to be a refusal rather than a warehouse error.
+ * The QUIET shape of a joined calculated field. `ctr` is a real DOUBLE column of the `orders` TABLE,
+ * and a SECOND Data Mart over that same table declares a calculated field of the same name — the
+ * "formula named after a column since added" configuration. SQL that read the column instead of
+ * the formula is VALID and serves these numbers, so no warehouse error would show the mistake.
  */
 const ORDER_CTR_BY_CUSTOMER: Record<string, number> = Object.fromEntries(
   ORDER_ROWS.map(row => [row.customer_id, row.ctr])
@@ -1239,6 +1238,8 @@ interface StorageCase {
   bucketFullyQualifiedName: () => string;
   /** Same, for the eight-row table the FILTERS run against. */
   filterFullyQualifiedName: () => string;
+  /** Same, for one of the joined-calculated-field tables, by its suffix. */
+  joinedTableFullyQualifiedName: (suffix: string) => string;
   /**
    * The ROW-LEVEL formula, in this dialect's own spelling. Redshift's CONCAT takes exactly two
    * arguments and `||` is its idiomatic concatenation, so it gets a genuinely different expression
@@ -1413,6 +1414,195 @@ const filterTableColumns = (
 };
 
 // ---------------------------------------------------------------------------
+// Calculated fields of a JOINED Data Mart, on three tables of their own.
+//
+// Contacts (A) join Users (B, alias `app_user`) on `contact_id`; Users join Orgs (C, alias `org`)
+// on `user_id`. `user` is a reserved word on Redshift, so B's alias is not `user`.
+//   c1 (EU) has an activated admin u1 and a not activated u2;
+//   c2 (EU) has no User — the main row with no joined row;
+//   c3 (US) has an activated u3.
+// Only u1 has Orgs (o1, o2). Every number below is computed by hand from these rows.
+// ---------------------------------------------------------------------------
+
+interface ContactRow {
+  contact_id: string;
+  region: string;
+  /** One month per contact, mid-month, so a driver's time zone cannot move it to another month. */
+  created_at: string;
+}
+
+const CONTACT_ROWS: readonly ContactRow[] = [
+  { contact_id: 'c1', region: 'EU', created_at: '2026-01-15' },
+  { contact_id: 'c2', region: 'EU', created_at: '2026-02-15' },
+  { contact_id: 'c3', region: 'US', created_at: '2026-03-15' },
+];
+
+interface UserRow {
+  user_id: string;
+  contact_id: string;
+  activated_at: string | null;
+  is_admin: boolean;
+}
+
+const USER_ROWS: readonly UserRow[] = [
+  { user_id: 'u1', contact_id: 'c1', activated_at: '2026-01-05 10:00:00', is_admin: true },
+  { user_id: 'u2', contact_id: 'c1', activated_at: null, is_admin: false },
+  { user_id: 'u3', contact_id: 'c3', activated_at: '2026-02-01 09:00:00', is_admin: false },
+];
+
+const ORG_ROWS: readonly { org_id: string; user_id: string }[] = [
+  { org_id: 'o1', user_id: 'u1' },
+  { org_id: 'o2', user_id: 'u1' },
+];
+
+const APP_USER_ALIAS = 'app_user';
+const ORG_ALIAS = 'org';
+const CONTACT_ID = 'contact_id';
+const REGION = 'region';
+const CREATED_AT = 'created_at';
+const IS_ADMIN = 'is_admin';
+const joinedUserField = (field: string): string => `${APP_USER_ALIAS}__${field}`;
+
+/** B's row-level field: computed in `app_user_raw`, then collapsed per contact by the dedup. */
+const IS_ACTIVATED = 'is_activated';
+const IS_ACTIVATED_FORMULA = `${REF('activated_at')} IS NOT NULL`;
+/** B's metrics. `1.0`, not `1`: Redshift's AVG over an integer returns an integer. */
+const ACTIVATION_RATE = 'activation_rate';
+const ACTIVATION_RATE_FORMULA = `COUNT(${REF('activated_at')}) * 1.0 / NULLIF(COUNT(${REF('user_id')}), 0)`;
+const ACTIVATED_SHARE = 'activated_share';
+const ACTIVATED_SHARE_FORMULA = `AVG(CASE WHEN ${REF('activated_at')} IS NOT NULL THEN 1.0 ELSE 0.0 END)`;
+/** B's COUNT over C counts B rows with an Org; C's own COUNT that B reads counts Org rows. */
+const WITH_ORG = 'with_org';
+const WITH_ORG_FORMULA = `COUNT({{ref path="${ORG_ALIAS}" field="org_id"}})`;
+const ORGS_SEEN = 'orgs_seen';
+const ORG_COUNT = 'org_count';
+const ORGS_SEEN_FORMULA = `{{ref path="${ORG_ALIAS}" field="${ORG_COUNT}"}}`;
+const ORG_COUNT_FORMULA = `COUNT(${REF('org_id')})`;
+/** A's own formulas: one reads B's metric, one reads B's raw column through A's own sleeve. */
+const ACTIVATION_PCT = 'activation_pct';
+const ACTIVATION_PCT_FORMULA = `{{ref path="${APP_USER_ALIAS}" field="${ACTIVATION_RATE}"}} * 100`;
+const USER_SHARE = 'user_share';
+const USER_SHARE_FORMULA = `AVG(CASE WHEN {{ref path="${APP_USER_ALIAS}" field="activated_at"}} IS NOT NULL THEN 1.0 ELSE 0.0 END)`;
+
+const JOINED_IS_ACTIVATED = joinedUserField(IS_ACTIVATED);
+const JOINED_USER_ID = joinedUserField('user_id');
+const JOINED_ACTIVATION_RATE = joinedUserField(ACTIVATION_RATE);
+const JOINED_ACTIVATED_SHARE = joinedUserField(ACTIVATED_SHARE);
+const JOINED_WITH_ORG = joinedUserField(WITH_ORG);
+const JOINED_ORGS_SEEN = joinedUserField(ORGS_SEEN);
+const IS_ADMIN_ANY_TRUE = `${IS_ADMIN} | ANYTRUE`;
+const IS_ADMIN_ALL_TRUE = `${IS_ADMIN} | ALLTRUE`;
+
+/** `is_activated` per contact: u1 true + u2 false under Any True and All True; c2 has no User. */
+const IS_ACTIVATED_ANY_TRUE: Record<string, boolean | null> = { c1: true, c2: null, c3: true };
+const IS_ACTIVATED_ALL_TRUE: Record<string, boolean | null> = { c1: false, c2: null, c3: true };
+/** All True with a slice `is_activated = true`: u2 is dropped before the join, so c1 reads u1. */
+const SLICED_USER_ID: Record<string, string | null> = { c1: 'u1', c2: null, c3: 'u3' };
+
+/** COUNT(activated_at) / COUNT(user_id) per contact: 1/2, no User (NULL, not 0), 1/1. */
+const ACTIVATION_RATE_BY_CONTACT: Record<string, number | null> = { c1: 0.5, c2: null, c3: 1 };
+/** Totals over ALL linked Users: 2 of 3. The mean of the per-contact values would be 0.75. */
+const ACTIVATION_RATE_TOTAL = 2 / 3;
+/** A's `activation_rate * 100` per contact. */
+const ACTIVATION_PCT_BY_CONTACT: Record<string, number | null> = { c1: 50, c2: null, c3: 100 };
+
+/**
+ * Per region over the Users of each region. c2's empty row makes EU read 1/3 when the guard is
+ * missing: the LEFT JOIN gives it an all-NULL User, which `ELSE 0.0` counts.
+ */
+const SHARE_BY_REGION: Record<string, number> = { EU: 0.5, US: 1 };
+const SHARE_EU_WITHOUT_GUARD = 1 / 3;
+
+/** u1 is the one User with an Org, and it has two. c2 has no User and c3's User has no Org. */
+const WITH_ORG_BY_CONTACT: Record<string, number> = { c1: 1, c2: 0, c3: 0 };
+const ORGS_SEEN_BY_CONTACT: Record<string, number> = { c1: 2, c2: 0, c3: 0 };
+
+/** `is_admin` per contact on the Users Data Mart: u1 true + u2 false, then u3 false. */
+const IS_ADMIN_BY_CONTACT: Record<string, { anyTrue: boolean; allTrue: boolean }> = {
+  c1: { anyTrue: true, allTrue: false },
+  c3: { anyTrue: false, allTrue: false },
+};
+
+const CONTACTS_TABLE_SUFFIX = `${TABLE_SUFFIX}_con`;
+const USERS_TABLE_SUFFIX = `${TABLE_SUFFIX}_usr`;
+const ORGS_TABLE_SUFFIX = `${TABLE_SUFFIX}_org`;
+
+type JoinedSeedColumnType = 'text' | 'bool' | 'DATE' | 'TIMESTAMP';
+
+/** One of the three tables, as the one column order its DDL, its INSERT and its rows share. */
+interface JoinedSeedTable {
+  suffix: string;
+  columns: readonly (readonly [string, JoinedSeedColumnType])[];
+  rows: readonly (readonly (string | boolean | null)[])[];
+}
+
+const JOINED_SEED_TABLES: readonly JoinedSeedTable[] = [
+  {
+    suffix: CONTACTS_TABLE_SUFFIX,
+    columns: [
+      [CONTACT_ID, 'text'],
+      [REGION, 'text'],
+      [CREATED_AT, 'DATE'],
+    ],
+    rows: CONTACT_ROWS.map(r => [r.contact_id, r.region, r.created_at]),
+  },
+  {
+    suffix: USERS_TABLE_SUFFIX,
+    columns: [
+      ['user_id', 'text'],
+      [CONTACT_ID, 'text'],
+      ['activated_at', 'TIMESTAMP'],
+      [IS_ADMIN, 'bool'],
+    ],
+    rows: USER_ROWS.map(r => [r.user_id, r.contact_id, r.activated_at, r.is_admin]),
+  },
+  {
+    suffix: ORGS_TABLE_SUFFIX,
+    columns: [
+      ['org_id', 'text'],
+      ['user_id', 'text'],
+    ],
+    rows: ORG_ROWS.map(r => [r.org_id, r.user_id]),
+  },
+];
+
+const JOINED_TABLE_SUFFIXES = JOINED_SEED_TABLES.map(table => table.suffix);
+
+/** The DDL column list, given the dialect's string and BOOLEAN spellings. */
+const joinedColumnDefs = (
+  table: JoinedSeedTable,
+  textType: string,
+  boolType: string,
+  quote: (name: string) => string = n => n
+): string =>
+  table.columns
+    .map(([name, type]) => {
+      const sqlType = type === 'text' ? textType : type === 'bool' ? boolType : type;
+      return `${quote(name)} ${sqlType}`;
+    })
+    .join(', ');
+
+const joinedColumnList = (
+  table: JoinedSeedTable,
+  quote: (name: string) => string = n => n
+): string => table.columns.map(([name]) => quote(name)).join(', ');
+
+/** Every row as a `VALUES` tuple. Bare TRUE / FALSE are BOOLEAN on all five dialects. */
+const joinedRowValues = (table: JoinedSeedTable, textType: string, separator = ', '): string =>
+  table.rows
+    .map(row => {
+      const literals = row.map((value, i) => {
+        const type = table.columns[i][1];
+        if (type === 'bool') return String(value);
+        if (type === 'DATE') return dateLiteral(value as string | null);
+        if (type === 'TIMESTAMP') return timestampLiteral(value as string | null);
+        return textLiteral(value as string | null, textType);
+      });
+      return `(${literals.join(', ')})`;
+    })
+    .join(separator);
+
+// ---------------------------------------------------------------------------
 // BigQuery
 // ---------------------------------------------------------------------------
 
@@ -1422,6 +1612,7 @@ const bqOrdersFqn = (): string => `${BQ_PROJECT_ID}.${BQ_DATASET}.${ORDERS_TABLE
 const bqAggFqn = (): string => `${BQ_PROJECT_ID}.${BQ_DATASET}.${AGG_TABLE_SUFFIX}`;
 const bqBucketFqn = (): string => `${BQ_PROJECT_ID}.${BQ_DATASET}.${BUCKET_TABLE_SUFFIX}`;
 const bqFilterFqn = (): string => `${BQ_PROJECT_ID}.${BQ_DATASET}.${FILTER_TABLE_SUFFIX}`;
+const bqJoinedFqn = (suffix: string): string => `${BQ_PROJECT_ID}.${BQ_DATASET}.${suffix}`;
 
 const bigQueryCase: StorageCase = {
   label: 'BigQuery',
@@ -1435,6 +1626,7 @@ const bigQueryCase: StorageCase = {
   aggFullyQualifiedName: bqAggFqn,
   bucketFullyQualifiedName: bqBucketFqn,
   filterFullyQualifiedName: bqFilterFqn,
+  joinedTableFullyQualifiedName: bqJoinedFqn,
   rowLevelFormula: CONCAT_FORMULA,
   concat: concatOf,
   floatType: 'FLOAT',
@@ -1456,7 +1648,14 @@ const bigQueryCase: StorageCase = {
       BigQueryServiceAccountCredentialsSchema.parse(JSON.parse(BQ_SERVICE_ACCOUNT_KEY!)),
       { projectId: BQ_PROJECT_ID!, location: BIGQUERY_AUTODETECT_LOCATION }
     );
-    for (const table of [bqFqn(), bqOrdersFqn(), bqAggFqn(), bqBucketFqn(), bqFilterFqn()]) {
+    for (const table of [
+      bqFqn(),
+      bqOrdersFqn(),
+      bqAggFqn(),
+      bqBucketFqn(),
+      bqFilterFqn(),
+      ...JOINED_TABLE_SUFFIXES.map(bqJoinedFqn),
+    ]) {
       try {
         await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${table}\``);
       } catch {
@@ -1517,6 +1716,15 @@ const bigQueryCase: StorageCase = {
       `INSERT INTO \`${bqFilterFqn()}\` (${filterColumnList()}) VALUES ` +
         FILTER_SEED_ROWS.map(r => filterRowValues(r, 'STRING')).join(', ')
     );
+    for (const table of JOINED_SEED_TABLES) {
+      await bqAdapter.executeQuery(
+        `CREATE TABLE \`${bqJoinedFqn(table.suffix)}\` (${joinedColumnDefs(table, 'STRING', 'BOOL')})`
+      );
+      await bqAdapter.executeQuery(
+        `INSERT INTO \`${bqJoinedFqn(table.suffix)}\` (${joinedColumnList(table)}) VALUES ` +
+          joinedRowValues(table, 'STRING')
+      );
+    }
   },
   teardown: async () => {
     await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${bqFqn()}\``);
@@ -1524,6 +1732,9 @@ const bigQueryCase: StorageCase = {
     await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${bqAggFqn()}\``);
     await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${bqBucketFqn()}\``);
     await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${bqFilterFqn()}\``);
+    for (const suffix of JOINED_TABLE_SUFFIXES) {
+      await bqAdapter.executeQuery(`DROP TABLE IF EXISTS \`${bqJoinedFqn(suffix)}\``);
+    }
   },
 };
 
@@ -1550,6 +1761,7 @@ const athenaCase: StorageCase = {
   aggFullyQualifiedName: () => `${ATHENA_DATABASE}.${AGG_TABLE_SUFFIX}`,
   bucketFullyQualifiedName: () => `${ATHENA_DATABASE}.${BUCKET_TABLE_SUFFIX}`,
   filterFullyQualifiedName: () => `${ATHENA_DATABASE}.${FILTER_TABLE_SUFFIX}`,
+  joinedTableFullyQualifiedName: suffix => `${ATHENA_DATABASE}.${suffix}`,
   rowLevelFormula: CONCAT_FORMULA,
   concat: concatOf,
   // DOUBLE, not REAL: Trino's REAL is 32-bit, and the 32-bit rule keeps a declared float on the dialect's
@@ -1579,6 +1791,7 @@ const athenaCase: StorageCase = {
       AGG_TABLE_SUFFIX,
       BUCKET_TABLE_SUFFIX,
       FILTER_TABLE_SUFFIX,
+      ...JOINED_TABLE_SUFFIXES,
     ]) {
       try {
         const { queryExecutionId } = await athenaAdapter.executeQuery(
@@ -1672,6 +1885,19 @@ AS SELECT * FROM (VALUES
       `${ATHENA_S3_PREFIX}ctas/`
     );
     await athenaAdapter.waitForQueryToComplete(filter.queryExecutionId);
+
+    for (const table of JOINED_SEED_TABLES) {
+      const joined = await athenaAdapter.executeQuery(
+        `CREATE TABLE "${ATHENA_DATABASE}"."${table.suffix}"
+WITH (format = 'PARQUET', external_location = 's3://${ATHENA_OUTPUT_BUCKET}/${ATHENA_S3_PREFIX}${table.suffix}_data/')
+AS SELECT * FROM (VALUES
+  ${joinedRowValues(table, 'VARCHAR', ',\n  ')}
+) AS t (${joinedColumnList(table)})`,
+        ATHENA_OUTPUT_BUCKET!,
+        `${ATHENA_S3_PREFIX}ctas/`
+      );
+      await athenaAdapter.waitForQueryToComplete(joined.queryExecutionId);
+    }
   },
   teardown: async () => {
     for (const table of [
@@ -1680,6 +1906,7 @@ AS SELECT * FROM (VALUES
       AGG_TABLE_SUFFIX,
       BUCKET_TABLE_SUFFIX,
       FILTER_TABLE_SUFFIX,
+      ...JOINED_TABLE_SUFFIXES,
     ]) {
       const { queryExecutionId } = await athenaAdapter.executeQuery(
         `DROP TABLE IF EXISTS \`${ATHENA_DATABASE}\`.\`${table}\``,
@@ -1727,6 +1954,7 @@ const redshiftCase: StorageCase = {
   aggFullyQualifiedName: () => `${REDSHIFT_DATABASE}.public.${AGG_TABLE_SUFFIX}`,
   bucketFullyQualifiedName: () => `${REDSHIFT_DATABASE}.public.${BUCKET_TABLE_SUFFIX}`,
   filterFullyQualifiedName: () => `${REDSHIFT_DATABASE}.public.${FILTER_TABLE_SUFFIX}`,
+  joinedTableFullyQualifiedName: suffix => `${REDSHIFT_DATABASE}.public.${suffix}`,
   // Redshift binds `=` TIGHTER than `||`, so this formula is also what proves the Totals
   // kept-groups join parenthesises the grouping expression it interpolates into `<left> = <right>`
   // — unparenthesised it parses as `"part_a" || ("part_b" = …)`. See the metric-filter test.
@@ -1766,6 +1994,7 @@ const redshiftCase: StorageCase = {
       AGG_TABLE_SUFFIX,
       BUCKET_TABLE_SUFFIX,
       FILTER_TABLE_SUFFIX,
+      ...JOINED_TABLE_SUFFIXES,
     ]) {
       try {
         await redshiftExec(`DROP TABLE IF EXISTS public."${table}"`);
@@ -1833,6 +2062,16 @@ const redshiftCase: StorageCase = {
       `INSERT INTO public."${FILTER_TABLE_SUFFIX}" (${filterColumnList()}) VALUES ` +
         FILTER_SEED_ROWS.map(r => filterRowValues(r, 'VARCHAR')).join(', ')
     );
+    for (const table of JOINED_SEED_TABLES) {
+      await redshiftExec(
+        `CREATE TABLE public."${table.suffix}" ` +
+          `(${joinedColumnDefs(table, 'VARCHAR(50)', 'BOOLEAN')})`
+      );
+      await redshiftExec(
+        `INSERT INTO public."${table.suffix}" (${joinedColumnList(table)}) VALUES ` +
+          joinedRowValues(table, 'VARCHAR')
+      );
+    }
   },
   teardown: async () => {
     await redshiftExec(`DROP TABLE IF EXISTS public."${TABLE_SUFFIX}"`);
@@ -1840,6 +2079,9 @@ const redshiftCase: StorageCase = {
     await redshiftExec(`DROP TABLE IF EXISTS public."${AGG_TABLE_SUFFIX}"`);
     await redshiftExec(`DROP TABLE IF EXISTS public."${BUCKET_TABLE_SUFFIX}"`);
     await redshiftExec(`DROP TABLE IF EXISTS public."${FILTER_TABLE_SUFFIX}"`);
+    for (const suffix of JOINED_TABLE_SUFFIXES) {
+      await redshiftExec(`DROP TABLE IF EXISTS public."${suffix}"`);
+    }
   },
 };
 
@@ -1857,6 +2099,8 @@ const snowflakeBucketFqn = (): string =>
   `${SNOWFLAKE_DATABASE}.${SNOWFLAKE_SCHEMA}."${BUCKET_TABLE_SUFFIX}"`;
 const snowflakeFilterFqn = (): string =>
   `${SNOWFLAKE_DATABASE}.${SNOWFLAKE_SCHEMA}."${FILTER_TABLE_SUFFIX}"`;
+const snowflakeJoinedFqn = (suffix: string): string =>
+  `${SNOWFLAKE_DATABASE}.${SNOWFLAKE_SCHEMA}."${suffix}"`;
 
 const snowflakeCase: StorageCase = {
   label: 'Snowflake',
@@ -1874,6 +2118,7 @@ const snowflakeCase: StorageCase = {
   aggFullyQualifiedName: snowflakeAggFqn,
   bucketFullyQualifiedName: snowflakeBucketFqn,
   filterFullyQualifiedName: snowflakeFilterFqn,
+  joinedTableFullyQualifiedName: snowflakeJoinedFqn,
   rowLevelFormula: CONCAT_FORMULA,
   concat: concatOf,
   floatType: 'FLOAT',
@@ -1908,6 +2153,7 @@ const snowflakeCase: StorageCase = {
       snowflakeAggFqn(),
       snowflakeBucketFqn(),
       snowflakeFilterFqn(),
+      ...JOINED_TABLE_SUFFIXES.map(snowflakeJoinedFqn),
     ]) {
       try {
         await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${table}`);
@@ -1976,6 +2222,17 @@ const snowflakeCase: StorageCase = {
       `INSERT INTO ${snowflakeFilterFqn()} (${filterColumnList(name => `"${name}"`)}) VALUES ` +
         FILTER_SEED_ROWS.map(r => filterRowValues(r, 'VARCHAR')).join(', ')
     );
+    const quoted = (name: string): string => `"${name}"`;
+    for (const table of JOINED_SEED_TABLES) {
+      await snowflakeAdapter.executeQuery(
+        `CREATE TABLE ${snowflakeJoinedFqn(table.suffix)} ` +
+          `(${joinedColumnDefs(table, 'VARCHAR(50)', 'BOOLEAN', quoted)})`
+      );
+      await snowflakeAdapter.executeQuery(
+        `INSERT INTO ${snowflakeJoinedFqn(table.suffix)} (${joinedColumnList(table, quoted)}) ` +
+          `VALUES ${joinedRowValues(table, 'VARCHAR')}`
+      );
+    }
   },
   teardown: async () => {
     await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${snowflakeFqn()}`);
@@ -1983,6 +2240,9 @@ const snowflakeCase: StorageCase = {
     await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${snowflakeAggFqn()}`);
     await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${snowflakeBucketFqn()}`);
     await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${snowflakeFilterFqn()}`);
+    for (const suffix of JOINED_TABLE_SUFFIXES) {
+      await snowflakeAdapter.executeQuery(`DROP TABLE IF EXISTS ${snowflakeJoinedFqn(suffix)}`);
+    }
   },
 };
 
@@ -2001,6 +2261,8 @@ const databricksBucketQualified = (): string =>
   `\`${DATABRICKS_CATALOG}\`.\`${DATABRICKS_SCHEMA}\`.\`${BUCKET_TABLE_SUFFIX}\``;
 const databricksFilterQualified = (): string =>
   `\`${DATABRICKS_CATALOG}\`.\`${DATABRICKS_SCHEMA}\`.\`${FILTER_TABLE_SUFFIX}\``;
+const databricksJoinedQualified = (suffix: string): string =>
+  `\`${DATABRICKS_CATALOG}\`.\`${DATABRICKS_SCHEMA}\`.\`${suffix}\``;
 
 const databricksCase: StorageCase = {
   label: 'Databricks',
@@ -2020,6 +2282,7 @@ const databricksCase: StorageCase = {
     `${DATABRICKS_CATALOG}.${DATABRICKS_SCHEMA}.${BUCKET_TABLE_SUFFIX}`,
   filterFullyQualifiedName: () =>
     `${DATABRICKS_CATALOG}.${DATABRICKS_SCHEMA}.${FILTER_TABLE_SUFFIX}`,
+  joinedTableFullyQualifiedName: suffix => `${DATABRICKS_CATALOG}.${DATABRICKS_SCHEMA}.${suffix}`,
   rowLevelFormula: CONCAT_FORMULA,
   concat: concatOf,
   // Spark's FLOAT is 32-bit, so a declared float goes to DOUBLE; this fixture declares the
@@ -2047,6 +2310,7 @@ const databricksCase: StorageCase = {
       databricksAggQualified(),
       databricksBucketQualified(),
       databricksFilterQualified(),
+      ...JOINED_TABLE_SUFFIXES.map(databricksJoinedQualified),
     ]) {
       try {
         await databricksAdapter.executeQuery(`DROP TABLE IF EXISTS ${table}`);
@@ -2113,6 +2377,16 @@ const databricksCase: StorageCase = {
       `INSERT INTO ${databricksFilterQualified()} (${filterColumnList()}) VALUES ` +
         FILTER_SEED_ROWS.map(r => filterRowValues(r, 'STRING')).join(', ')
     );
+    for (const table of JOINED_SEED_TABLES) {
+      await databricksAdapter.executeQuery(
+        `CREATE TABLE ${databricksJoinedQualified(table.suffix)} ` +
+          `(${joinedColumnDefs(table, 'STRING', 'BOOLEAN')}) USING DELTA`
+      );
+      await databricksAdapter.executeQuery(
+        `INSERT INTO ${databricksJoinedQualified(table.suffix)} (${joinedColumnList(table)}) ` +
+          `VALUES ${joinedRowValues(table, 'STRING')}`
+      );
+    }
   },
   teardown: async () => {
     try {
@@ -2121,6 +2395,11 @@ const databricksCase: StorageCase = {
       await databricksAdapter.executeQuery(`DROP TABLE IF EXISTS ${databricksAggQualified()}`);
       await databricksAdapter.executeQuery(`DROP TABLE IF EXISTS ${databricksBucketQualified()}`);
       await databricksAdapter.executeQuery(`DROP TABLE IF EXISTS ${databricksFilterQualified()}`);
+      for (const suffix of JOINED_TABLE_SUFFIXES) {
+        await databricksAdapter.executeQuery(
+          `DROP TABLE IF EXISTS ${databricksJoinedQualified(suffix)}`
+        );
+      }
     } finally {
       await databricksAdapter.destroy();
     }
@@ -2223,6 +2502,43 @@ function byKey(rows: Row[], keyField: string): Map<string, Row> {
   return new Map(rows.map(row => [String(row[keyField]), row]));
 }
 
+/** A BOOLEAN cell as true, false or null. Athena returns the text 'true' and no value for NULL. */
+function booleanOf(value: unknown): boolean | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value).toLowerCase();
+  if (text !== 'true' && text !== 'false') {
+    throw new Error(`'${String(value)}' is not a BOOLEAN value`);
+  }
+  return text === 'true';
+}
+
+/** A metric cell against its expected value. A `null` must come back as SQL NULL, never as 0. */
+function expectMetricValue(label: string, cell: unknown, expected: number | null): void {
+  const actual = cell === null || cell === undefined ? null : Number(cell);
+  if (expected === null) {
+    expect(`${label}: ${actual}`).toBe(`${label}: null`);
+    return;
+  }
+  expect(actual).not.toBeNull();
+  // Four decimals: each expected value is exact at one decimal, which every warehouse keeps.
+  expect(actual!).toBeCloseTo(expected, 4);
+}
+
+/** One metric per contact: exactly the expected contacts, each with its value. */
+function expectPerContact(
+  rows: Row[],
+  column: string,
+  expected: Record<string, number | null>
+): void {
+  // `byKey` keeps one row per key, so a fan-out shows only in the row count.
+  expect(rows).toHaveLength(Object.keys(expected).length);
+  const byContact = byKey(rows, CONTACT_ID);
+  expect([...byContact.keys()].sort()).toEqual(Object.keys(expected).sort());
+  for (const [contact, value] of Object.entries(expected)) {
+    expectMetricValue(contact, byContact.get(contact)![column], value);
+  }
+}
+
 /** `<channel>|<session_key>` — the joined report's grain, as one comparable string. */
 function joinedGroupKey(row: Row): string {
   return `${String(row[CHANNEL])}|${String(row[SESSION_KEY])}`;
@@ -2311,7 +2627,8 @@ function registerSuite(storage: StorageCase): void {
     let referenceDataMartId: string;
     let bucketDataMartId: string;
     let filterDataMartId: string;
-    let refusalDataMartId: string;
+    let quietShapeDataMartId: string;
+    let storageId: string;
 
     beforeAll(async () => {
       await storage.seed();
@@ -2321,7 +2638,7 @@ function registerSuite(storage: StorageCase): void {
         .set(AUTH_HEADER)
         .send({ type: storage.storageApiType });
       expect(storageCreateRes.status).toBe(201);
-      const storageId: string = storageCreateRes.body.id;
+      storageId = storageCreateRes.body.id;
 
       const storageUpdateRes = await agent
         .put(`/api/data-storages/${storageId}`)
@@ -2766,7 +3083,7 @@ function registerSuite(storage: StorageCase): void {
       expect(filterField(FILTER_KEY).calculated!.warehouseValidation).toBe('passed');
       expect(filterField(FILTER_BONUS_TOTAL).calculated!.warehouseValidation).toBe('passed');
 
-      // ── The quiet shape of the refusal: a joined mart whose FORMULA is named after a real column ────
+      // ── The quiet shape: a joined mart whose FORMULA is named after a real column ────
       // A second Data Mart over the `orders` TABLE, so the mart the seventeen tests above join is
       // left exactly as it was.
       const ordersWithFormula = await provisionMart(
@@ -2800,21 +3117,21 @@ function registerSuite(storage: StorageCase): void {
       expect(savedCtr.calculated!.level).toBe('column');
       expect(savedCtr.calculated!.warehouseValidation).toBe('passed');
 
-      const refusalMart = await provisionMart(
+      const quietShapeMart = await provisionMart(
         storageId,
-        'joined-calculated-field-refusal-mart',
+        'joined-calculated-field-quiet-shape-mart',
         storage.bucketFullyQualifiedName()
       );
-      refusalDataMartId = refusalMart.id;
-      const refusalRelationshipRes = await agent
-        .post(`/api/data-marts/${refusalDataMartId}/relationships`)
+      quietShapeDataMartId = quietShapeMart.id;
+      const quietShapeRelationshipRes = await agent
+        .post(`/api/data-marts/${quietShapeDataMartId}/relationships`)
         .set(AUTH_HEADER)
         .send({
           targetDataMartId: ordersWithFormula.id,
           targetAlias: ORDERS_ALIAS,
           joinConditions: [{ sourceFieldName: 'customer_id', targetFieldName: 'customer_id' }],
         });
-      expect(refusalRelationshipRes.status).toBe(201);
+      expect(quietShapeRelationshipRes.status).toBe(201);
     }, 600000);
 
     afterAll(async () => {
@@ -2877,11 +3194,11 @@ function registerSuite(storage: StorageCase): void {
     }
 
     /** The same table, joined instead to the mart whose `ctr` is a FORMULA (the quiet shape). */
-    async function buildRefusalReport(
+    async function buildQuietShapeReport(
       overrides: Partial<Omit<ReportLikeReadPlan, 'dataMart'>>
     ): Promise<ReportLikeReadPlan> {
       const dataMart = await dataMartService.getByIdAndProjectId(
-        refusalDataMartId,
+        quietShapeDataMartId,
         NULL_IDP_PROJECT_ID
       );
       return { dataMart, ...overrides };
@@ -3692,32 +4009,40 @@ function registerSuite(storage: StorageCase): void {
       await expect(sumOfCalculatedField(BIG_EXACT)).rejects.toThrow();
     }, 300000);
 
-    it('refuses a joined Data Mart calculated field named after a real column of that table', async () => {
-      // The QUIET shape: the joined TABLE really carries a `ctr` column, so the SQL a missing
-      // refusal composes is valid and returns 0.11 / 0.22 / 0.33 / 0.44 where the formula means
-      // 200 / 22 / 60 / 14. No warehouse error stands between the analyst and that.
+    it('reads a joined Data Mart calculated field named after a real column of that table as its formula', async () => {
+      // The QUIET shape: the joined TABLE really carries a `ctr` column, so SQL that read it
+      // instead of the formula is valid and returns 0.11 / 0.22 / 0.33 / 0.44 where the formula
+      // means 200 / 22 / 60 / 14. No warehouse error would show that mistake.
       expect(Object.values(ORDER_CTR_BY_CUSTOMER)).not.toEqual(
         Object.values(ORDERS_CTR_FORMULA_BY_CUSTOMER)
       );
 
-      await expect(
-        readReportRows(
-          storage.storageType,
-          await buildRefusalReport({ columnConfig: ['customer_id', JOINED_CTR] })
-        )
-      ).rejects.toThrow(/is a calculated field of the joined Data Mart/);
+      const rows = await readReportRows(
+        storage.storageType,
+        await buildQuietShapeReport({ columnConfig: [CUSTOMER_ID, JOINED_CTR] })
+      );
+      expect(rows).toHaveLength(BUCKET_SOURCE_ROW_COUNT);
+      for (const row of rows) {
+        const customer = String(row[CUSTOMER_ID]);
+        expect(Number(row[JOINED_CTR])).toBeCloseTo(ORDERS_CTR_FORMULA_BY_CUSTOMER[customer], 6);
+        expect(Number(row[JOINED_CTR])).not.toBeCloseTo(ORDER_CTR_BY_CUSTOMER[customer], 6);
+      }
 
-      // And on the surface that reaches SAVE, where the report's own output controls have already
-      // paid for the blendable schema this refusal reads.
-      expect(
-        await validationCodesOf(
-          await buildRefusalReport({
-            columnConfig: ['customer_id', JOINED_CTR],
-            aggregationConfig: [{ column: JOINED_CTR, function: 'SUM' }],
-          })
-        )
-      ).toContain('JOINED_CALCULATED_FIELD_UNSUPPORTED');
-    }, 180000);
+      // The save surface accepts `SUM` on it, and the run sums the formula over the distinct
+      // order rows of each customer: one order each, so the formula's value again.
+      const summed = await buildQuietShapeReport({
+        columnConfig: [CUSTOMER_ID, JOINED_CTR],
+        aggregationConfig: [{ column: JOINED_CTR, function: 'SUM' }],
+      });
+      expect(await validationCodesOf(summed)).toEqual([]);
+      const summedRows = await readReportRows(storage.storageType, summed);
+      expect(summedRows).toHaveLength(Object.keys(ORDERS_CTR_FORMULA_BY_CUSTOMER).length);
+      const sums = byKey(summedRows, CUSTOMER_ID);
+      expect([...sums.keys()].sort()).toEqual(Object.keys(ORDERS_CTR_FORMULA_BY_CUSTOMER).sort());
+      for (const [customer, expected] of Object.entries(ORDERS_CTR_FORMULA_BY_CUSTOMER)) {
+        expect(Number(sums.get(customer)![`${JOINED_CTR} | SUM`])).toBeCloseTo(expected, 6);
+      }
+    }, 300000);
 
     // This test used to ask the warehouses what they made of the shape, and on 2026-08-24 Snowflake
     // answered: `DATE_TRUNC('MONTH', CONVERT_TIMEZONE('America/New_York', CONCAT(…)))` over
@@ -4246,6 +4571,386 @@ function registerSuite(storage: StorageCase): void {
       expect(rows).toHaveLength(1);
       expect(Number(rows[0].amount)).toBeCloseTo(FILTER_RECENT_ROW_AMOUNT, 6);
     }, 300000);
+
+    // ── Calculated fields of a JOINED Data Mart: contacts → users → orgs ────────────────────
+
+    describe('joined calculated fields', () => {
+      /** Contacts, with Any True as the Join Settings dedup of B's `is_activated`. */
+      let contactsDataMartId: string;
+      /** A second Data Mart over the same contacts table, with All True as that dedup. */
+      let contactsAllTrueDataMartId: string;
+      let usersDataMartId: string;
+
+      async function relate(
+        sourceId: string,
+        targetId: string,
+        targetAlias: string,
+        key: string
+      ): Promise<void> {
+        const res = await agent
+          .post(`/api/data-marts/${sourceId}/relationships`)
+          .set(AUTH_HEADER)
+          .send({
+            targetDataMartId: targetId,
+            targetAlias,
+            joinConditions: [{ sourceFieldName: key, targetFieldName: key }],
+          });
+        expect(res.status).toBe(201);
+      }
+
+      /** Saves `fields`, then asserts each named field's DERIVED level and its warehouse stamp. */
+      async function saveFields(
+        id: string,
+        schema: ActualizedSchema,
+        fields: unknown[],
+        levels: Record<string, 'column' | 'metric'>
+      ): Promise<void> {
+        const res = await agent
+          .put(`/api/data-marts/${id}/schema`)
+          .set(AUTH_HEADER)
+          .send({ schema: { ...schema, fields } });
+        if (res.status !== 200) {
+          console.error(
+            `${storage.label} joined-calculated schema save failed:`,
+            JSON.stringify(res.body, null, 2)
+          );
+        }
+        expect(res.status).toBe(200);
+        const saved = res.body.schema.fields as DataMartSchemaField[];
+        for (const [name, level] of Object.entries(levels)) {
+          const calculated = saved.find(f => f.name === name)!.calculated!;
+          expect(`${name}: ${calculated.level}, ${calculated.warehouseValidation}`).toBe(
+            `${name}: ${level}, passed`
+          );
+        }
+      }
+
+      async function setIsActivatedDedup(
+        id: string,
+        aggregateFunction: 'BOOL_OR' | 'BOOL_AND'
+      ): Promise<void> {
+        const res = await agent
+          .put(`/api/data-marts/${id}/blended-fields-config`)
+          .set(AUTH_HEADER)
+          .send({
+            blendedFieldsConfig: {
+              sources: [
+                { path: APP_USER_ALIAS, fields: { [IS_ACTIVATED]: { aggregateFunction } } },
+              ],
+            },
+          });
+        expect(res.status).toBe(200);
+      }
+
+      async function reportOn(
+        dataMartId: string,
+        overrides: Partial<Omit<ReportLikeReadPlan, 'dataMart'>>
+      ): Promise<ReportLikeReadPlan> {
+        const dataMart = await dataMartService.getByIdAndProjectId(dataMartId, NULL_IDP_PROJECT_ID);
+        return { dataMart, ...overrides };
+      }
+
+      beforeAll(async () => {
+        const tableOf = storage.joinedTableFullyQualifiedName;
+        const orgs = await provisionMart(
+          storageId,
+          'joined-calculated-orgs-mart',
+          tableOf(ORGS_TABLE_SUFFIX)
+        );
+        const users = await provisionMart(
+          storageId,
+          'joined-calculated-users-mart',
+          tableOf(USERS_TABLE_SUFFIX)
+        );
+        usersDataMartId = users.id;
+
+        // C's metric is saved first: B's `orgs_seen` reads it.
+        const orgId = orgs.schema.fields.find(f => f.name === 'org_id')!;
+        await saveFields(
+          orgs.id,
+          orgs.schema,
+          [
+            ...orgs.schema.fields,
+            {
+              ...orgId,
+              name: ORG_COUNT,
+              type: storage.integerType,
+              calculated: { formula: ORG_COUNT_FORMULA },
+            },
+          ],
+          { [ORG_COUNT]: 'metric' }
+        );
+        await relate(users.id, orgs.id, ORG_ALIAS, 'user_id');
+
+        // `is_activated` copies the type of the real BOOLEAN column, so each storage names it.
+        const isAdmin = users.schema.fields.find(f => f.name === IS_ADMIN)!;
+        const userId = users.schema.fields.find(f => f.name === 'user_id')!;
+        const declaring = (name: string, type: string, formula: string) => ({
+          ...userId,
+          name,
+          type,
+          calculated: { formula },
+        });
+        await saveFields(
+          users.id,
+          users.schema,
+          [
+            // Any True and All True are supported on a BOOLEAN, but not on by default.
+            ...users.schema.fields.map(f =>
+              f.name === IS_ADMIN
+                ? { ...f, allowedAggregations: ['COUNT', 'COUNT_DISTINCT', 'BOOL_OR', 'BOOL_AND'] }
+                : f
+            ),
+            { ...isAdmin, name: IS_ACTIVATED, calculated: { formula: IS_ACTIVATED_FORMULA } },
+            declaring(ACTIVATION_RATE, storage.floatType, ACTIVATION_RATE_FORMULA),
+            declaring(ACTIVATED_SHARE, storage.floatType, ACTIVATED_SHARE_FORMULA),
+            declaring(WITH_ORG, storage.integerType, WITH_ORG_FORMULA),
+            declaring(ORGS_SEEN, storage.integerType, ORGS_SEEN_FORMULA),
+          ],
+          {
+            [IS_ACTIVATED]: 'column',
+            [ACTIVATION_RATE]: 'metric',
+            [ACTIVATED_SHARE]: 'metric',
+            [WITH_ORG]: 'metric',
+            [ORGS_SEEN]: 'metric',
+          }
+        );
+
+        const contactsTable = tableOf(CONTACTS_TABLE_SUFFIX);
+        const contacts = await provisionMart(
+          storageId,
+          'joined-calculated-contacts-mart',
+          contactsTable
+        );
+        contactsDataMartId = contacts.id;
+        await relate(contacts.id, users.id, APP_USER_ALIAS, CONTACT_ID);
+        await setIsActivatedDedup(contacts.id, 'BOOL_OR');
+        const contactId = contacts.schema.fields.find(f => f.name === CONTACT_ID)!;
+        await saveFields(
+          contacts.id,
+          contacts.schema,
+          [
+            ...contacts.schema.fields,
+            {
+              ...contactId,
+              name: ACTIVATION_PCT,
+              type: storage.floatType,
+              calculated: { formula: ACTIVATION_PCT_FORMULA },
+            },
+            {
+              ...contactId,
+              name: USER_SHARE,
+              type: storage.floatType,
+              calculated: { formula: USER_SHARE_FORMULA },
+            },
+          ],
+          { [ACTIVATION_PCT]: 'metric', [USER_SHARE]: 'metric' }
+        );
+
+        const allTrue = await provisionMart(
+          storageId,
+          'joined-calculated-contacts-all-true-mart',
+          contactsTable
+        );
+        contactsAllTrueDataMartId = allTrue.id;
+        await relate(allTrue.id, users.id, APP_USER_ALIAS, CONTACT_ID);
+        await setIsActivatedDedup(allTrue.id, 'BOOL_AND');
+      }, 600000);
+
+      it('collapses the joined row field per contact with Any True and All True', async () => {
+        for (const [dataMartId, expected] of [
+          [contactsDataMartId, IS_ACTIVATED_ANY_TRUE],
+          [contactsAllTrueDataMartId, IS_ACTIVATED_ALL_TRUE],
+        ] as const) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(dataMartId, { columnConfig: [CONTACT_ID, JOINED_IS_ACTIVATED] })
+          );
+          // A row-level field leaves the report unaggregated: one row per contact.
+          expect(rows).toHaveLength(CONTACT_ROWS.length);
+          expect(
+            Object.fromEntries(
+              rows.map(row => [String(row[CONTACT_ID]), booleanOf(row[JOINED_IS_ACTIVATED])])
+            )
+          ).toEqual(expected);
+        }
+      }, 300000);
+
+      it('drops the Users a slice on the joined row field rejects, before the join', async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsAllTrueDataMartId, {
+            columnConfig: [CONTACT_ID, JOINED_IS_ACTIVATED, JOINED_USER_ID],
+            filterConfig: [
+              { column: JOINED_IS_ACTIVATED, operator: 'is_true', placement: 'pre-join' },
+            ],
+          })
+        );
+
+        // A slice filters B's rows, not A's: every contact stays.
+        expect(rows).toHaveLength(CONTACT_ROWS.length);
+        const byContact = byKey(rows, CONTACT_ID);
+        for (const [contact, user] of Object.entries(SLICED_USER_ID)) {
+          const row = byContact.get(contact)!;
+          expect(`${contact}: ${row[JOINED_USER_ID] ?? null}`).toBe(`${contact}: ${user}`);
+          // u2 is gone, so All True over c1's one remaining User is true, where it was false.
+          expect(`${contact}: ${booleanOf(row[JOINED_IS_ACTIVATED])}`).toBe(
+            `${contact}: ${user === null ? null : true}`
+          );
+        }
+      }, 300000);
+
+      it('groups by the joined row field beside a joined metric', async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, {
+            columnConfig: [CREATED_AT, JOINED_IS_ACTIVATED, JOINED_ACTIVATION_RATE],
+          })
+        );
+
+        // Each contact has its own month, so the report has one group per contact.
+        expect(rows).toHaveLength(CONTACT_ROWS.length);
+        for (const contact of CONTACT_ROWS) {
+          const row = rowForMonth(rows, CREATED_AT, contact.created_at.slice(0, 7));
+          expect(`${contact.contact_id}: ${booleanOf(row[JOINED_IS_ACTIVATED])}`).toBe(
+            `${contact.contact_id}: ${IS_ACTIVATED_ANY_TRUE[contact.contact_id]}`
+          );
+          expectMetricValue(
+            contact.contact_id,
+            row[JOINED_ACTIVATION_RATE],
+            ACTIVATION_RATE_BY_CONTACT[contact.contact_id]
+          );
+        }
+      }, 300000);
+
+      it('computes a joined metric per contact, NULL with no User, and over all Users in Totals', async () => {
+        const report = await reportOn(contactsDataMartId, {
+          columnConfig: [CONTACT_ID, JOINED_ACTIVATION_RATE],
+        });
+
+        expectPerContact(
+          await readReportRows(storage.storageType, report),
+          JOINED_ACTIVATION_RATE,
+          ACTIVATION_RATE_BY_CONTACT
+        );
+
+        const totals = await readTotals(storage.storageType, report);
+        expect(totals).not.toBeNull();
+        // One decimal, because Athena's decimal division can keep only the operands' one decimal.
+        expect(Number(totals![JOINED_ACTIVATION_RATE])).toBeCloseTo(ACTIVATION_RATE_TOTAL, 1);
+      }, 300000);
+
+      it("computes A's formula over a joined metric", async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, { columnConfig: [CONTACT_ID, ACTIVATION_PCT] })
+        );
+
+        expectPerContact(rows, ACTIVATION_PCT, ACTIVATION_PCT_BY_CONTACT);
+      }, 300000);
+
+      it('keeps the contacts a metric filter on a joined metric passes, and restricts Totals', async () => {
+        const contactsOf = (rows: Row[]): string[] => rows.map(row => String(row[CONTACT_ID]));
+        const above = { column: JOINED_ACTIVATION_RATE, operator: 'gt' as const, value: 0.5 };
+
+        // Selected and sorted by it. c2's NULL rate passes no comparison.
+        const sorted = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, {
+            columnConfig: [CONTACT_ID, JOINED_ACTIVATION_RATE],
+            filterConfig: [{ column: JOINED_ACTIVATION_RATE, operator: 'gte', value: 0.5 }],
+            sortConfig: [{ column: JOINED_ACTIVATION_RATE, direction: 'desc' }],
+          })
+        );
+        expect(contactsOf(sorted)).toEqual(['c3', 'c1']);
+
+        // Filtered, not selected.
+        const unselected = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, { columnConfig: [CONTACT_ID], filterConfig: [above] })
+        );
+        expect(contactsOf(unselected)).toEqual(['c3']);
+
+        // Totals reads the Users of the kept contact only: u3, so 1 and not 2 / 3.
+        const kept = await reportOn(contactsDataMartId, {
+          columnConfig: [CONTACT_ID, JOINED_ACTIVATION_RATE],
+          filterConfig: [above],
+        });
+        expect(contactsOf(await readReportRows(storage.storageType, kept))).toEqual(['c3']);
+        const totals = await readTotals(storage.storageType, kept);
+        expect(totals).not.toBeNull();
+        expect(Number(totals![JOINED_ACTIVATION_RATE])).toBeCloseTo(1, 4);
+      }, 300000);
+
+      it('applies a havingGroupBy metric filter on a joined metric at the region grain', async () => {
+        // By region the rate is EU 0.5 and US 1. `< 1` keeps EU, and c2 stays with no rate.
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, {
+            columnConfig: [REGION, CONTACT_ID, JOINED_ACTIVATION_RATE],
+            filterConfig: [{ column: JOINED_ACTIVATION_RATE, operator: 'lt', value: 1 }],
+            havingGroupBy: { column: [REGION] },
+          })
+        );
+
+        expectPerContact(rows, JOINED_ACTIVATION_RATE, { c1: 0.5, c2: null });
+      }, 300000);
+
+      it('counts the Users that have an Org, and the Orgs that a User reads', async () => {
+        // c1's one User has two Orgs: B's COUNT over C counts the User once, C's COUNT both Orgs.
+        for (const [column, expected] of [
+          [JOINED_WITH_ORG, WITH_ORG_BY_CONTACT],
+          [JOINED_ORGS_SEEN, ORGS_SEEN_BY_CONTACT],
+        ] as const) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(contactsDataMartId, { columnConfig: [CONTACT_ID, column] })
+          );
+          expectPerContact(rows, column, expected);
+        }
+      }, 300000);
+
+      it('does not count a contact with no User in AVG(CASE … ELSE 0.0 END)', async () => {
+        // B's own metric, and A's formula over B's raw column: both read B's rows only.
+        for (const column of [JOINED_ACTIVATED_SHARE, USER_SHARE]) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(contactsDataMartId, { columnConfig: [REGION, column] })
+          );
+          expect(rows).toHaveLength(Object.keys(SHARE_BY_REGION).length);
+          const byRegion = byKey(rows, REGION);
+          expect([...byRegion.keys()].sort()).toEqual(Object.keys(SHARE_BY_REGION).sort());
+          for (const [region, share] of Object.entries(SHARE_BY_REGION)) {
+            expect(Number(byRegion.get(region)![column])).toBeCloseTo(share, 4);
+          }
+          expect(Number(byRegion.get('EU')![column])).not.toBeCloseTo(SHARE_EU_WITHOUT_GUARD, 1);
+        }
+      }, 300000);
+
+      it('aggregates the native BOOLEAN column with Any True and All True', async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(usersDataMartId, {
+            columnConfig: [CONTACT_ID, IS_ADMIN],
+            aggregationConfig: [
+              { column: IS_ADMIN, function: 'BOOL_OR' },
+              { column: IS_ADMIN, function: 'BOOL_AND' },
+            ],
+          })
+        );
+
+        expect(rows).toHaveLength(Object.keys(IS_ADMIN_BY_CONTACT).length);
+        const byContact = byKey(rows, CONTACT_ID);
+        expect([...byContact.keys()].sort()).toEqual(Object.keys(IS_ADMIN_BY_CONTACT).sort());
+        for (const [contact, expected] of Object.entries(IS_ADMIN_BY_CONTACT)) {
+          const row = byContact.get(contact)!;
+          expect({
+            anyTrue: booleanOf(row[IS_ADMIN_ANY_TRUE]),
+            allTrue: booleanOf(row[IS_ADMIN_ALL_TRUE]),
+          }).toEqual(expected);
+        }
+      }, 300000);
+    });
   });
 }
 

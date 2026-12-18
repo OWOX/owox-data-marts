@@ -159,7 +159,7 @@ What a wrong base costs, measured on a demo project: with Sessions as the base, 
 SUM(sessions.orders.revenue) / NULLIF(SUM(spend), 0)
 ```
 
-Keep it one formula: a calculated field cannot reuse another calculated field that reads a joined Data Mart. OWOX warns that a formula reading a joined Data Mart leaves that Data Mart's unmatched rows out — for attributed ROAS, that is the definition, not a defect.
+Keep it one formula: a calculated field can reuse another calculated field that reads a joined Data Mart, but one formula is easier to check. OWOX warns that a formula reading a joined Data Mart leaves that Data Mart's unmatched rows out — for attributed ROAS, that is the definition, not a defect.
 
 **A ratio of two events, both sides complete: period ROAS.** Period ROAS, spend and revenue by channel with organic channels in, and total revenue over total spend need every row of both. A join cannot give that:
 

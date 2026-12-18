@@ -340,3 +340,13 @@ describe('AthenaClauseRenderer — percentile and STRING_AGG aggregations', () =
     });
   });
 });
+
+describe('athena BOOL_OR / BOOL_AND', () => {
+  const render = (fn: 'BOOL_OR' | 'BOOL_AND') =>
+    new AthenaClauseRenderer().renderAggregateExpression(fn, '"flag"');
+
+  it('spells BOOL_OR and BOOL_AND for this storage', () => {
+    expect(render('BOOL_OR')).toBe('bool_or("flag")');
+    expect(render('BOOL_AND')).toBe('bool_and("flag")');
+  });
+});

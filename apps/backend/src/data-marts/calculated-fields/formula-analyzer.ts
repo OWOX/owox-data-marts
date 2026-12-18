@@ -249,11 +249,8 @@ export function analyzeFormula(input: AnalyzeFormulaInput): FormulaAnalysis {
   // Derived from the CALLS the dialect recognises as aggregates and from the levels the references
   // reported, not from the errors: a formula that fails its own rules still has a level, and the
   // caller needs it to pick the right message.
-  // A JOINED calculated reference is refused below and contributes NO level: it is never
-  // substituted, so letting it make this formula a metric would only disable the permanent
-  // row-level joined guard that is the other half of its refusal.
   const level: CalculatedFieldLevel =
-    aggregates.length > 0 || resolved.some(r => r.state === 'calculated-metric' && !r.ref.path)
+    aggregates.length > 0 || resolved.some(r => r.state === 'calculated-metric')
       ? 'metric'
       : 'column';
 
@@ -270,16 +267,6 @@ export function analyzeFormula(input: AnalyzeFormulaInput): FormulaAnalysis {
     // measure — a state an arm above would otherwise have claimed first and silently allowed.
     if (level === 'column' && ref.path) {
       errors.push(FormulaViolations.joinedReferenceOutsideAggregate(fieldName, refLabel(ref)));
-    }
-
-    // Its own statement for the same reason, and PERMANENT for the same one: the refusal is lifted
-    // for the metric's OWN Data Mart only. Substituting a joined formula would need its
-    // text — which the blendable payload does not carry — and would join a source that routing and
-    // `assertAllRequestedSourcesAccessible` never saw, since both are decided from THIS formula's
-    // raw text. An arm of the chain below would not do: the metric level that makes a calculated
-    // reference legal bare is exactly what the arm would then claim, silently, with no violation.
-    if (ref.path && (state === 'calculated-metric' || state === 'calculated-column')) {
-      errors.push(FormulaViolations.calculatedReference(fieldName, refLabel(ref)));
     }
 
     if (state === 'missing') {

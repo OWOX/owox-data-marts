@@ -6043,6 +6043,7 @@ describe('OutputControlsValidatorService', () => {
       aggregationConfig?: { column: string; function: string }[] | null;
       dateTruncConfig?: { column: string; unit: string; timeZone?: string }[] | null;
       uniqueCountConfig?: string[] | null;
+      havingGroupBy?: { column: string[]; dateTrunc?: unknown[] } | null;
       blendedFields?: {
         name: string;
         type: string;
@@ -6050,6 +6051,8 @@ describe('OutputControlsValidatorService', () => {
         originalFieldName?: string;
         isHidden?: boolean;
         isCalculated?: boolean;
+        calculated?: { level: 'metric' | 'column' };
+        unavailableReason?: string;
         sourceDataMartTitle?: string;
       }[];
       availableSources?: { aliasPath: string; isIncluded?: boolean }[];
@@ -6082,6 +6085,7 @@ describe('OutputControlsValidatorService', () => {
           aggregationConfig: overrides.aggregationConfig ?? null,
           dateTruncConfig: overrides.dateTruncConfig ?? null,
           uniqueCountConfig: overrides.uniqueCountConfig ?? null,
+          havingGroupBy: overrides.havingGroupBy as never,
           // The RAW schema, exactly as a caller holds it — hidden fields included.
           dataMartSchemaFields: nativeFields as never,
           accessor: { userId: 'user-1', roles: ['admin'] },
@@ -6205,6 +6209,23 @@ describe('OutputControlsValidatorService', () => {
         });
       });
 
+      it('rejects a metric whose own dependency reads a joined source that is gone', async () => {
+        const roiPct = {
+          name: 'roi_pct',
+          type: 'FLOAT',
+          calculated: { formula: '{{ref field="roi"}} * 100', level: 'metric' },
+        };
+        const errors = await validate([...JOINED_METRIC, roiPct], { columnConfig: ['roi_pct'] });
+
+        expect(errors).toEqual([
+          expect.objectContaining({
+            code: 'CALCULATED_FIELD_BROKEN_REFERENCES',
+            column: 'roi_pct',
+            message: expect.stringContaining('orders.amount'),
+          }),
+        ]);
+      });
+
       it('rejects a metric whose joined field has been hidden from reporting', async () => {
         const errors = await validate(JOINED_METRIC, {
           columnConfig: ['roi'],
@@ -6218,6 +6239,59 @@ describe('OutputControlsValidatorService', () => {
         });
       });
 
+      describe('that reads a joined calculated field', () => {
+        const READS_JOINED_METRIC = [
+          {
+            name: 'roi',
+            type: 'FLOAT',
+            calculated: {
+              formula: '{{ref path="orders" field="order_count"}} * 2',
+              level: 'metric',
+            },
+          },
+        ];
+        const orderCount = {
+          name: 'orders__order_count',
+          type: 'INTEGER',
+          aliasPath: 'orders',
+          originalFieldName: 'order_count',
+          isHidden: false,
+          isCalculated: true,
+          calculated: { level: 'metric' as const },
+        };
+
+        it('accepts it when the report can use the field', async () => {
+          const errors = await validate(READS_JOINED_METRIC, {
+            columnConfig: ['roi'],
+            ...ordersTree,
+            blendedFields: [orderCount],
+          });
+
+          expect(errors).toEqual([]);
+        });
+
+        it('rejects it when the field is unavailable', async () => {
+          const errors = await validate(READS_JOINED_METRIC, {
+            columnConfig: ['roi'],
+            ...ordersTree,
+            blendedFields: [
+              {
+                ...orderCount,
+                unavailableReason: '`orders.order_count` reads a formula that cannot be parsed.',
+              },
+            ],
+          });
+
+          expect(errors).toEqual([
+            expect.objectContaining({
+              code: 'CALCULATED_FIELD_BROKEN_REFERENCES',
+              column: 'roi',
+              message: expect.stringContaining('orders.order_count'),
+            }),
+          ]);
+        });
+      });
+
       // An unrelated broken metric elsewhere in the schema is not this report's problem — the same
       // `usedNames` gate the own-reference half has.
       it('ignores a broken joined reference on a metric this report does not use', async () => {
@@ -6226,49 +6300,20 @@ describe('OutputControlsValidatorService', () => {
         expect(errors).toEqual([]);
       });
 
-      // The aggregate is lifted into a metric sleeve — recomputed at the report's grain from
-      // the raw pre-dedup path — while a HAVING would re-derive it from the dedup CTE, i.e. a
-      // different, wrong value than the SELECT prints. Its ordinary-metric twin
-      // (HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED) already ships that refusal, and this must
-      // read as the same rule rather than as a second one.
+      // The HAVING lift covers an A metric whose formula reads joined data: the filter and the
+      // SELECT value come from the same computation, so no refusal is left.
       describe('a filter on it', () => {
-        it('refuses a filter on an aggregate-level formula that reads a joined source', async () => {
+        it('accepts a filter on an aggregate-level formula that reads a joined source', async () => {
           const errors = await validate(JOINED_METRIC, {
             columnConfig: ['cost', 'roi'],
             filterConfig: [{ column: 'roi', operator: 'gt', value: 1 }],
             ...ordersTree,
           });
 
-          expect(errors).toEqual([
-            expect.objectContaining({
-              code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED',
-              column: 'roi',
-              message: expect.stringContaining('roi'),
-            }),
-          ]);
+          expect(errors).toEqual([]);
         });
 
-        // Its twin's own words, so an analyst who meets both meets one explanation. Asserted as
-        // the shared tail rather than as the whole sentence: the subject differs (a calculated
-        // field, not a joined COUNT DISTINCT / SUM / AVG), the reason does not.
-        it('gives the reason its ordinary-metric twin gives, verbatim', async () => {
-          const errors = await validate(JOINED_METRIC, {
-            columnConfig: ['cost', 'roi'],
-            filterConfig: [{ column: 'roi', operator: 'gt', value: 1 }],
-            ...ordersTree,
-          });
-
-          expect(errors[0].message).toContain(
-            'the post-join filter cannot be routed through the same dedup-safe computation used ' +
-              'for the SELECT value, so it would filter on a different, incorrect value'
-          );
-        });
-
-        // The gap found while fixing the HAVING cast defect: every calculated-field guard sits
-        // inside `if (hasActualizedSchema)`, so a Data Mart whose schema has not been actualized
-        // skips all of them. This refusal must not inherit that placement — it reads the mart's
-        // OWN schema fields and needs no blendable schema at all.
-        it('refuses it on a Data Mart whose schema is not actualized', async () => {
+        it('accepts it on a Data Mart whose schema is not actualized', async () => {
           const errors = await validate(
             JOINED_METRIC.map(f => ({ ...f, isHiddenForReporting: true })),
             {
@@ -6277,16 +6322,9 @@ describe('OutputControlsValidatorService', () => {
             }
           );
 
-          expect(errors).toEqual([
-            expect.objectContaining({
-              code: 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED',
-              column: 'roi',
-            }),
-          ]);
+          expect(errors).toEqual([]);
         });
 
-        // The scope: only the joined-aggregate shape goes. Selecting and sorting by the same
-        // field are untouched, and so is a filter on a formula that reads main alone.
         it('leaves selecting and sorting by it alone', async () => {
           const errors = await validate(JOINED_METRIC, {
             columnConfig: ['cost', 'roi'],
@@ -6299,11 +6337,9 @@ describe('OutputControlsValidatorService', () => {
       });
     });
 
-    // Every refusal above keys off the MAIN Data Mart's own fields, so a JOINED
-    // Data Mart's calculated field — a formula whose text never crosses the blendable-schema wire
-    // — reached none of them and was validated as an ordinary joined column. The blended
-    // path then projects its `originalFieldName` from the joined mart's physical table: an
-    // unrecognised name, or a silently wrong number where that table still has such a column.
+    // A joined Data Mart's calculated field behaves like A's own at its level: a row field like a
+    // real joined column, a metric like A's calculated metric. Only an unavailable field, and a
+    // slice on a metric, are refused here.
     describe('a joined Data Mart calculated field', () => {
       const MAIN_FIELDS = [
         { name: 'clicks', type: 'INTEGER' },
@@ -6311,158 +6347,365 @@ describe('OutputControlsValidatorService', () => {
       ];
 
       // Explicitly typed, and it has to stay that way: the fixture is SPREAD into each overrides
-      // object, which turns excess-property checking off — so a typo'd `isCalculated` would leave
-      // every negative leak-guard below green for the wrong reason (the flag never set at all)
-      // rather than because the refusal held.
+      // object, which turns excess-property checking off.
+      const joinedField = (
+        name: string,
+        type: string,
+        extra: Partial<NonNullable<CalculatedFieldOverrides['blendedFields']>[number]> = {}
+      ): NonNullable<CalculatedFieldOverrides['blendedFields']>[number] => ({
+        name: `orders__${name}`,
+        type,
+        aliasPath: 'orders',
+        originalFieldName: name,
+        isHidden: false,
+        isCalculated: true,
+        sourceDataMartTitle: 'Orders',
+        ...extra,
+      });
       const ordersTree: Pick<CalculatedFieldOverrides, 'blendedFields' | 'availableSources'> = {
         blendedFields: [
-          {
-            name: 'orders__ctr',
-            type: 'FLOAT',
-            aliasPath: 'orders',
-            originalFieldName: 'ctr',
-            isHidden: false,
-            isCalculated: true,
-            sourceDataMartTitle: 'Orders',
-          },
-          {
-            name: 'orders__first_seen',
-            type: 'DATE',
-            aliasPath: 'orders',
-            originalFieldName: 'first_seen',
-            isHidden: false,
-            isCalculated: true,
-            sourceDataMartTitle: 'Orders',
-          },
-          {
-            name: 'orders__amount',
-            type: 'FLOAT',
-            aliasPath: 'orders',
-            originalFieldName: 'amount',
-            isHidden: false,
-          },
+          joinedField('is_active', 'BOOLEAN', { calculated: { level: 'column' } }),
+          joinedField('first_seen', 'TIMESTAMP', { calculated: { level: 'column' } }),
+          joinedField('score', 'FLOAT', { calculated: { level: 'column' } }),
+          joinedField('ctr', 'FLOAT', { calculated: { level: 'metric' } }),
+          joinedField('broken', 'FLOAT', {
+            calculated: { level: 'metric' },
+            unavailableReason: 'its formula counts a Unique Count of another Data Mart',
+          }),
+          joinedField('levelless', 'FLOAT'),
+          joinedField('amount', 'FLOAT', { isCalculated: false }),
         ],
         availableSources: [{ aliasPath: 'orders', isIncluded: true }],
       };
 
-      // At base the rule type-checked cleanly against the field's declared type and passed.
-      it('refuses a filter on one, naming it and the Data Mart it belongs to', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country'],
-          filterConfig: [{ column: 'orders__ctr', operator: 'gt', value: 0.5 }],
-          ...ordersTree,
+      describe('a row-level one', () => {
+        it('passes on a column, a filter, a slice and a sort', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__is_active'],
+            filterConfig: [
+              { column: 'orders__is_active', operator: 'is_true' },
+              { column: 'orders__is_active', operator: 'is_true', placement: 'pre-join' },
+            ],
+            sortConfig: [{ column: 'orders__is_active', direction: 'asc' }],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([]);
         });
 
-        expect(errors).toEqual([
-          expect.objectContaining({
-            code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
-            column: 'orders__ctr',
-            message: expect.stringContaining('Orders'),
-          }),
-        ]);
+        it('passes on a date bucket and an aggregation', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['orders__first_seen', 'orders__score'],
+            dateTruncConfig: [{ column: 'orders__first_seen', unit: 'MONTH' }],
+            aggregationConfig: [{ column: 'orders__score', function: 'SUM' }],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([]);
+        });
+
+        it('passes as a havingGroupBy key', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['orders__is_active', 'clicks'],
+            aggregationConfig: [{ column: 'clicks', function: 'SUM' }],
+            filterConfig: [{ column: 'clicks', operator: 'gt', value: 1, function: 'SUM' }],
+            havingGroupBy: { column: ['orders__is_active'] },
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([]);
+        });
+
+        // A's own calculated field gets the same refusal: it has no time zone to convert.
+        it('refuses a time zone on its date bucket', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['orders__first_seen'],
+            dateTruncConfig: [
+              { column: 'orders__first_seen', unit: 'DAY', timeZone: 'Europe/Kyiv' },
+            ],
+            ...ordersTree,
+          });
+
+          expect(errors.map(e => e.code)).toEqual(['DATE_TRUNC_TIMEZONE_ON_CALCULATED_FIELD']);
+        });
       });
 
-      // The projection is checked here only because this report already carries an output control
-      // — the validator resolves a blendable schema for nothing else. A projection-only report is
-      // refused by `BlendedReportDataService` instead, which always holds the schema.
-      it('refuses selecting one', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__ctr'],
-          sortConfig: [{ column: 'country', direction: 'asc' }],
-          ...ordersTree,
+      describe('a metric', () => {
+        it('passes on a column, a metric filter and a sort', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__ctr'],
+            filterConfig: [{ column: 'orders__ctr', operator: 'gt', value: 0.5 }],
+            sortConfig: [{ column: 'orders__ctr', direction: 'desc' }],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([]);
         });
 
-        expect(errors).toEqual([
-          expect.objectContaining({
-            code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
-            column: 'orders__ctr',
-          }),
-        ]);
+        it('refuses a filter on it that carries a function', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__ctr'],
+            filterConfig: [{ column: 'orders__ctr', operator: 'gt', value: 1, function: 'SUM' }],
+            ...ordersTree,
+          });
+
+          expect(errors.map(e => e.code)).toEqual(['AGGREGATION_ON_CALCULATED_FIELD']);
+        });
+
+        it('refuses an aggregation rule on it', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__ctr'],
+            aggregationConfig: [{ column: 'orders__ctr', function: 'SUM' }],
+            ...ordersTree,
+          });
+
+          expect(errors.map(e => e.code)).toContain('AGGREGATION_ON_CALCULATED_FIELD');
+        });
+
+        it('refuses a date bucket on it', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__ctr'],
+            dateTruncConfig: [{ column: 'orders__ctr', unit: 'MONTH' }],
+            ...ordersTree,
+          });
+
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              code: 'CALCULATED_FIELD_AS_DIMENSION',
+              column: 'orders__ctr',
+            })
+          );
+        });
+
+        it('refuses it as a havingGroupBy key', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'clicks'],
+            aggregationConfig: [{ column: 'clicks', function: 'SUM' }],
+            filterConfig: [{ column: 'clicks', operator: 'gt', value: 1, function: 'SUM' }],
+            havingGroupBy: { column: ['orders__ctr'] },
+            ...ordersTree,
+          });
+
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              code: 'CALCULATED_FIELD_AS_DIMENSION',
+              column: 'orders__ctr',
+              source: 'havingGroupBy',
+            })
+          );
+        });
+
+        it('refuses a slice on it', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__ctr'],
+            filterConfig: [
+              { column: 'orders__ctr', operator: 'gt', value: 1, placement: 'pre-join' },
+            ],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([
+            expect.objectContaining({
+              code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+              column: 'orders__ctr',
+              placement: 'pre-join',
+              message: expect.stringContaining(
+                'of a joined Data Mart. A slice filters rows before the join, and this metric exists only after the join'
+              ),
+            }),
+          ]);
+        });
+
+        it('refuses a filter on it when the report selects no column', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            filterConfig: [{ column: 'orders__ctr', operator: 'gt', value: 1 }],
+            ...ordersTree,
+          });
+
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              code: 'CALCULATED_FIELD_FILTER_REQUIRES_COLUMN_CONFIG',
+              column: 'orders__ctr',
+            })
+          );
+        });
+
+        it('refuses a sort on it when the report does not select it', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country'],
+            sortConfig: [{ column: 'orders__ctr', direction: 'asc' }],
+            ...ordersTree,
+          });
+
+          expect(errors.map(e => e.code)).toEqual(['SORT_COLUMN_NOT_SELECTED']);
+        });
+
+        // Both columns are named alike; the native column owns the name, so it is no joined metric.
+        // No `columnConfig`: a wrong routing to HAVING would then ask for one.
+        it('lets a MAIN column that shares its name win', async () => {
+          const errors = await validate([...MAIN_FIELDS, { name: 'orders__ctr', type: 'FLOAT' }], {
+            filterConfig: [{ column: 'orders__ctr', operator: 'gt', value: 1 }],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([]);
+        });
       });
 
-      // A DATE declaration is exactly what carries a field past `validateDateTruncs`, so this is
-      // the shape that produced SQL rather than a verdict at base.
-      it('refuses a date bucket on a DATE-declared one', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__first_seen'],
-          dateTruncConfig: [{ column: 'orders__first_seen', unit: 'MONTH' }],
-          ...ordersTree,
-        });
+      describe('an unavailable one', () => {
+        it('is refused on every surface with its reason, once per field', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__broken'],
+            filterConfig: [{ column: 'orders__broken', operator: 'contains', value: 'x' }],
+            sortConfig: [{ column: 'orders__broken', direction: 'asc' }],
+            aggregationConfig: [{ column: 'orders__broken', function: 'COUNT_DISTINCT' }],
+            ...ordersTree,
+          });
 
-        expect(errors).toEqual([
-          expect.objectContaining({
-            code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
-            column: 'orders__first_seen',
-          }),
-        ]);
+          expect(errors).toEqual([
+            expect.objectContaining({
+              code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+              column: 'orders__broken',
+              message: 'its formula counts a Unique Count of another Data Mart',
+            }),
+          ]);
+        });
       });
 
-      it('refuses an aggregation on one', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__ctr'],
-          aggregationConfig: [{ column: 'orders__ctr', function: 'SUM' }],
-          ...ordersTree,
+      describe('an unavailable one, on the other surfaces', () => {
+        const reasonOnly = (errors: { code: string; column?: string }[]) =>
+          expect(errors.map(e => [e.code, e.column])).toEqual([
+            ['JOINED_CALCULATED_FIELD_UNSUPPORTED', 'orders__broken'],
+          ]);
+
+        it('is refused as a slice', async () => {
+          reasonOnly(
+            await validate(MAIN_FIELDS, {
+              columnConfig: ['country'],
+              filterConfig: [
+                { column: 'orders__broken', operator: 'gt', value: 1, placement: 'pre-join' },
+              ],
+              ...ordersTree,
+            })
+          );
         });
 
-        expect(errors).toEqual([
-          expect.objectContaining({
-            code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
-            column: 'orders__ctr',
-          }),
-        ]);
+        it('is refused as a date bucket', async () => {
+          reasonOnly(
+            await validate(MAIN_FIELDS, {
+              columnConfig: ['orders__broken'],
+              dateTruncConfig: [{ column: 'orders__broken', unit: 'MONTH' }],
+              ...ordersTree,
+            })
+          );
+        });
+
+        it('is refused as a sort-only rule', async () => {
+          reasonOnly(
+            await validate(MAIN_FIELDS, {
+              columnConfig: ['country'],
+              sortConfig: [{ column: 'orders__broken', direction: 'asc' }],
+              ...ordersTree,
+            })
+          );
+        });
+
+        it('is refused on a filter with a function', async () => {
+          reasonOnly(
+            await validate(MAIN_FIELDS, {
+              columnConfig: ['country', 'orders__broken'],
+              filterConfig: [
+                { column: 'orders__broken', operator: 'gt', value: 1, function: 'SUM' },
+              ],
+              ...ordersTree,
+            })
+          );
+        });
+
+        it('is refused as a havingGroupBy key', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'clicks'],
+            aggregationConfig: [{ column: 'clicks', function: 'SUM' }],
+            filterConfig: [{ column: 'clicks', operator: 'gt', value: 1, function: 'SUM' }],
+            havingGroupBy: { column: ['orders__broken'] },
+            ...ordersTree,
+          });
+
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+              column: 'orders__broken',
+            })
+          );
+        });
+
+        it('says so in plain words for a calculated field with no level and no reason', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__levelless'],
+            sortConfig: [{ column: 'country', direction: 'asc' }],
+            ...ordersTree,
+          });
+
+          expect(errors).toEqual([
+            expect.objectContaining({
+              code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+              column: 'orders__levelless',
+              message:
+                '`orders__levelless` is a calculated field of the joined Data Mart "Orders" that this report cannot use.',
+            }),
+          ]);
+        });
       });
 
-      // One honest verdict per field. The rules are dropped from the ordinary per-rule checks the
-      // way a Unique Count column's are: a second complaint about the operator or the governance
-      // menu would send the caller after a repair that fixes nothing. Both rules here are ones
-      // those checks WOULD reject — `contains` is invalid for FLOAT and COUNT_DISTINCT is outside
-      // the numeric menu — so this fails if either rule is left in its list.
-      it('reports one refusal per field, not one per surface', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__ctr'],
-          filterConfig: [{ column: 'orders__ctr', operator: 'contains', value: 'x' }],
-          sortConfig: [{ column: 'orders__ctr', direction: 'asc' }],
-          aggregationConfig: [{ column: 'orders__ctr', function: 'COUNT_DISTINCT' }],
-          ...ordersTree,
+      describe('a row-level one with a filter function', () => {
+        const withFunction = (fn: string) =>
+          validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'orders__score'],
+            aggregationConfig: [{ column: 'orders__score', function: fn }],
+            filterConfig: [{ column: 'orders__score', operator: 'gt', value: 1, function: fn }],
+            ...ordersTree,
+          });
+
+        it.each(['COUNT', 'ANY_VALUE'])(
+          'does not sleeve-refuse %s, like a real joined column',
+          async fn => {
+            expect((await withFunction(fn)).map(e => e.code)).not.toContain(
+              'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED'
+            );
+          }
+        );
+
+        it.each(['SUM', 'COUNT_DISTINCT', 'AVG'])(
+          'refuses %s, like a real joined column',
+          async fn => {
+            expect(await withFunction(fn)).toContainEqual(
+              expect.objectContaining({
+                code: 'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED',
+                column: 'orders__score',
+              })
+            );
+          }
+        );
+
+        it('refuses a time zone on a havingGroupBy bucket', async () => {
+          const errors = await validate(MAIN_FIELDS, {
+            columnConfig: ['country', 'clicks'],
+            aggregationConfig: [{ column: 'clicks', function: 'SUM' }],
+            filterConfig: [{ column: 'clicks', operator: 'gt', value: 1, function: 'SUM' }],
+            havingGroupBy: {
+              column: ['orders__first_seen'],
+              dateTrunc: [{ column: 'orders__first_seen', unit: 'DAY', timeZone: 'Europe/Kyiv' }],
+            } as never,
+            ...ordersTree,
+          });
+
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              code: 'DATE_TRUNC_TIMEZONE_ON_CALCULATED_FIELD',
+              column: 'orders__first_seen',
+            })
+          );
         });
-
-        expect(errors.map(e => e.code)).toEqual(['JOINED_CALCULATED_FIELD_UNSUPPORTED']);
-      });
-
-      // The same, for the bucket list: a FLOAT-declared one would otherwise also collect
-      // DATE_TRUNC_REQUIRES_DATE_COLUMN, which reads as a fixable type problem.
-      it('reports only the refusal for a bucket on a non-DATE one', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__ctr'],
-          dateTruncConfig: [{ column: 'orders__ctr', unit: 'MONTH' }],
-          ...ordersTree,
-        });
-
-        expect(errors.map(e => e.code)).toEqual(['JOINED_CALCULATED_FIELD_UNSUPPORTED']);
-      });
-
-      // A sort rule alone names the field with the real reason instead of the stale
-      // SORT_COLUMN_NOT_SELECTED it would otherwise collect.
-      it('refuses sorting by one that is not even selected', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country'],
-          sortConfig: [{ column: 'orders__ctr', direction: 'asc' }],
-          ...ordersTree,
-        });
-
-        expect(errors.map(e => e.code)).toEqual(['JOINED_CALCULATED_FIELD_UNSUPPORTED']);
-      });
-
-      it('leaves an ordinary joined column alone on every surface', async () => {
-        const errors = await validate(MAIN_FIELDS, {
-          columnConfig: ['country', 'orders__amount'],
-          filterConfig: [{ column: 'orders__amount', operator: 'gt', value: 1 }],
-          sortConfig: [{ column: 'orders__amount', direction: 'asc' }],
-          aggregationConfig: [{ column: 'orders__amount', function: 'SUM' }],
-          ...ordersTree,
-        });
-
-        expect(errors).toEqual([]);
       });
 
       // The refusal must not leak onto the own-mart path: a ROW-LEVEL formula of the MAIN Data
@@ -6488,12 +6731,24 @@ describe('OutputControlsValidatorService', () => {
         expect(errors).toEqual([]);
       });
 
+      it('leaves an ordinary joined column alone on every surface', async () => {
+        const errors = await validate(MAIN_FIELDS, {
+          columnConfig: ['country', 'orders__amount'],
+          filterConfig: [{ column: 'orders__amount', operator: 'gt', value: 1 }],
+          sortConfig: [{ column: 'orders__amount', direction: 'asc' }],
+          aggregationConfig: [{ column: 'orders__amount', function: 'SUM' }],
+          ...ordersTree,
+        });
+
+        expect(errors).toEqual([]);
+      });
+
       // A native column may own the name a unified blended name folds to. The report reads the
       // native column there, so refusing it would take a column the report is entitled to.
       it('does not refuse a MAIN column that happens to share a blended name', async () => {
-        const errors = await validate([...MAIN_FIELDS, { name: 'orders__ctr', type: 'FLOAT' }], {
-          columnConfig: ['country', 'orders__ctr'],
-          sortConfig: [{ column: 'orders__ctr', direction: 'asc' }],
+        const errors = await validate([...MAIN_FIELDS, { name: 'orders__broken', type: 'FLOAT' }], {
+          columnConfig: ['country', 'orders__broken'],
+          sortConfig: [{ column: 'orders__broken', direction: 'asc' }],
           ...ordersTree,
         });
 
