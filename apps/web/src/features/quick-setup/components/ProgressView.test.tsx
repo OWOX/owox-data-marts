@@ -34,6 +34,7 @@ const connector = (id: string, status: string) => ({
 });
 
 const onTerminal = vi.fn();
+const onGone = vi.fn();
 
 function renderView(startedAtMs = Date.now()) {
   localStorage.setItem(
@@ -48,7 +49,12 @@ function renderView(startedAtMs = Date.now()) {
   const store = renderHook(() => useQuickSetupState('p1', 'u1')).result.current;
   return render(
     <MemoryRouter>
-      <ProgressView api={api as unknown as QuickSetupApi} store={store} onTerminal={onTerminal} />
+      <ProgressView
+        api={api as unknown as QuickSetupApi}
+        store={store}
+        onTerminal={onTerminal}
+        onGone={onGone}
+      />
     </MemoryRouter>
   );
 }
@@ -60,6 +66,7 @@ describe('ProgressView', () => {
     localStorage.clear();
     Object.values(api).forEach(m => m.mockReset());
     onTerminal.mockReset();
+    onGone.mockReset();
     api.getRuns.mockResolvedValue({ runs: [] });
     api.getDataMart.mockResolvedValue({ schema: null });
     api.listReports.mockResolvedValue([]);
@@ -137,6 +144,17 @@ describe('ProgressView', () => {
     });
     expect(api.runDataMart).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('upgradePlan')).toBeInTheDocument();
+  });
+
+  it('stops polling and re-routes when the Data Mart is gone', async () => {
+    api.getRuns.mockRejectedValue(
+      new AxiosError('x', 'E', undefined, undefined, { status: 404 } as never)
+    );
+    renderView();
+
+    await waitFor(() => {
+      expect(onGone).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('shows a rejected Start load and keeps the button usable', async () => {

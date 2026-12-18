@@ -197,6 +197,10 @@ function Shell({
             lock={lock}
             waitForLock={waitForLock}
             onSetUpAnother={startNew}
+            onRun={run => {
+              setServer(s => s && { ...s, runs: [run] });
+            }}
+            onGone={() => void refresh()}
           />
         ) : index === -1 ? (
           <GuideStep icon={Target} title={OTHER[step] ?? step} status='current'>
@@ -216,6 +220,7 @@ function Shell({
                 onTerminal={run => {
                   setServer(s => s && { ...s, runs: [run] });
                 }}
+                onGone={() => void refresh()}
               />
             )}
           </GuideStep>

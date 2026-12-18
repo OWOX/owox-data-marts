@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuickSetupRoute } from './QuickSetupRoute';
 
 const user = vi.hoisted(() => ({ roles: [] as string[] }));
 const pageLoaded = vi.hoisted(() => vi.fn());
+const pageMounted = vi.hoisted(() => vi.fn());
 const flag = vi.hoisted(() => ({ enabled: true }));
 
 vi.mock('../../shared/hooks', () => ({
@@ -18,7 +20,14 @@ vi.mock('../idp/hooks/useAuthState', () => ({
 
 vi.mock('./QuickSetupPage', () => {
   pageLoaded();
-  return { default: () => <div>quick setup page</div> };
+  return {
+    default: function Page() {
+      useEffect(() => {
+        pageMounted();
+      }, []);
+      return <div>quick setup page</div>;
+    },
+  };
 });
 
 function renderRoute() {
@@ -32,6 +41,7 @@ function renderRoute() {
 describe('QuickSetupRoute', () => {
   beforeEach(() => {
     pageLoaded.mockClear();
+    pageMounted.mockClear();
     flag.enabled = true;
   });
 
@@ -64,5 +74,29 @@ describe('QuickSetupRoute', () => {
     renderRoute();
 
     expect(await screen.findByText('quick setup page')).toBeInTheDocument();
+  });
+
+  it('opens the page afresh for each link with ?new, also while it is open', async () => {
+    user.roles = ['admin'];
+    function Nav() {
+      const navigate = useNavigate();
+      return <button onClick={() => void navigate('/quick-setup?new')}>new</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/quick-setup']}>
+        <Nav />
+        <Routes>
+          <Route path='/quick-setup' element={<QuickSetupRoute />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByText('quick setup page');
+    expect(pageMounted).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'new' }));
+    fireEvent.click(screen.getByRole('button', { name: 'new' }));
+    await screen.findByText('quick setup page');
+
+    expect(pageMounted).toHaveBeenCalledTimes(3);
   });
 });

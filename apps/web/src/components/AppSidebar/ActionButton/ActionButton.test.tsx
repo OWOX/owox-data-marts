@@ -18,7 +18,7 @@ function Where() {
   return <div data-testid='where'>{pathname + search}</div>;
 }
 
-function renderButton() {
+function renderButton(click: Parameters<typeof fireEvent.click>[1] = {}) {
   render(
     <MemoryRouter initialEntries={['/ui/p1/data-marts']}>
       <ActionButton />
@@ -27,7 +27,7 @@ function renderButton() {
       </Routes>
     </MemoryRouter>
   );
-  fireEvent.click(screen.getByText('New Data Mart'));
+  fireEvent.click(screen.getByText('New Data Mart'), click);
 }
 
 describe('ActionButton', () => {
@@ -67,5 +67,22 @@ describe('ActionButton', () => {
     await waitFor(() => {
       expect(screen.getByTestId('where').textContent).toBe('/ui/p1/data-marts/create');
     });
+  });
+
+  it('leaves a modified click to the browser, so it can open a new tab', () => {
+    mocks.quickSetup = true;
+    renderButton({ metaKey: true });
+    expect(mocks.getDataMarts).not.toHaveBeenCalled();
+  });
+
+  it('checks once while a check is in flight', async () => {
+    mocks.quickSetup = true;
+    mocks.getDataMarts.mockResolvedValue([]);
+    renderButton();
+    fireEvent.click(screen.getByText('New Data Mart'));
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toBe('/ui/p1/quick-setup?new');
+    });
+    expect(mocks.getDataMarts).toHaveBeenCalledTimes(1);
   });
 });

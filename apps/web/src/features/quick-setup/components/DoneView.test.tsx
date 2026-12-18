@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -92,6 +93,8 @@ const KEY = 'owox.quick-setup.v1:p1:u1';
 const stored = () => JSON.parse(localStorage.getItem(KEY) ?? '{}') as QuickSetupState;
 const lock = vi.fn(<T,>(fn: () => Promise<T>) => fn() as Promise<T | 'busy'>);
 const onSetUpAnother = vi.fn();
+const onRun = vi.fn();
+const onGone = vi.fn();
 
 const DAILY = { cron: '0 9 * * *', timezone: 'Europe/Kyiv', enabled: true };
 
@@ -129,6 +132,8 @@ function Harness() {
       lock={lock as unknown as StartLock}
       waitForLock={async () => undefined}
       onSetUpAnother={onSetUpAnother}
+      onRun={onRun}
+      onGone={onGone}
     />
   );
 }
@@ -235,6 +240,25 @@ describe('DoneView', () => {
 
     expect(await screen.findByText(/failed: No access/)).toBeInTheDocument();
     expect(screen.queryByTestId('quickSetupDone-slack')).not.toBeInTheDocument();
+  });
+
+  it('passes a finished connector run up, for the page title', async () => {
+    renderDone({ goal: { sourceKind: 'connector', storageId: 's1', destinationKinds: [] } });
+
+    await waitFor(() => {
+      expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ status: 'SUCCESS' }));
+    });
+  });
+
+  it('stops polling and re-routes when the Data Mart is gone', async () => {
+    api.listReports.mockRejectedValue(
+      new AxiosError('x', 'E', undefined, undefined, { status: 403 } as never)
+    );
+    renderDone({ goal: { sourceKind: 'connector', storageId: 's1', destinationKinds: [] } });
+
+    await waitFor(() => {
+      expect(onGone).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps calling the catch-up on Done', async () => {

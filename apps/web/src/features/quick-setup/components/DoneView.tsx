@@ -50,8 +50,9 @@ import { AiAssistantHandoff, buildMcpPrompt, useIsMcpPromoAvailable } from '../.
 import { stepNeeded } from '../model/resume';
 import type { QuickSetupApi } from '../model/api';
 import { trackQuickSetup } from '../model/events';
+import { FINISHED } from '../model/catch-up';
 import { deliverySettled, pollProgress, progressView } from '../model/progress';
-import { otherConnectorSchedule } from '../model/recheck';
+import { isGone, otherConnectorSchedule } from '../model/recheck';
 import { createScheduleTriggers, PULL_KINDS, schedulesOf, TITLE } from '../model/start';
 import { startInLock, type StartLock } from '../model/start-lock';
 import type { QuickSetupStore } from '../model/state';
@@ -102,6 +103,10 @@ interface DoneViewProps {
   lock: StartLock;
   waitForLock: () => Promise<void>;
   onSetUpAnother: () => void;
+  /** The connector run, each time a poll finds it finished */
+  onRun: (run: DataMartRunResponseDto) => void;
+  /** The Data Mart was removed or its access lost */
+  onGone: () => void;
 }
 
 /** An add-on is the app's icon with a puzzle piece, so it differs from opening the app itself */
@@ -120,7 +125,16 @@ export function DoneView(props: DoneViewProps) {
   );
 }
 
-function Done({ api, projectId, store, lock, waitForLock, onSetUpAnother }: DoneViewProps) {
+function Done({
+  api,
+  projectId,
+  store,
+  lock,
+  waitForLock,
+  onSetUpAnother,
+  onRun,
+  onGone,
+}: DoneViewProps) {
   const { navigate } = useProjectRoute();
   const mcpAvailable = useIsMcpPromoAvailable();
   const {
@@ -159,7 +173,10 @@ function Done({ api, projectId, store, lock, waitForLock, onSetUpAnother }: Done
         ? await pollProgress({ api, store, handled, nowMs: Date.now() })
         : undefined;
       const reports = await api.listReports(dataMartId);
-      if (mounted) setPolled(p => ({ run, reports, tick: (p?.tick ?? 0) + 1 }));
+      if (mounted) {
+        setPolled(p => ({ run, reports, tick: (p?.tick ?? 0) + 1 }));
+        if (run && FINISHED.has(run.status)) onRun(run);
+      }
       const { reportIds } = store.current().ids;
       const push = kinds
         .filter(isDeliveryKind)
@@ -175,8 +192,12 @@ function Done({ api, projectId, store, lock, waitForLock, onSetUpAnother }: Done
     const loop = async () => {
       const current = ++generation;
       clearTimeout(timer);
-      const settled = await poll().catch(() => false);
-      if (mounted && current === generation && !settled) {
+      const { settled, gone } = await poll().then(
+        s => ({ settled: s, gone: false }),
+        (e: unknown) => ({ settled: false, gone: isGone(e) })
+      );
+      if (mounted && gone) onGone();
+      else if (mounted && current === generation && !settled) {
         timer = setTimeout(() => void loop(), POLL_MS);
       }
     };

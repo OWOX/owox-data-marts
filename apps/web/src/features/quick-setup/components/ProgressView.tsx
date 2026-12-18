@@ -10,6 +10,7 @@ import { RunType } from '../../connectors/shared/enums/run-type.enum';
 import type { DataMartRunResponseDto } from '../../data-marts/shared/types/api';
 import type { QuickSetupApi } from '../model/api';
 import { pollProgress, progressView, type ProgressState } from '../model/progress';
+import { isGone } from '../model/recheck';
 import type { QuickSetupStore } from '../model/state';
 import { DataPreview } from './DataPreview';
 import { useProjectRoute } from '../../../shared/hooks';
@@ -34,10 +35,13 @@ export function ProgressView({
   api,
   store,
   onTerminal,
+  onGone,
 }: {
   api: QuickSetupApi;
   store: QuickSetupStore;
   onTerminal: (run: DataMartRunResponseDto) => void;
+  /** The Data Mart was removed or its access lost while the load was followed */
+  onGone: () => void;
 }) {
   const [polled, setPolled] = useState<{
     run?: DataMartRunResponseDto;
@@ -63,8 +67,13 @@ export function ProgressView({
       if (run && (state === 'loaded' || state === 'failed')) onTerminal(run);
     };
     const loop = async () => {
-      await poll().catch(() => undefined);
-      if (mounted) timer = setTimeout(() => void loop(), POLL_MS);
+      const gone = await poll().then(
+        () => false,
+        (e: unknown) => isGone(e)
+      );
+      if (!mounted) return;
+      if (gone) onGone();
+      else timer = setTimeout(() => void loop(), POLL_MS);
     };
     pollNow.current = poll;
     void loop();

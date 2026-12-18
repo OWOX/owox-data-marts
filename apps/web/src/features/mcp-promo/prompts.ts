@@ -33,7 +33,7 @@ export interface McpPromptIds {
   contextId?: string;
   connectorId?: string;
   reportId?: string;
-  /** What the user has already chosen, in their words, added after the task */
+  /** What the user has already chosen, added after the task: IDs and product names only, never text the user typed */
   intent?: string;
 }
 

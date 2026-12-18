@@ -110,7 +110,16 @@ export function StartView({
           <AlertTriangle className='h-4 w-4' />
           <AlertDescription>{error}</AlertDescription>
         </Alert>
-        <div className='flex justify-end'>
+        <div className='flex justify-end gap-2'>
+          <Button
+            variant='outline'
+            onClick={() => {
+              store.setTimes({ startPressedAtMs: undefined });
+              setError(undefined);
+            }}
+          >
+            Edit setup
+          </Button>
           <Button
             onClick={() => {
               void run();

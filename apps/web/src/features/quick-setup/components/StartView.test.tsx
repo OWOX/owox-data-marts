@@ -150,6 +150,17 @@ describe('StartView', () => {
     expect(start.runStart).toHaveBeenCalledTimes(2);
   });
 
+  it('lets the setup be edited again after a failed Start', async () => {
+    start.runStart.mockRejectedValueOnce(new Error('Storage is not ready'));
+    renderStart({ startPressedAtMs: 5 });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit setup' }));
+
+    expect(stored().startPressedAtMs).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Launch' })).toBeInTheDocument();
+    expect(start.runStart).toHaveBeenCalledTimes(1);
+  });
+
   it('re-routes when the Data Mart is gone', async () => {
     const { DataMartGoneError } = await import('../model/start');
     start.runStart.mockRejectedValueOnce(new DataMartGoneError());
