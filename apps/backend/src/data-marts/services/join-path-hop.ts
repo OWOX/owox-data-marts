@@ -38,7 +38,7 @@ import { StorageFieldType } from '../dto/domain/storage-field-type';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 
 // BOOL_OR and BOOL_AND read a truth value, so on any other type the stored override falls back.
-function isUsableOverride(fn: AggregateFunction | undefined, rawFieldType: string): boolean {
+export function isUsableOverride(fn: AggregateFunction | undefined, rawFieldType: string): boolean {
   if (fn !== 'BOOL_OR' && fn !== 'BOOL_AND') return fn !== undefined;
   return categorizeFieldType(rawFieldType) === 'boolean';
 }
