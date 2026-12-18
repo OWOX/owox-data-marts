@@ -1,8 +1,4 @@
-import {
-  blendedCteNames,
-  chainCteNameOf,
-  hasSeveralArguments,
-} from '../data-storage-types/blending/metric-sleeve.planner';
+import { hasSeveralArguments } from '../data-storage-types/blending/metric-sleeve.planner';
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import {
   collectFormulaReferenceableFields,
@@ -29,7 +25,6 @@ import {
   FormulaExpansionGuard,
   FormulaExpansionTooLargeError,
   FormulaReferenceSyntaxError,
-  parseFormulaReferences,
   renderFormula,
   serializeFormulaReference,
 } from './formula-reference';
@@ -185,7 +180,7 @@ function expandMetric(expansion: Expansion, path: string, field: string, formula
 
 /** Rewrites every reference to A's paths and inlines each live metric reference in parentheses. */
 function render(expansion: Expansion, formula: string, writer: string): Piece {
-  if (writer) assertNoTableQualifier(expansion, formula);
+  if (writer) assertFieldReferencesOnly(expansion, formula, writer, false);
   const origins: FormulaOrigin[] = [];
   let tokens: SqlToken[] | undefined;
   let shift = 0;
@@ -311,7 +306,9 @@ function rowFieldOf(
     .flatMap(p => liveFormulaReferences(p.formula))
     .filter(ref => !ref.path && !closure.has(ref.field))
     .map(ref => ref.field);
-  for (const p of [plan, ...closure.values()]) assertNoTableQualifier(expansion, p.formula);
+  for (const p of [plan, ...closure.values()]) {
+    assertFieldReferencesOnly(expansion, p.formula, path, true);
+  }
   // Substituted as the renderer does, so a loop or an oversize chain gets the reason, not a run error.
   const substitute = (current: CalculatedFieldPlan): string => {
     const key = `${path}.${current.outputName}`;
@@ -366,25 +363,41 @@ function assertRoutable(expansion: Expansion, formula: string, writtenByA: boole
   }
 }
 
-/** Inlined into the main report, a joined formula's bare `main.x` reads that query's own table. */
-function assertNoTableQualifier(expansion: Expansion, formula: string): void {
-  const tags = parseFormulaReferences(formula);
-  const code = scanSql(formula).filter(
-    t => t.kind !== 'comment' && !tags.some(tag => tag.start <= t.start && t.end <= tag.end)
-  );
+/** Inlined into the report, a name outside a tag reads `main`; only a row-level formula reads its own table. */
+function assertFieldReferencesOnly(
+  expansion: Expansion,
+  formula: string,
+  writer: string,
+  rowLevel: boolean
+): void {
+  // A tag becomes a literal, so the word after it reads as it does after any operand.
+  const code = scanSql(renderFormula(formula, () => '0')).filter(t => t.kind !== 'comment');
   const isDot = (t: SqlToken | undefined) => t?.kind === 'punct' && t.value === '.';
-  let tables: Set<string> | undefined;
+  const isName = (t: SqlToken | undefined) => t?.kind === 'word' || t?.kind === 'quotedIdentifier';
+  const isWord = (t: SqlToken | undefined, word: string) =>
+    t?.kind === 'word' && t.value.toUpperCase() === word;
+  const columns = new Set(
+    (expansion.tree.rawFieldsByPath.get(writer) ?? []).map(f => f.name.toLowerCase())
+  );
   for (const [i, token] of code.entries()) {
-    if (token.kind !== 'word' && token.kind !== 'quotedIdentifier') continue;
-    // Only the first name of a chain, and not a function such as `SAFE.DIVIDE(`.
-    if (!isDot(code[i + 1]) || isDot(code[i - 1]) || code[i + 3]?.value === '(') continue;
-    tables ??= new Set(
-      blendedCteNames([...expansion.tree.index.keys()].map(chainCteNameOf)).map(name =>
-        name.toLowerCase()
-      )
-    );
+    if (!isName(token) || isDot(code[i - 1])) continue;
+    let last = i;
+    while (isDot(code[last + 1]) && isName(code[last + 2])) last += 2;
+    // A function, also a qualified one such as `SAFE.DIVIDE(`.
+    if (code[last + 1]?.value === '(') continue;
     const name = token.kind === 'word' ? token.value : token.value.slice(1, -1);
-    if (tables.has(name.toLowerCase())) {
+    const own = columns.has(name.toLowerCase());
+    // SQL words: `EXTRACT(day FROM`, `INTERVAL 1 day`, `AS date`, `date '2024-01-01'`.
+    // Known limit: a date part as a call argument, such as `DATE_TRUNC(x, month)`, reads as a column.
+    const syntax =
+      token.kind === 'word' &&
+      ((isWord(code[i - 2], 'EXTRACT') && code[i - 1]?.value === '(') ||
+        code[i - 1]?.kind === 'number' ||
+        code[i - 1]?.kind === 'string' ||
+        isWord(code[i - 1], 'AS') ||
+        code[i + 1]?.kind === 'string');
+    const qualified = last > i;
+    if (rowLevel ? qualified && !own : qualified || (own && !syntax)) {
       throw new UnavailableField(
         `\`${expansion.label}\` reads a column without a field reference.`
       );

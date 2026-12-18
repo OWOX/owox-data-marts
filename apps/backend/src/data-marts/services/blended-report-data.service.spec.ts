@@ -3655,6 +3655,27 @@ describe('BlendedReportDataService', () => {
         expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
       });
 
+      // Rendered over `main`, the bare `user_id` would read the main Data Mart's column.
+      it('refuses a joined metric that names a column of its Data Mart without a field reference', async () => {
+        mockUsers();
+        const schema = usersSchema();
+        schema.blendedFields.push(metric('bare_count', 'INTEGER'));
+        blendableSchemaService.computeBlendableSchema.mockResolvedValue(schema);
+        const bare = 'COUNT(CASE WHEN user_id IS NOT NULL THEN {{ref field="contact_id"}} END)';
+        mockFormulaTree({ ...RAW, user: [...RAW.user, calc('bare_count', bare)] });
+
+        await expect(
+          service.resolveBlendingDecision(
+            contactsReport({ columnConfig: ['region', 'user__bare_count'] }),
+            accessor
+          )
+        ).rejects.toMatchObject({
+          message: '`user.bare_count` reads a column without a field reference.',
+          code: 'JOINED_CALCULATED_FIELD_UNSUPPORTED',
+        });
+        expect(blendedQueryBuilderFacade.buildBlendedQuery).not.toHaveBeenCalled();
+      });
+
       it.each([
         ['denied', 'a joined Data Mart that you cannot use in reports'],
         ['absent', 'a join path that this report cannot use'],

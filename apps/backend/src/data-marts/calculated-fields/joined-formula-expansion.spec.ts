@@ -360,10 +360,38 @@ describe('expandJoinedCalculatedField', () => {
       ['main', `SUM(${own('id')} + main.amount)`],
       ['_kept_groups', `SUM(${own('id')} + "_kept_groups".amount)`],
       ['a joined CTE in another case', `SUM(${own('id')} + B_RAW.amount)`],
+      ['a sleeve CTE', `SUM(${own('id')} + sleeve_b_id.amount)`],
+      ['a name that is no CTE of the query', `SUM(${own('id')} + other.amount)`],
     ])('makes a metric unavailable when it qualifies a column with %s', (_, formula) => {
       const tree = treeOf({ b: { fields: [col('id'), calc('m', formula)] } });
 
       expect(reasonOf('b', 'm', tree)).toBe(`\`b.m\` ${NO_REF}`);
+    });
+
+    // Rendered over `main`, a bare name reads the main Data Mart's column of that name.
+    it.each([
+      ['inside an aggregation', `SUM(CASE WHEN status = 'active' THEN ${own('spend')} END)`],
+      ['outside an aggregation', `SUM(${own('spend')}) / status`],
+      [
+        'as a quoted name in another case',
+        `SUM(CASE WHEN \`Status\` = 'a' THEN ${own('spend')} END)`,
+      ],
+      ['as a struct', `SUM(CASE WHEN status.code = 'a' THEN ${own('spend')} END)`],
+    ])('makes a metric unavailable when it names its own column %s', (_, formula) => {
+      const tree = treeOf({ b: { fields: [col('status'), col('spend'), calc('m', formula)] } });
+
+      expect(reasonOf('b', 'm', tree)).toBe(`\`b.m\` ${NO_REF}`);
+    });
+
+    it("names A's field when A reads such a metric", () => {
+      const tree = treeOf({
+        b: { fields: [col('status'), col('spend'), calc('m', `SUM(${own('spend')}) / status`)] },
+      });
+
+      expect(expandOwnFormula(ownPlan('ctr', `${at('b', 'm')} * 2`), [], tree)).toEqual({
+        kind: 'unavailable',
+        reason: `\`ctr\` ${NO_REF}`,
+      });
     });
 
     it('makes a row-level field unavailable when it qualifies a column with a raw CTE', () => {
@@ -374,14 +402,33 @@ describe('expandJoinedCalculatedField', () => {
       expect(reasonOf('b', 'row', tree)).toBe(`\`b.row\` ${NO_REF}`);
     });
 
+    // A row-level field computes in `<path>_raw`, over its own Data Mart's table.
+    it.each([
+      ['a bare own column', `UPPER(status)`],
+      ['an own struct column', `UPPER(status.code)`],
+    ])('keeps a row-level field available with %s', (_, formula) => {
+      const tree = treeOf({ b: { fields: [col('status'), calc('row', formula, 'column')] } });
+
+      expect(expandJoinedCalculatedField('b', 'row', tree).kind).toBe('column');
+    });
+
     it.each([
       ['a qualified function', `SAFE.DIVIDE(SUM(${own('id')}), 2)`],
-      ['a qualifier that names nothing in the query', `SUM(${own('id')} + other.amount)`],
       ['a string', `SUM(${own('id')}) || 'main.amount'`],
       ['a comment', `SUM(${own('id')}) -- main.amount`],
+      ['a call named as a column', `COUNT(${own('id')})`],
+      ['a date part named as a column', `MAX(EXTRACT(day FROM ${own('ts')}))`],
+      ['an interval unit named as a column', `MAX(DATE_ADD(${own('ts')}, INTERVAL 1 day))`],
+      ['a type named as a column', `MAX(CAST(${own('ts')} AS date))`],
+      [
+        'a typed literal named as a column',
+        `COUNT(CASE WHEN ${own('ts')} > date '2024-01-01' THEN ${own('id')} END)`,
+      ],
     ])('keeps a metric available with %s', (_, formula) => {
       const tree = treeOf({
-        b: { fields: [col('id'), calc('m', formula)] },
+        b: {
+          fields: [col('id'), col('ts'), col('count'), col('day'), col('date'), calc('m', formula)],
+        },
         safe: { fields: [col('x')] },
       });
 
