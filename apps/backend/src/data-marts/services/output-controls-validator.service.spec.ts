@@ -9,6 +9,7 @@ import { BusinessViolationException } from '../../common/exceptions/business-vio
 import { buildBlendedFieldIndex } from './blended-field-index';
 import { MAIN_UNIQUE_COUNT_SOURCE } from '../dto/schemas/unique-count-sources';
 import { JOINED_UNIQUE_COUNT_AVAILABILITY_VALUES } from '../data-storage-types/data-mart-schema.utils';
+import { createFormulaFunctionDialectRegistry } from '../calculated-fields/formula-function-dialect';
 
 // The real service answers this from the RAW schema, where a key column hidden for reporting is
 // still counted. These fixtures carry no hidden fields, so the visible primary keys are the answer.
@@ -16,8 +17,14 @@ function mainKeyFieldsOf(fields: readonly { name: string; isPrimaryKey?: boolean
   return fields.filter(f => f.isPrimaryKey === true).map(f => f.name);
 }
 
+const formulaDialects = createFormulaFunctionDialectRegistry();
+
 describe('OutputControlsValidatorService', () => {
-  const svc = new OutputControlsValidatorService(undefined as never, undefined as never);
+  const svc = new OutputControlsValidatorService(
+    undefined as never,
+    undefined as never,
+    formulaDialects
+  );
 
   const expectDisconnectedColumnsError = (
     caught: unknown,
@@ -606,7 +613,8 @@ describe('OutputControlsValidatorService', () => {
               blendedFields: [],
               availableSources: [],
             }),
-          } as never
+          } as never,
+          formulaDialects
         );
         const args = {
           storageType,
@@ -674,7 +682,8 @@ describe('OutputControlsValidatorService', () => {
             ],
             availableSources: [{ aliasPath: 'joined', isIncluded: true }],
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
 
       await expect(
@@ -808,7 +817,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -832,7 +842,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -861,7 +872,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -883,7 +895,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -908,7 +921,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -933,7 +947,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'obligation_id', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -964,7 +979,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -993,7 +1009,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1019,7 +1036,8 @@ describe('OutputControlsValidatorService', () => {
       });
       const validator = new OutputControlsValidatorService(
         makeCapabilityService(true) as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
       const accessor = { userId: 'user-1', roles: ['admin'] };
 
@@ -1057,7 +1075,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1082,7 +1101,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1116,7 +1136,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1155,7 +1176,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1203,7 +1225,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1248,7 +1271,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1281,7 +1305,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1311,7 +1336,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1340,7 +1366,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1369,7 +1396,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1403,7 +1431,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1438,7 +1467,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1477,7 +1507,8 @@ describe('OutputControlsValidatorService', () => {
         ]);
         const validator = new OutputControlsValidatorService(
           capabilitySvc as never,
-          schemaSvc as never
+          schemaSvc as never,
+          formulaDialects
         );
 
         let caught: BadRequestException | undefined;
@@ -1526,7 +1557,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService(fields as never);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1569,7 +1601,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService(fields as never);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1633,7 +1666,8 @@ describe('OutputControlsValidatorService', () => {
         );
         const validator = new OutputControlsValidatorService(
           capabilitySvc as never,
-          schemaSvc as never
+          schemaSvc as never,
+          formulaDialects
         );
 
         let caught: BadRequestException | undefined;
@@ -1689,7 +1723,8 @@ describe('OutputControlsValidatorService', () => {
         );
         const validator = new OutputControlsValidatorService(
           capabilitySvc as never,
-          schemaSvc as never
+          schemaSvc as never,
+          formulaDialects
         );
 
         let caught: BadRequestException | undefined;
@@ -1723,7 +1758,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1757,7 +1793,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1796,7 +1833,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1832,7 +1870,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -1864,7 +1903,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1888,7 +1928,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1919,7 +1960,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -1951,7 +1993,8 @@ describe('OutputControlsValidatorService', () => {
       });
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -1991,7 +2034,8 @@ describe('OutputControlsValidatorService', () => {
       });
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2031,7 +2075,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'revenue', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2074,7 +2119,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2126,7 +2172,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'id', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2166,7 +2213,8 @@ describe('OutputControlsValidatorService', () => {
       });
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -2205,7 +2253,8 @@ describe('OutputControlsValidatorService', () => {
       });
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2249,7 +2298,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2285,7 +2335,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2321,7 +2372,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2368,7 +2420,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2417,7 +2470,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2454,7 +2508,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2507,7 +2562,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -2555,7 +2611,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2593,7 +2650,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2630,7 +2688,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -2666,7 +2725,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -3215,7 +3275,8 @@ describe('OutputControlsValidatorService', () => {
       };
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -3262,7 +3323,8 @@ describe('OutputControlsValidatorService', () => {
       };
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -3990,7 +4052,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4022,7 +4085,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'amount', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4052,7 +4116,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4075,7 +4140,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'amount', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4101,7 +4167,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4140,7 +4207,8 @@ describe('OutputControlsValidatorService', () => {
         const schemaSvc = makeBlendableSchemaService([{ name: 'amount', type: 'INTEGER' }]);
         const validator = new OutputControlsValidatorService(
           capabilitySvc as never,
-          schemaSvc as never
+          schemaSvc as never,
+          formulaDialects
         );
 
         let caught: unknown;
@@ -4169,7 +4237,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'amount', type: 'INTEGER' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: unknown;
@@ -4200,7 +4269,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4233,7 +4303,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4273,7 +4344,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'date', type: 'DATE' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4299,7 +4371,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'date', type: 'DATE' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4323,7 +4396,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'name', type: 'STRING' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4354,7 +4428,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'date', type: 'DATE' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4401,7 +4476,8 @@ describe('OutputControlsValidatorService', () => {
       };
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4428,7 +4504,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4474,7 +4551,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4499,7 +4577,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4524,7 +4603,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService();
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4552,7 +4632,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4579,7 +4660,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4610,7 +4692,8 @@ describe('OutputControlsValidatorService', () => {
             availableSources: [],
             mainUniqueCountKeyFields: ['id'],
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
 
       await expect(
@@ -4636,7 +4719,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4669,7 +4753,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'name', type: 'STRING' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4692,7 +4777,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'name', type: 'STRING' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4718,7 +4804,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4744,7 +4831,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4783,7 +4871,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4808,7 +4897,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'name', type: 'STRING' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -4834,7 +4924,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4873,7 +4964,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       // `[]` is not the same as null: the blended builder handles an explicitly empty projection,
@@ -4900,7 +4992,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4937,7 +5030,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([{ name: 'name', type: 'STRING' }]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -4976,7 +5070,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -5015,7 +5110,8 @@ describe('OutputControlsValidatorService', () => {
       ]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -5062,7 +5158,8 @@ describe('OutputControlsValidatorService', () => {
               ...s,
             })),
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
 
     const validateWith = (
@@ -5243,7 +5340,8 @@ describe('OutputControlsValidatorService', () => {
               },
             ],
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
 
       await expect(
@@ -5282,7 +5380,8 @@ describe('OutputControlsValidatorService', () => {
               },
             ],
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
 
       const caught = await catchError(
@@ -5559,7 +5658,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([], [orderIdBlendedField]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -5600,7 +5700,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService([], [orderAmountBlendedField]);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       let caught: BadRequestException | undefined;
@@ -5643,7 +5744,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -5669,7 +5771,8 @@ describe('OutputControlsValidatorService', () => {
       );
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -6071,7 +6174,8 @@ describe('OutputControlsValidatorService', () => {
         makeBlendableSchemaService(nativeFields, {
           blendedFields: overrides.blendedFields,
           availableSources: overrides.availableSources,
-        }) as never
+        }) as never,
+        formulaDialects
       );
       try {
         await validator.validateForReport({
@@ -7577,7 +7681,8 @@ describe('OutputControlsValidatorService', () => {
       const schemaSvc = makeBlendableSchemaService(dataMartWithBrokenCtr);
       const validator = new OutputControlsValidatorService(
         capabilitySvc as never,
-        schemaSvc as never
+        schemaSvc as never,
+        formulaDialects
       );
 
       await expect(
@@ -7610,7 +7715,8 @@ describe('OutputControlsValidatorService', () => {
           schemaSvc,
           validator: new OutputControlsValidatorService(
             makeCapabilityService(true) as never,
-            schemaSvc as never
+            schemaSvc as never,
+            formulaDialects
           ),
         };
       };
@@ -7699,7 +7805,8 @@ describe('OutputControlsValidatorService', () => {
         };
         const validator = new OutputControlsValidatorService(
           makeCapabilityService(true) as never,
-          schemaSvc as never
+          schemaSvc as never,
+          formulaDialects
         );
 
         await expect(
@@ -7771,7 +7878,8 @@ describe('OutputControlsValidatorService', () => {
             availableSources: [],
             mainUniqueCountKeyFields: [],
           }),
-        } as never
+        } as never,
+        formulaDialects
       );
       try {
         await validator.validateForReport({

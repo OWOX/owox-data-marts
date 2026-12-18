@@ -107,8 +107,7 @@ describe('UpdateBlendedFieldsConfigService', () => {
     expect(dataMartService.getByIdAndProjectId).not.toHaveBeenCalled();
   });
 
-  // The read falls back to the type default, so the saved setting would show one function and
-  // the report would use another.
+  // The read falls back to the type default, so the saved setting and the report would differ.
   it.each(['BOOL_OR', 'BOOL_AND'])('refuses %s on a field that is not BOOLEAN', async fn => {
     const { service, dataMartService } = createService();
 
