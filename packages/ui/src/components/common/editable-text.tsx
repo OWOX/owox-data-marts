@@ -64,8 +64,6 @@ export interface EditableTextProps {
   saveButtonText?: string;
   /** Custom cancel button text */
   cancelButtonText?: string;
-  /** Optional slot rendered inline after the value (e.g., a status icon). Keeps the full-width click area for editing. */
-  trailingContent?: ReactNode;
   /**
    * Optional in-editor action (e.g. AI generate). When provided, an inline shell is
    * rendered around the textarea with the action on the right. May be a render-function
@@ -132,7 +130,6 @@ export function EditableText({
   popoverClassName,
   saveButtonText = 'Apply',
   cancelButtonText = 'Cancel',
-  trailingContent,
   editorAction,
   renderEditor,
   onApply,
@@ -241,12 +238,10 @@ export function EditableText({
             'cursor-edit w-full min-w-[100px]',
             !value && 'text-gray-400',
             isBold && 'font-medium',
-            trailingContent && 'flex items-center gap-1.5',
             className
           )}
         >
           {value ? (renderValue?.(value) ?? value) : placeholder}
-          {trailingContent}
         </div>
       </PopoverTrigger>
       <PopoverContent

@@ -30,6 +30,7 @@ import type { SchemaToolbar } from '../types/schema-toolbar';
 import { SchemaFieldReferenceContext } from '../schema-field-reference';
 import { CollapsibleCardContext } from '../../../../../../shared/components/CollapsibleCard/CollapsibleCardContext';
 import { getPendingConnectorFields } from '../utils/pending-connector-fields';
+import { visibleViewportBottom } from '../save-bar';
 
 // Sticky columns configuration
 interface StickyColumnConfig {
@@ -243,7 +244,8 @@ export function SchemaTable<T extends BaseSchemaField>({
     const row = cell?.closest('tr');
     if (countBefore === null || topLevelCount <= countBefore || !cell || !row) return;
     const { top, bottom } = row.getBoundingClientRect();
-    if (top < 0 || bottom > window.innerHeight) {
+    // Adding a field makes the schema dirty, so the sticky save bar may cover the screen's bottom.
+    if (top < 0 || bottom > visibleViewportBottom()) {
       row.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
     cell.querySelector<HTMLElement>('[role="button"]')?.focus({ preventScroll: true });

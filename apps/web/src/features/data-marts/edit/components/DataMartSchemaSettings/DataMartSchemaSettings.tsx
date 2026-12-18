@@ -28,6 +28,7 @@ import type { DataMartContextType } from '../../model/context/types.ts';
 import { useOperationState, useSchemaState } from './hooks';
 import { SchemaContent } from './SchemaContent';
 import { SchemaFieldReferenceProvider } from './SchemaFieldReferenceProvider';
+import { SCHEMA_SAVE_BAR_ATTRIBUTE } from './save-bar';
 import { DataMartDefinitionType, DataMartMetadataScope } from '../../../shared/index.ts';
 import { useAiHelper, useAiHelperAvailability } from '../../model/hooks';
 import type { ResolvedSchema } from '../../model/hooks';
@@ -824,6 +825,7 @@ export function DataMartSchemaSettings({
           dozen fields is taller than the screen, and a Save button below it went unseen. */}
         <div
           data-testid='schema-save-bar'
+          {...{ [SCHEMA_SAVE_BAR_ATTRIBUTE]: '' }}
           className={cn(
             'mt-4 flex flex-wrap items-center gap-2',
             isDirty &&
@@ -853,7 +855,7 @@ export function DataMartSchemaSettings({
               )}
             >
               {invalidFieldCount > 0
-                ? `Fix ${String(invalidFieldCount)} calculated ${invalidFieldCount === 1 ? 'field' : 'fields'} below, then save again`
+                ? `Fix ${String(invalidFieldCount)} calculated ${invalidFieldCount === 1 ? 'field' : 'fields'}, then save again`
                 : 'Unsaved schema changes'}
             </p>
           )}

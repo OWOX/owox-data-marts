@@ -1480,7 +1480,7 @@ describe('DataMartSchemaSettings save bar', () => {
 
     expect(
       await within(screen.getByTestId('schema-save-bar')).findByText(
-        'Fix 2 calculated fields below, then save again'
+        'Fix 2 calculated fields, then save again'
       )
     ).toHaveClass('text-destructive');
   });
