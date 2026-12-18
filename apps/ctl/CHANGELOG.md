@@ -2,7 +2,7 @@
 
 ## 0.49.0
 
-### Patch Changes
+### Patch Changes 0.49.0
 
 - @owox/internal-helpers@0.49.0
 - @owox/api-client@0.49.0

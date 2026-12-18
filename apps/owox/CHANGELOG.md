@@ -2,7 +2,7 @@
 
 ## 0.49.0
 
-### Minor Changes
+### Minor Changes 0.49.0
 
 - 489a724: **Reduce Joinable Data Marts graph cards to their titles with two checkboxes**
 - 104e098: **Keep access to your existing account when signing in again with Microsoft**
@@ -30,7 +30,7 @@
 
   <!-- markdownlint-disable-file MD041 MD036 -->
 
-### Patch Changes
+### Patch Changes 0.49.0
 
 - @owox/internal-helpers@0.49.0
 - @owox/idp-protocol@0.49.0
