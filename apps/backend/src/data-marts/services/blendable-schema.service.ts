@@ -327,7 +327,11 @@ export class BlendableSchemaService {
       // The tree's index has no reasons yet, and the issues must read them.
       joinedReferenceIndex = issueIndexOf();
     }
-    const dialect = await this.formulaDialects.resolve(graph.storageType);
+    const ownCalculated = calculatedFieldsOf(rawSchemaFields);
+    // Resolved only when there is a formula to check, as the report path does.
+    const dialect = ownCalculated.length
+      ? await this.formulaDialects.resolve(graph.storageType)
+      : undefined;
 
     // The formula-scoped walk above only feeds the issues; the client gets the first level.
     const rootLevel =
@@ -353,17 +357,14 @@ export class BlendableSchemaService {
       // renamed out from under the formula, the field gone or hidden — and it fails the same way:
       // nothing resolves the path, so the metric renders `main.<field>`. Both halves ride one
       // channel because the picker asks one question ("is this metric usable?").
-      calculatedFieldIssues: calculatedFieldsOf(rawSchemaFields).reduce<CalculatedFieldIssueDto[]>(
-        (issues, field) => {
-          const missing = [
-            ...brokenReferencesOf(field, rawSchemaFields),
-            ...brokenJoinedReferencesOf(field, joinedReferenceIndex, rawSchemaFields, dialect),
-          ];
-          if (missing.length > 0) issues.push({ field: field.name, missing });
-          return issues;
-        },
-        []
-      ),
+      calculatedFieldIssues: ownCalculated.reduce<CalculatedFieldIssueDto[]>((issues, field) => {
+        const missing = [
+          ...brokenReferencesOf(field, rawSchemaFields),
+          ...brokenJoinedReferencesOf(field, joinedReferenceIndex, rawSchemaFields, dialect!),
+        ];
+        if (missing.length > 0) issues.push({ field: field.name, missing });
+        return issues;
+      }, []),
       // RAW again, and for the same reason turned inside out: every other list here has already
       // dropped these, which is what makes a report that still selects one look like a report on a
       // column the schema lost. It is not — someone hid it, and saying so is the difference
