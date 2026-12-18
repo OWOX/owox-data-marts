@@ -143,6 +143,7 @@ function contactsTree(isAggregateFunction: (name: string) => boolean): JoinedFor
     ),
     rawFieldsByPath: new Map(Object.entries(fields)),
     isAggregateFunction,
+    storageType: DataStorageType.DUCKDB,
   };
 }
 

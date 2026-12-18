@@ -3840,6 +3840,7 @@ describe('BlendableSchemaService', () => {
       expect(tree.index.get('users.orgs')?.isAccessible).toBe(false);
       expect(tree.isAggregateFunction('SUM')).toBe(true);
       expect(tree.isAggregateFunction('UPPER')).toBe(false);
+      expect(tree.storageType).toBe(DataStorageType.GOOGLE_BIGQUERY);
     });
   });
 });

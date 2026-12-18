@@ -1,5 +1,6 @@
 import { hasSeveralArguments } from '../data-storage-types/blending/metric-sleeve.planner';
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
+import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import {
   collectFormulaReferenceableFields,
   collectSchemaFieldPathDescriptors,
@@ -55,6 +56,7 @@ export interface JoinedFormulaTree {
   /** Each alias path's Data Mart fields, hidden ones included. */
   rawFieldsByPath: ReadonlyMap<string, readonly DataMartSchemaField[]>;
   isAggregateFunction: (name: string) => boolean;
+  storageType: DataStorageType;
 }
 
 export type UnavailableExpansion = { kind: 'unavailable'; reason: string };
@@ -363,6 +365,13 @@ function assertRoutable(expansion: Expansion, formula: string, writtenByA: boole
   }
 }
 
+/** Storages that read `"…"` as a string, not a name. */
+const DOUBLE_QUOTED_STRINGS = new Set([
+  DataStorageType.GOOGLE_BIGQUERY,
+  DataStorageType.LEGACY_GOOGLE_BIGQUERY,
+  DataStorageType.DATABRICKS,
+]);
+
 /** Inlined into the report, a name outside a tag reads `main`; only a row-level formula reads its own table. */
 function assertFieldReferencesOnly(
   expansion: Expansion,
@@ -371,7 +380,14 @@ function assertFieldReferencesOnly(
   rowLevel: boolean
 ): void {
   // A tag becomes a literal, so the word after it reads as it does after any operand.
-  const code = scanSql(renderFormula(formula, () => '0')).filter(t => t.kind !== 'comment');
+  const quotedStrings = DOUBLE_QUOTED_STRINGS.has(expansion.tree.storageType);
+  const code = scanSql(renderFormula(formula, () => '0'))
+    .filter(t => t.kind !== 'comment')
+    .map(t =>
+      quotedStrings && t.kind === 'quotedIdentifier' && t.value.startsWith('"')
+        ? { ...t, kind: 'string' as const }
+        : t
+    );
   const isDot = (t: SqlToken | undefined) => t?.kind === 'punct' && t.value === '.';
   const isColon = (t: SqlToken | undefined) => t?.kind === 'punct' && t.value === ':';
   const isName = (t: SqlToken | undefined) => t?.kind === 'word' || t?.kind === 'quotedIdentifier';

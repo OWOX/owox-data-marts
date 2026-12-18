@@ -192,6 +192,7 @@ describe('BlendedReportDataService', () => {
         index: buildJoinedReferenceIndex(indexSchema ?? schema),
         rawFieldsByPath: new Map(Object.entries(rawFieldsByPath)),
         isAggregateFunction: name => dialect.isAggregateFunction(name),
+        storageType: DataStorageType.GOOGLE_BIGQUERY,
       } as JoinedFormulaTree;
     });
   }

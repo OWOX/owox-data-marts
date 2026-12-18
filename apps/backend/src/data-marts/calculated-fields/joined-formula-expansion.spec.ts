@@ -1,5 +1,6 @@
 import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
+import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import type { CalculatedFieldPlan } from '../data-storage-types/utils/sql-clause-renderer';
 import type { JoinedFieldState } from './calculated-field.utils';
 import {
@@ -38,7 +39,8 @@ const calc = (
 
 /** A's tree: each path's raw fields, with the index states a blendable schema would publish. */
 function treeOf(
-  sources: Record<string, { fields: DataMartSchemaField[]; isAccessible?: boolean }>
+  sources: Record<string, { fields: DataMartSchemaField[]; isAccessible?: boolean }>,
+  storageType = DataStorageType.SNOWFLAKE
 ): JoinedFormulaTree {
   const stateOf = (field: DataMartSchemaField): JoinedFieldState =>
     field.isHiddenForReporting ? 'hidden' : field.calculated?.level === 'metric' ? 'metric' : 'ok';
@@ -55,6 +57,7 @@ function treeOf(
     ),
     rawFieldsByPath: new Map(Object.entries(sources).map(([path, s]) => [path, s.fields])),
     isAggregateFunction: AGG,
+    storageType,
   };
 }
 
@@ -452,6 +455,25 @@ describe('expandJoinedCalculatedField', () => {
       });
 
       expect(expandJoinedCalculatedField('b', 'm', tree).kind).toBe('metric');
+    });
+
+    // There a double-quoted text is a string, not a name.
+    it.each([DataStorageType.GOOGLE_BIGQUERY, DataStorageType.DATABRICKS])(
+      'keeps a metric with a double-quoted string available on %s',
+      storageType => {
+        const formula = `COUNT(CASE WHEN ${own('kind')} = "click" AND ${own('ts')} > DATE "2024-01-01" THEN ${own('kind')} END)`;
+        const fields = ['kind', 'ts', 'click', 'date'].map(name => col(name));
+        const tree = treeOf({ b: { fields: [...fields, calc('m', formula)] } }, storageType);
+
+        expect(expandJoinedCalculatedField('b', 'm', tree).kind).toBe('metric');
+      }
+    );
+
+    it('makes a metric unavailable when it names its own column in double quotes on Snowflake', () => {
+      const formula = `COUNT(CASE WHEN ${own('kind')} = "click" THEN ${own('kind')} END)`;
+      const tree = treeOf({ b: { fields: [col('kind'), col('click'), calc('m', formula)] } });
+
+      expect(reasonOf('b', 'm', tree)).toBe(`\`b.m\` ${NO_REF}`);
     });
 
     it("does not check the main Data Mart's own text", () => {

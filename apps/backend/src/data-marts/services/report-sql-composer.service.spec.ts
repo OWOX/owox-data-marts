@@ -2323,6 +2323,7 @@ describe('ReportSqlComposerService', () => {
                 ['orders', [{ name: 'amount', type: 'FLOAT', status: 'CONNECTED' }]],
               ]),
               isAggregateFunction: (name: string) => dialect.isAggregateFunction(name),
+              storageType: DataStorageType.GOOGLE_BIGQUERY,
             };
           }),
         };

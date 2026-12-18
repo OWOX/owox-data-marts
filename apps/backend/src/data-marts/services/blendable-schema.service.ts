@@ -513,6 +513,7 @@ export class BlendableSchemaService {
         availableSources.map(source => [source.aliasPath, fieldsOf.get(source.dataMartId) ?? []])
       ),
       isAggregateFunction: name => dialect.isAggregateFunction(name),
+      storageType: graph.storageType,
     };
   }
 
