@@ -32,15 +32,16 @@ Counts below are for the four suites documented in this README (16 tests) plus
 
 - **Without credentials:** All 246 tests skip. The process can still exit 1, from a `snowflake-sdk`
   error after the Jest environment is torn down.
-- **With BigQuery only:** 6 BQ + 46 calculated-field pass, 194 skip
+- **With BigQuery only:** 6 BQ + 43 calculated-field pass, 197 skip
 - **With Athena only:** 6 Athena + 46 calculated-field pass, 194 skip
 - **With Google Sheets only:** 4 GS pass, 242 skip [Warning: These tests are currently not in working condition]
-- **With all credentials:** All 246 are expected to pass; tests 23 and 37-46 are not yet measured.
-  The first 36 calculated-field tests were measured storage by storage on 2026-08-24, 36/36 on each
-  of BigQuery, Athena, Redshift, Snowflake and Databricks; since then test 23 changed from a refusal
-  to the formula's value, and tests 37-46 (calculated fields of a joined Data Mart) were added. Test 24
-  (§6.1) was red on Snowflake between 2026-08-24 and the ruling that followed it; it now asserts the
-  refusal that ruling produced, and reaches no warehouse at all. See the "Test 24 asserts a refusal, and why" note below.
+- **With all credentials:** The calculated-field suite was measured on all five storages on
+  2026-12-18 ([run 50290512431](https://github.com/OWOX/owox-data-marts/actions/runs/50290512431)):
+  227 pass, 3 skip, 0 fail. Athena, Redshift, Snowflake and Databricks pass 46/46. BigQuery passes
+  43 and skips 3 declared-type tests on purpose: there the save makes the field a STRING, so the
+  declared DATE or TIMESTAMP type never reaches the query. Test 24 (§6.1) was red on Snowflake between 2026-08-24 and the
+  ruling that followed it; it now asserts the refusal that ruling produced, and reaches no warehouse
+  at all. See the "Test 24 asserts a refusal, and why" note below.
 
 > [!WARNING]
 > **Run the Snowflake block FIRST when running blocks one at a time.** The account carries a
