@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { EyeOff, Info, MoreHorizontal, Eye, Search, Sigma } from 'lucide-react';
-import { Button } from '@owox/ui/components/button';
+import { Info, Search, Sigma } from 'lucide-react';
 import { FormItem } from '@owox/ui/components/form';
 import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@owox/ui/components/dropdown-menu';
 import { AllowedAggregationsSelect } from './AllowedAggregationsSelect';
+import { ReportVisibilityToggle } from './components/fields/SchemaFieldActionsButton';
 import { Input } from '@owox/ui/components/input';
 import {
   Select,
@@ -298,21 +292,12 @@ export function SourceFieldsTable({
               const sourceType = field.sourceFieldType ?? field.type;
               const isArray = isArrayFieldType(sourceType);
               return (
-                <TableRow
-                  key={field.originalFieldName}
-                  className={`group ${hidden ? 'opacity-60' : ''}`}
-                >
+                <TableRow key={field.originalFieldName} className='group'>
                   <TableCell style={{ paddingTop: 8, paddingBottom: 8 }}>
                     <div className='flex items-center gap-1.5'>
-                      <span className='font-medium'>{field.originalFieldName}</span>
-                      {hidden && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <EyeOff className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
-                          </TooltipTrigger>
-                          <TooltipContent>Hidden from reports</TooltipContent>
-                        </Tooltip>
-                      )}
+                      <span className={cn('font-medium', hidden && 'text-muted-foreground/50')}>
+                        {field.originalFieldName}
+                      </span>
                       {field.description && (
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -403,38 +388,12 @@ export function SourceFieldsTable({
                     )}
                   </TableCell>
                   <TableCell className='text-right' style={{ paddingTop: 8, paddingBottom: 8 }}>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant='ghost'
-                          size='sm'
-                          className='h-8 w-8 p-0 opacity-0 transition-opacity group-hover:opacity-100 data-[state=open]:opacity-100'
-                          aria-label='Row actions'
-                        >
-                          <MoreHorizontal className='h-4 w-4' />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align='end'>
-                        <DropdownMenuItem
-                          className='cursor-pointer'
-                          onClick={() => {
-                            toggleHidden(field.originalFieldName);
-                          }}
-                        >
-                          {hidden ? (
-                            <>
-                              <Eye className='mr-2 h-4 w-4' />
-                              Show in reports
-                            </>
-                          ) : (
-                            <>
-                              <EyeOff className='mr-2 h-4 w-4' />
-                              Hide from reports
-                            </>
-                          )}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <ReportVisibilityToggle
+                      hidden={hidden}
+                      onToggle={() => {
+                        toggleHidden(field.originalFieldName);
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
               );

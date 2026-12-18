@@ -521,3 +521,32 @@ describe('SourceFieldsTable — available aggregations follow the dedup EFFECTIV
     expect(payload).not.toHaveProperty('postJoinAggregations');
   });
 });
+
+describe('SourceFieldsTable — report visibility', () => {
+  it('shows a field as hidden by its crossed eye alone, and hides one in one click', () => {
+    const onFieldOverrideChange = vi.fn();
+    const fields = [
+      buildBlendedField({ originalFieldName: 'shown_field' }),
+      buildBlendedField({ originalFieldName: 'hidden_field', isHidden: true }),
+    ];
+    render(<SourceFieldsTable fields={fields} onFieldOverrideChange={onFieldOverrideChange} />);
+
+    const [, shownRow, hiddenRow] = screen.getAllByRole('row');
+    // No dimming: it faded the row's separator along with its content.
+    expect(hiddenRow.className).toBe(shownRow.className);
+    expect(within(hiddenRow).getByText('hidden_field')).toHaveClass('text-muted-foreground/50');
+    expect(within(shownRow).getByText('shown_field')).not.toHaveClass('text-muted-foreground/50');
+
+    const hiddenEye = within(hiddenRow).getByRole('button', { name: 'Hide from reports' });
+    expect(hiddenEye).toHaveAttribute('aria-pressed', 'true');
+    expect(hiddenEye).not.toHaveClass('opacity-0');
+
+    const shownEye = within(shownRow).getByRole('button', { name: 'Hide from reports' });
+    expect(shownEye).toHaveAttribute('aria-pressed', 'false');
+    expect(shownEye).toHaveClass('opacity-0');
+
+    fireEvent.click(shownEye);
+    expect(onFieldOverrideChange).toHaveBeenCalledWith('shown_field', { isHidden: true });
+    expect(shownEye).toHaveAttribute('aria-pressed', 'true');
+  });
+});

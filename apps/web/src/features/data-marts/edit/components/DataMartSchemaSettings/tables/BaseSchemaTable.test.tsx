@@ -13,6 +13,7 @@ import {
   DataMartSchemaFieldStatus,
 } from '../../../../shared/types/data-mart-schema.types';
 import { AthenaSchemaTable } from './AthenaSchemaTable';
+import { SCHEMA_SAVE_BAR_ATTRIBUTE } from '../save-bar';
 import { BigQuerySchemaTable } from './BigQuerySchemaTable';
 import { DataStorageType } from '../../../../../data-storage';
 import { scalarFunctionsFor } from '../calculated/formula-scalar-functions';
@@ -534,6 +535,30 @@ describe('BaseSchemaTable — a field that the user adds', () => {
     if (scrollCount) expect(scroll.mock.instances[0]).toBe(newRow);
   });
 
+  it('scrolls a new row the sticky save bar would cover into view', () => {
+    // Adding a field makes the schema dirty, so the bar sticks over the bottom of the window.
+    const bar = document.createElement('div');
+    bar.setAttribute(SCHEMA_SAVE_BAR_ATTRIBUTE, '');
+    document.body.append(bar);
+    const scroll = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      // Inside the 768px window, but its lower part under the bar.
+      return this === bar ? new DOMRect(0, 700, 100, 56) : new DOMRect(0, 680, 100, 40);
+    });
+    render(<EditableTable initial={[buildAthenaField({ name: 'clicks' })]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add new field' }));
+
+    expect(window.innerHeight).toBeGreaterThan(720);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(screen.getAllByRole('row')[2]);
+    bar.remove();
+  });
+
   it('clears the search filter, so the new row shows', async () => {
     render(
       <EditableTable
@@ -581,7 +606,9 @@ describe('BaseSchemaTable — row separators', () => {
     expect(addCalculated).toHaveClass('border-l', 'border-border-on-muted');
   });
 
-  it('a field hidden from reports is still dimmed, alongside its separator', () => {
+  // Dimming the row dimmed its bottom border with it, so the separator under a hidden field all
+  // but disappeared. A muted name and the crossed eye in the row's actions tell it apart instead.
+  it('a field hidden from reports mutes its name only, so its separator stays as visible as any other', () => {
     const fields = [
       buildAthenaField({ name: 'clicks' }),
       buildAthenaField({ name: 'internal_id', isHiddenForReporting: true }),
@@ -595,8 +622,12 @@ describe('BaseSchemaTable — row separators', () => {
     );
 
     const [, visibleRow, hiddenRow] = screen.getAllByRole('row');
-    expect(hiddenRow).toHaveClass('opacity-70', 'border-border-on-muted');
-    expect(visibleRow).not.toHaveClass('opacity-70');
+    expect(hiddenRow.className).toBe(visibleRow.className);
+    expect(hiddenRow).toHaveClass('border-border-on-muted');
+    expect(hiddenRow).not.toHaveClass('opacity-70');
+
+    expect(within(hiddenRow).getByText('internal_id')).toHaveClass('text-muted-foreground/50');
+    expect(within(visibleRow).getByText('clicks')).not.toHaveClass('text-muted-foreground/50');
   });
 });
 

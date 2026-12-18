@@ -1416,3 +1416,72 @@ describe('DataMartSchemaSettings data preview', () => {
     }
   );
 });
+
+describe('DataMartSchemaSettings save bar', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('stays in place with no unsaved changes', () => {
+    testState.outletContext = createContext('data-mart-a', createSchema(false));
+
+    render(<DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />);
+
+    expect(screen.getByTestId('schema-save-bar')).not.toHaveClass('sticky');
+    expect(screen.queryByText('Unsaved schema changes')).not.toBeInTheDocument();
+  });
+
+  it('sticks to the viewport while the schema has unsaved changes', () => {
+    testState.outletContext = createContext('data-mart-a', createSchema(false));
+
+    render(<DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set alias empty' }));
+
+    const bar = screen.getByTestId('schema-save-bar');
+    expect(bar).toHaveClass('sticky');
+    expect(within(bar).getByText('Unsaved schema changes')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
+
+    expect(screen.getByTestId('schema-save-bar')).not.toHaveClass('sticky');
+    expect(screen.queryByText('Unsaved schema changes')).not.toBeInTheDocument();
+  });
+
+  it('names how many calculated fields a rejected save needs fixed', async () => {
+    const context = createContext('data-mart-a', createSchema(false));
+    context.updateDataMartSchema = vi.fn().mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          message: 'Calculated field validation failed',
+          errorDetails: {
+            errors: [
+              {
+                code: 'FORMULA_LEVEL_MIXING',
+                field: 'ctr',
+                message: '`cost` is a row-level column.',
+              },
+              {
+                code: 'FORMULA_UNKNOWN_REFERENCE',
+                field: 'roas',
+                message: '`spnd` no longer exists.',
+              },
+            ],
+          },
+        },
+      },
+    });
+    testState.outletContext = context;
+
+    render(<DataMartSchemaSettings definitionType={DataMartDefinitionType.SQL} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set alias empty' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await within(screen.getByTestId('schema-save-bar')).findByText(
+        'Fix 2 calculated fields, then save again'
+      )
+    ).toHaveClass('text-destructive');
+  });
+});
