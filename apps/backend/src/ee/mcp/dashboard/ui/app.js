@@ -2,6 +2,7 @@
 
 const app = new App({ name: 'OWOX dashboard', version: '1.0.0' }, {});
 const host = {
+  preview: true,
   reportTools: true,
   getHostCapabilities: () => app.getHostCapabilities(),
   callServerTool: (call, options) => app.callServerTool(call, options),
