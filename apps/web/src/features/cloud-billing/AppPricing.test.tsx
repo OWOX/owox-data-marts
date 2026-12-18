@@ -285,6 +285,11 @@ it.each([
   ],
   ['it has no monthly credits', { creditsPerMonth: 0 }, 'Team · billed monthly'],
   ['it is not billed again', { billingCycle: 'NON_RECURRING' as const }, 'Team'],
+  [
+    'this version of the app does not know its billing period',
+    { billingCycle: 'WEEKLY' as SubscriptionDetails['billingCycle'] },
+    'Team · 400 credits / month',
+  ],
 ])('describes the current plan when %s', async (_, changes, name) => {
   renderPricing(plans, '/', { ...teamPlan, ...changes });
 

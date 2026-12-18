@@ -228,7 +228,7 @@ describe('Buy credits', () => {
     expect(screen.queryByTestId('buy-credits')).not.toBeInTheDocument();
   });
 
-  it('keeps the error when the packs could not be loaded again', async () => {
+  it('keeps the error and offers a retry when the packs could not be loaded again', async () => {
     renderBuyCredits();
     const button = await screen.findByRole('button', { name: 'Buy 500 credits for $500' });
     vi.mocked(apiClient.post).mockRejectedValueOnce(new Error('offline'));
@@ -238,14 +238,24 @@ describe('Buy credits', () => {
 
     expect(await screen.findByText('Could not load credit packs')).toBeInTheDocument();
     expect(screen.getByText(/Could not open checkout/)).toBeInTheDocument();
+
+    vi.mocked(apiClient.get).mockResolvedValue({ data: packs });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('button', { name: 'Buy 500 credits for $500' })
+    ).toBeInTheDocument();
   });
 
-  it('shows nothing when the backend does not sell packs yet', async () => {
-    vi.mocked(apiClient.get).mockRejectedValue(
+  it.each([
+    [
+      'the backend does not sell packs yet',
       new AxiosError('Not Found', 'ERR_BAD_REQUEST', undefined, undefined, {
         status: 404,
-      } as AxiosResponse)
-    );
+      } as AxiosResponse),
+    ],
+    ['it is unknown whether the project can buy credits', new Error('offline')],
+  ])('shows nothing when %s', async (_, error) => {
+    vi.mocked(apiClient.get).mockRejectedValue(error);
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -277,24 +287,6 @@ describe('Buy credits', () => {
     expect(screen.getByRole('button', { name: /^Buy 40 credits for/ })).toBeDisabled();
     await enterCredits('1');
     expect(screen.getByRole('status')).toHaveTextContent(note);
-  });
-
-  it('lets users retry loading the packs', async () => {
-    vi.mocked(apiClient.get).mockRejectedValueOnce(new Error('offline'));
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <BuyCredits origin='https://ib.example.test' hasMonthlyCredits />
-        </MemoryRouter>
-      </QueryClientProvider>
-    );
-
-    expect(await screen.findByText('Could not load credit packs')).toBeInTheDocument();
-    vi.mocked(apiClient.get).mockResolvedValue({ data: packs });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(
-      await screen.findByRole('button', { name: 'Buy 500 credits for $500' })
-    ).toBeInTheDocument();
   });
 
   describe('when the buyer can enter the number of credits', () => {

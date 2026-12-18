@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Alert, AlertTitle } from '@owox/ui/components/alert';
@@ -102,21 +101,18 @@ export function BuyCredits({
   const lastAttempt = useRef<{ key: string; id: string }>(undefined);
   const id = useId();
 
-  // A backend without credit packs answers 404: there is nothing to buy.
-  const unsupported = isAxiosError(packs.error) && packs.error.response?.status === 404;
-  const nothingToBuy = packs.data && (!packs.data.available || packs.data.offers.length === 0);
   const errorAlert = error ? (
     <Alert variant='destructive'>
       <AlertTitle>{error}</AlertTitle>
     </Alert>
   ) : null;
-  // Until the first answer it is unknown whether the plan can buy credits, so nothing is shown.
-  if (!packs.isFetched || unsupported) return null;
+  // Until the first successful answer it is unknown whether the plan can buy credits, so nothing is shown.
+  if (!packs.data) return null;
   // The plan can change while the page is open: then a refused purchase still needs its explanation.
-  if (nothingToBuy) return errorAlert;
+  if (!packs.data.available || packs.data.offers.length === 0) return errorAlert;
 
-  const customOffers = packs.data?.offers.filter(offer => offer.customCredits) ?? [];
-  const fixedPacks = packs.data?.offers.filter(offer => !offer.customCredits) ?? [];
+  const customOffers = packs.data.offers.filter(offer => offer.customCredits);
+  const fixedPacks = packs.data.offers.filter(offer => !offer.customCredits);
   const offers = [
     ...(fixedPacks.length > 0 ? fixedPacks : customOffers.flatMap(getPresets)),
     ...customOffers,
@@ -209,7 +205,7 @@ export function BuyCredits({
           <>
             {errorAlert}
             <BillingLoadState
-              isPending={packs.isPending}
+              isPending={false}
               errorTitle='Could not load credit packs'
               onRetry={() => void packs.refetch()}
             />

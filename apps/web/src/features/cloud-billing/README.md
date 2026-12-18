@@ -52,7 +52,8 @@ Top-up credits are a one-time purchase. They are valid for one year and are used
 | Viewer on an eligible plan                                     | The same, but the button to pay is disabled and a note says whom to ask |
 
 The billing API decides whether a plan can buy credits. Do not repeat that rule here. If the plan stops being eligible
-while the page is open, the block disappears, but the message about a refused purchase stays.
+while the page is open, the block disappears, but the message about a refused purchase stays. The block and the links stay
+hidden until the API has answered successfully once; an error with "Retry" appears only when a later request fails.
 
 The top-up block has a card for each pack. When no packs are sold, it offers the credits that $30, $50 and $100 buy at the
 price of one credit, rounded down to whole credits and only within the limits for "Other amount". If the entered number is
@@ -71,7 +72,7 @@ The billing API lists how many credits are left for each last day of use. It use
 shown next to the number. Several dates are in a list that opens from the info button on hover, focus or tap. Credits
 without a date, such as the starting credits of the Free plan, do not expire. "Expires soon" appears 30 days before the
 last day, with the number of credits when only some of them expire soon. The billing API removes expired credits once a
-day, so for a few hours they can be shown as "Expired".
+day, so for a few hours they can be shown as "Expired". Until then they can still be used and count as credits left.
 
 ## Credit balance
 

@@ -80,7 +80,8 @@ function describePlan({ name, creditsPerMonth, billingCycle }: SubscriptionDetai
   return [
     name,
     creditsPerMonth > 0 && `${creditsPerMonth.toLocaleString()} credits / month`,
-    `billed ${cycleNames[billingCycle].toLowerCase()}`,
+    // The billing API can get a new period before this app does.
+    billingCycle in cycleNames && `billed ${cycleNames[billingCycle].toLowerCase()}`,
   ]
     .filter(Boolean)
     .join(' · ');
