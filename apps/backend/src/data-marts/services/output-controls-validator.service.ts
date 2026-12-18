@@ -1,7 +1,6 @@
 import { Injectable, BadRequestException, Inject } from '@nestjs/common';
 import { TypeResolver } from '../../common/resolver/type-resolver';
 import {
-  createFormulaFunctionDialectRegistry,
   FORMULA_FUNCTION_DIALECT_RESOLVER,
   type FormulaFunctionDialect,
 } from '../calculated-fields/formula-function-dialect';
@@ -368,12 +367,8 @@ export class OutputControlsValidatorService {
   constructor(
     private readonly capabilityService: OutputControlsCapabilityService,
     private readonly blendableSchemaService: BlendableSchemaService,
-    // The default serves a caller that builds the service without Nest.
     @Inject(FORMULA_FUNCTION_DIALECT_RESOLVER)
-    private readonly formulaDialects: TypeResolver<
-      DataStorageType,
-      FormulaFunctionDialect
-    > = createFormulaFunctionDialectRegistry()
+    private readonly formulaDialects: TypeResolver<DataStorageType, FormulaFunctionDialect>
   ) {}
 
   validateFilters(

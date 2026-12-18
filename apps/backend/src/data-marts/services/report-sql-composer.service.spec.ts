@@ -2360,7 +2360,8 @@ describe('ReportSqlComposerService', () => {
           // The REAL chokepoint: this is what would reject a dimension-free projection.
           new OutputControlsValidatorService(
             new OutputControlsCapabilityService(),
-            blendableSchemaService as never
+            blendableSchemaService as never,
+            createFormulaFunctionDialectRegistry()
           ) as never,
           { fetchUserProjection: jest.fn().mockResolvedValue(undefined) } as never,
           createFormulaFunctionDialectRegistry() as never
@@ -2373,7 +2374,8 @@ describe('ReportSqlComposerService', () => {
           blendableSchemaService as never,
           new OutputControlsValidatorService(
             new OutputControlsCapabilityService(),
-            blendableSchemaService as never
+            blendableSchemaService as never,
+            createFormulaFunctionDialectRegistry()
           ) as never,
           passThroughSqlReferenceResolver as never
         );
