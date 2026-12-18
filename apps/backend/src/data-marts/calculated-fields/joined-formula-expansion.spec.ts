@@ -377,6 +377,10 @@ describe('expandJoinedCalculatedField', () => {
         `SUM(CASE WHEN \`Status\` = 'a' THEN ${own('spend')} END)`,
       ],
       ['as a struct', `SUM(CASE WHEN status.code = 'a' THEN ${own('spend')} END)`],
+      // In `[…]` and `{…}`, a name after `:` is a value: a slice bound or a struct field.
+      ['as a slice end', `MAX(${own('spend')}[1:status])`],
+      ['as a slice step', `MAX(${own('spend')}[::status])`],
+      ['as a struct literal value', `MAX(({'k': status}).k)`],
     ])('makes a metric unavailable when it names its own column %s', (_, formula) => {
       const tree = treeOf({ b: { fields: [col('status'), col('spend'), calc('m', formula)] } });
 
@@ -406,8 +410,11 @@ describe('expandJoinedCalculatedField', () => {
     it.each([
       ['a bare own column', `UPPER(status)`],
       ['an own struct column', `UPPER(status.code)`],
+      ['a path into a semi-structured value', `${own('payload')}:utm.source::string`],
     ])('keeps a row-level field available with %s', (_, formula) => {
-      const tree = treeOf({ b: { fields: [col('status'), calc('row', formula, 'column')] } });
+      const tree = treeOf({
+        b: { fields: [col('status'), col('payload'), calc('row', formula, 'column')] },
+      });
 
       expect(expandJoinedCalculatedField('b', 'row', tree).kind).toBe('column');
     });
@@ -420,14 +427,26 @@ describe('expandJoinedCalculatedField', () => {
       ['a date part named as a column', `MAX(EXTRACT(day FROM ${own('ts')}))`],
       ['an interval unit named as a column', `MAX(DATE_ADD(${own('ts')}, INTERVAL 1 day))`],
       ['a type named as a column', `MAX(CAST(${own('ts')} AS date))`],
+      ['a type after :: named as a column', `COUNT(DISTINCT ${own('ts')}::date)`],
       [
         'a typed literal named as a column',
         `COUNT(CASE WHEN ${own('ts')} > date '2024-01-01' THEN ${own('id')} END)`,
       ],
+      [
+        'a nested path into a semi-structured value',
+        `COUNT(DISTINCT ${own('payload')}:customer.id)`,
+      ],
+      [
+        'a path key named as a column',
+        `COUNT(CASE WHEN ${own('payload')}:status = 'a' THEN ${own('id')} END)`,
+      ],
     ])('keeps a metric available with %s', (_, formula) => {
       const tree = treeOf({
         b: {
-          fields: [col('id'), col('ts'), col('count'), col('day'), col('date'), calc('m', formula)],
+          fields: [
+            ...['id', 'ts', 'count', 'day', 'date', 'payload', 'status'].map(name => col(name)),
+            calc('m', formula),
+          ],
         },
         safe: { fields: [col('x')] },
       });
