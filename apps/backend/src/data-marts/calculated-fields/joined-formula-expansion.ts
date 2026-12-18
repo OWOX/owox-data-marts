@@ -373,14 +373,24 @@ function assertFieldReferencesOnly(
   // A tag becomes a literal, so the word after it reads as it does after any operand.
   const code = scanSql(renderFormula(formula, () => '0')).filter(t => t.kind !== 'comment');
   const isDot = (t: SqlToken | undefined) => t?.kind === 'punct' && t.value === '.';
+  const isColon = (t: SqlToken | undefined) => t?.kind === 'punct' && t.value === ':';
   const isName = (t: SqlToken | undefined) => t?.kind === 'word' || t?.kind === 'quotedIdentifier';
   const isWord = (t: SqlToken | undefined, word: string) =>
     t?.kind === 'word' && t.value.toUpperCase() === word;
   const columns = new Set(
     (expansion.tree.rawFieldsByPath.get(writer) ?? []).map(f => f.name.toLowerCase())
   );
+  // In `[…]` and `{…}`, a name after `:` is a value: a slice bound or a struct field.
+  let depth = 0;
+  const nested = code.map(t => {
+    if (t.value === '[' || t.value === '{') depth++;
+    if (t.value === ']' || t.value === '}') depth = Math.max(0, depth - 1);
+    return depth > 0;
+  });
   for (const [i, token] of code.entries()) {
     if (!isName(token) || isDot(code[i - 1])) continue;
+    // `x:key.sub` reads a path in a semi-structured value, as on Snowflake and Databricks.
+    if (isColon(code[i - 1]) && !isColon(code[i - 2]) && !nested[i]) continue;
     let last = i;
     while (isDot(code[last + 1]) && isName(code[last + 2])) last += 2;
     // A function, also a qualified one such as `SAFE.DIVIDE(`.
@@ -388,14 +398,15 @@ function assertFieldReferencesOnly(
     const name = token.kind === 'word' ? token.value : token.value.slice(1, -1);
     const own = columns.has(name.toLowerCase());
     // SQL words: `EXTRACT(day FROM`, `INTERVAL 1 day`, `AS date`, `date '2024-01-01'`.
-    // Known limit: a date part as a call argument, such as `DATE_TRUNC(x, month)`, reads as a column.
     const syntax =
       token.kind === 'word' &&
       ((isWord(code[i - 2], 'EXTRACT') && code[i - 1]?.value === '(') ||
         code[i - 1]?.kind === 'number' ||
         code[i - 1]?.kind === 'string' ||
         isWord(code[i - 1], 'AS') ||
-        code[i + 1]?.kind === 'string');
+        code[i + 1]?.kind === 'string' ||
+        // A type after `::`, but not a slice step in `[::n]`.
+        (isColon(code[i - 1]) && isColon(code[i - 2]) && code[i - 3]?.value !== '['));
     const qualified = last > i;
     if (rowLevel ? qualified && !own : qualified || (own && !syntax)) {
       throw new UnavailableField(
