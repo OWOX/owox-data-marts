@@ -5,7 +5,7 @@ import { MCP_GUIDE_TOPICS } from './mcp-guides';
 // and each rule here also appears in the descriptions of the tools that it governs.
 // The OpenAI plugin review can hold this text and gives no reason. So the text does not tell the
 // model to obey tool responses, to override other rules or to use the tools of another plugin.
-export const MCP_SYSTEM_INSTRUCTIONS = `OWOX Data Marts. For a data question, find the Data Mart with get_relevant_data_marts_by_prompt, copy exact field names from get_data_mart_details_by_id, then call query_data_mart. Never guess field names or IDs. For an OWOX dashboard or scorecard, call get_owox_guide({topic: "dashboards"}). For a new dashboard, ask the decision question alone and wait. After setup, send config to render_dashboard. To save the dashboard as a file, call get_dashboard_file with the returned dashboard_id.
+export const MCP_SYSTEM_INSTRUCTIONS = `OWOX Data Marts. For a data question, use get_relevant_data_marts_by_prompt. Copy exact names from get_data_mart_details_by_id to query_data_mart. Never guess field names or IDs. For an OWOX dashboard, call get_owox_guide({topic: "dashboards"}). For a new dashboard or scorecard, ask the decision question alone and wait. After setup, send config to render_dashboard. To save the dashboard as a file, call get_dashboard_file with the returned dashboard_id.
 
 Rules for all tools:
 - Call get_project_context before the first project-specific operation in a conversation. Reuse its result unless the user asks to refresh it.

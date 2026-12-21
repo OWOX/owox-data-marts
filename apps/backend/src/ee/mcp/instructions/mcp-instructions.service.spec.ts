@@ -19,13 +19,14 @@ describe('MCP instructions', () => {
 
   // ChatGPT gives the model only the start of the instructions, and Claude Code the first 4,096
   // characters. The long workflow text belongs in the guides that get_owox_guide returns.
-  it('stays short and puts the data question rule in the first 250 characters', () => {
+  it('stays short and names both workflows in the first 250 characters', () => {
     expect(MCP_SYSTEM_INSTRUCTIONS.length).toBeLessThanOrEqual(3500);
 
     const start = MCP_SYSTEM_INSTRUCTIONS.slice(0, 250);
     expect(start).toContain('get_data_mart_details_by_id');
     expect(start).toContain('query_data_mart');
     expect(start).toContain('Never guess field names or IDs');
+    expect(start).toContain('get_owox_guide({topic: "dashboards"})');
   });
 
   it('names every guide topic', () => {
