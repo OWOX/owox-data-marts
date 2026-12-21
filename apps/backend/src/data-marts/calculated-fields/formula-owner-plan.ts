@@ -114,3 +114,18 @@ export function buildFormulaOwnerPlan(
     violations,
   };
 }
+
+/** An aggregate inside another where one of the two reads a joined Data Mart; no grain computes it. */
+export function nestedJoinedCall(
+  calls: readonly FormulaAggregateCall[]
+): FormulaAggregateCall | undefined {
+  return calls.find(inner =>
+    calls.some(
+      outer =>
+        outer !== inner &&
+        inner.start >= outer.start &&
+        inner.end <= outer.end &&
+        (inner.owner.kind === 'joined' || outer.owner.kind === 'joined')
+    )
+  );
+}

@@ -299,6 +299,7 @@ The report picker shows a joined calculated field as disabled, with the reason. 
 - You have no access to a Data Mart that the formula reads.
 - The formula reads a joined field outside an aggregation, or gives an aggregation more than one argument.
 - The formula uses `DISTINCT` with a function other than `COUNT`.
+- The formula aggregates a field that became a metric, so one aggregation is inside another.
 - An aggregated formula names a column of its Data Mart without a field reference. A date part in a function argument counts as such a name when the Data Mart has a column with that name, for example `DATE_TRUNC(x, MONTH)` and a column `month`. Compute the date in a row-level calculated field of the joined Data Mart, and read that field in the formula.
 - The formula loops, is too long after expansion, or cannot be read.
 

@@ -346,6 +346,24 @@ describe('expandJoinedCalculatedField', () => {
       );
     });
 
+    // C made `x` a metric after B saved SUM over it, so the expansion is SUM((AVG(...))).
+    it('names an aggregation over a field of C that became a metric', () => {
+      const tree = treeOf({
+        b: { fields: [col('id'), calc('m', `SUM(${at('c', 'x')})`)] },
+        'b.c': { fields: [col('y'), calc('x', `AVG(${own('y')})`)] },
+      });
+
+      expect(reasonOf('b', 'm', tree)).toBe('`b.m` puts AVG inside another aggregation.');
+    });
+
+    it('names an aggregation over a field of B that became a metric', () => {
+      const tree = treeOf({
+        b: { fields: [col('y'), calc('x', `AVG(${own('y')})`), calc('m', `SUM(${own('x')})`)] },
+      });
+
+      expect(reasonOf('b', 'm', tree)).toBe('`b.m` puts AVG inside another aggregation.');
+    });
+
     it('names a unique_count reference', () => {
       const tree = treeOf({ b: { fields: [calc('m', `SUM(${own('unique_count')})`)] } });
 

@@ -20,7 +20,7 @@ import {
   isLiveReference,
   liveFormulaReferences,
 } from './formula-live-reference';
-import { buildFormulaOwnerPlan } from './formula-owner-plan';
+import { buildFormulaOwnerPlan, nestedJoinedCall } from './formula-owner-plan';
 import {
   FormulaCycleError,
   FormulaExpansionGuard,
@@ -346,6 +346,11 @@ function assertRoutable(expansion: Expansion, formula: string, writtenByA: boole
     if (!writtenByA) {
       throw new UnavailableField(`\`${label}\` reads a field outside an aggregation.`);
     }
+  }
+  // The run refuses this too; a field of a deeper Data Mart can become a metric after the save.
+  const nested = writtenByA ? undefined : nestedJoinedCall(plan.calls);
+  if (nested) {
+    throw new UnavailableField(`\`${label}\` puts ${nested.fn} inside another aggregation.`);
   }
   const tokens = scanSql(formula);
   for (const call of plan.calls) {

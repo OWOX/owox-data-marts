@@ -66,6 +66,7 @@ import {
   liveFormulaReferences,
 } from '../../calculated-fields/formula-live-reference';
 import { scanSql } from '../../calculated-fields/sql-token-scanner';
+import { nestedJoinedCall } from '../../calculated-fields/formula-owner-plan';
 import { isDistinctCountingFormulaFunction } from '../../calculated-fields/formula-function-dialect';
 import type { FormulaReference } from '../../calculated-fields/formula-reference';
 
@@ -668,16 +669,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       // so an outer call wrapping nothing but a joined one owns no refs and classifies as
       // own-owner: `SUM(COUNT({{orders.amount}}))` escaped a joined-only pairing and emitted
       // `SUM(COUNT(orders.orders__amount))` — a warehouse error carrying no metric name.
-      const calls = metric.formulaOwnership?.plan.calls ?? [];
-      const nested = calls.find(inner =>
-        calls.some(
-          outer =>
-            outer !== inner &&
-            inner.start >= outer.start &&
-            inner.end <= outer.end &&
-            (inner.owner.kind === 'joined' || outer.owner.kind === 'joined')
-        )
-      );
+      const nested = nestedJoinedCall(metric.formulaOwnership?.plan.calls ?? []);
       if (nested) {
         throw new BusinessViolationException(
           `The calculated field '${metric.outputName}' nests the aggregate ${nested.fn}(...) ` +
