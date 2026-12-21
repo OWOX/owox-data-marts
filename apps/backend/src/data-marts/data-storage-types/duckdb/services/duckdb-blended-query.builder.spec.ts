@@ -955,8 +955,7 @@ describe('DuckDbBlendedQueryBuilder', () => {
         return readSerializedRows(connection, sql);
       };
 
-      // c2 has no user, so COALESCE must not turn its missing row into a counted value. c4 has a
-      // user whose user_id is NULL: that row is real, so COALESCE counts it.
+      // c2 has no user and is not counted; c4's user has a NULL user_id, and COALESCE counts it.
       it('does not count a contact with no user in A’s own COUNT(COALESCE(…))', async () => {
         await connection.run(
           `INSERT INTO main.contacts VALUES ('c4', 'US');` +
@@ -973,8 +972,7 @@ describe('DuckDbBlendedQueryBuilder', () => {
         ]);
       });
 
-      // Through user to org: c2 has no user and c4's user has no org, so neither is counted. c3's
-      // user has an org whose org_id is NULL: that row is real, so COALESCE counts it.
+      // c2 has no user and c4's user has no org; c3's org has a NULL org_id, and COALESCE counts it.
       it('does not count a contact with no org in A’s own COUNT(COALESCE(…)) over user.org', async () => {
         await connection.run(
           `INSERT INTO main.contacts VALUES ('c4', 'US');` +

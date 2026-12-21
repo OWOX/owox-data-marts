@@ -298,19 +298,23 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
       expect(cteBody(sql, 'user_org_raw')).not.toContain('__owox_rid');
     });
 
-    // A's own COUNT stays in the outer SELECT. User is in the outer query, so its join key tells
-    // a contact with a user from one without. Org is not, so its presence is carried up through User.
-    it('counts in place only the contacts with a user, and with an org', () => {
-      const own = (outputName: string, path: string, field: string): CalculatedFieldPlan => {
-        const formula = `COUNT(COALESCE({{ref path="${path}" field="${field}"}}, 0))`;
-        return {
-          outputName,
-          type: 'FLOAT',
-          formula,
-          level: 'metric',
-          formulaOwnership: buildFormulaOwnerPlan(formula, n => n.toUpperCase() === 'COUNT'),
-        };
+    /** A's own COUNT over `<path>.<field>`, with `wrap` around the reference. */
+    const ownCount = (
+      outputName: string,
+      path: string,
+      field: string,
+      wrap: (ref: string) => string
+    ): CalculatedFieldPlan => {
+      const formula = `COUNT(${wrap(`{{ref path="${path}" field="${field}"}}`)})`;
+      return {
+        outputName,
+        type: 'FLOAT',
+        formula,
+        level: 'metric',
+        formulaOwnership: buildFormulaOwnerPlan(formula, n => n.toUpperCase() === 'COUNT'),
       };
+    };
+    const ownCountsSql = (calculatedFields: CalculatedFieldPlan[]): string => {
       const org: ResolvedRelationshipChain = {
         ...orgChain(),
         blendedFields: [
@@ -322,7 +326,7 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
           },
         ],
       };
-      const { sql } = d.builder().buildBlendedQuery({
+      return d.builder().buildBlendedQuery({
         ...buildContext([userChain(), org], ['createdAt']),
         fieldIndex: buildBlendedFieldIndex({
           blendedFields: [
@@ -344,11 +348,17 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
             { aliasPath: 'user.org', isIncluded: true },
           ],
         } as never),
-        calculatedFields: [
-          own('with_user', 'user', 'is_activated'),
-          own('with_org', 'user.org', 'org_id'),
-        ],
-      });
+        calculatedFields,
+      }).sql;
+    };
+
+    // User's join key marks a contact with a user; Org's presence is carried up through User.
+    it('counts in place only the contacts with a user, and with an org', () => {
+      const coalesce = (r: string) => `COALESCE(${r}, 0)`;
+      const sql = ownCountsSql([
+        ownCount('with_user', 'user', 'is_activated', coalesce),
+        ownCount('with_org', 'user.org', 'org_id', coalesce),
+      ]);
       const has = d.id('__owox_has_user_org');
 
       expect(sql).toContain(
@@ -362,6 +372,19 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
       expect(cteBody(sql, 'user_org')).toContain(`1 AS ${has}`);
       expect(cteBody(sql, 'user_joined')).toContain(ref('user_org', '__owox_has_user_org'));
       expect(cteBody(sql, 'user')).toContain(`MAX(${has}) AS ${has}`);
+    });
+
+    // A roll-up of no values can be '' on some warehouses, so a plain COUNT keeps the report's render.
+    it('keeps a plain COUNT over a field two joins deep as the report renders it', () => {
+      const sql = ownCountsSql([
+        ownCount('orgs', 'user.org', 'org_id', r => r),
+        ownCount('orgs_wrapped', 'user.org', 'org_id', r => ` ((${r})) `),
+      ]);
+
+      expect(sql).toContain(`COUNT(${ref('user', 'user_org__org_id')}) AS `);
+      expect(sql).toContain(`COUNT( ((${ref('user', 'user_org__org_id')})) ) AS `);
+      expect(sql).not.toContain('CASE WHEN');
+      expect(sql).not.toContain('__owox_has_');
     });
   });
 });

@@ -6712,8 +6712,7 @@ describe('OutputControlsValidatorService', () => {
             ['JOINED_CALCULATED_FIELD_UNSUPPORTED', 'orders__broken'],
           ]);
 
-        // A projection with no output control: the column the main Data Mart lacks takes the
-        // save past the early return, so the selected field gets its reason.
+        // A column that the main Data Mart lacks takes a column-only save past the early return.
         it('is refused as a selected column alone', async () => {
           reasonOnly(
             await validate(MAIN_FIELDS, {

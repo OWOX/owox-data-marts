@@ -4258,11 +4258,8 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
         aggregations: [{ column: 'orders__amount', function: 'COUNT' }],
       }).sql;
 
-      // The same column over the same CTE, in the same outer SELECT, as the report metric. The
-      // presence guard changes nothing for a lone field: it is NULL with no joined row anyway.
-      expect(formulaSql).toContain(
-        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END) / 2 AS `lines`'
-      );
+      // The same expression over the same CTE, in the same outer SELECT, as the report metric.
+      expect(formulaSql).toContain('COUNT(orders.orders__amount) / 2 AS `lines`');
       expect(reportSql).toContain('COUNT(orders.orders__amount)');
       expect(formulaSql).not.toContain('sleeve_fx_lines');
       // The joined field is read off the dedup CTE, so nothing put its raw name in the main CTE.
@@ -4277,14 +4274,12 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
       const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('both', formula)]));
 
       expect(sql).toContain(
-        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END) + ' +
-          'COALESCE(ANY_VALUE(sleeve_fx_both_1._fx_both_1), 0) AS `both`'
+        'COUNT(orders.orders__amount) + COALESCE(ANY_VALUE(sleeve_fx_both_1._fx_both_1), 0) AS `both`'
       );
       expect(normalizeSql(sql)).toContain('COUNT(DISTINCT _val) AS _fx_both_1');
     });
 
-    // `COALESCE` gives a value to a main row with no joined row, so the argument is guarded on the
-    // join key, at every site that renders the call.
+    // COALESCE gives a value to a main row with no joined row, so every site guards the argument.
     it('counts only the main rows with a joined row when the argument replaces NULL', () => {
       const filled: CalculatedFieldPlan = {
         ...metricPlan('filled', 'COUNT(COALESCE({{ref path="orders" field="amount"}}, 0))'),

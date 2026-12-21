@@ -1281,12 +1281,12 @@ export class OutputControlsValidatorService {
             message: `"${rule.column}" is a Unique Count metric, not a date column, so it cannot be bucketed. Remove the date bucket on it.`,
           });
         }
-        // A rule on the mart's OWN calculated field is deliberately NOT dropped here the way a
-        // filter rule is: since the row-level refusal above went away, this
+        // A rule on the mart's OWN row-level calculated field is deliberately NOT dropped here the
+        // way a filter rule is: since the row-level refusal above went away, this
         // generic check is the ONLY verdict a row-level field's bucket gets — and the right one,
         // because a STRING-declared formula is refused for the same reason, and in the same words,
         // as a STRING column.
-        // Refused above with CALCULATED_FIELD_AS_DIMENSION, for the same reason.
+        // An aggregate-level one is dropped: CALCULATED_FIELD_AS_DIMENSION refused it above.
         const dateTruncsToValidate = parsedDateTruncs.filter(
           rule =>
             !isUniqueCountColumn(rule.column) &&

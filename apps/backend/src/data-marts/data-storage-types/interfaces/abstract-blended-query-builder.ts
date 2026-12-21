@@ -587,6 +587,14 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       for (const call of metric.formulaOwnership?.plan.calls ?? []) {
         if (call.owner.kind !== 'joined') continue;
         if (!isJoinedCallLeftInPlace(tokens, call, metric.formulaOrigins)) continue;
+        const valueStart = readSetQuantifier(tokens, call).valueStart;
+        // A joined call owns at least one reference.
+        const [only, ...more] = call.refs;
+        const around =
+          metric.formula.slice(valueStart, only.start) +
+          metric.formula.slice(only.end, call.argEnd);
+        // A bare field keeps the render of the report's COUNT on it, so both give one number.
+        if (more.length === 0 && /^[\s()]*$/.test(around)) continue;
         const owner = chainByCte.get(tryAliasPathToCteName(call.owner.aliasPath) ?? '');
         // A reference to a join this query lacks is refused by `assertJoinedReferencesRouted`.
         if (!owner) continue;
@@ -598,7 +606,6 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
             ? `${this.quoteIdentifier(owner.cteName)}.${this.quoteFieldRef(owner.relationship.joinConditions[0].targetFieldName)}`
             : `${this.quoteIdentifier(root.cteName)}.${this.quoteIdentifier(presenceColumnAlias(owner.cteName))}`;
         if (root !== owner) presenceCteNames.add(owner.cteName);
-        const valueStart = readSetQuantifier(tokens, call).valueStart;
         // Past an `ALL` the value starts right after the keyword, so the guard needs a space.
         const gap = valueStart > call.argStart ? ' ' : '';
         spans.set(metric.outputName, [
