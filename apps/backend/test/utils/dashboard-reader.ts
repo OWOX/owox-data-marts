@@ -16,6 +16,7 @@ type Reader = {
   readonly cachedReads: Iterable<Read>;
   readonly anchor: string | null;
   readonly copiedAt: number | null;
+  readonly activePage: number;
   readonly forecast: { window(): { from: string; to: string } | null };
   readonly error: { message: string } | undefined;
   readonly activity: {
@@ -89,6 +90,7 @@ export function createTestDashboard(
     localStorage?: BrowserStorage;
     viewer?: string | null | (() => Promise<string>);
     viewerLimitPassed?: boolean;
+    startPage?: number;
   } = {}
 ) {
   const viewer = options.viewer === undefined ? 'viewer-1' : options.viewer;
@@ -148,9 +150,35 @@ export function createTestDashboard(
   }
   const [definitionConfig, app] = showDashboard.mock.calls[0];
   const createReader = runInContext('createDashboardReader', context);
-  const reader: Reader = createReader(definitionConfig, app, session, onChange, log);
+  const reader: Reader = createReader(
+    definitionConfig,
+    app,
+    session,
+    onChange,
+    log,
+    options.startPage
+  );
   const cleanRuns: (doc: unknown) => unknown[] = runInContext('cleanDashboardRuns', context);
   const progressText: (cost: ReturnType<Reader['budget']>, loadedSecs?: number) => string =
     runInContext('dashboardProgressText', context);
-  return { reader, log, session, onChange, cleanRuns, progressText, setNow };
+  const links = {
+    slug: runInContext('dashboardSlug', context) as (text: unknown) => string,
+    anchors: runInContext('dashboardAnchors', context) as (
+      pages: DashboardConfig['pages']
+    ) => { tab: string; blocks: Record<string, string> }[],
+    find: runInContext('dashboardFindAnchor', context) as (
+      anchors: { tab: string; blocks: Record<string, string> }[],
+      hash: string
+    ) => { page: number; block: string | null } | null,
+    route: runInContext('dashboardRouteTarget', context) as (
+      anchors: { tab: string; blocks: Record<string, string> }[],
+      hash: string
+    ) => { page: number; block: string | null } | null,
+    sortRows: runInContext('dashboardSortRows', context) as <T>(
+      rows: T[],
+      value: (row: T) => unknown,
+      dir: 1 | -1
+    ) => T[],
+  };
+  return { reader, log, session, onChange, cleanRuns, progressText, setNow, links };
 }
