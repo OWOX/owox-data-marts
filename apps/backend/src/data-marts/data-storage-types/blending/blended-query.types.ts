@@ -206,5 +206,8 @@ export const NO_SLEEVE_FILTERS: SleeveFilterOptions = Object.freeze({
 // name against colliding with a real column reference.
 export const ROW_SURROGATE_ALIAS = '__owox_rid';
 
+// A deeper chain projects 1 under this name up to the root, to mark main rows that have its row.
+export const presenceColumnAlias = (cteName: string): string => `__owox_has_${cteName}`;
+
 // The kept-groups CTE name lives in `../utils/kept-groups.utils` — the flat renderer needs the
 // same constant, and this module is blended-only.

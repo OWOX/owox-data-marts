@@ -4190,7 +4190,10 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
         'COUNT({{ref path="orders" field="sessions"}} * {{ref path="orders" field="refunds"}})';
       const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('pairs', formula)]));
 
-      expect(sql).toContain('COUNT(orders.orders__sessions * orders.orders__refunds) AS `pairs`');
+      expect(sql).toContain(
+        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN ' +
+          'orders.orders__sessions * orders.orders__refunds END) AS `pairs`'
+      );
       expect(sql).not.toContain('sleeve_fx_pairs');
     });
 
@@ -4255,8 +4258,11 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
         aggregations: [{ column: 'orders__amount', function: 'COUNT' }],
       }).sql;
 
-      // The same expression over the same CTE, in the same outer SELECT, as the report metric.
-      expect(formulaSql).toContain('COUNT(orders.orders__amount) / 2 AS `lines`');
+      // The same column over the same CTE, in the same outer SELECT, as the report metric. The
+      // presence guard changes nothing for a lone field: it is NULL with no joined row anyway.
+      expect(formulaSql).toContain(
+        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END) / 2 AS `lines`'
+      );
       expect(reportSql).toContain('COUNT(orders.orders__amount)');
       expect(formulaSql).not.toContain('sleeve_fx_lines');
       // The joined field is read off the dedup CTE, so nothing put its raw name in the main CTE.
@@ -4271,9 +4277,50 @@ describe('AbstractBlendedQueryBuilder — calculated field across joined Data Ma
       const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('both', formula)]));
 
       expect(sql).toContain(
-        'COUNT(orders.orders__amount) + COALESCE(ANY_VALUE(sleeve_fx_both_1._fx_both_1), 0) AS `both`'
+        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN orders.orders__amount END) + ' +
+          'COALESCE(ANY_VALUE(sleeve_fx_both_1._fx_both_1), 0) AS `both`'
       );
       expect(normalizeSql(sql)).toContain('COUNT(DISTINCT _val) AS _fx_both_1');
+    });
+
+    // `COALESCE` gives a value to a main row with no joined row, so the argument is guarded on the
+    // join key, at every site that renders the call.
+    it('counts only the main rows with a joined row when the argument replaces NULL', () => {
+      const filled: CalculatedFieldPlan = {
+        ...metricPlan('filled', 'COUNT(COALESCE({{ref path="orders" field="amount"}}, 0))'),
+        type: 'INTEGER',
+      };
+      const guarded =
+        'COUNT(CASE WHEN orders.order_id IS NOT NULL THEN COALESCE(orders.orders__amount, 0) END)';
+      const above: RoutedFilterRule = {
+        column: 'filled',
+        operator: 'gt',
+        value: 1,
+        clause: 'having',
+      };
+      const { sql } = builder.buildBlendedQuery({
+        ...joinedContext([filled], ['channel']),
+        calculatedFilterMetrics: [filled],
+        filters: [above],
+        groupRestriction: { dimensions: ['channel'], having: [above] },
+      });
+
+      expect(sql).toContain(`${guarded} AS \`filled\``);
+      expect(sql).toContain(`\nHAVING (${guarded}) > @h0`);
+      expect(normalizeSql(extractCteBody(sql, '_kept_groups'))).toContain(
+        `HAVING (${guarded}) > @kgh0`
+      );
+      // Once per site, though the field is both selected and filtered.
+      expect(sql.split('CASE WHEN orders.order_id').length - 1).toBe(3);
+    });
+
+    it('puts the guard after an ALL quantifier', () => {
+      const formula = 'COUNT(ALL COALESCE({{ref path="orders" field="amount"}}, 0))';
+      const { sql } = builder.buildBlendedQuery(joinedContext([metricPlan('filled', formula)]));
+
+      expect(normalizeSql(sql)).toContain(
+        'COUNT(ALL CASE WHEN orders.order_id IS NOT NULL THEN COALESCE(orders.orders__amount, 0) END)'
+      );
     });
   });
 

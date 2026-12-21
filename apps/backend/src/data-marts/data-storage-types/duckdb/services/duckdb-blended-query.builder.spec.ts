@@ -122,6 +122,8 @@ function contactsTree(isAggregateFunction: (name: string) => boolean): JoinedFor
         'SUM(CASE WHEN {{ref field="activated_at"}} IS NOT NULL THEN 1 ELSE 0 END)'
       ),
       metric('with_org', 'COUNT({{ref path="org" field="org_id"}})'),
+      metric('with_org_filled', `COUNT(COALESCE({{ref path="org" field="org_id"}}, 'none'))`),
+      metric('orgs_filled', `COUNT(DISTINCT COALESCE({{ref path="org" field="org_id"}}, 'none'))`),
       metric('orgs_seen', '{{ref path="org" field="org_count"}}'),
     ],
     'user.org': [
@@ -749,6 +751,17 @@ describe('DuckDbBlendedQueryBuilder', () => {
         ]);
       });
 
+      // The sleeves guard on a real org row, so COALESCE does not count u2 or u3, who have none.
+      it('does not count a user with no org in B’s COUNT(COALESCE(…)) over C', async () => {
+        expect(await readJoinedMetrics(['with_org_filled', 'orgs_filled'], ['contact_id'])).toEqual(
+          [
+            { contact_id: 'c1', user__with_org_filled: 1, user__orgs_filled: 2 },
+            { contact_id: 'c2', user__with_org_filled: 0, user__orgs_filled: 0 },
+            { contact_id: 'c3', user__with_org_filled: 0, user__orgs_filled: 0 },
+          ]
+        );
+      });
+
       it('counts the orgs for C’s COUNT that B reads', async () => {
         expect(await readJoinedMetrics(['orgs_seen'], ['contact_id'])).toEqual([
           { contact_id: 'c1', user__orgs_seen: 2 },
@@ -909,6 +922,98 @@ describe('DuckDbBlendedQueryBuilder', () => {
         expect(rows).toEqual([
           { region: 'EU', share: 0.5 },
           { region: 'US', share: 1 },
+        ]);
+      });
+
+      /** A's own COUNT over a joined field, plain and with COALESCE, per contact. */
+      const readOwnCounts = async (
+        path: string,
+        field: string,
+        chains: ResolvedRelationshipChain[],
+        fieldIndex: BlendedQueryContext['fieldIndex']
+      ) => {
+        const dialect = await createFormulaFunctionDialectRegistry().resolve(
+          DataStorageType.DUCKDB
+        );
+        const plan = (outputName: string, formula: string): CalculatedFieldPlan => ({
+          outputName,
+          type: 'FLOAT',
+          formula,
+          level: 'metric',
+          formulaOwnership: buildFormulaOwnerPlan(formula, n => dialect.isAggregateFunction(n)),
+        });
+        const ref = `{{ref path="${path}" field="${field}"}}`;
+        const { sql } = builder.buildBlendedQuery({
+          ...createBuildContext(CONTACTS_TABLE)(chains, ['contact_id']),
+          fieldIndex,
+          sort: [{ column: 'contact_id', direction: 'asc' }],
+          calculatedFields: [
+            plan('plain', `COUNT(${ref})`),
+            plan('filled', `COUNT(COALESCE(${ref}, 'none'))`),
+          ],
+        });
+        return readSerializedRows(connection, sql);
+      };
+
+      // c2 has no user, so COALESCE must not turn its missing row into a counted value. c4 has a
+      // user whose user_id is NULL: that row is real, so COALESCE counts it.
+      it('does not count a contact with no user in A’s own COUNT(COALESCE(…))', async () => {
+        await connection.run(
+          `INSERT INTO main.contacts VALUES ('c4', 'US');` +
+            `INSERT INTO main.users VALUES (NULL, 'c4', NULL, false);`
+        );
+
+        expect(
+          await readOwnCounts('user', 'user_id', [usersChain([userIdField])], usersFieldIndex)
+        ).toEqual([
+          { contact_id: 'c1', plain: 1, filled: 1 },
+          { contact_id: 'c2', plain: 0, filled: 0 },
+          { contact_id: 'c3', plain: 1, filled: 1 },
+          { contact_id: 'c4', plain: 0, filled: 1 },
+        ]);
+      });
+
+      // Through user to org: c2 has no user and c4's user has no org, so neither is counted. c3's
+      // user has an org whose org_id is NULL: that row is real, so COALESCE counts it.
+      it('does not count a contact with no org in A’s own COUNT(COALESCE(…)) over user.org', async () => {
+        await connection.run(
+          `INSERT INTO main.contacts VALUES ('c4', 'US');` +
+            `INSERT INTO main.users VALUES ('u6', 'c4', NULL, false);` +
+            `INSERT INTO main.orgs VALUES (NULL, 'u3');`
+        );
+        const orgs: ResolvedRelationshipChain = {
+          ...orgsChain([]),
+          blendedFields: [
+            {
+              targetFieldName: 'org_id',
+              outputAlias: 'user_org__org_id',
+              aggregateFunction: 'MAX',
+              isHidden: false,
+            },
+          ],
+        };
+        const fieldIndex = buildBlendedFieldIndex({
+          blendedFields: [
+            {
+              name: 'user_org__org_id',
+              aliasPath: 'user.org',
+              originalFieldName: 'org_id',
+              type: 'VARCHAR',
+            },
+          ],
+          availableSources: [
+            { aliasPath: 'user', isIncluded: true },
+            { aliasPath: 'user.org', isIncluded: true },
+          ],
+        } as never);
+
+        expect(
+          await readOwnCounts('user.org', 'org_id', [usersChain([]), orgs], fieldIndex)
+        ).toEqual([
+          { contact_id: 'c1', plain: 1, filled: 1 },
+          { contact_id: 'c2', plain: 0, filled: 0 },
+          { contact_id: 'c3', plain: 0, filled: 1 },
+          { contact_id: 'c4', plain: 0, filled: 0 },
         ]);
       });
     });

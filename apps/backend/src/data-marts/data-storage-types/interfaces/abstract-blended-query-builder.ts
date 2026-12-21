@@ -4,6 +4,7 @@ import {
   BlendedFieldEntry,
   BlendedQueryBuilder,
   BlendedQueryContext,
+  ResolvedRelationshipChain,
 } from './blended-query-builder.interface';
 import { DataStorageType } from '../enums/data-storage-type.enum';
 import {
@@ -52,7 +53,9 @@ import {
   isJoinedCallLeftInPlace,
   planFormulaSleeves,
 } from '../blending/metric-sleeve.planner';
-import { SleevePull, SleeveResult } from '../blending/blended-query.types';
+import { SleevePull, SleeveResult, presenceColumnAlias } from '../blending/blended-query.types';
+import { tryAliasPathToCteName } from '../../dto/schemas/filter-config.schema';
+import { readSetQuantifier } from '../../calculated-fields/set-quantifier';
 import {
   FormulaSpanReplacement,
   parseFormulaReferences,
@@ -569,6 +572,48 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     };
   }
 
+  /** `COALESCE(x, 0)` is not NULL without a joined row, so an in-place COUNT needs this guard. */
+  private planInPlaceCountGuards(
+    metrics: readonly CalculatedFieldPlan[],
+    chains: readonly ResolvedRelationshipChain[]
+  ): { spans: Map<string, FormulaSpanReplacement[]>; presenceCteNames: Set<string> } {
+    const chainByCte = new Map(chains.map(c => [c.cteName, c]));
+    const spans = new Map<string, FormulaSpanReplacement[]>();
+    const presenceCteNames = new Set<string>();
+    // One plan per name: a field both selected and filtered must not be wrapped twice.
+    for (const metric of new Map(metrics.map(m => [m.outputName, m])).values()) {
+      const tokens = scanSql(metric.formula);
+      for (const call of metric.formulaOwnership?.plan.calls ?? []) {
+        if (call.owner.kind !== 'joined') continue;
+        if (!isJoinedCallLeftInPlace(tokens, call, metric.formulaOrigins)) continue;
+        const owner = chainByCte.get(tryAliasPathToCteName(call.owner.aliasPath) ?? '');
+        // A reference to a join this query lacks is refused by `assertJoinedReferencesRouted`.
+        if (!owner) continue;
+        let root = owner;
+        while (root.parentAlias !== 'main') root = chainByCte.get(root.parentAlias)!;
+        // A matched row's first join key is not NULL; a deeper owner is not in the outer query.
+        const presence =
+          root === owner
+            ? `${this.quoteIdentifier(owner.cteName)}.${this.quoteFieldRef(owner.relationship.joinConditions[0].targetFieldName)}`
+            : `${this.quoteIdentifier(root.cteName)}.${this.quoteIdentifier(presenceColumnAlias(owner.cteName))}`;
+        if (root !== owner) presenceCteNames.add(owner.cteName);
+        const valueStart = readSetQuantifier(tokens, call).valueStart;
+        // Past an `ALL` the value starts right after the keyword, so the guard needs a space.
+        const gap = valueStart > call.argStart ? ' ' : '';
+        spans.set(metric.outputName, [
+          ...(spans.get(metric.outputName) ?? []),
+          {
+            start: valueStart,
+            end: valueStart,
+            sql: `${gap}CASE WHEN ${presence} IS NOT NULL THEN `,
+          },
+          { start: call.argEnd, end: call.argEnd, sql: ' END' },
+        ]);
+      }
+    }
+    return { spans, presenceCteNames };
+  }
+
   /**
    * How ONE reference of a calculated field's formula becomes SQL in the OUTER SELECT — the site
    * that renders every call this query did not lift into a sleeve.
@@ -851,6 +896,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // identity projected into `<alias>_raw`, no aggregation rule mentions that chain, and only the
     // rendered classification says which sleeves those are.
     this.assertFormulaOwnershipIsRoutable(routableFormulas);
+    const countGuards = this.planInPlaceCountGuards(routableFormulas, chains);
     const aliasByJoinedField = this.buildJoinedFieldAliasIndex(context.fieldIndex);
     const metricByOutputName = new Map(calculatedFields.map(m => [m.outputName, m]));
     // The outer HAVING renders a filtered metric too, selected or not, so it needs the same sleeves.
@@ -900,6 +946,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         resolveColumnType,
         valueSleeveOwners,
         uniqueCountKeyColumns,
+        presenceCteNames: countGuards.presenceCteNames,
       });
       cteBlocks.push(...ctes);
       cteParams.push(...params);
@@ -913,12 +960,14 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // it needs that call's span — which only the plan carries. Declared HERE, ahead of everything
     // that renders a formula, so ONE options object serves the kept-groups CTE, every sleeve's
     // dimension rendering and the outer SELECT's: byte-identity by construction rather than by
-    // several derivations agreeing. It is still empty when the sleeve builder reads it, and that
-    // is exactly right — only an AGGREGATE call gets a sleeve, so a row-level plan never has an
-    // entry in it either way.
-    const formulaReplacements = new Map<string, FormulaSpanReplacement[]>();
+    // several derivations agreeing. It holds only the in-place COUNT guards when the sleeve builder
+    // reads it, and that is exactly right — only an AGGREGATE plan gets a guard or a sleeve, so a
+    // row-level plan never has an entry in it either way.
+    const seedGuards = (): Map<string, FormulaSpanReplacement[]> =>
+      new Map([...countGuards.spans].map(([name, guards]) => [name, [...guards]]));
+    const formulaReplacements = seedGuards();
     // The restriction's pulls, which only the kept-groups HAVING reads.
-    const restrictionReplacements = new Map<string, FormulaSpanReplacement[]>();
+    const restrictionReplacements = seedGuards();
     const calculatedFieldRenderOptions: CalculatedFieldRenderOptions = {
       qualifyColumn,
       calculatedFieldReplacements: formulaReplacements,

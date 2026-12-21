@@ -8,7 +8,12 @@ import {
   SqlParameter,
 } from '../utils/sql-clause-renderer';
 import { sanitizeSqlComment } from './sql-comment.utils';
-import { BlendTreeNode, PassthroughField, ROW_SURROGATE_ALIAS } from './blended-query.types';
+import {
+  BlendTreeNode,
+  PassthroughField,
+  ROW_SURROGATE_ALIAS,
+  presenceColumnAlias,
+} from './blended-query.types';
 import { Logger } from '@nestjs/common';
 import { BlendedSqlDialect, renderLeftJoinOn } from './blended-sql-dialect';
 import { preJoinAggregateFunctionFor, reAggregateFunctionFor } from './re-aggregation';
@@ -109,6 +114,8 @@ export class BlendCteBuilder {
       // by nothing else" problem as the value sleeve's identity, so they share ONE projection path:
       // a key the sleeve references but the raw CTE does not carry is a warehouse error.
       uniqueCountKeyColumns?: ReadonlyMap<string, readonly string[]>;
+      /** Chains whose dedup CTE carries `presenceColumnAlias` up to the root. */
+      presenceCteNames?: ReadonlySet<string>;
     }
   ): {
     ctes: string[];
@@ -171,7 +178,8 @@ export class BlendCteBuilder {
     }
 
     const allPassthroughFields = this.collectAllPassthroughs(childPassthroughs);
-    ctes.push(this.buildAggregationCte(chain, hasChildren, allPassthroughFields));
+    const presence = opts.presenceCteNames?.has(alias) ? presenceColumnAlias(alias) : undefined;
+    ctes.push(this.buildAggregationCte(chain, hasChildren, allPassthroughFields, presence));
 
     const passthroughFields: PassthroughField[] = chain.blendedFields.map(f => ({
       outputAlias: f.outputAlias,
@@ -187,6 +195,8 @@ export class BlendCteBuilder {
         isHidden: pt.isHidden,
       });
     }
+    if (presence)
+      passthroughFields.push({ outputAlias: presence, aggregateFunction: 'MAX', isHidden: true });
 
     return { ctes, passthroughFields, params };
   }
@@ -410,7 +420,8 @@ export class BlendCteBuilder {
   buildAggregationCte(
     chain: ResolvedRelationshipChain,
     hasChildren: boolean,
-    passthroughFields: PassthroughField[]
+    passthroughFields: PassthroughField[],
+    presenceAlias?: string
   ): string {
     const { relationship, blendedFields, cteName } = chain;
     const alias = this.dialect.quoteIdentifier(cteName);
@@ -444,7 +455,12 @@ export class BlendCteBuilder {
       return `${aggregated} AS ${this.dialect.quoteIdentifier(pt.outputAlias)}`;
     });
 
-    const selectItems = [...groupByKeys, ...aggregatedParts, ...passthroughParts];
+    const selectItems = [
+      ...groupByKeys,
+      ...aggregatedParts,
+      ...passthroughParts,
+      ...(presenceAlias ? [`1 AS ${this.dialect.quoteIdentifier(presenceAlias)}`] : []),
+    ];
 
     return (
       `  ${alias} AS (\n` +

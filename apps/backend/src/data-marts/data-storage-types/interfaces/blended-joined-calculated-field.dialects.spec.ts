@@ -297,5 +297,71 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
       expect(cteBody(sql, 'user_raw')).toContain('__owox_rid');
       expect(cteBody(sql, 'user_org_raw')).not.toContain('__owox_rid');
     });
+
+    // A's own COUNT stays in the outer SELECT. User is in the outer query, so its join key tells
+    // a contact with a user from one without. Org is not, so its presence is carried up through User.
+    it('counts in place only the contacts with a user, and with an org', () => {
+      const own = (outputName: string, path: string, field: string): CalculatedFieldPlan => {
+        const formula = `COUNT(COALESCE({{ref path="${path}" field="${field}"}}, 0))`;
+        return {
+          outputName,
+          type: 'FLOAT',
+          formula,
+          level: 'metric',
+          formulaOwnership: buildFormulaOwnerPlan(formula, n => n.toUpperCase() === 'COUNT'),
+        };
+      };
+      const org: ResolvedRelationshipChain = {
+        ...orgChain(),
+        blendedFields: [
+          {
+            targetFieldName: 'org_id',
+            outputAlias: 'user_org__org_id',
+            aggregateFunction: 'MAX',
+            isHidden: false,
+          },
+        ],
+      };
+      const { sql } = d.builder().buildBlendedQuery({
+        ...buildContext([userChain(), org], ['createdAt']),
+        fieldIndex: buildBlendedFieldIndex({
+          blendedFields: [
+            {
+              name: 'user__is_activated',
+              aliasPath: 'user',
+              originalFieldName: 'is_activated',
+              type: 'BOOLEAN',
+            },
+            {
+              name: 'user_org__org_id',
+              aliasPath: 'user.org',
+              originalFieldName: 'org_id',
+              type: 'STRING',
+            },
+          ],
+          availableSources: [
+            { aliasPath: 'user', isIncluded: true },
+            { aliasPath: 'user.org', isIncluded: true },
+          ],
+        } as never),
+        calculatedFields: [
+          own('with_user', 'user', 'is_activated'),
+          own('with_org', 'user.org', 'org_id'),
+        ],
+      });
+      const has = d.id('__owox_has_user_org');
+
+      expect(sql).toContain(
+        `COUNT(CASE WHEN ${ref('user', 'contact_id')} IS NOT NULL THEN ` +
+          `COALESCE(${ref('user', 'user__is_activated')}, 0) END)`
+      );
+      expect(sql).toContain(
+        `COUNT(CASE WHEN ${ref('user', '__owox_has_user_org')} IS NOT NULL THEN ` +
+          `COALESCE(${ref('user', 'user_org__org_id')}, 0) END)`
+      );
+      expect(cteBody(sql, 'user_org')).toContain(`1 AS ${has}`);
+      expect(cteBody(sql, 'user_joined')).toContain(ref('user_org', '__owox_has_user_org'));
+      expect(cteBody(sql, 'user')).toContain(`MAX(${has}) AS ${has}`);
+    });
   });
 });
