@@ -67,14 +67,19 @@ export function ScheduleStep({
   }
   if (existing === undefined) return <AppWizardStepLoading />;
 
-  const continueButton = (onClick: () => void, manual?: () => void) => (
+  const continueButton = (onClick: () => void, manual?: () => void, disabled?: boolean) => (
     <div className='flex gap-2'>
       {manual && (
         <Button variant='outline' onClick={manual}>
           Manual only
         </Button>
       )}
-      <Button className='ml-auto' onClick={onClick} data-testid='quickSetupScheduleContinue'>
+      <Button
+        className='ml-auto'
+        onClick={onClick}
+        disabled={disabled}
+        data-testid='quickSetupScheduleContinue'
+      >
         Continue
       </Button>
     </div>
@@ -116,7 +121,9 @@ export function ScheduleStep({
         () => {
           store.setGoal({ schedules: [] });
           finish();
-        }
+        },
+        // A weekly or monthly schedule without days has no valid time to run
+        items.some(it => it.cron.trim().split(/\s+/).length !== 5)
       )}
     </>
   );

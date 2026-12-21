@@ -189,6 +189,9 @@ describe('DoneView', () => {
     const slack = rowOf('slack');
     expect(slack).toHaveTextContent('Slack failed.');
     fireEvent.click(within(slack).getByRole('button', { name: 'Retry' }));
+    // Set up another waits for the Retry, which still writes into this setup
+    fireEvent.click(screen.getByText('Set up another'));
+    expect(onSetUpAnother).not.toHaveBeenCalled();
 
     await waitFor(() => {
       expect(screen.queryByTestId('quickSetupDone-slack')).not.toBeInTheDocument();
@@ -240,6 +243,24 @@ describe('DoneView', () => {
 
     expect(await screen.findByText(/failed: No access/)).toBeInTheDocument();
     expect(screen.queryByTestId('quickSetupDone-slack')).not.toBeInTheDocument();
+  });
+
+  it.each(['RESTRICTED', 'CANCELLED'])('shows a %s push report as not sent', async status => {
+    api.listReports.mockResolvedValue([
+      {
+        id: 'r1',
+        destinationConfig: EMAIL_CONFIG,
+        lastRunAt: '2026-12-15',
+        lastRunStatus: status,
+        lastRunError: 'Limit reached',
+      },
+    ]);
+    renderDone({
+      goal: { sourceKind: 'sql', storageId: 's1', destinationKinds: ['email'] },
+      ids: { destinationIds: { email: 'd1' }, reportIds: { email: 'r1' } } as never,
+    });
+
+    expect(await screen.findByText(/not sent: Limit reached/i)).toBeInTheDocument();
   });
 
   it('passes a finished connector run up, for the page title', async () => {

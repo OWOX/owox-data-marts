@@ -176,6 +176,7 @@ export function DestinationsStep({
   const save = async () => {
     setBusy('saving');
     setError(undefined);
+    const chosen = { ...store.current().ids.destinationIds };
     try {
       if (kinds.includes('google-chat')) {
         if (chatDestinationId) {
@@ -189,7 +190,7 @@ export function DestinationsStep({
                 title: 'Google Chat',
                 definitionId: 'google-chat-webhook',
                 fields: { webhookUrl: chatInput },
-                availableForUse: true,
+                availableForUse: false,
                 availableForMaintenance: false,
               });
               chatCredential.current = { webhook: chatInput, id: credential.id };
@@ -215,6 +216,12 @@ export function DestinationsStep({
       ).forEach(k => {
         store.dropId(`destinationIds.${k}`);
       });
+      // A report made after a failed Start follows its destination, so a new recipient gets a new report
+      (Object.keys(chosen) as DeliveryKind[])
+        .filter(k => store.current().ids.destinationIds[k] !== chosen[k])
+        .forEach(k => {
+          store.dropId(`reportIds.${k}`);
+        });
       store.setGoal({
         recipients: draft.recipients,
         channelAddresses: draft.channelAddresses,

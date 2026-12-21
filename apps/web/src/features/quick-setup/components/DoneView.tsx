@@ -307,6 +307,16 @@ function Done({
         note: report.lastRunError ?? undefined,
       };
     }
+    if (
+      report?.lastRunStatus === ReportStatusEnum.RESTRICTED ||
+      report?.lastRunStatus === ReportStatusEnum.CANCELLED
+    ) {
+      return {
+        type: StatusTypeEnum.ERROR,
+        label: 'Not sent',
+        note: report.lastRunError ?? undefined,
+      };
+    }
     if (report?.lastRunAt && report.lastRunStatus !== ReportStatusEnum.RUNNING) {
       return { type: StatusTypeEnum.SUCCESS, label: 'Sent' };
     }
@@ -415,7 +425,8 @@ function Done({
                   className='flex flex-wrap items-center justify-between gap-2'
                 >
                   <span>
-                    {TITLE[kind]} failed{status.note ? `: ${status.note}` : '.'}
+                    {TITLE[kind]} {status.label.toLowerCase()}
+                    {status.note ? `: ${status.note}` : '.'}
                   </span>
                   {status.retry && (
                     <Button size='sm' variant='outline' disabled={retrying} onClick={retry}>
@@ -529,7 +540,9 @@ function Done({
             role='button'
             icon={<Plus className='size-5' />}
             title='Set up another'
-            onClick={onSetUpAnother}
+            onClick={retrying ? undefined : onSetUpAnother}
+            disabled={retrying}
+            disabledTooltip={null}
           />
           <AppWizardGridItem
             role='button'

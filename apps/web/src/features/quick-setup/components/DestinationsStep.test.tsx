@@ -178,7 +178,7 @@ describe('DestinationsStep', () => {
     expect(state.destinationsCompletedAtMs).toBeTypeOf('number');
   });
 
-  it('drops the stored Destination of an address that changed, and keeps the others', async () => {
+  it('drops the stored Destination and Report of an address that changed, and keeps the others', async () => {
     api = makeApi();
     save(['email', 'slack', 'ms-teams'], {
       goal: {
@@ -192,7 +192,7 @@ describe('DestinationsStep', () => {
         dataMartId: 'dm1',
         credentialIds: {},
         destinationIds: { email: 'dE', slack: 'dS', 'ms-teams': 'dT' },
-        reportIds: {},
+        reportIds: { email: 'rE', slack: 'rS', 'ms-teams': 'rT' },
         triggerIds: [],
       },
     });
@@ -209,6 +209,7 @@ describe('DestinationsStep', () => {
       expect(onDone).toHaveBeenCalled();
     });
     expect(stored().ids.destinationIds).toEqual({ 'ms-teams': 'dT' });
+    expect(stored().ids.reportIds).toEqual({ 'ms-teams': 'rT' });
   });
 
   it('asks for recipients when the user has no email and checks every address', async () => {
@@ -248,7 +249,7 @@ describe('DestinationsStep', () => {
       title: 'Google Chat',
       definitionId: 'google-chat-webhook',
       fields: { webhookUrl: WEBHOOK },
-      availableForUse: true,
+      availableForUse: false,
       availableForMaintenance: false,
     });
     expect(api.createDestination).not.toHaveBeenCalled();
