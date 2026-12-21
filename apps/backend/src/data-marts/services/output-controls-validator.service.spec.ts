@@ -6707,6 +6707,23 @@ describe('OutputControlsValidatorService', () => {
             ['JOINED_CALCULATED_FIELD_UNSUPPORTED', 'orders__broken'],
           ]);
 
+        // A projection with no output control: the column the main Data Mart lacks takes the
+        // save past the early return, so the selected field gets its reason.
+        it('is refused as a selected column alone', async () => {
+          reasonOnly(
+            await validate(MAIN_FIELDS, {
+              columnConfig: ['country', 'orders__broken'],
+              ...ordersTree,
+            })
+          );
+        });
+
+        it('lets a usable joined metric through as a selected column alone', async () => {
+          expect(
+            await validate(MAIN_FIELDS, { columnConfig: ['country', 'orders__ctr'], ...ordersTree })
+          ).toEqual([]);
+        });
+
         it('is refused as a slice', async () => {
           reasonOnly(
             await validate(MAIN_FIELDS, {

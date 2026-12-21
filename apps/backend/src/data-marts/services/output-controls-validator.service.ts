@@ -26,6 +26,7 @@ import { throwDisconnectedReportColumnsError } from '../errors/disconnected-repo
 import { InvalidOutputControlsException } from '../errors/invalid-output-controls.exception';
 import {
   JoinedUniqueCountAvailability,
+  collectSchemaFieldPaths,
   collectSchemaFieldPathTypes,
   collectSchemaFieldPathDescriptors,
 } from '../data-storage-types/data-mart-schema.utils';
@@ -841,12 +842,15 @@ export class OutputControlsValidatorService {
     // `dataMart.schema` without running the validator, so a formula can silently outlive a column
     // it depends on, and the first sign would be a warehouse error on a scheduled run.
     const selectedColumns = new Set(args.columnConfig ?? []);
+    // Only the blendable schema can refuse a joined calculated field; a mart with no fields joins nothing.
+    const ownColumns = new Set(collectSchemaFieldPaths(args.dataMartSchemaFields ?? []));
     const mayCarryCalculatedField =
       hasColumnConfig &&
       this.capabilityService.isSupported(args.storageType) &&
-      calculatedFieldsOf(args.dataMartSchemaFields ?? []).some(field =>
+      (calculatedFieldsOf(args.dataMartSchemaFields ?? []).some(field =>
         selectedColumns.has(field.name)
-      );
+      ) ||
+        (ownColumns.size > 0 && [...selectedColumns].some(column => !ownColumns.has(column))));
 
     if (!hasOutputControls && !mayProjectUniqueCountColumn && !mayCarryCalculatedField) {
       // Output-name uniqueness is a property of the projection alone, so it is checked even
