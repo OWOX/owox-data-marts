@@ -11,19 +11,10 @@ describe('MCP instructions', () => {
     expect(service.getInstructions()).toBe(MCP_SYSTEM_INSTRUCTIONS);
   });
 
-  it('gives ChatGPT the same instructions without the name of another AI app', () => {
-    const chatgpt = new McpInstructionsService().getInstructions('chatgpt');
-
-    expect(chatgpt).not.toMatch(/claude/i);
-    expect(chatgpt).toContain("To save a private ChatGPT Site, use the host's publisher");
-    expect(MCP_SYSTEM_INSTRUCTIONS).toContain('To save a Claude Artifact or private ChatGPT Site');
-  });
-
-  it('gives Claude the instructions without the name of another AI app', () => {
-    const claude = new McpInstructionsService().getInstructions('claude');
-
-    expect(claude).not.toMatch(/chatgpt/i);
-    expect(claude).toContain("To save a Claude Artifact, use the host's publisher");
+  // The OpenAI guidelines forbid text that sends the model to another plugin or that recommends
+  // overly broad triggering. The dashboards guide has the publishing steps.
+  it('names no AI app, no publisher of the host and no trigger for all other queries', () => {
+    expect(MCP_SYSTEM_INSTRUCTIONS).not.toMatch(/claude|chatgpt|artifact|publisher|other queries/i);
   });
 
   // ChatGPT gives the model only the start of the instructions, and Claude Code the first 4,096

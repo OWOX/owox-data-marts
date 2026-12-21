@@ -65,11 +65,10 @@ export class McpHttpEntryService implements OnModuleInit, OnModuleDestroy {
     this.handler = createMcpHandler(
       ({ authInfo, era }) => {
         const context = toMcpAuthContext(authInfo);
-        return this.serverFactory.create(
-          context,
-          this.instructionsService.getInstructions(context.integration),
-          { era, notifyToolsChanged: () => this.handler?.notify.toolsChanged() }
-        );
+        return this.serverFactory.create(context, this.instructionsService.getInstructions(), {
+          era,
+          notifyToolsChanged: () => this.handler?.notify.toolsChanged(),
+        });
       },
       { onerror: error => this.onTransportError(error) }
     );
