@@ -116,17 +116,20 @@ describe('ScheduleStep', () => {
     ]);
   });
 
-  it('keeps Continue disabled while a schedule has no days', async () => {
-    save({
-      sourceKind: 'sql',
-      destinationKinds: ['email'],
-      schedules: [{ cron: '0 9 * * ', timezone: 'UTC', enabled: true }],
-    });
-    render(<Harness />);
+  it.each(['0 9 * * ', 'undefined 0 * * *'])(
+    'keeps Continue disabled for the schedule %s',
+    async cron => {
+      save({
+        sourceKind: 'sql',
+        destinationKinds: ['email'],
+        schedules: [{ cron, timezone: 'UTC', enabled: true }],
+      });
+      render(<Harness />);
 
-    await screen.findByRole('button', { name: '+ Add schedule' });
-    expect(continueButton()).toBeDisabled();
-  });
+      await screen.findByRole('button', { name: '+ Add schedule' });
+      expect(continueButton()).toBeDisabled();
+    }
+  );
 
   it('saves no schedules with Manual only', async () => {
     save({ destinationKinds: ['google-sheets'], schedules: SCHEDULES });

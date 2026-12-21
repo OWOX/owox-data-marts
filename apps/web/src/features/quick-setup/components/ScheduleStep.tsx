@@ -122,8 +122,8 @@ export function ScheduleStep({
           store.setGoal({ schedules: [] });
           finish();
         },
-        // A weekly or monthly schedule without days has no valid time to run
-        items.some(it => it.cron.trim().split(/\s+/).length !== 5)
+        // A schedule without days or a time has no valid time to run
+        items.some(it => it.cron.trim().split(/\s+/).length !== 5 || /undefined|NaN/.test(it.cron))
       )}
     </>
   );
