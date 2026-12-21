@@ -1266,8 +1266,12 @@ export class OutputControlsValidatorService {
             message: `"${rule.column}" is a Unique Count metric — already an aggregate, so it cannot be aggregated again. Remove the aggregation on it.`,
           });
         }
+        // Refused above with AGGREGATION_ON_CALCULATED_FIELD; a second verdict would contradict it.
         const aggregationsToValidate = parsedAggregations.filter(
-          rule => !isUniqueCountColumn(rule.column) && !joinedCalculatedColumns.has(rule.column)
+          rule =>
+            !isUniqueCountColumn(rule.column) &&
+            !joinedCalculatedColumns.has(rule.column) &&
+            !isAggregateColumn(rule.column)
         );
 
         for (const rule of parsedDateTruncs.filter(r => isUniqueCountColumn(r.column))) {
@@ -1282,8 +1286,12 @@ export class OutputControlsValidatorService {
         // generic check is the ONLY verdict a row-level field's bucket gets — and the right one,
         // because a STRING-declared formula is refused for the same reason, and in the same words,
         // as a STRING column.
+        // Refused above with CALCULATED_FIELD_AS_DIMENSION, for the same reason.
         const dateTruncsToValidate = parsedDateTruncs.filter(
-          rule => !isUniqueCountColumn(rule.column) && !joinedCalculatedColumns.has(rule.column)
+          rule =>
+            !isUniqueCountColumn(rule.column) &&
+            !joinedCalculatedColumns.has(rule.column) &&
+            !isAggregateColumn(rule.column)
         );
 
         // The metric is emitted from `uniqueCountConfig`, never projected: a report listing its

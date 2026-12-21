@@ -6157,6 +6157,7 @@ describe('OutputControlsValidatorService', () => {
         calculated?: { level: 'metric' | 'column' };
         unavailableReason?: string;
         sourceDataMartTitle?: string;
+        postJoinAggregations?: string[];
       }[];
       availableSources?: { aliasPath: string; isIncluded?: boolean }[];
     };
@@ -6496,7 +6497,11 @@ describe('OutputControlsValidatorService', () => {
           joinedField('is_active', 'BOOLEAN', { calculated: { level: 'column' } }),
           joinedField('first_seen', 'TIMESTAMP', { calculated: { level: 'column' } }),
           joinedField('score', 'FLOAT', { calculated: { level: 'column' } }),
-          joinedField('ctr', 'FLOAT', { calculated: { level: 'metric' } }),
+          // A joined metric offers no aggregation, as the blendable schema publishes it.
+          joinedField('ctr', 'FLOAT', {
+            calculated: { level: 'metric' },
+            postJoinAggregations: [],
+          }),
           joinedField('broken', 'FLOAT', {
             calculated: { level: 'metric' },
             unavailableReason: 'its formula counts a Unique Count of another Data Mart',
@@ -6581,6 +6586,7 @@ describe('OutputControlsValidatorService', () => {
           expect(errors.map(e => e.code)).toEqual(['AGGREGATION_ON_CALCULATED_FIELD']);
         });
 
+        // One verdict: the joined metric offers no aggregation, which would add a second one.
         it('refuses an aggregation rule on it', async () => {
           const errors = await validate(MAIN_FIELDS, {
             columnConfig: ['country', 'orders__ctr'],
@@ -6588,7 +6594,9 @@ describe('OutputControlsValidatorService', () => {
             ...ordersTree,
           });
 
-          expect(errors.map(e => e.code)).toContain('AGGREGATION_ON_CALCULATED_FIELD');
+          expect(errors.map(e => [e.code, e.column])).toEqual([
+            ['AGGREGATION_ON_CALCULATED_FIELD', 'orders__ctr'],
+          ]);
         });
 
         it('refuses a date bucket on it', async () => {
@@ -6598,12 +6606,9 @@ describe('OutputControlsValidatorService', () => {
             ...ordersTree,
           });
 
-          expect(errors).toContainEqual(
-            expect.objectContaining({
-              code: 'CALCULATED_FIELD_AS_DIMENSION',
-              column: 'orders__ctr',
-            })
-          );
+          expect(errors.map(e => [e.code, e.column])).toEqual([
+            ['CALCULATED_FIELD_AS_DIMENSION', 'orders__ctr'],
+          ]);
         });
 
         it('refuses it as a havingGroupBy key', async () => {
