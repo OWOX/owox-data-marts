@@ -30,18 +30,37 @@ When a change crosses OWOX repositories, also use the Factory system map and
 cross-repository review skill. Repository-local instructions remain
 authoritative for this codebase.
 
+## User Documentation
+
+The user documentation is published at
+[www.owox.com/docs](https://www.owox.com/docs). Its text is kept outside this
+repository, so an edit under `docs/` does not reach the site, and the connector
+pages are no longer built from the files in
+`packages/connectors/src/Sources/<Name>/`. Three things stay here and change
+with the code: the engineering documents (`docs/contributing/`,
+`docs/review-rules.md`, `docs/data-and-event-boundaries.md`),
+`docs/connectors/manifest-reference.llms.txt`, and the `README.md` files of the
+repository, the apps and the packages.
+
+When a change alters what a user, operator or API caller sees, configures or
+calls, its documentation page changes too:
+
+- an OWOX engineer changes the page with the Factory `owox-docs-page` skill;
+- an outside contributor describes the documentation change in the pull request
+  description, and the reviewing OWOX engineer carries it to the page.
+
 ## Managed Runtime Deployment
 
 This repository owns the ODM environment-variable contract: variable names,
-types, defaults, validation, documentation, and application behavior. The OWOX
-managed staging and production deployment lives in the separate `OWOX/k8s`
-repository.
+types, defaults, validation, and application behavior. The OWOX managed staging
+and production deployment lives in the separate `OWOX/k8s` repository.
 
 When adding, removing, renaming, or changing the meaning of a deployed variable:
 
-- update or verify `.env.example`, the relevant configuration loader/schema,
-  and the deployment documentation under
-  `docs/getting-started/deployment-guide/`;
+- update or verify `.env.example` and the relevant configuration loader/schema;
+  the variable's documentation is the
+  [Environment Variables](https://www.owox.com/docs/getting-started/deployment-guide/environment-variables)
+  page, changed as [User Documentation](#user-documentation) says;
 - inspect the `k8s` ODM ConfigMap and both environment overlays for deployed
   consumers and rollout compatibility;
 - keep secret values out of both repositories. OWOX-managed secret values live
