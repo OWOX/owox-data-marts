@@ -47,10 +47,18 @@ export interface CreditBalance {
   unusedOneTimeCredits?: UnusedOneTimeCredits[];
 }
 
-/** Plans without credits, such as internal ones, have only usage to show. */
-export function hasCredits({ subscriptionPlanType, availableCredits }: CreditBalance): boolean {
+/**
+ * Plans without credits, such as Pay As You Go and internal ones, have only usage to show. A paid plan that is not
+ * billed again has nothing available after its credits run out, so the balance alone does not tell them apart.
+ */
+export function hasCredits(
+  { subscriptionPlanType, availableCredits }: CreditBalance,
+  subscription: SubscriptionDetails | null | undefined
+): boolean {
   return (
-    subscriptionPlanType === 'FREE' || (subscriptionPlanType === 'PAID' && availableCredits > 0)
+    subscriptionPlanType === 'FREE' ||
+    (subscriptionPlanType === 'PAID' &&
+      (availableCredits > 0 || (subscription?.creditsPerMonth ?? 0) > 0))
   );
 }
 

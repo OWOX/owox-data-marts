@@ -452,6 +452,8 @@ describe('Credit balance card', () => {
   });
 });
 
+type TestSubscription = Pick<SubscriptionDetails, 'billingCycle' | 'creditsPerMonth'>;
+
 /** The block as it is read: the text of the paragraphs and "name: credits, note" for each part. */
 async function renderBalance(
   balance: Partial<CreditBalance>,
@@ -459,7 +461,7 @@ async function renderBalance(
     subscription = { billingCycle: 'MONTHLY', creditsPerMonth: 60 },
     packs = { available: true, offers: [pack] },
   }: {
-    subscription?: Pick<SubscriptionDetails, 'billingCycle' | 'creditsPerMonth'> | null;
+    subscription?: TestSubscription | Promise<TestSubscription> | Error | null;
     packs?: CreditPacks | Error;
   } = {}
 ) {
@@ -479,7 +481,7 @@ async function renderBalance(
   vi.mocked(apiClient.get).mockImplementation((url: string) =>
     answers[url] instanceof Error
       ? Promise.reject(answers[url])
-      : Promise.resolve({ data: answers[url] })
+      : Promise.resolve(answers[url]).then(data => ({ data }))
   );
   const router = createMemoryRouter([
     { path: '*', element: <CreditConsumption origin='https://billing.example.test' /> },
@@ -605,6 +607,13 @@ describe('Credit balance summary', () => {
       [],
     ],
     [
+      'a paid plan with one-time credits that ran out in an earlier month',
+      { consumedCredits: 0, availableCredits: 0, ...oneTime() },
+      { billingCycle: 'NON_RECURRING' as const, creditsPerMonth: 1000 },
+      ['0 credits left', '0 used this month'],
+      [],
+    ],
+    [
       'a paid plan over its credits',
       { consumedCredits: 75, availableCredits: 60, ...oneTime() },
       undefined,
@@ -626,10 +635,45 @@ describe('Credit balance summary', () => {
       { subscriptionPlanType: 'NOT_PAID' as const, consumedCredits: 42, availableCredits: 100 },
     ],
   ])('shows only the usage for %s', async (_, balance) => {
-    const block = await renderBalance(balance);
+    const block = await renderBalance(balance, {
+      subscription: { billingCycle: 'MONTHLY', creditsPerMonth: 0 },
+    });
 
     expect(block.title).toBe('Credit usage');
     expect(block.lines).toEqual(['42 credits used this month']);
+    expect(block.parts).toEqual([]);
+  });
+
+  const usedMonthlyCredits = {
+    consumedCredits: 65.3,
+    availableCredits: 80.5,
+    ...oneTime(bought(15.2)),
+  };
+
+  it('waits for the plan, so the parts do not appear later than the total', async () => {
+    let answer: (plan: TestSubscription) => void = () => undefined;
+    const rendered = renderBalance(usedMonthlyCredits, {
+      subscription: new Promise<TestSubscription>(resolve => {
+        answer = resolve;
+      }),
+    });
+    // The purchase link appears only after the balance has loaded.
+    await screen.findByRole('link', { name: 'Buy top-up credits' });
+    expect(screen.queryByText('15.2')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Loading')).toBeInTheDocument();
+
+    answer({ billingCycle: 'MONTHLY', creditsPerMonth: 60 });
+    expect((await rendered).parts).toEqual([
+      'Plan credits: 0, Used up this month',
+      'Top-up credits: 15.2, Used after plan credits',
+    ]);
+  });
+
+  it('shows the total without the parts when the plan could not be loaded', async () => {
+    const block = await renderBalance(usedMonthlyCredits, { subscription: new Error('500') });
+
+    expect(block.title).toBe('Credit balance');
+    expect(block.lines).toEqual(['15.2 credits left', '65.3 of 80.5 used this month']);
     expect(block.parts).toEqual([]);
   });
 

@@ -1,4 +1,9 @@
-import { hasCredits, type CreditBalance } from './cloud-billing';
+import {
+  hasCredits,
+  hasMonthlyCredits,
+  type CreditBalance,
+  type SubscriptionDetails,
+} from './cloud-billing';
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const dayLabel = new Intl.DateTimeFormat(undefined, {
@@ -72,16 +77,18 @@ function MainNumber({ credits, label }: { credits: number; label: string }) {
 /** How many credits are left and what they consist of, or the month's usage for a plan without credits. */
 export function BalanceSummary({
   balance,
-  planRenews,
+  subscription,
 }: {
   balance: CreditBalance;
-  /** Whether the plan brings credits every month. */
-  planRenews: boolean;
+  /** Undefined when it could not be loaded. */
+  subscription: SubscriptionDetails | null | undefined;
 }) {
   const { consumedCredits, availableCredits, subscriptionPlanType } = balance;
-  if (!hasCredits(balance)) return <MainNumber credits={consumedCredits} label='used this month' />;
+  if (!hasCredits(balance, subscription)) {
+    return <MainNumber credits={consumedCredits} label='used this month' />;
+  }
 
-  const sources = getSources(balance, planRenews);
+  const sources = getSources(balance, hasMonthlyCredits(subscription));
   return (
     // A part that moves to the next line starts at the left edge, and its border is cut off there.
     <div className='flex flex-wrap items-center gap-x-20 gap-y-4 overflow-hidden'>
@@ -90,8 +97,10 @@ export function BalanceSummary({
         <p className='text-muted-foreground text-sm'>
           {number.format(consumedCredits)}
           {/* The Free plan has no monthly credits to compare with. */}
-          {subscriptionPlanType !== 'FREE' && ` of ${number.format(availableCredits)}`} used this
-          month
+          {subscriptionPlanType !== 'FREE' &&
+            availableCredits > 0 &&
+            ` of ${number.format(availableCredits)}`}{' '}
+          used this month
         </p>
       </div>
       {sources.length > 1 && (

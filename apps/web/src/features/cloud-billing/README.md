@@ -88,8 +88,10 @@ several sources it also lists them in the order in which the billing API uses th
 - One source needs no list: the card shows only the total.
 - On the Free plan, credits that were added by hand before credits got a term also have no date, so they count as starting
   credits. The billing API does not tell them apart.
-- A plan without credits (`NOT_PAID`, or a paid plan with nothing available, such as Pay As You Go) has only usage. The
-  card is then called "Credit usage".
+- A plan without credits (`NOT_PAID`, or a paid plan with nothing available and no credits of its own, such as Pay As You
+  Go) has only usage. The card is then called "Credit usage".
+- The card waits for the current plan. If the plan cannot be loaded, the card shows what the balance alone tells: the total
+  is correct, but plan credits that are used up are not listed.
 
 ## Billing API
 

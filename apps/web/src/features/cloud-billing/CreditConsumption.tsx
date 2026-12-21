@@ -36,7 +36,6 @@ import { ConsumptionDetails } from './ConsumptionDetails';
 import { consumptionOperationTitle, consumptionProductTitle } from './consumption-labels';
 import {
   hasCredits,
-  hasMonthlyCredits,
   trackCreditsLinkClick,
   useCloudBillingQuery,
   useCreditsUsedUp,
@@ -170,7 +169,7 @@ export function CreditConsumption({ origin }: { origin: string }) {
   const subscription = useCloudBillingQuery<SubscriptionDetails | null>(
     origin,
     '/api/billing/subscription-details'
-  ).data;
+  );
   const summary = useCloudBillingQuery<ConsumptionSummary>(
     origin,
     '/api/consumption/project-summary',
@@ -190,7 +189,9 @@ export function CreditConsumption({ origin }: { origin: string }) {
       <div className='dm-card flex flex-col gap-4'>
         <CardHeader className='px-0'>
           <CardTitle role='heading' aria-level={2}>
-            {balance.data && !hasCredits(balance.data) ? 'Credit usage' : 'Credit balance'}
+            {balance.data && !subscription.isPending && !hasCredits(balance.data, subscription.data)
+              ? 'Credit usage'
+              : 'Credit balance'}
           </CardTitle>
         </CardHeader>
         <CardContent className='space-y-4 px-0'>
@@ -202,12 +203,9 @@ export function CreditConsumption({ origin }: { origin: string }) {
           )}
           <div className='flex flex-col gap-4 sm:flex-row sm:items-center'>
             <div className='min-w-0 flex-1'>
-              {balance.data ? (
-                <BalanceSummary
-                  balance={balance.data}
-                  planRenews={hasMonthlyCredits(subscription)}
-                />
-              ) : balance.isSuccess ? (
+              {balance.data && !subscription.isPending ? (
+                <BalanceSummary balance={balance.data} subscription={subscription.data} />
+              ) : balance.isSuccess && !balance.data ? (
                 <Empty>
                   <EmptyHeader>
                     <EmptyMedia variant='icon'>
@@ -218,7 +216,7 @@ export function CreditConsumption({ origin }: { origin: string }) {
                 </Empty>
               ) : (
                 <BillingLoadState
-                  isPending={balance.isPending}
+                  isPending={!balance.isError}
                   errorTitle='Could not load credit balance'
                   onRetry={() => void balance.refetch()}
                 />
