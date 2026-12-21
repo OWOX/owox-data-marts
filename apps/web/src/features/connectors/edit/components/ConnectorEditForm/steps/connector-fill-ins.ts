@@ -59,14 +59,11 @@ function pickedOptions(configuration: Configuration, list: FillInList) {
   );
 }
 
-/** A pick the loaded list does not hold, or a cut list: what the picks fill is not known. */
+/** A pick the loaded list does not hold (also one past a cut): what it fills is not known. */
 function fillsUnknown(configuration: Configuration, list: FillInList): boolean {
   const value = configuration[list.name];
   if (!isLoaded(list) || typeof value !== 'string') return false;
-  return (
-    list.state?.truncated === true ||
-    splitListValue(value, list.multiple).length > pickedOptions(configuration, list).length
-  );
+  return splitListValue(value, list.multiple).length > pickedOptions(configuration, list).length;
 }
 
 /** The values the picked options give each `fills` target, in pick order. */

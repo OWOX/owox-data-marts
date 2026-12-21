@@ -325,7 +325,7 @@ describe('applyFillIns: fills of picked options', () => {
     expect(pick(opened, '333').configuration).toEqual({ CustomerId: '333' });
   });
 
-  it('keeps an adopted target while the list is cut', () => {
+  it('clears an adopted target on a cut list once every pick is listed', () => {
     const cut = ads({ state: state(customers, { truncated: true }) });
     const opened = applyFillIns({ CustomerId: '111', LoginCustomerId: '900' }, {}, [cut]);
 
@@ -333,7 +333,8 @@ describe('applyFillIns: fills of picked options', () => {
       cut,
     ]);
 
-    expect(result.configuration).toEqual({ CustomerId: '333', LoginCustomerId: '900' });
+    // 333 is listed with no manager, so the cut does not hide what it fills.
+    expect(result.configuration).toEqual({ CustomerId: '333' });
   });
 
   it('keeps an adopted target when the list of a new Credential does not hold the pick', () => {
