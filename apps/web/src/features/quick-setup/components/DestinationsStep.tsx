@@ -27,6 +27,7 @@ import {
   addressesOf,
   findReusableDestination,
   sheetsDestinationId,
+  usableBy,
   withDefaultRecipients,
 } from '../model/destination-reuse';
 import { TITLE } from '../model/start';
@@ -152,7 +153,7 @@ export function DestinationsStep({
     kind === 'google-sheets'
       ? sheetsId && (listed.find(d => d.id === sheetsId)?.title ?? 'Google Sheets')
       : findReusableDestination(kind, draft, listed, store.userId)?.title;
-  const chatWebhooks = listed.filter(isChatWebhook);
+  const chatWebhooks = listed.filter(d => isChatWebhook(d) && usableBy(d, store.userId));
   // A service account writes to a Shared Drive folder, as in the Destination form
   const sheetsDefinition = (
     credentials.find(c => c.id === sheetsCredential) ??
@@ -216,12 +217,17 @@ export function DestinationsStep({
       ).forEach(k => {
         store.dropId(`destinationIds.${k}`);
       });
-      // A report made after a failed Start follows its destination, so a new recipient gets a new report
-      (Object.keys(chosen) as DeliveryKind[])
-        .filter(k => store.current().ids.destinationIds[k] !== chosen[k])
-        .forEach(k => {
-          store.dropId(`reportIds.${k}`);
-        });
+      // A report made after a failed Start follows its destination, so a new recipient gets a new
+      // report and the old one stops sending; a draft the user brought may hold their own reports
+      for (const k of (Object.keys(chosen) as DeliveryKind[]).filter(
+        k => store.current().ids.destinationIds[k] !== chosen[k]
+      )) {
+        const reportId = store.current().ids.reportIds[k];
+        if (reportId && !store.current().adoptedDraft) {
+          await api.deleteReport(reportId).catch(() => undefined);
+        }
+        store.dropId(`reportIds.${k}`);
+      }
       store.setGoal({
         recipients: draft.recipients,
         channelAddresses: draft.channelAddresses,

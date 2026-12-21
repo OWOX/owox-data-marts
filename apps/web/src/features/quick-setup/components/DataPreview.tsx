@@ -30,6 +30,7 @@ export function DataPreview({
 }) {
   const [preview, setPreview] = useState<PreviewDataMartResponseDto>();
   const [note, setNote] = useState<string>();
+  const [empty, setEmpty] = useState(false);
   const seen = useRef<{
     schemaReady: boolean;
     previewedFor?: string;
@@ -60,7 +61,10 @@ export function DataPreview({
       if (!check.schemaReady) {
         const dataMart = await api.getDataMart(dataMartId);
         check.schemaReady = !!dataMart.schema?.fields.length;
-        if (live()) setNote(undefined);
+        if (live()) {
+          setNote(undefined);
+          setEmpty(!check.schemaReady);
+        }
       }
       if (!check.schemaReady || check.previewedFor === runKey) return;
       check.previewedFor = runKey;
@@ -86,11 +90,14 @@ export function DataPreview({
       });
   }, [api, dataMartId, tick, runKey, again]);
 
-  if (!preview && !note && !loading) return null;
+  if (!preview && !note && !loading && !empty) return null;
   return (
     <GuideStep icon={Table} title='Preview data' status='current' actions={actions}>
       <AppWizardStepItem>
-        {!preview && !note && (
+        {!preview && !note && !loading && (
+          <p className='text-muted-foreground text-sm'>No data loaded yet.</p>
+        )}
+        {!preview && !note && loading && (
           <div className='flex flex-col gap-2' role='status'>
             <p className='text-muted-foreground text-sm'>Loading the preview…</p>
             {Array.from({ length: 4 }, (_, i) => (

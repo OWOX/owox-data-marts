@@ -37,6 +37,7 @@ export interface QuickSetupStore {
   dropTriggerId(id: string): void;
   setFailedKinds(kinds: DestinationKind[], reasons?: QuickSetupState['failedReasons']): void;
   setAdoptedDraft(): void;
+  setDataMartTitle(title: string): void;
   markHandoff(kind: 'looker-studio' | 'excel'): void;
   setTimes(patch: Partial<Times>): void;
   markTerminalSeen(runId: string, atMs: number): void;
@@ -83,6 +84,7 @@ const DATA_MART_SCOPE: (keyof QuickSetupState)[] = [
   'failedKinds',
   'failedReasons',
   'adoptedDraft',
+  'dataMartTitle',
   'terminalSeenAtMs',
 ];
 
@@ -174,6 +176,9 @@ export function useQuickSetupState(
     },
     setAdoptedDraft: () => {
       update(s => ({ ...s, adoptedDraft: true }));
+    },
+    setDataMartTitle: dataMartTitle => {
+      update(s => ({ ...s, dataMartTitle }));
     },
     markHandoff: kind => {
       update(s => ({ ...s, handoffs: { ...s.handoffs, [kind]: true } }));

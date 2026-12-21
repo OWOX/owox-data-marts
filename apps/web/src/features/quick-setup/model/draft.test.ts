@@ -270,6 +270,17 @@ describe('saveSource', () => {
     expect(api.updateDataMartTitle).toHaveBeenCalledWith('dm1', 'SQL query');
   });
 
+  it('renames a Data Mart the wizard named when its source changes', async () => {
+    save({ goal: table, dataMartTitle: 'Facebook Ads' });
+    const { api, store, typed } = setup();
+    api.updateDataMartDefinition.mockResolvedValue({ title: 'Facebook Ads' });
+
+    await act(() => saveSource(typed, store(), 'dm1', body, 'TikTok Ads'));
+
+    expect(api.updateDataMartTitle).toHaveBeenCalledWith('dm1', 'TikTok Ads');
+    expect(stored().dataMartTitle).toBe('TikTok Ads');
+  });
+
   it('keeps a title the user changed', async () => {
     save({ goal: table });
     const { api, store, typed } = setup();

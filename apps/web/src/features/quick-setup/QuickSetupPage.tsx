@@ -310,6 +310,7 @@ function Shell({
                   <GoalStep
                     api={quickSetupApi}
                     store={store}
+                    projectId={projectId}
                     focus={goalFocus}
                     onDone={(storageType, hint) => {
                       setGoalFocus(undefined);

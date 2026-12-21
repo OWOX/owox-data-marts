@@ -168,7 +168,13 @@ const onDone = vi.fn();
 function Harness({ focus }: { focus?: GoalFocus }) {
   const store = useQuickSetupState('p1', 'u1');
   return (
-    <GoalStep api={api as unknown as QuickSetupApi} store={store} onDone={onDone} focus={focus} />
+    <GoalStep
+      api={api as unknown as QuickSetupApi}
+      store={store}
+      projectId='p1'
+      onDone={onDone}
+      focus={focus}
+    />
   );
 }
 
@@ -1146,6 +1152,22 @@ describe('GoalStep', () => {
         destinationKinds: ['looker-studio'],
       });
       expect(api.createStorage).not.toHaveBeenCalled();
+    });
+
+    it('chooses nothing from owox.com for a later setup in the project', async () => {
+      cookies('app_source=tik-tok-ads');
+      const first = render(<Harness />);
+      await waitFor(() => {
+        expect(onDone).toHaveBeenCalled();
+      });
+      first.unmount();
+      localStorage.removeItem('owox.quick-setup.v1:p1:u1');
+      onDone.mockClear();
+
+      render(<Harness />);
+      await settle();
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.queryByText('TikTok Ads')).not.toBeInTheDocument();
     });
 
     it('creates the storage the user came for, instead of OWOX Storage, for them to finish', async () => {

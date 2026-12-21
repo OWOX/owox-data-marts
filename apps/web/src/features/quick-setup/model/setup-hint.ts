@@ -92,6 +92,28 @@ export const HINT_SOURCES: HintSource[] = [
   { name: 'owox_com', read: () => owoxComCookies(document.cookie) },
 ];
 
+const siteHintUsedKey = (projectId: string) => `quick-setup-site-hint-used:${projectId}`;
+
+/** A click on owox.com is what the first setup in a project came for, not every later one */
+export function markSiteHintUsed(projectId: string) {
+  try {
+    localStorage.setItem(siteHintUsedKey(projectId), '1');
+  } catch {
+    // Without storage the hint keeps applying, as before it was used
+  }
+}
+
+export function hintSourcesFor(projectId: string): HintSource[] {
+  try {
+    if (localStorage.getItem(siteHintUsedKey(projectId))) {
+      return HINT_SOURCES.filter(s => s.name !== 'owox_com');
+    }
+  } catch {
+    // Without storage the hint keeps applying
+  }
+  return HINT_SOURCES;
+}
+
 /** Each part from the first signal that has it */
 export function readSetupHint(sources: HintSource[] = HINT_SOURCES): SetupHint {
   const hint: SetupHint = {};

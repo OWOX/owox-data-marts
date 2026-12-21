@@ -28,7 +28,7 @@ const MESSAGE: Record<Exclude<ProgressState, 'restricted' | 'failed'>, string> =
   loaded: 'Your data is loaded',
 };
 
-const RESTRICTED =
+export const RESTRICTED =
   'This project has reached its credit limit, so the load did not run. Upgrade your plan, then start the load again.';
 
 export function ProgressView({

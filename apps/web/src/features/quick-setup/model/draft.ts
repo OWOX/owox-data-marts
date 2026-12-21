@@ -124,7 +124,10 @@ export async function saveSource(
 ): Promise<void> {
   const dataMart = await api.updateDataMartDefinition(dataMartId, body);
   onSaved?.();
-  if (dataMart.title === DEFAULT_TITLE) await api.updateDataMartTitle(dataMartId, title);
+  if (dataMart.title === DEFAULT_TITLE || dataMart.title === store.current().dataMartTitle) {
+    if (dataMart.title !== title) await api.updateDataMartTitle(dataMartId, title);
+    store.setDataMartTitle(title);
+  }
   const validation = await api.validateDefinition(dataMartId);
   if (!validation.valid) {
     throw new SourceInvalidError(

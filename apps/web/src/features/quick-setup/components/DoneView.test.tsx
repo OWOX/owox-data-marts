@@ -20,6 +20,9 @@ vi.mock('../../../utils/data-layer', () => ({ trackEvent }));
 vi.mock('../../../shared/hooks', () => ({
   useProjectRoute: () => ({ scope: (path: string) => `/ui/p1${path}`, navigate: vi.fn() }),
 }));
+vi.mock('../../cloud-billing/CreditConsumptionLink', () => ({
+  UpgradePlanText: ({ text }: { text: string }) => <>{text}</>,
+}));
 vi.mock('./FailedLoad', () => ({
   FailedLoad: () => <div>The load failed</div>,
 }));
@@ -409,6 +412,22 @@ describe('DoneView', () => {
         runType: 'MANUAL_BACKFILL',
         data: { StartDate: expect.any(String), EndDate: expect.any(String) },
       });
+    });
+  });
+
+  it.each([
+    ['RESTRICTED', 'The load did not run'],
+    ['CANCELLED', 'The load was cancelled'],
+  ])('says a %s load did not finish and starts it again', async (status, title) => {
+    api.getRuns.mockResolvedValue({ runs: [connectorRun(status)] });
+    renderDone({
+      goal: { sourceKind: 'connector', storageId: 's1', destinationKinds: ['email'] },
+    });
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start load' }));
+    await waitFor(() => {
+      expect(api.runDataMart).toHaveBeenCalledWith('dm1', { runType: 'INCREMENTAL' });
     });
   });
 

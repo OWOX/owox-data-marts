@@ -10,7 +10,7 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react';
-import { Alert, AlertDescription } from '@owox/ui/components/alert';
+import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
 import { Button } from '@owox/ui/components/button';
 import { ButtonGroup } from '@owox/ui/components/button-group';
 import {
@@ -62,6 +62,8 @@ import { CreateSheetsReport } from './CreateSheetsReport';
 import { GuideStep } from './GuideStep';
 import { DestinationIcon } from './pipeline';
 import { FailedLoad } from './FailedLoad';
+import { RESTRICTED } from './ProgressView';
+import { UpgradePlanText } from '../../cloud-billing/CreditConsumptionLink';
 
 const POLL_MS = 5000;
 const LOOKER_STUDIO_URL =
@@ -162,6 +164,7 @@ function Done({
   const [error, setError] = useState<string>();
   const [creatingReport, setCreatingReport] = useState(false);
   const [reportCreated, setReportCreated] = useState(false);
+  const [settled, setSettled] = useState(false);
   const pollNow = useRef<() => Promise<void>>(() => Promise.resolve());
 
   useEffect(() => {
@@ -196,6 +199,7 @@ function Done({
         s => ({ settled: s, gone: false }),
         (e: unknown) => ({ settled: false, gone: isGone(e) })
       );
+      if (mounted && current === generation) setSettled(settled);
       if (mounted && gone) onGone();
       else if (mounted && current === generation && !settled) {
         timer = setTimeout(() => void loop(), POLL_MS);
@@ -279,7 +283,8 @@ function Done({
   }, [waitingForReport]);
   if (!goal) return null;
   const run = polled?.run;
-  const runActive = progressView(run, 0).state === 'loading';
+  const loadState = progressView(run, 0).state;
+  const runActive = loadState === 'loading';
 
   const statusOf = (kind: DeliveryKind): Status => {
     const reportId = ids.reportIds[kind];
@@ -353,6 +358,19 @@ function Done({
       });
   };
 
+  const startLoad = () => {
+    setError(undefined);
+    api
+      .runDataMart(dataMartId, { runType: RunType.INCREMENTAL })
+      .then(
+        () => pollNow.current(),
+        (e: unknown) => {
+          setError(apiErrorMessage(e, 'The load could not be started.'));
+        }
+      )
+      .catch(() => undefined);
+  };
+
   const addHistory = () => {
     setConfirmHistory(false);
     setError(undefined);
@@ -405,6 +423,24 @@ function Done({
           run={run}
           onRestarted={() => void pollNow.current().catch(() => undefined)}
         />
+      )}
+      {(loadState === 'restricted' || loadState === 'cancelled') && (
+        <Alert>
+          <AlertTriangle className='h-4 w-4' />
+          <AlertTitle>
+            {loadState === 'restricted' ? 'The load did not run' : 'The load was cancelled'}
+          </AlertTitle>
+          <AlertDescription>
+            {loadState === 'restricted' && (
+              <p>
+                <UpgradePlanText text={RESTRICTED} source='quick_setup' />
+              </p>
+            )}
+            <Button size='sm' variant='outline' onClick={startLoad}>
+              Start load
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {runActive && (
         <span className='text-muted-foreground flex items-center gap-2 text-sm'>
@@ -638,11 +674,8 @@ function Done({
         runKey={run ? `${run.id}:${run.status}` : 'done'}
         loading={
           !run ||
-          [
-            DataMartRunStatus.PENDING,
-            DataMartRunStatus.RUNNING,
-            DataMartRunStatus.SUCCESS,
-          ].includes(run.status)
+          [DataMartRunStatus.PENDING, DataMartRunStatus.RUNNING].includes(run.status) ||
+          (run.status === DataMartRunStatus.SUCCESS && !settled)
         }
         actions={
           !kinds.includes('google-sheets') &&

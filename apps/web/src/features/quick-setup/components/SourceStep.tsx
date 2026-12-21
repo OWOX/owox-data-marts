@@ -203,6 +203,7 @@ export function SourceStep({
   const [lost, setLost] = useState(accessLost);
   const [settings, setSettings] = useState(false);
   const [kindError, setKindError] = useState<string>();
+  const [definitionShown, setDefinitionShown] = useState(false);
   const storageId = goal?.storageId;
   const onAccessError = useCallback(() => {
     setLost(true);
@@ -234,6 +235,7 @@ export function SourceStep({
   if (!goal || !loaded) return <AppWizardStepLoading />;
 
   const ready = status === DataStorageHealthStatus.VALID && !lost;
+  if (ready && !definitionShown) setDefinitionShown(true);
   const connector = goal.sourceKind === 'connector';
   const owoxSettingUp =
     Boolean(loaded.storage.owoxStorage) && status === DataStorageHealthStatus.SETTING_UP;
@@ -283,8 +285,9 @@ export function SourceStep({
           <ConnectorSource {...props} onAccessError={onAccessError} goal={goal} loaded={loaded} />
         </ConnectorContextProvider>
       ) : (
-        ready && (
-          <>
+        definitionShown && (
+          // A failed access check hides the source but keeps what was typed in it
+          <div className={ready ? 'contents' : 'hidden'}>
             <DefinitionSource
               key={kind}
               {...props}
@@ -318,7 +321,7 @@ export function SourceStep({
                 </>
               )}
             />
-          </>
+          </div>
         )
       )}
     </>

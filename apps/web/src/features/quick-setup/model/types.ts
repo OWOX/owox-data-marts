@@ -59,6 +59,8 @@ export interface QuickSetupState {
   failedReasons?: Partial<Record<DestinationKind, string>>;
   terminalSeenAtMs?: Record<string, number>;
   adoptedDraft?: true;
+  /** The title the wizard gave the Data Mart, so a new source renames it until the user does */
+  dataMartTitle?: string;
   handoffs: Partial<Record<'looker-studio' | 'excel', true>>;
   skipRecovery?: true;
 }

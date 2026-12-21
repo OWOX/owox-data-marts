@@ -43,4 +43,17 @@ describe('DataPreview', () => {
     expect(await screen.findByText('Loading the preview…')).toBeInTheDocument();
     expect(screen.queryByText('Network error')).not.toBeInTheDocument();
   });
+
+  it('says no data was loaded once the load ends with no schema', async () => {
+    api.getDataMart.mockResolvedValueOnce({ schema: { fields: [] } });
+    const { rerender } = render(
+      <DataPreview api={fakeApi} dataMartId='dm1' tick={1} runKey='r1' loading />
+    );
+    expect(screen.getByText('Loading the preview…')).toBeInTheDocument();
+
+    rerender(<DataPreview api={fakeApi} dataMartId='dm1' tick={1} runKey='r1' />);
+
+    expect(await screen.findByText('No data loaded yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading the preview…')).not.toBeInTheDocument();
+  });
 });

@@ -949,6 +949,7 @@ describe('SourceStep, existing data', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/config not found/)).not.toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('project.ads.events')).toBeInTheDocument();
   });
 
   it('shows the access item above the connector form for a storage without access', async () => {

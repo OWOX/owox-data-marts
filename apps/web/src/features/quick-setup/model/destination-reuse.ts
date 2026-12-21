@@ -51,7 +51,7 @@ function canCreateSpreadsheet(d: DataDestinationResponseDto): boolean {
 }
 
 /** Admins list every destination, so one they neither own nor got shared is not theirs to reuse */
-const usableBy = (d: DataDestinationResponseDto, userId: string) =>
+export const usableBy = (d: DataDestinationResponseDto, userId: string) =>
   d.availableForUse === true ||
   d.availableForMaintenance === true ||
   (d.ownerUsers ?? []).some(u => u.userId === userId);

@@ -53,7 +53,13 @@ import {
   useProjectStorages,
   type StorageChoice,
 } from '../model/project-storages';
-import { readSetupHint, sameConnector, type SetupHint } from '../model/setup-hint';
+import {
+  hintSourcesFor,
+  markSiteHintUsed,
+  readSetupHint,
+  sameConnector,
+  type SetupHint,
+} from '../model/setup-hint';
 import type { QuickSetupStore } from '../model/state';
 import { isAiKind, type DestinationKind, type QuickSetupGoal } from '../model/types';
 import {
@@ -124,6 +130,7 @@ const CREATABLE: (string | undefined)[] = DataStorageTypeModel.getAllTypes()
 interface GoalStepProps {
   api: QuickSetupApi;
   store: QuickSetupStore;
+  projectId: string;
   /** The hint is what the goal started from, empty when it started from none */
   onDone: (storageType: DataStorageType, hint: SetupHint) => void;
   /** The card the user clicked on the done goal: its choice opens first */
@@ -138,11 +145,11 @@ export function GoalStep(props: GoalStepProps) {
   );
 }
 
-function Goal({ api, store, onDone, focus }: GoalStepProps) {
+function Goal({ api, store, projectId, onDone, focus }: GoalStepProps) {
   const goal = store.state.goal;
   // What the user came for is chosen for a new setup only, never over a draft or their own choice
   const [hint] = useState<SetupHint>(() =>
-    goal || store.state.ids.dataMartId ? {} : readSetupHint()
+    goal || store.state.ids.dataMartId ? {} : readSetupHint(hintSourcesFor(projectId))
   );
   const project = useProjectStorages();
   const {
@@ -406,6 +413,7 @@ function Goal({ api, store, onDone, focus }: GoalStepProps) {
       }
       await executeGoalChange(api, store, next, change);
       if (next.storageId) rememberStorage(next.storageId);
+      if (hint.from?.includes('owox_com')) markSiteHintUsed(projectId);
       onDone(storage.type, hint);
     } catch (e) {
       setError(apiErrorMessage(e, 'Could not save your choice'));

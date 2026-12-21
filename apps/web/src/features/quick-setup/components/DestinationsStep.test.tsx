@@ -48,6 +48,7 @@ function makeApi(destinations: DataDestinationResponseDto[] = []) {
     listDestinations: vi.fn(async () => destinations),
     createCredential: vi.fn(async () => ({ id: 'chat-cred' })),
     createDestination: vi.fn(async () => ({ id: 'sheets-dest' })),
+    deleteReport: vi.fn<(id: string) => Promise<void>>(async () => undefined),
   };
 }
 
@@ -210,6 +211,7 @@ describe('DestinationsStep', () => {
     });
     expect(stored().ids.destinationIds).toEqual({ 'ms-teams': 'dT' });
     expect(stored().ids.reportIds).toEqual({ 'ms-teams': 'rT' });
+    expect(api.deleteReport.mock.calls.map(c => c[0])).toEqual(['rE', 'rS']);
   });
 
   it('asks for recipients when the user has no email and checks every address', async () => {
@@ -278,6 +280,23 @@ describe('DestinationsStep', () => {
     expect(api.createCredential).not.toHaveBeenCalled();
     expect(stored().ids.destinationIds).toEqual({ 'google-chat': 'w1' });
     expect(stored().goal?.googleChatMode).toBe('webhook');
+  });
+
+  it('hides a Chat webhook Destination the user neither owns nor got shared', async () => {
+    api = makeApi([
+      dest('w2', {
+        title: 'Private space',
+        type: 'GOOGLE_CHAT' as never,
+        credentials: { type: 'google-chat-credentials', configured: true } as never,
+        ownerUsers: [{ userId: 'u2' }] as never,
+        availableForUse: false,
+      }),
+    ]);
+    save(['google-chat']);
+    render(<Harness />);
+
+    await screen.findByLabelText('Google Chat webhook URL or channel email');
+    expect(screen.queryByText('Private space')).not.toBeInTheDocument();
   });
 
   it('names the existing Chat Destination with the same channel email', async () => {

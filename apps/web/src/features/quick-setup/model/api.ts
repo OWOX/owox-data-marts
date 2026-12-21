@@ -44,6 +44,7 @@ export interface QuickSetupApi {
   getReport: Fn<typeof reportService, 'getReportById'>;
   createReport: Fn<typeof reportService, 'createReport'>;
   runReport: Fn<typeof reportService, 'runReport'>;
+  deleteReport: Fn<typeof reportService, 'deleteReport'>;
   listReports: Fn<typeof reportService, 'getReportsByDataMartId'>;
   listTriggers: Fn<typeof scheduledTriggerService, 'getScheduledTriggers'>;
   createTrigger: Fn<typeof scheduledTriggerService, 'createScheduledTrigger'>;
@@ -81,6 +82,7 @@ export const quickSetupApi: QuickSetupApi = {
   getReport: id => reportService.getReportById(id, quiet),
   createReport: (...a) => reportService.createReport(...a),
   runReport: (...a) => reportService.runReport(...a),
+  deleteReport: (...a) => reportService.deleteReport(...a),
   listReports: id => reportService.getReportsByDataMartId(id, quiet),
   listTriggers: id => scheduledTriggerService.getScheduledTriggers(id, quiet),
   createTrigger: (...a) => scheduledTriggerService.createScheduledTrigger(...a),
