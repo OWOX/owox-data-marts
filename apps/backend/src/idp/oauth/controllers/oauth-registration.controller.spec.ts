@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { type IdpProvider, NullIdpProvider } from '@owox/idp-protocol';
 import type { Request } from 'express';
 import { McpResourceResolverService } from '../../../mcp-resource/mcp-resource-resolver.service';
+import { IdpProviderService } from '../../services/idp-provider.service';
 import { OAuthClientRegistry } from '../oauth-client.registry';
 import { OAuthConfigService } from '../oauth-config.service';
 import { OAuthDynamicClientService } from '../oauth-dynamic-client.service';
@@ -34,7 +36,11 @@ function makeRequest(host = 'mcp.owox.com'): Request {
   } as unknown as Request;
 }
 
-function makeController(config = makeConfig(), registry = makeClientRegistry()) {
+function makeController(
+  config = makeConfig(),
+  registry = makeClientRegistry(),
+  provider = {} as IdpProvider
+) {
   const resolver = new McpResourceResolverService(
     new ConfigService({
       MCP_PUBLIC_BASE_URL: 'https://mcp.owox.com',
@@ -45,7 +51,8 @@ function makeController(config = makeConfig(), registry = makeClientRegistry()) 
     controller: new OAuthRegistrationController(
       new OAuthDynamicClientService(config, registry),
       resolver,
-      config
+      config,
+      { getProvider: () => provider } as unknown as IdpProviderService
     ),
     registry,
   };
@@ -117,6 +124,19 @@ describe('OAuthRegistrationController', () => {
     expect(registerSpy).toHaveBeenCalledWith(
       expect.objectContaining({ resource: 'https://mcp.owox.com/mcp' })
     );
+  });
+
+  it('rejects dynamic registration when the deployment has no identity provider', () => {
+    const { controller, registry } = makeController(undefined, undefined, new NullIdpProvider());
+    const registerSpy = jest.spyOn(registry, 'register');
+
+    expect(() =>
+      controller.register(
+        { redirect_uris: ['http://127.0.0.1:8976/callback'] },
+        makeRequest('app.owox.com')
+      )
+    ).toThrow(BadRequestException);
+    expect(registerSpy).not.toHaveBeenCalled();
   });
 
   it('rejects dynamic registration outside MCP and canonical authorization-server hosts', async () => {

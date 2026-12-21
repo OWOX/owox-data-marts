@@ -26,6 +26,12 @@ import { contextService } from '../../features/contexts/services/context.service
 import { Box, Database, ArchiveRestore, Tags, Users as UsersIcon } from 'lucide-react';
 import { CopyButton, CopyButtonVariant } from '@owox/ui/components/common/copy-button';
 import { useClipboard } from '../../hooks/useClipboard';
+import {
+  MCP_CUSTOM_CONNECTOR_GUIDE_URL,
+  MCP_DEPLOYMENT_GUIDE_URL,
+  MCP_SETUP_GUIDE_URL,
+  needsPublicHttps,
+} from '../../features/mcp-promo';
 import { useProjects } from '../../features/idp/hooks/useProjects';
 import { RequestStatus } from '../../shared/types/request-status';
 import { useIsAdmin } from '../../features/idp/hooks/useRole';
@@ -377,25 +383,24 @@ export function OverviewTab() {
       {mcpServerUrl && (
         <CollapsibleCard collapsible name='project-mcp-server'>
           <CollapsibleCardHeader>
-            <CollapsibleCardHeaderTitle icon={Plug} tooltip='Project-specific MCP server URL'>
+            <CollapsibleCardHeaderTitle
+              icon={Plug}
+              tooltip={
+                user?.mcpCustomConnector
+                  ? 'MCP server URL of this deployment'
+                  : 'Project-specific MCP server URL'
+              }
+            >
               MCP server
             </CollapsibleCardHeaderTitle>
           </CollapsibleCardHeader>
           <CollapsibleCardContent>
             <div className='group flex w-full flex-col gap-3 rounded-md border-b border-gray-200 bg-white p-4 transition-shadow duration-200 hover:shadow-xs dark:border-0 dark:bg-white/2'>
               <p className='text-muted-foreground text-sm'>
-                For a single-project setup, use the published OWOX MCP server in Claude, Codex,
-                ChatGPT, and similar tools. For multi-project workflows, use this project-specific
-                URL as a custom MCP server. See the{' '}
-                <a
-                  href='https://docs.owox.com/docs/getting-started/setup-guide/mcp/'
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary hover:underline'
-                >
-                  MCP setup guide
-                </a>
-                .
+                <McpServerDescription
+                  isSelfManaged={!!user?.mcpCustomConnector}
+                  needsHttps={needsPublicHttps(user)}
+                />
               </p>
               <div className='flex items-center gap-2'>
                 <span className='font-mono text-xs break-all'>{mcpServerUrl}</span>
@@ -426,6 +431,52 @@ export function OverviewTab() {
         />
       )}
     </div>
+  );
+}
+
+function McpServerDescription({
+  isSelfManaged,
+  needsHttps,
+}: {
+  isSelfManaged: boolean;
+  needsHttps: boolean;
+}) {
+  if (needsHttps) {
+    return (
+      <>
+        Only local clients, such as Claude Code, can use this URL. Claude and ChatGPT need a public
+        HTTPS address. See{' '}
+        <McpGuideLink href={MCP_DEPLOYMENT_GUIDE_URL}>how to set it up</McpGuideLink>.
+      </>
+    );
+  }
+  if (isSelfManaged) {
+    return (
+      <>
+        Add this URL to Claude, ChatGPT, or another MCP client. See the{' '}
+        <McpGuideLink href={MCP_CUSTOM_CONNECTOR_GUIDE_URL}>MCP setup guide</McpGuideLink>.
+      </>
+    );
+  }
+  return (
+    <>
+      For a single-project setup, use the published OWOX MCP server in Claude, Codex, ChatGPT, and
+      similar tools. For multi-project workflows, use this project-specific URL as a custom MCP
+      server. See the <McpGuideLink href={MCP_SETUP_GUIDE_URL}>MCP setup guide</McpGuideLink>.
+    </>
+  );
+}
+
+function McpGuideLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target='_blank'
+      rel='noopener noreferrer'
+      className='text-primary hover:underline'
+    >
+      {children}
+    </a>
   );
 }
 

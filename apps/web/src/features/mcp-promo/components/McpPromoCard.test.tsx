@@ -5,13 +5,23 @@ const trackEvent = vi.hoisted(() => vi.fn());
 vi.mock('../../../utils/data-layer', () => ({ trackEvent }));
 
 const authMock = vi.hoisted(() => ({
-  value: { user: { mcpServerUrl: 'https://mcp.example.com' } as { mcpServerUrl?: string } | null },
+  value: {
+    user: { mcpServerUrl: 'https://mcp.example.com' } as {
+      mcpServerUrl?: string;
+      mcpCustomConnector?: boolean;
+    } | null,
+  },
 }));
 const roleMock = vi.hoisted(() => ({ canEdit: true }));
 vi.mock('../../idp', () => ({ useAuth: () => authMock.value, useRole: () => roleMock }));
 
 import { useRef } from 'react';
-import { chatGptNewChatUrl, claudeNewChatUrl } from '../prompts';
+import {
+  buildMcpPrompt,
+  chatGptNewChatUrl,
+  claudeNewChatUrl,
+  withCustomConnector,
+} from '../prompts';
 import { CollapsibleCardContext } from '../../../shared/components/CollapsibleCard/CollapsibleCardContext';
 import { McpPromoCard } from './McpPromoCard';
 
@@ -214,6 +224,53 @@ describe('McpPromoCard', () => {
     );
     expect(screen.getByText('Or change this in')).toBeInTheDocument();
     expect(screen.queryByText('Or finish this in')).toBeNull();
+  });
+
+  it('opens the chats with the deployment URL on a self-managed deployment', () => {
+    authMock.value = {
+      user: { mcpServerUrl: 'https://dm.example.com/mcp', mcpCustomConnector: true },
+    };
+    const prompt = buildMcpPrompt('storage_sheet', { projectId: '0', storageId: 's1' });
+    render(
+      <McpPromoCard
+        variant='section'
+        placement='storage_sheet'
+        mcpPart='setup'
+        prompt={prompt}
+        title='Set it up with your AI assistant'
+      />
+    );
+    const shown = withCustomConnector(prompt, 'https://dm.example.com/mcp');
+    expect(screen.getByRole('link', { name: /^Claude/ }).getAttribute('href')).toBe(
+      claudeNewChatUrl(shown)
+    );
+    expect(screen.getByRole('link', { name: /^ChatGPT/ }).getAttribute('href')).toBe(
+      chatGptNewChatUrl(shown)
+    );
+  });
+
+  it('names the deployment URL once in the dialog on a self-managed deployment', () => {
+    authMock.value = {
+      user: { mcpServerUrl: 'https://dm.example.com/mcp', mcpCustomConnector: true },
+    };
+    const prompt = buildMcpPrompt('create_data_mart', { projectId: '0' });
+    render(
+      <McpPromoCard
+        placement='data_mart_header'
+        mcpPart='setup'
+        prompt={prompt}
+        title='Finish with AI'
+      />
+    );
+    fireEvent.click(row());
+
+    const dialog = screen.getByRole('dialog', { name: 'Finish with AI' });
+    const shown = withCustomConnector(prompt, 'https://dm.example.com/mcp');
+    expect(within(dialog).getByText(shown)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Open in Claude' })).toHaveAttribute(
+      'href',
+      claudeNewChatUrl(shown)
+    );
   });
 
   it('renders the hint variant as a sentence whose links do not reach the parent card', () => {

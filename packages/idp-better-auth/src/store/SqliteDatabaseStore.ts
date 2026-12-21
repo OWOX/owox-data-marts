@@ -158,36 +158,21 @@ export class SqliteDatabaseStore implements DatabaseStore {
 
   async clearUserPassword(userId: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb()
-        .prepare("DELETE FROM account WHERE userId = ? AND providerId = 'credential'")
-        .run(userId);
-    } catch {
-      // Non-fatal: account might not exist
-    }
+    this.getDb()
+      .prepare("DELETE FROM account WHERE userId = ? AND providerId = 'credential'")
+      .run(userId);
   }
 
   async revokeUserSessions(userId: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb().prepare('DELETE FROM session WHERE userId = ?').run(userId);
-    } catch (error) {
-      // A zero-row delete does not throw, so this catch only fires on a real DB
-      // failure. A silently failed session revoke is a security-relevant event,
-      // so log it rather than swallowing.
-      logger.error('Failed to revoke user sessions', { userId }, error as Error);
-    }
+    this.getDb().prepare('DELETE FROM session WHERE userId = ?').run(userId);
   }
 
   async revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb()
-        .prepare('DELETE FROM session WHERE userId = ? AND token != ?')
-        .run(userId, exceptSessionToken);
-    } catch (error) {
-      logger.error('Failed to revoke other user sessions', { userId }, error as Error);
-    }
+    this.getDb()
+      .prepare('DELETE FROM session WHERE userId = ? AND token != ?')
+      .run(userId, exceptSessionToken);
   }
 
   async updateUserName(userId: string, name: string): Promise<void> {

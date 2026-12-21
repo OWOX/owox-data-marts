@@ -39,6 +39,10 @@ vi.mock('../../mcp-promo/hooks', async importOriginal => ({
   ...(await importOriginal<typeof import('../../mcp-promo/hooks')>()),
   useIsMcpPromoAvailable: () => mcp.available,
 }));
+vi.mock('../../idp', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../idp')>()),
+  useAuth: () => ({ user: { mcpServerUrl: 'https://mcp.example.com' } }),
+}));
 vi.mock('../../../shared/components/ConfirmationDialog', () => ({
   ConfirmationDialog: (p: {
     open: boolean;

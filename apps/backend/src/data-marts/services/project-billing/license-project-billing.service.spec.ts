@@ -145,6 +145,22 @@ describe('LicenseProjectBillingService', () => {
       });
     });
 
+    it('names a storage without a title by its type, so that Cloud can bill the run', async () => {
+      fetchWithBackoffMock.mockResolvedValue({ ok: true, status: 202 } as Response);
+      const dataMart = {
+        ...fakeDataMart(),
+        storage: { id: 'storage-1', title: null, type: 'DUCKDB' },
+      } as unknown as DataMart;
+
+      await buildService().registerMcpQueryRunConsumption(dataMart, 'run-1');
+
+      const [, init] = fetchWithBackoffMock.mock.calls[0];
+      expect(JSON.parse(init?.body as string).payload).toMatchObject({
+        dataStorageTitle: 'DuckDB',
+        dataStorageType: 'DUCKDB',
+      });
+    });
+
     it('publishes nothing for a process run', async () => {
       const service = buildService();
 

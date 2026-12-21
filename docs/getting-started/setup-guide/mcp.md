@@ -17,6 +17,8 @@ Use the MCP server to explore your [data marts](../core-concepts.md) in plain la
 Set up whichever assistant you use — you only need one. We recommend Claude Desktop or Claude web as the default client. Connect to the shared MCP server, `https://mcp.owox.com/mcp`: the client discovers its OAuth endpoints and registers itself automatically, so there is no client ID, secret, or token to copy. You select your project during authorization — see [Step 2](#step-2-authorize-access).
 
 > **Note:** Connecting to multiple projects, or scripting the setup from a URL your OWOX UI or API already gave you? See [Use a project-specific URL](#use-a-project-specific-url) below.
+>
+> **Note:** Does your company run OWOX Data Marts on its own servers? Connect that deployment as a custom connector instead. See [Self-managed deployments](#self-managed-deployments).
 
 ### Claude Desktop (recommended)
 
@@ -65,6 +67,44 @@ A project-specific URL uses the same OAuth flow and the same MCP tools as the sh
 
 If you connect project-specific MCP servers for multiple projects, give each connection a unique name, such as `Marketing` or `Finance`. This makes it easier to select the right server and tell your assistant which project's MCP tools to use.
 
+### Self-managed deployments
+
+A self-managed deployment serves its own MCP server. This server is not in the connector directories of Claude and ChatGPT. Add it as a custom connector:
+
+1. In OWOX Data Marts, open **Project Settings → Overview**.
+2. Copy the URL under **MCP server**, for example `https://data-marts.example.com/mcp`.
+3. Add the URL to your assistant:
+   - **Claude (web or desktop):**
+     1. Open [Connectors](https://claude.ai/customize/connectors).
+     2. Click **Add → Add custom connector**.
+     3. Enter the URL and click **Continue**.
+     4. For the sign-in method, choose **OAuth** and **Automatic registration (DCR)**. Then click **Add**.
+     5. Click **Connect**.
+
+     If you cannot add a custom connector, ask the administrator of your Claude organization to add it. Then connect to it.
+
+   - **ChatGPT:**
+     1. Open [Plugins](https://chatgpt.com/plugins) on the web.
+     2. Click **+ → Add custom MCP server**.
+     3. Enter a name, such as `OWOX Data Marts`. Under **Connection**, enter the URL.
+     4. For authentication, choose **OAuth**. If ChatGPT asks how to register the client, choose dynamic client registration (DCR).
+     5. Accept the risk warning and click **Create as a plugin**.
+     6. Install the plugin. In a new chat, type `@` and select it.
+
+     If you cannot add a custom MCP server, ask the administrator of your ChatGPT workspace. See also [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta).
+
+   - **Claude Code:**
+     1. Run `claude mcp add --transport http owox-data-marts https://data-marts.example.com/mcp`.
+     2. Run `/mcp` and choose the server to sign in.
+
+4. Sign in with your account of the deployment. A self-managed deployment has one project, so you do not select a project.
+
+   If you are already signed in to OWOX Data Marts in the same browser and your account has a password, the assistant connects to that account and does not ask for the password. To use a different account, sign out of OWOX Data Marts before you connect.
+
+If the **MCP server** card is missing, ask your administrator to [enable the MCP server on the deployment](../deployment-guide/mcp-server.md). Do the same if the card says that only local clients can use the URL, or if the assistant cannot reach it. Claude and ChatGPT connect from their own cloud. Thus, the deployment must be available on the internet over HTTPS.
+
+Tools that run reports use the credits of the OWOX Data Marts Cloud project that issued the [license key](../deployment-guide/license-key-setup.md) of the deployment.
+
 ## Step 2: Authorize access
 
 When the MCP client first connects, it opens a browser window to complete OAuth 2.0 authorization. You only complete two interactive steps:
@@ -74,7 +114,7 @@ When the MCP client first connects, it opens a browser window to complete OAuth 
 
 There is no separate permissions-consent screen. Once you sign in and select a project, the client receives an access token. It uses that token automatically for all subsequent requests. The token is bound to the project you selected and to the requested scope.
 
-Access tokens are short-lived, and the client refreshes them automatically in the background — you stay connected without signing in again. You only need to reconnect manually if the refresh fails — for example, after your OWOX session is revoked. You also reconnect manually when you want to switch projects.
+Access tokens are short-lived, and the client refreshes them automatically in the background — you stay connected without signing in again. You only need to reconnect manually if the refresh fails — for example, after your OWOX session is revoked. On a self-managed deployment, you also reconnect after you change your password or an administrator resets it. You also reconnect manually when you want to switch projects.
 
 ### Add project context for your assistant
 
@@ -1323,3 +1363,4 @@ The destination's connected Google account must be able to edit the spreadsheet.
 - [Google Sheets destination](../../destinations/supported-destinations/google-sheets.md)
 - [Report Triggers](./report-triggers.md)
 - [API Keys](../../api/api-keys.md)
+- [Enable the MCP Server on a Self-Managed Deployment](../deployment-guide/mcp-server.md)

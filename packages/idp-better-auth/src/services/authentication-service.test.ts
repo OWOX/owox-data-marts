@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { CryptoService } from './crypto-service.js';
 import type { UserManagementService } from './user-management-service.js';
 
-const { AuthenticationService } = await import('./authentication-service.js');
+const { AuthenticationService, safeRedirectPath } = await import('./authentication-service.js');
 
 function createCryptoServiceMock(): jest.Mocked<CryptoService> {
   return {
@@ -345,6 +345,44 @@ describe('AuthenticationService', () => {
       await service.signInMiddleware(req, res, next);
 
       expect(res.redirect).toHaveBeenCalledWith('/');
+    });
+
+    it('should continue to the requested same-origin path after login', async () => {
+      const service = new AuthenticationService(createAuthMock() as never, cryptoService);
+      const req = createMockRequest(
+        {},
+        {
+          body: {
+            email: 'test@example.com',
+            password: 'pass123',
+            redirect: '/oauth/authorize?client_id=c1&state=s1',
+          },
+        }
+      );
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      expect(res.redirect).toHaveBeenCalledWith('/oauth/authorize?client_id=c1&state=s1');
+    });
+
+    it('should keep the requested path when login fails', async () => {
+      const failResponse = new globalThis.Response(JSON.stringify({}), { status: 401 });
+      const service = new AuthenticationService(
+        createAuthMock(null, failResponse) as never,
+        cryptoService
+      );
+      const req = createMockRequest(
+        {},
+        { body: { email: 'test@example.com', password: 'wrong', redirect: '/oauth/authorize?a=1' } }
+      );
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      expect(res.redirect).toHaveBeenCalledWith(
+        expect.stringContaining(`&redirect=${encodeURIComponent('/oauth/authorize?a=1')}`)
+      );
     });
 
     it('should redirect back with error on failed login (401)', async () => {
@@ -794,5 +832,23 @@ describe('AuthenticationService', () => {
 
       expect(res.redirect).toHaveBeenCalledWith('/auth/sign-in');
     });
+  });
+});
+
+describe('safeRedirectPath', () => {
+  it.each([
+    ['/oauth/authorize?client_id=c1', '/oauth/authorize?client_id=c1'],
+    ['/ui/0/data-marts#top', '/ui/0/data-marts#top'],
+    ['//evil.example', '/'],
+    ['/\\evil.example', '/'],
+    ['/.//evil.example', '/'],
+    ['/a/..//evil.example', '/'],
+    ['/\t/evil.example', '/'],
+    ['https://evil.example/oauth', '/'],
+    ['javascript:alert(1)', '/'],
+    [undefined, '/'],
+    [['/oauth/authorize'], '/'],
+  ])('maps %p to %p', (value, expected) => {
+    expect(safeRedirectPath(value)).toBe(expected);
   });
 });

@@ -2,11 +2,11 @@ import { ClaudeIcon, ChatGPTIcon } from '../../../shared/icons';
 import { Button } from '@owox/ui/components/button';
 
 import {
-  CHATGPT_PLUGIN_URL,
-  CLAUDE_DIRECTORY_URL,
+  CustomConnectorHint,
   type McpPromoAction,
   setupGuideUrl,
   trackMcpPromoClicked,
+  useConnectorLinks,
   useMcpPromoShown,
 } from '../../../features/mcp-promo';
 
@@ -18,6 +18,7 @@ interface ConnectAiAssistantActionProps {
 
 export function ConnectAiAssistantAction({ onClick }: ConnectAiAssistantActionProps) {
   useMcpPromoShown(PROMO_CTX, true);
+  const { claudeUrl, chatGptUrl, guideUrl, guideLabel } = useConnectorLinks();
   const handleClick = (action: McpPromoAction) => () => {
     trackMcpPromoClicked({ ...PROMO_CTX, action });
     if (action !== 'docs') onClick?.();
@@ -27,7 +28,7 @@ export function ConnectAiAssistantAction({ onClick }: ConnectAiAssistantActionPr
       <div className='flex gap-2'>
         <Button size='sm' variant='outline' className='flex-1' asChild>
           <a
-            href={CLAUDE_DIRECTORY_URL}
+            href={claudeUrl}
             target='_blank'
             rel='noopener noreferrer'
             onClick={handleClick('claude')}
@@ -38,7 +39,7 @@ export function ConnectAiAssistantAction({ onClick }: ConnectAiAssistantActionPr
         </Button>
         <Button size='sm' variant='outline' className='flex-1' asChild>
           <a
-            href={CHATGPT_PLUGIN_URL}
+            href={chatGptUrl}
             target='_blank'
             rel='noopener noreferrer'
             onClick={handleClick('chatgpt')}
@@ -48,14 +49,15 @@ export function ConnectAiAssistantAction({ onClick }: ConnectAiAssistantActionPr
           </a>
         </Button>
       </div>
+      <CustomConnectorHint ctx={PROMO_CTX} className='items-center' />
       <a
-        href={setupGuideUrl(PROMO_CTX.placement)}
+        href={setupGuideUrl(PROMO_CTX.placement, undefined, guideUrl)}
         target='_blank'
         rel='noopener noreferrer'
         onClick={handleClick('docs')}
         className='text-muted-foreground hover:text-foreground text-xs underline underline-offset-2'
       >
-        How to set up the MCP connection
+        {guideLabel}
       </a>
     </div>
   );

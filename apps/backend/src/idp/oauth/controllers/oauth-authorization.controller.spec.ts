@@ -287,7 +287,11 @@ describe('OAuthAuthorizationController', () => {
       expect.any(Array),
       'project-2'
     );
-    expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(authorizationRequest, member);
+    expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(
+      authorizationRequest,
+      member,
+      'access-token'
+    );
     expect(response.redirect).toHaveBeenCalledWith(
       'http://127.0.0.1:63888/callback?code=auth-code-1&state=state-1'
     );
@@ -309,7 +313,8 @@ describe('OAuthAuthorizationController', () => {
 
     expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(
       authorizationRequest,
-      expect.objectContaining({ projectId: 'project-1', roles: ['viewer'] })
+      expect.objectContaining({ projectId: 'project-1', roles: ['viewer'] }),
+      'access-token'
     );
     expect(response.redirect).toHaveBeenCalledWith(
       'http://127.0.0.1:63888/callback?code=auth-code-1&state=state-1'
@@ -448,7 +453,8 @@ describe('OAuthAuthorizationController', () => {
     );
     expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(
       authorizationRequest,
-      projectMember
+      projectMember,
+      'access-token'
     );
     expect(clientRegistry.attachUserIfMissing).toHaveBeenCalledWith('client-1', 'user-1');
     expect(clientRegistry.attachUserIfMissing.mock.invocationCallOrder[0]).toBeLessThan(
@@ -459,19 +465,15 @@ describe('OAuthAuthorizationController', () => {
     );
   });
 
-  it('rejects API-key access tokens for OAuth authorization', async () => {
+  it.each([
+    ['API-key', { authFlow: 'api_key', apiKeyId: 'pmk_AbCdEfGhIjKlMnOpQrStUv' }],
+    ['plugin runtime', { authFlow: 'plugin', pluginId: 'plugin-1', installationId: 'inst-1' }],
+  ])('rejects %s access tokens for OAuth authorization', async (_kind, delegated) => {
     const { controller, provider, oauthIdp } = createController();
-    provider.parseToken.mockResolvedValueOnce({
-      ...payload,
-      authFlow: 'api_key',
-      apiKeyId: 'pmk_AbCdEfGhIjKlMnOpQrStUv',
-    });
+    provider.parseToken.mockResolvedValueOnce({ ...payload, ...delegated });
     const response = createResponse();
     const request = createRequest({
-      headers: {
-        'x-owox-authorization': 'Bearer api-key-access-token',
-        'x-owox-api-key-id': 'pmk_AbCdEfGhIjKlMnOpQrStUv',
-      },
+      headers: { 'x-owox-authorization': 'Bearer delegated-access-token' },
     });
 
     await controller.authorize({}, request, response as unknown as Response);
@@ -502,6 +504,19 @@ describe('OAuthAuthorizationController', () => {
     expect(redirectUrl.searchParams.has('iss')).toBe(false);
     expect(oauthIdp.createAuthorizationCode).not.toHaveBeenCalled();
     expect(clientRegistry.attachUserIfMissing).not.toHaveBeenCalled();
+  });
+
+  it('reads the secure session cookie that Better Auth sets over HTTPS', async () => {
+    const { controller, provider, oauthIdp } = createController();
+    const response = createResponse();
+    const request = createRequest({
+      cookies: { '__Secure-refreshToken': 'secure-session-token' },
+    });
+
+    await controller.authorize({}, request, response as unknown as Response);
+
+    expect(provider.refreshToken).toHaveBeenCalledWith('secure-session-token');
+    expect(oauthIdp.createAuthorizationCode).toHaveBeenCalled();
   });
 
   it('rejects view-only sessions resolved via refresh cookie', async () => {
@@ -684,7 +699,8 @@ describe('OAuthAuthorizationController', () => {
     );
     expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(
       authorizationRequest,
-      selectedProjectMember
+      selectedProjectMember,
+      'access-token'
     );
     expect(response.redirect).toHaveBeenCalledWith(
       'http://127.0.0.1:63888/callback?code=auth-code-1&state=state-1'
@@ -727,7 +743,8 @@ describe('OAuthAuthorizationController', () => {
     );
     expect(oauthIdp.createAuthorizationCode).toHaveBeenCalledWith(
       projectAuthorizationRequest,
-      projectMember
+      projectMember,
+      'access-token'
     );
     // RFC 9207: project-specific redirects must be issuer-bound so clients like Codex, which
     // enforce this, can trust that the authorize response really came from the project issuer.

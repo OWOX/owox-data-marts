@@ -1,3 +1,4 @@
+import { AuthenticationError } from '@owox/idp-protocol';
 import { isAuthenticationError } from './is-authentication-error';
 
 describe('isAuthenticationError', () => {
@@ -15,6 +16,10 @@ describe('isAuthenticationError', () => {
     const err = new Error('Invalid or expired credentials');
     err.name = 'AuthenticationException';
     expect(isAuthenticationError(err)).toBe(true);
+  });
+
+  it('returns true for the protocol AuthenticationError of the self-managed provider', () => {
+    expect(isAuthenticationError(new AuthenticationError('Invalid MCP grant'))).toBe(true);
   });
 
   it('returns false when a non-authentication Error carries status === 401', () => {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import Database from 'better-sqlite3';
 import { getMigrations } from 'better-auth/db/migration';
 import { createBetterAuthConfig } from './auth-config.js';
+import { UserManagementService } from '../services/user-management-service.js';
 import type { BetterAuthConfig } from '../types/index.js';
 
 /**
@@ -86,5 +87,33 @@ describeSqlite('idp-better-auth — change-password session invalidation', () =>
     expect(remaining[0]!.userId).toBe(
       (db.prepare('SELECT id FROM user WHERE email = ?').get(EMAIL) as { id: string }).id
     );
+  });
+
+  it('gives the user another credential version only when the password changes', async () => {
+    const auth = await buildAuth();
+    const signUpRes = await auth.api.signUpEmail({
+      body: { email: EMAIL, password: PASSWORD, name: 'User' },
+      asResponse: true,
+    });
+    const cookie = (signUpRes.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const { id } = db.prepare('SELECT id FROM user').get() as { id: string };
+    const users = new UserManagementService(auth, {} as never, undefined, {} as never);
+    const changePassword = (currentPassword: string) =>
+      auth.api.changePassword({
+        body: { currentPassword, newPassword: PASSWORD },
+        headers: { cookie },
+        asResponse: true,
+      });
+    const initial = await users.getCredentialVersion(id);
+    expect(initial).toMatch(/^[0-9a-f]{64}$/);
+
+    expect((await changePassword('wrong-password')).status).toBe(400);
+    expect(await users.getCredentialVersion(id)).toBe(initial);
+
+    expect((await changePassword(PASSWORD)).status).toBe(200);
+    expect(await users.getCredentialVersion(id)).not.toBe(initial);
+
+    db.prepare('DELETE FROM account').run();
+    expect(await users.getCredentialVersion(id)).toBeUndefined();
   });
 });

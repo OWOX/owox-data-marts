@@ -21,6 +21,7 @@ Depending on the selected database type for the backend (`DB_TYPE`) and identity
 
 - **For `DB_TYPE=mysql`** - add MySQL connection variables (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`)
 - **For `IDP_PROVIDER=better-auth`** - add Better Auth variables (`IDP_BETTER_AUTH_SECRET`, `IDP_BETTER_AUTH_BASE_URL`, etc.)
+- **For the MCP server on a self-managed deployment** - set `IDP_PROVIDER=better-auth`, the public HTTPS `PUBLIC_ORIGIN` and, for Report Runs, `LICENSE_KEY`. See [Enable the MCP Server on a Self-Managed Deployment](mcp-server.md)
 - **For Report Run execution on self-managed deployments** - follow [Configure a Self-Managed License Key](license-key-setup.md) to create a LICENSE-bound key in [Project Settings → License keys](../../project/license-keys.md), match it to `PUBLIC_ORIGIN`, and set it as `LICENSE_KEY`. Without a valid key the deployment runs as `COMMUNITY`: configuration stays fully available, but Report Runs finish as `RESTRICTED`. When the key's project uses all its credits, **Upgrade your plan** in the run error opens **Plans and pricing** of that project in OWOX Data Marts Cloud
 - **For the shared Cloud deployment** - provision a separate INTERNAL-bound `LICENSE_KEY` through the deployment secret process; Project Settings never issues this key. It must be bound to the Cloud `PUBLIC_ORIGIN`, must not carry a customer billing project, and requires the complete `BALANCE_ENDPOINT_*` integration. Rotate it through the same secret process and retain every old signing key until the last license it signed expires
 - **For OWOX Storage (OWOX Cloud only)** - set `OWOX_STORAGE_ENGINE=bigquery` together with the `BALANCE_ENDPOINT_*` variables, because Integrated Backend creates and deletes the datasets of each OWOX Storage and gives them to the service account of the storage's project, which its Transformations use too. Optionally set `OWOX_STORAGE_STORAGE_LIMIT_GIB` (the size limit of each storage, the same on every plan; default 100). No key is used. Integrated Backend keeps the datasets in one GCP project and runs the jobs of the storages in another, a process project. In the datasets project, grant every identity ODM runs as (in OWOX Cloud, the Workload Identity principal of each ODM workload that serves requests or runs jobs) `roles/bigquery.metadataViewer` (list the tables of a storage and read their sizes; it gives no access to table data). Integrated Backend grants `roles/iam.serviceAccountTokenCreator` on the service account of each project with a storage to the members in its `owox-storage.token-creator-members` setting, so add these identities there. A partial setup stops startup
@@ -202,16 +203,25 @@ owox serve --env-file custom.env --port 3030
   - If empty, it falls back to `PUBLIC_ORIGIN`.
   - Example: `https://looker.example.com`
 
-- **MCP_DYNAMIC_CLIENT_ALLOWED_REDIRECT_ORIGINS**: Comma-separated HTTPS origins allowed as OAuth redirect targets for dynamic MCP clients.
-  - Loopback HTTP redirects for desktop/CLI clients are always allowed.
-  - Example for Claude web: `https://claude.ai`
-  - Default: empty.
+- **MCP_DYNAMIC_CLIENT_ALLOWED_REDIRECT_ORIGINS**: Web AI assistants that can connect to the MCP server: the HTTPS origins of their OAuth callbacks, separated by commas.
+  - The list does not apply to OAuth callbacks over HTTP on localhost (`http://localhost`, `http://127.0.0.1` or `http://[::1]`). Desktop and command-line clients, such as Claude Code, use them.
+  - Default: `https://claude.ai,https://chatgpt.com,https://grok.com,https://x.ai`. These are the origins of Claude, ChatGPT and Grok on the web and in their desktop apps.
+  - A set value replaces the default. Include all origins that you need. An empty value allows only HTTP callbacks on localhost.
 
-- **MCP_PUBLIC_BASE_URL**: Public origin of the shared hosted MCP server.
-  - Example: `https://mcp.owox.com`
+- **MCP_DYNAMIC_CLIENT_REGISTRATION_ENABLED**: Lets new AI assistants register with the MCP server.
+  - Default: `true`.
+  - `false` rejects new registrations. Assistants that are already registered continue to work.
+
+- **MCP_PUBLIC_BASE_URL**: Public origin of the MCP server.
+  - Default: `PUBLIC_ORIGIN`. A self-managed deployment serves MCP at `${PUBLIC_ORIGIN}/mcp` and does not need this variable.
+  - Example for OWOX Cloud: `https://mcp.owox.com`
   - `MCP_OAUTH_RESOURCE` defaults to `${MCP_PUBLIC_BASE_URL}/mcp` when not set.
   - Project-specific MCP URLs are derived from this value. For `MCP_PUBLIC_BASE_URL=https://mcp.owox.com`, the project URL format is `https://{projectId}.mcp.owox.com/mcp`.
-  - Do not configure a separate project-domain environment variable. The deployment must route both `mcp.owox.com` and `*.mcp.owox.com` to the same MCP backend and preserve `Host`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
+  - Do not configure a separate project-domain environment variable. OWOX Cloud must route both `mcp.owox.com` and `*.mcp.owox.com` to the same MCP backend and preserve `Host`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
+
+- **OWOX_AUTH_PUBLIC_BASE_URL**: Public origin of the OAuth authorization server for MCP clients. People sign in and give access to an assistant there.
+  - Default: `PUBLIC_ORIGIN`.
+  - Set it only when the MCP server and the application use different hosts, as in OWOX Cloud (`https://app.owox.com`).
 
 ## Google Sheets Source sign-in
 

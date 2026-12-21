@@ -43,6 +43,7 @@ import { UserManagementService } from '../services/user-management-service.js';
 import { RequestHandlerService } from '../services/request-handler-service.js';
 import { MiddlewareService } from '../services/middleware-service.js';
 import { PageService } from '../services/page-service.js';
+import { McpOAuthService } from '../services/mcp-oauth-service.js';
 import type { DatabaseStore } from '../store/DatabaseStore.js';
 import { createDatabaseStore } from '../store/DatabaseStoreFactory.js';
 import { logger } from '../logger.js';
@@ -62,6 +63,7 @@ export class BetterAuthProvider
   private readonly requestHandlerService: RequestHandlerService;
   private readonly middlewareService: MiddlewareService;
   private readonly pageService: PageService;
+  private readonly mcpOAuthService: McpOAuthService;
 
   private constructor(
     private readonly auth: Awaited<ReturnType<typeof createBetterAuthConfig>>,
@@ -93,6 +95,13 @@ export class BetterAuthProvider
     this.middlewareService = new MiddlewareService(
       this.authenticationService,
       this.pageService,
+      this.userManagementService,
+      config.mcpServerUrl
+    );
+    this.mcpOAuthService = new McpOAuthService(
+      this.auth,
+      cryptoService,
+      this.store,
       this.userManagementService
     );
 
@@ -311,28 +320,29 @@ export class BetterAuthProvider
   }
 
   async createMcpOAuthAuthorizationCode(
-    _request: OAuthAuthorizationRequest,
-    _projectMember: McpOAuthProjectMemberContext
+    request: OAuthAuthorizationRequest,
+    projectMember: McpOAuthProjectMemberContext,
+    accessToken: string
   ): Promise<OAuthAuthorizationCode> {
-    throw new IdpOperationNotSupportedError('createMcpOAuthAuthorizationCode');
+    return this.mcpOAuthService.createAuthorizationCode(request, projectMember, accessToken);
   }
 
   async exchangeMcpOAuthToken(
-    _request: OAuthTokenExchangeRequest
+    request: OAuthTokenExchangeRequest
   ): Promise<OAuthTokenExchangeResult> {
-    throw new IdpOperationNotSupportedError('exchangeMcpOAuthToken');
+    return this.mcpOAuthService.exchangeToken(request);
   }
 
   async verifyMcpAccessToken(
-    _token: string,
-    _resource: string,
-    _requiredScopes: McpScope[]
+    token: string,
+    resource: string,
+    requiredScopes: McpScope[]
   ): Promise<McpTokenPayload | null> {
-    return null;
+    return this.mcpOAuthService.verifyAccessToken(token, resource, requiredScopes);
   }
 
   async getMcpOAuthJwks(): Promise<OAuthJwksResult> {
-    throw new IdpOperationNotSupportedError('getMcpOAuthJwks');
+    return { keys: [] };
   }
 
   async revokeToken(token: string): Promise<void> {

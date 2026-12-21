@@ -5,6 +5,7 @@ import {
   claudeNewChatUrl,
   type McpPromptPlacement,
   setupGuideUrl,
+  withCustomConnector,
 } from './prompts';
 
 const ids = {
@@ -118,6 +119,20 @@ describe('buildMcpPrompt', () => {
     expect(() =>
       buildMcpPrompt('report_sheet_maintain', { projectId: 'p1', reportId: 'r1' })
     ).toThrow();
+  });
+});
+
+describe('withCustomConnector', () => {
+  const prompt = buildMcpPrompt('create_data_mart', { projectId: '0' });
+
+  it('keeps the prompt for the OWOX Cloud connector', () => {
+    expect(withCustomConnector(prompt, null)).toBe(prompt);
+  });
+
+  it('names the deployment URL and asks to add it as a custom connector', () => {
+    expect(withCustomConnector(prompt, 'https://dm.example.com/mcp')).toBe(
+      'Use the OWOX Data Marts connector at https://dm.example.com/mcp to help me create a Data Mart in project 0. First check that the connector uses this project. If it is not connected, help me add it as a custom connector: https://docs.owox.com/docs/getting-started/setup-guide/mcp/#self-managed-deployments'
+    );
   });
 });
 

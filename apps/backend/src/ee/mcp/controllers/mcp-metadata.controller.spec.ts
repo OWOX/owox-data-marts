@@ -12,19 +12,20 @@ describe('McpMetadataController', () => {
     return new McpMetadataController(config, resolver);
   };
 
-  it('throws when required public URLs are not configured', () => {
-    const configService = new ConfigService();
-    const controller = new McpMetadataController(
-      new McpConfigService(configService),
-      new McpResourceResolverService(configService)
+  it('serves MCP and OAuth from PUBLIC_ORIGIN when no MCP URLs are configured', () => {
+    const controller = createController(
+      new Map([['PUBLIC_ORIGIN', 'https://data-marts.example.com']])
     );
 
-    expect(() =>
+    expect(
       controller.getProtectedResourceMetadata({
         protocol: 'https',
-        headers: { host: 'mcp.owox.com' },
+        headers: { host: 'data-marts.example.com' },
       } as never)
-    ).toThrow('MCP_PUBLIC_BASE_URL is required for MCP');
+    ).toMatchObject({
+      resource: 'https://data-marts.example.com/mcp',
+      authorization_servers: ['https://data-marts.example.com'],
+    });
   });
 
   it('builds protected-resource metadata from environment config', () => {

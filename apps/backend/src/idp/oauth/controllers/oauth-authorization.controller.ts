@@ -152,7 +152,8 @@ export class OAuthAuthorizationController {
 
     const authorizationCode = await this.oauthIdp.createAuthorizationCode(
       authorizationRequest,
-      projectMember
+      projectMember,
+      authorization.accessToken
     );
     const redirectUrl = new URL(authorizationRequest.redirectUri);
     redirectUrl.searchParams.set('code', authorizationCode.code);
@@ -299,7 +300,9 @@ export class OAuthAuthorizationController {
       }
     }
 
-    const refreshToken = this.getCookieValue(request, 'refreshToken');
+    const refreshToken =
+      this.getCookieValue(request, '__Secure-refreshToken') ??
+      this.getCookieValue(request, 'refreshToken');
     if (!refreshToken) {
       this.redirectToSignIn(request, response, integration);
       return null;
@@ -386,8 +389,11 @@ export class OAuthAuthorizationController {
   }
 
   private toAuthorizationContext(payload: Payload): AuthorizationContext {
-    if (payload.authFlow === 'api_key') {
-      throw new AuthorizationError('API key authentication is not allowed for OAuth authorization');
+    // Delegated credentials must not turn into a renewable MCP grant of their user.
+    if (payload.authFlow === 'api_key' || payload.authFlow === 'plugin') {
+      throw new AuthorizationError(
+        `${payload.authFlow} credentials are not allowed for OAuth authorization`
+      );
     }
 
     return {

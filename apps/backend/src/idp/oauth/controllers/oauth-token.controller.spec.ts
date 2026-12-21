@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { HEADERS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import type { Request } from 'express';
 import { McpResourceResolverService } from '../../../mcp-resource/mcp-resource-resolver.service';
 import { OAuthIdpPort, OAUTH_IDP_PORT } from '../oauth-idp.port';
@@ -102,6 +103,35 @@ describe('OAuthTokenController', () => {
     );
 
     expect(clientRegistry.markSuccessfulTokenExchange).toHaveBeenCalledWith('client-1');
+  });
+
+  it('answers 200 with a response that must not be cached', () => {
+    const handler = OAuthTokenController.prototype.token;
+
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(HttpStatus.OK);
+    expect(Reflect.getMetadata(HEADERS_METADATA, handler)).toEqual(
+      expect.arrayContaining([
+        { name: 'Cache-Control', value: 'no-store' },
+        { name: 'Pragma', value: 'no-cache' },
+      ])
+    );
+  });
+
+  it('returns the issued tokens when recording the client use fails', async () => {
+    const { controller, clientRegistry } = createController({
+      grantType: 'refresh_token',
+      refreshToken: 'refresh-token',
+      clientId: 'client-1',
+      resource: 'https://mcp.owox.com/mcp',
+    });
+    clientRegistry.markSuccessfulTokenExchange.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(
+      controller.token(
+        { grant_type: 'refresh_token', refresh_token: 'refresh-token', client_id: 'client-1' },
+        {} as Request
+      )
+    ).resolves.toMatchObject({ access_token: 'access-token', refresh_token: 'refresh-token' });
   });
 
   it('does not mark client used when token exchange fails', async () => {

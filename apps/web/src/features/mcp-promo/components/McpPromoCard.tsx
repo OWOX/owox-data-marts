@@ -14,11 +14,17 @@ import { cn } from '@owox/ui/lib/utils';
 import { ChatGPTIcon, ClaudeIcon } from '../../../shared/icons';
 import { type McpPromoEventContext, trackMcpPromoClicked } from '../analytics';
 import {
+  useCustomConnectorUrl,
   useIsMcpPromoAvailable,
   useIsMcpSetupPromoAvailable,
   useMcpPromoShownWhenExpanded,
 } from '../hooks';
-import { chatGptNewChatUrl, claudeNewChatUrl, type McpPromptPlacement } from '../prompts';
+import {
+  chatGptNewChatUrl,
+  claudeNewChatUrl,
+  type McpPromptPlacement,
+  withCustomConnector,
+} from '../prompts';
 import { AiAssistantHandoff } from './AiAssistantHandoff';
 
 interface McpPromoCardProps {
@@ -88,11 +94,12 @@ function ChatLink({
 export function McpPromoCard({
   placement,
   mcpPart,
-  prompt,
+  prompt: basePrompt,
   title,
   variant = 'default',
   shownRef,
 }: McpPromoCardProps) {
+  const prompt = withCustomConnector(basePrompt, useCustomConnectorUrl());
   const ownShownRef = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const isAvailable = useIsMcpPromoAvailable();
@@ -196,7 +203,7 @@ export function McpPromoCard({
         <AiAssistantHandoff
           layout='dialog'
           mode='prompt'
-          prompt={prompt}
+          prompt={basePrompt}
           placement={placement}
           mcpPart={mcpPart}
         />

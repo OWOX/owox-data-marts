@@ -18,11 +18,12 @@ export class IdpProviderOAuthAdapter implements OAuthIdpPort {
 
   createAuthorizationCode(
     request: OAuthAuthorizationRequest,
-    projectMember: McpOAuthProjectMemberContext
+    projectMember: McpOAuthProjectMemberContext,
+    accessToken: string
   ): Promise<OAuthAuthorizationCode> {
     return this.idpProviderService
       .getProviderFromApp()
-      .createMcpOAuthAuthorizationCode(request, projectMember);
+      .createMcpOAuthAuthorizationCode(request, projectMember, accessToken);
   }
 
   exchangeToken(request: OAuthTokenExchangeRequest): Promise<OAuthTokenExchangeResult> {

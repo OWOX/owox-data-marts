@@ -4,7 +4,7 @@ import {
   type Request as ExpressRequest,
   type Response as ExpressResponse,
 } from 'express';
-import { AuthenticationService } from './authentication-service.js';
+import { AuthenticationService, safeRedirectPath } from './authentication-service.js';
 import { TemplateService } from './template-service.js';
 import { UserManagementService } from './user-management-service.js';
 import { CryptoService } from './crypto-service.js';
@@ -25,7 +25,7 @@ export class PageService {
     try {
       const session = await this.authenticationService.getSession(req);
       if (session) {
-        res.redirect('/');
+        res.redirect(safeRedirectPath(req.query.redirect));
         return;
       }
     } catch (error) {

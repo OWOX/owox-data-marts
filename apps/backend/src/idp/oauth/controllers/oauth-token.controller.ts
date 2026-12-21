@@ -1,5 +1,17 @@
-import { Body, Controller, HttpException, HttpStatus, Inject, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Header,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Logger,
+  Post,
+  Req,
+} from '@nestjs/common';
 import type { OAuthTokenExchangeResult } from '@owox/idp-protocol';
+import { castError } from '@owox/internal-helpers';
 import type { Request } from 'express';
 import { McpResourceResolverService } from '../../../mcp-resource/mcp-resource-resolver.service';
 import { isAuthenticationError } from '../../utils/is-authentication-error';
@@ -9,6 +21,8 @@ import { OAuthRequestValidator } from '../oauth-request.validator';
 
 @Controller('/oauth')
 export class OAuthTokenController {
+  private readonly logger = new Logger(OAuthTokenController.name);
+
   constructor(
     private readonly validator: OAuthRequestValidator,
     @Inject(OAUTH_IDP_PORT) private readonly oauthIdp: OAuthIdpPort,
@@ -17,6 +31,9 @@ export class OAuthTokenController {
   ) {}
 
   @Post('/token')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   async token(@Body() body: Record<string, unknown>, @Req() request: Request) {
     const requestResource = this.resourceResolver.tryResolveRequest(request)?.resource;
     const validated = await this.validator.validateTokenRequest(body, requestResource);
@@ -44,7 +61,15 @@ export class OAuthTokenController {
       throw error;
     }
 
-    await this.clientRegistry.markSuccessfulTokenExchange(tokenRequest.clientId);
+    // The grant is already spent: losing the issued tokens over bookkeeping would disconnect the client.
+    await this.clientRegistry
+      .markSuccessfulTokenExchange(tokenRequest.clientId)
+      .catch((error: unknown) =>
+        this.logger.warn('Could not record a successful MCP token exchange', {
+          clientId: tokenRequest.clientId,
+          error: castError(error).message,
+        })
+      );
     return result;
   }
 }
