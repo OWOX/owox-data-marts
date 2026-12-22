@@ -21,7 +21,6 @@ import {
   type ScheduleItem,
 } from '../../../../data-marts/scheduled-triggers';
 import { ScheduledTriggerType } from '../../../../data-marts/scheduled-triggers/enums';
-import type { ConnectorFieldsResponseApiDto } from '../../../shared/api';
 import {
   AppWizard,
   AppWizardLayout,
@@ -51,6 +50,7 @@ import { usePermissions } from '../../../../../app/permissions';
 import { isUnpublishedCustomConnector } from '../../../shared/utils/custom-connector-publish.utils';
 import { suggestGoogleSheetsTableName } from '../../../shared/utils/google-sheets-table-name.utils';
 import { useConnectorTargetConflict } from '../../../shared/model/hooks/useConnectorTargetConflict';
+import { getDestinationName } from '../../../shared/utils/target-defaults';
 import { DataMartContext } from '../../../../data-marts/edit/model/context/context';
 
 const connectorKey = (c: ConnectorListItem) =>
@@ -80,6 +80,8 @@ interface ConnectorEditFormProps {
   hideRunAfterSave?: boolean;
   /** Keeps the preselected connector: no way back to Select Connector. */
   lockConnector?: boolean;
+  /** The full setup edits a saved configuration, so its stored secrets show masked. */
+  isEditingExisting?: boolean;
 }
 
 export function ConnectorEditForm({
@@ -95,6 +97,7 @@ export function ConnectorEditForm({
   isOpen = true,
   hideRunAfterSave = false,
   lockConnector = false,
+  isEditingExisting: isEditingSavedConnector = false,
 }: ConnectorEditFormProps) {
   const { navigate } = useProjectRoute();
   const { canEdit } = usePermissions();
@@ -807,16 +810,6 @@ export function ConnectorEditForm({
     return currentStep > 1;
   };
 
-  const getDestinationName = (
-    connectorFields: ConnectorFieldsResponseApiDto[] | null,
-    selectedNode: string
-  ): string => {
-    if (!connectorFields) return selectedNode;
-
-    const field = connectorFields.find(field => field.name === selectedNode);
-    return field?.destinationName ?? selectedNode;
-  };
-
   // The Configuration step is driven by `connectorSpecification`, which stays null
   // for a connector with no published version — the backend serves published
   // manifests only. Say so instead of rendering an empty step.
@@ -1075,7 +1068,7 @@ export function ConnectorEditForm({
             onValidationChange={handleConfigurationValidationChange}
             initialConfiguration={connectorConfiguration}
             loading={loadingSpecification}
-            isEditingExisting={false}
+            isEditingExisting={isEditingSavedConnector}
             disabled={isGoogleSheetsConnector && loadingFields}
             pinnedVersion={pinnedVersion}
             onChangeVersion={handleChangeVersion}

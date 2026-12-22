@@ -76,6 +76,12 @@ export class DataMartService extends ApiService {
     return allItems;
   }
 
+  /** Whether the project has a Data Mart the user can see, from the first page only */
+  async hasDataMarts(config?: AxiosRequestConfig): Promise<boolean> {
+    const page = await this.get<DataMartListResponseDto>('/', {}, config);
+    return page.items.length > 0;
+  }
+
   /**
    * Get a data mart by ID
    * @param id Data mart ID
@@ -169,6 +175,20 @@ export class DataMartService extends ApiService {
    */
   async publishDataMart(id: string): Promise<DataMartResponseDto> {
     return this.put<DataMartResponseDto>(`/${id}/publish`, undefined, { timeout: 180000 });
+  }
+
+  /**
+   * Check that the data mart's definition can be read from its storage
+   * @param id Data mart ID
+   */
+  async validateDefinition(
+    id: string
+  ): Promise<{ valid: boolean; errorMessage?: string; code?: string }> {
+    return this.post<{ valid: boolean; errorMessage?: string; code?: string }>(
+      `/${id}/validate-definition`,
+      undefined,
+      { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
+    );
   }
 
   /**

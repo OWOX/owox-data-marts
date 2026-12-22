@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from '@owox/ui/components/select';
 import { Label } from '@owox/ui/components/label';
+import { cn } from '@owox/ui/lib/utils';
 import {
   FacebookAdsIcon,
   GoogleAdsIcon,
@@ -31,6 +32,8 @@ interface DataMartDefinitionTypeSelectorProps {
    * unsaved pick apart from what the Data Mart actually uses.
    */
   savedType?: DataMartDefinitionType | null;
+  /** Only the select, for a host that renders its own block and label */
+  bare?: boolean;
 }
 
 interface TypeOption {
@@ -61,6 +64,7 @@ export function DataMartDefinitionTypeSelector({
   onTypeSelect,
   excludedTypes,
   savedType,
+  bare = false,
 }: DataMartDefinitionTypeSelectorProps) {
   const [selectedType, setSelectedType] = useState<DataMartDefinitionType | null>(
     initialType ?? null
@@ -107,50 +111,56 @@ export function DataMartDefinitionTypeSelector({
 
   const typeOptions = allTypeOptions.filter(option => !excludedTypes?.includes(option.type));
 
+  const select = (
+    <Select
+      value={selectedType ?? ''}
+      onValueChange={value => {
+        handleTypeChange(value as DataMartDefinitionType);
+      }}
+    >
+      <SelectTrigger
+        className={cn(!bare && 'dm-card-formcontrol', 'w-full')}
+        aria-label='Definition Type'
+      >
+        <SelectValue placeholder='Select definition type'>
+          {selectedType && allTypeOptions.find(opt => opt.type === selectedType)?.label}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {typeOptions.map(option => (
+            <SelectItem key={option.type} value={option.type}>
+              {option.label}
+              {option.examples ? (
+                <span className='text-muted-foreground/80 ml-2 inline-flex items-center gap-1.5'>
+                  <span className='inline-flex items-center gap-1'>
+                    {option.examples.map(({ name, icon: Icon }) => (
+                      <span key={name} title={name} className='inline-flex'>
+                        <Icon size={16} />
+                        <span className='sr-only'>{name}</span>
+                      </span>
+                    ))}
+                  </span>
+                  <span>and others</span>
+                </span>
+              ) : (
+                <span className='text-muted-foreground/80 ml-2'>{option.description}</span>
+              )}
+              {savedType === option.type && (
+                <span className='text-muted-foreground/60 ml-2'>(current)</span>
+              )}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+  if (bare) return select;
+
   return (
     <div className='dm-card-block'>
       <Label className='text-foreground'>Definition Type</Label>
-      <div className='space-y-2'>
-        <Select
-          value={selectedType ?? ''}
-          onValueChange={value => {
-            handleTypeChange(value as DataMartDefinitionType);
-          }}
-        >
-          <SelectTrigger className='dm-card-formcontrol w-full' aria-label='Definition Type'>
-            <SelectValue placeholder='Select definition type'>
-              {selectedType && allTypeOptions.find(opt => opt.type === selectedType)?.label}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {typeOptions.map(option => (
-                <SelectItem key={option.type} value={option.type}>
-                  {option.label}
-                  {option.examples ? (
-                    <span className='text-muted-foreground/80 ml-2 inline-flex items-center gap-1.5'>
-                      <span className='inline-flex items-center gap-1'>
-                        {option.examples.map(({ name, icon: Icon }) => (
-                          <span key={name} title={name} className='inline-flex'>
-                            <Icon size={16} />
-                            <span className='sr-only'>{name}</span>
-                          </span>
-                        ))}
-                      </span>
-                      <span>and others</span>
-                    </span>
-                  ) : (
-                    <span className='text-muted-foreground/80 ml-2'>{option.description}</span>
-                  )}
-                  {savedType === option.type && (
-                    <span className='text-muted-foreground/60 ml-2'>(current)</span>
-                  )}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </div>
+      <div className='space-y-2'>{select}</div>
     </div>
   );
 }

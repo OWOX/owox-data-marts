@@ -20,6 +20,8 @@ export interface ConsumerCredentialFieldProps extends Omit<
   consumerType: string;
   /** Where a Credential created here is reported from; storages and destinations leave it out. */
   createdFrom?: CredentialCreatedFrom;
+  /** Narrows the fitting definitions to these, for a flow that offers one way to connect. */
+  onlyDefinitionIds?: readonly string[];
   onCreated?: (credential: Credential) => void;
 }
 
@@ -44,6 +46,7 @@ export function ConsumerCredentialField({
   consumer,
   consumerType,
   createdFrom,
+  onlyDefinitionIds,
   onCreated,
   ...props
 }: ConsumerCredentialFieldProps) {
@@ -53,6 +56,7 @@ export function ConsumerCredentialField({
     .filter(definition =>
       accepts(definition, consumer, consumerType, props.allowedCredentialIds !== undefined)
     )
+    .filter(definition => !onlyDefinitionIds || onlyDefinitionIds.includes(definition.id))
     .map(definition => definition.id);
 
   return (

@@ -1,5 +1,6 @@
 import { DataStorageType } from '../../../data-storage/shared/model/types/data-storage-type.enum';
-import { quoteIdentifier } from '../../edit/utils/snowflake-identifier.utils';
+import { quoteIdentifier, unquoteIdentifier } from '../../edit/utils/snowflake-identifier.utils';
+import type { ConnectorFieldsResponseApiDto } from '../api/types/response';
 
 export interface TargetParts {
   datasetName?: string;
@@ -33,6 +34,53 @@ export function buildTargetFqn(parts: TargetParts, storageType: DataStorageType)
     default:
       return datasetName && tableName ? `${datasetName}.${tableName}` : '';
   }
+}
+
+/** The parts of a saved target; null when its name does not fit the storage. */
+export function parseTargetFqn(
+  fullyQualifiedName: string,
+  storageType: DataStorageType
+): TargetParts | null {
+  // Split by dots, but preserve quoted identifiers
+  const fqnParts = fullyQualifiedName.match(/(?:[^."]+|"[^"]*")+/g) ?? [];
+  const empty = { datasetName: '', catalogName: '', schemaName: '' };
+  if (storageType === DataStorageType.SNOWFLAKE && fqnParts.length === 3) {
+    const [dataset, schema, table] = fqnParts;
+    return dataset && schema && table
+      ? {
+          ...empty,
+          datasetName: dataset,
+          schemaName: unquoteIdentifier(schema),
+          tableName: unquoteIdentifier(table),
+        }
+      : null;
+  }
+  if (storageType === DataStorageType.DATABRICKS && fqnParts.length === 3) {
+    const [catalog, schema, table] = fqnParts;
+    return catalog && schema && table
+      ? { ...empty, catalogName: catalog, schemaName: schema, tableName: table }
+      : null;
+  }
+  if (storageType === DataStorageType.AWS_REDSHIFT) {
+    if (fqnParts.length !== 2 && fqnParts.length !== 3) return null;
+    const [schema, table] = fqnParts.slice(-2);
+    return schema && table
+      ? { ...empty, schemaName: unquoteIdentifier(schema), tableName: unquoteIdentifier(table) }
+      : null;
+  }
+  if (fqnParts.length >= 2) {
+    const [dataset, table] = fqnParts;
+    return dataset && table ? { ...empty, datasetName: dataset, tableName: table } : null;
+  }
+  return null;
+}
+
+/** The table a node loads into by default: its `destinationName`, else its name. */
+export function getDestinationName(
+  connectorFields: ConnectorFieldsResponseApiDto[] | null,
+  node: string
+): string {
+  return connectorFields?.find(field => field.name === node)?.destinationName ?? node;
 }
 
 export function getDefaultTarget(input: {

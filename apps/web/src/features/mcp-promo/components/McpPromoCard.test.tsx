@@ -98,6 +98,23 @@ describe('McpPromoCard', () => {
     ]);
   });
 
+  it('renders the label variant as a button with the title that opens the same dialog', () => {
+    render(
+      <McpPromoCard
+        variant='label'
+        placement='quick_setup'
+        mcpPart='setup'
+        prompt='Do the thing.'
+        title='Set up in Claude or ChatGPT'
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up in Claude or ChatGPT' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set up in Claude or ChatGPT' });
+    expect(within(dialog).getByText('Do the thing.')).toBeInTheDocument();
+    expect(events('mcp_promo_clicked').map(payload => payload.value)).toEqual(['details']);
+  });
+
   it('renders nothing without an MCP server url', () => {
     authMock.value = { user: {} };
     const { container } = render(card);

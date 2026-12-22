@@ -33,6 +33,7 @@ import { pluginsRoutes } from './plugins/routes';
 import { CredentialsPage } from '../pages/credentials/CredentialsPage';
 import ConnectorBuilderRoutePage from '../pages/connectors/builder/BuilderPage';
 import { InviteTeammatesPage } from '../pages/onboarding/InviteTeammatesPage';
+import { QuickSetupRoute } from '../features/quick-setup';
 import { MyAccountPage } from '../features/my-account/MyAccountPage';
 import { AccountLinkPage } from '../features/my-account/AccountLinkPage';
 import { accountLinkRoutes } from '../features/my-account/account-link-paths';
@@ -173,6 +174,11 @@ const routes: RouteObject[] = [
       {
         path: 'me/api-keys',
         element: <MyApiKeysPage />,
+        errorElement: <LayoutErrorBoundary />,
+      },
+      {
+        path: 'quick-setup',
+        element: <QuickSetupRoute />,
         errorElement: <LayoutErrorBoundary />,
       },
       {

@@ -23,6 +23,7 @@ import { ConnectorRunView } from '../../../connectors/edit/components/ConnectorR
 import { DataStorageType } from '../../../data-storage';
 import { useAuth } from '../../../idp';
 import { McpPromoCard, buildMcpPrompt, useIsMcpSetupPromoAvailable } from '../../../mcp-promo';
+import { QuickSetupCard, useQuickSetupEnabled } from '../../../quick-setup';
 import {
   DataMartDefinitionType,
   DataMartRunStatus,
@@ -78,6 +79,7 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
   const location = useLocation();
   const { user } = useAuth();
   const { flags } = useFlags();
+  const quickSetup = useQuickSetupEnabled();
   const projectId = user?.projectId ?? '';
 
   const {
@@ -607,6 +609,15 @@ export function DataMartDetails({ id }: DataMartDetailsProps) {
           </DropdownMenu>
         </div>
       </div>
+
+      {quickSetup && user && dataMartId && (
+        <QuickSetupCard
+          projectId={projectId}
+          userId={user.id}
+          dataMartId={dataMartId}
+          runs={runs}
+        />
+      )}
 
       <div className='relative'>
         <nav

@@ -1,3 +1,4 @@
+import { useMatch } from 'react-router';
 import {
   Sidebar,
   SidebarContent,
@@ -25,6 +26,7 @@ interface AppSidebarProps {
 
 export function AppSidebar({ variant = 'inset', collapsible = 'icon' }: AppSidebarProps) {
   const setupChecklistVisibility = useSetupChecklistVisibility();
+  const isQuickSetup = useMatch('/ui/:projectId/quick-setup') !== null;
   return (
     <Sidebar variant={variant} collapsible={collapsible}>
       <SidebarHeader>
@@ -44,7 +46,7 @@ export function AppSidebar({ variant = 'inset', collapsible = 'icon' }: AppSideb
             <PluginsMenu />
           </SidebarGroupContent>
         </SidebarGroup>
-        {setupChecklistVisibility.isVisible && (
+        {setupChecklistVisibility.isVisible && !isQuickSetup && (
           <SidebarGroup className='mt-auto'>
             <SidebarGroupContent>
               <SetupChecklistBlock visibility={setupChecklistVisibility} />

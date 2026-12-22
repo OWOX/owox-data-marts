@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ChevronDown,
@@ -46,6 +46,8 @@ interface StorageResourceTreeProps {
    * Use this in flows where two search inputs add cognitive load.
    */
   singleSearchMode?: boolean;
+  /** Opens the only namespace, and the only group in it, without a click */
+  expandSingle?: boolean;
 }
 
 interface ResourcesState {
@@ -71,6 +73,7 @@ export function StorageResourceTree({
   onToggleResource,
   isSelectionFull = false,
   singleSearchMode = false,
+  expandSingle = false,
 }: StorageResourceTreeProps) {
   const [expandedNamespaces, setExpandedNamespaces] = useState<Set<string>>(new Set());
   const [resourcesByNamespace, setResourcesByNamespace] = useState<
@@ -87,6 +90,7 @@ export function StorageResourceTree({
   // Using a ref (not state) keeps toggleNamespace's deps list minimal — changes here must not
   // force a re-render or recreate the callback.
   const fetchedNamespacesRef = useRef<Set<string>>(new Set());
+  const autoExpandedNamespace = useRef<string>(undefined);
 
   const toggleNamespace = useCallback(
     (namespaceId: string) => {
@@ -112,6 +116,11 @@ export function StorageResourceTree({
               ...prev,
               [namespaceId]: { loading: false, error: null, data: resources },
             }));
+            const groups = new Set(resources.map(r => r.groupId));
+            if (autoExpandedNamespace.current === namespaceId && groups.size === 1) {
+              const key = makeGroupKey(namespaceId, [...groups][0]);
+              setExpandedGroupKeys(prev => new Set(prev).add(key));
+            }
           })
           .catch((error: unknown) => {
             // Clear the fetch guard so the user can retry by collapsing and re-expanding.
@@ -180,6 +189,12 @@ export function StorageResourceTree({
     if (!namespaces) return null;
     return namespaces.slice().sort((a, b) => collator.compare(a.id, b.id));
   }, [namespaces]);
+
+  useEffect(() => {
+    if (!expandSingle || autoExpandedNamespace.current || sortedNamespaces?.length !== 1) return;
+    autoExpandedNamespace.current = sortedNamespaces[0].id;
+    toggleNamespace(sortedNamespaces[0].id);
+  }, [expandSingle, sortedNamespaces, toggleNamespace]);
 
   const filteredNamespaces = useMemo(() => {
     if (!sortedNamespaces) return null;
