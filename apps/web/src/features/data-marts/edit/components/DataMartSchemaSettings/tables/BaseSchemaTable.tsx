@@ -1,7 +1,7 @@
 import { cn } from '@owox/ui/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@owox/ui/components/tooltip';
 import type { ColumnDef, Row, Table } from '@tanstack/react-table';
-import { EyeOff, Sigma } from 'lucide-react';
+import { Sigma } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useCallback, useMemo } from 'react';
 import type { SortingStrategy } from '@dnd-kit/sortable';
@@ -113,6 +113,8 @@ export interface BaseSchemaTableProps<T extends BaseSchemaField> {
   }) => React.ReactNode;
   /** Custom cell for the actions column */
   actionsColumnCell?: (props: { row: Row<T>; table: Table<T> }) => React.ReactNode;
+  /** Width of the actions column: room for every row action icon the table can show at once. */
+  actionsColumnSize?: number;
   /** Drag-and-drop context component */
   dragContext: ComponentType<SortableContextProps>;
   /** Props for the drag-and-drop context */
@@ -169,6 +171,7 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
   aliasColumnCell,
   descriptionColumnCell,
   actionsColumnCell,
+  actionsColumnSize = 80,
   dragContext,
   dragContextProps,
   rowComponent,
@@ -349,17 +352,12 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
               placeholder={'Field name is required'}
               isBold={true}
               // Only as wide as the name, so the mark stands right after it.
-              className={failedChecks.length > 0 ? 'w-auto min-w-0' : undefined}
-              trailingContent={
-                row.original.isHiddenForReporting ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <EyeOff className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
-                    </TooltipTrigger>
-                    <TooltipContent>Hidden from reports</TooltipContent>
-                  </Tooltip>
-                ) : undefined
-              }
+              className={cn(
+                failedChecks.length > 0 && 'w-auto min-w-0',
+                // Only the name is muted: dimmed inputs would read as disabled, and a hidden field
+                // stays editable. The crossed eye in the row's actions says why.
+                row.original.isHiddenForReporting && 'text-muted-foreground/50'
+              )}
             />
           );
           if (failedChecks.length === 0) return nameEditor;
@@ -579,7 +577,7 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
             />
           );
         },
-        size: 40,
+        size: actionsColumnSize,
         enableResizing: false,
         enableHiding: false,
       },
@@ -597,6 +595,7 @@ export function BaseSchemaTable<T extends BaseSchemaField>({
       aliasColumnCell,
       descriptionColumnCell,
       actionsColumnCell,
+      actionsColumnSize,
       aiHelper,
       schemaToolbar.showAiHelper,
       schemaToolbar.ai.disabled,
