@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Plug } from 'lucide-react';
 import { Skeleton } from '@owox/ui/components/skeleton';
 import { useProjectRoute } from '../../../shared/hooks';
@@ -92,9 +92,9 @@ function Cards({ from, customs: passed }: Props) {
       {connectors.map(c => (
         <EmptyStateCardActionButton
           key={c.name}
-          href={scope(connectorSetupPath(c.name, from, quickSetup))}
-          icon={<ConnectorLogo logo={c.logoBase64} name={c.name} />}
-          title={c.displayName}
+          href={scope(connectorSetupPath(c, from, quickSetup))}
+          icon={<CardIcon>{<ConnectorLogo logo={c.logoBase64} name={c.name} />}</CardIcon>}
+          title={<CardTitle>{c.displayName}</CardTitle>}
           variant='outline'
         />
       ))}
@@ -102,18 +102,37 @@ function Cards({ from, customs: passed }: Props) {
       {customs.map(c => (
         <EmptyStateCardActionButton
           key={`custom:${c.id ?? c.name}`}
-          href={scope(connectorSetupPath(c.name, from, false))}
+          href={scope(connectorSetupPath(c, from, false))}
           icon={
-            c.logoBase64 ? (
-              <ConnectorLogo logo={c.logoBase64} name={c.name} />
-            ) : (
-              <CustomConnectorIcon size={20} />
-            )
+            <CardIcon>
+              {c.logoBase64 ? (
+                <ConnectorLogo logo={c.logoBase64} name={c.name} />
+              ) : (
+                <CustomConnectorIcon size={20} />
+              )}
+            </CardIcon>
           }
-          title={c.displayName}
+          title={<CardTitle>{c.displayName}</CardTitle>}
           variant='outline'
         />
       ))}
     </EmptyStateCardSectionContent>
+  );
+}
+
+/** The card's title names it; the logo's alt text would only add "icon" */
+function CardIcon({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden='true' className='contents'>
+      {children}
+    </span>
+  );
+}
+
+function CardTitle({ children }: { children: string }) {
+  return (
+    <span className='max-w-56 truncate' title={children}>
+      {children}
+    </span>
   );
 }

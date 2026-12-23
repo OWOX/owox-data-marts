@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router';
 import { DataMartCreateForm, DataMartProvider } from '../../../features/data-marts/edit';
 import { DataStorageProvider } from '../../../features/data-storage/shared/model/context';
 import { useProjectRoute } from '../../../shared/hooks';
@@ -12,6 +13,8 @@ import {
 export default function CreateDataMartPage() {
   const preset = useDataMartPreset();
   const connectorName = useConnectorNameParam();
+  const [searchParams] = useSearchParams();
+  const connectorTitle = connectorName && searchParams.get('connectorTitle')?.trim();
   const { navigate, projectId } = useProjectRoute();
   const isMcpPromoAvailable = useIsMcpSetupPromoAvailable();
 
@@ -38,7 +41,9 @@ export default function CreateDataMartPage() {
             <DataMartProvider>
               <DataMartCreateForm
                 initialData={{
-                  title: preset?.datamartTitle ?? 'New Data Mart',
+                  title: connectorTitle
+                    ? `${connectorTitle} Data Mart`
+                    : (preset?.datamartTitle ?? 'New Data Mart'),
                 }}
                 onSuccess={handleSuccess}
               />

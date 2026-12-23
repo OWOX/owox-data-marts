@@ -7,6 +7,13 @@ const mocks = vi.hoisted(() => ({
   trackEvent: vi.fn(),
   mcpServerUrl: undefined as string | undefined,
   canEdit: true,
+  connectorName: null as string | null,
+  search: '',
+}));
+
+vi.mock('react-router', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-router')>()),
+  useSearchParams: () => [new URLSearchParams(mocks.search)],
 }));
 
 vi.mock('../../../features/idp', () => ({
@@ -21,15 +28,21 @@ vi.mock('../../../features/data-marts/shared/utils/useDataMartPreset', () => ({
   useDataMartPreset: () => null,
 }));
 vi.mock('../../../features/data-marts/shared/utils/useConnectorNameParam', () => ({
-  useConnectorNameParam: () => null,
+  useConnectorNameParam: () => mocks.connectorName,
 }));
 vi.mock('../../../features/data-storage/shared/model/context', () => ({
   DataStorageProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('../../../features/data-marts/edit', () => ({
   DataMartProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  DataMartCreateForm: ({ onSuccess }: { onSuccess: (r: { id: string }) => void }) => (
-    <div data-testid='create-form'>
+  DataMartCreateForm: ({
+    onSuccess,
+    initialData,
+  }: {
+    onSuccess: (r: { id: string }) => void;
+    initialData: { title: string };
+  }) => (
+    <div data-testid='create-form' data-title={initialData.title}>
       <button
         onClick={() => {
           onSuccess({ id: 'dm-new' });
@@ -49,6 +62,8 @@ describe('CreateDataMartPage', () => {
     localStorage.clear();
     mocks.mcpServerUrl = 'https://mcp.example.com';
     mocks.canEdit = true;
+    mocks.connectorName = null;
+    mocks.search = '';
   });
 
   it('shows the AI assistant line under the form with the project id in the prompt', () => {
@@ -109,5 +124,21 @@ describe('CreateDataMartPage', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('/data-marts/dm-new/data-setup', {
       state: { createdDataMartId: 'dm-new' },
     });
+  });
+
+  it('names a Data Mart made from a connector card after the connector and opens its setup', () => {
+    mocks.connectorName = 'FacebookMarketing';
+    mocks.search = 'connectorName=FacebookMarketing&connectorTitle=Facebook%20Ads';
+    render(<CreateDataMartPage />);
+
+    expect(screen.getByTestId('create-form')).toHaveAttribute(
+      'data-title',
+      'Facebook Ads Data Mart'
+    );
+    fireEvent.click(screen.getByText('create'));
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      '/data-marts/dm-new/data-setup?connectorName=FacebookMarketing',
+      { state: { createdDataMartId: 'dm-new' } }
+    );
   });
 });

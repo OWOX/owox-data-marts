@@ -86,9 +86,9 @@ describe('ConnectorSetupCards', () => {
   it("creates a Data Mart by hand with the project's custom connector, which the setup has no choice for", async () => {
     renderCards();
 
-    expect(await screen.findByRole('link', { name: /My API/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'My API' })).toHaveAttribute(
       'href',
-      '/ui/p1/data-marts/create?connectorName=My%20API%20%26%20co'
+      '/ui/p1/data-marts/create?connectorName=My%20API%20%26%20co&connectorTitle=My%20API'
     );
   });
 
@@ -105,16 +105,25 @@ describe('ConnectorSetupCards', () => {
   it('gives a custom connector without a logo the custom connector icon', async () => {
     renderCards();
 
-    const card = await screen.findByRole('link', { name: /My API/ });
+    const card = await screen.findByRole('link', { name: 'My API' });
     expect(card.querySelector('[aria-label="Custom connector"]')).not.toBeNull();
+  });
+
+  it('names a card with a logo by its title alone', async () => {
+    mocks.connectors = [
+      { name: 'Shopify', displayName: 'Shopify', logoBase64: 'data:image/png;base64,AAAA' },
+    ];
+    renderCards();
+
+    expect(await screen.findByRole('link', { name: 'Shopify' })).toBeInTheDocument();
   });
 
   it("shows the custom connectors the page passes, so a deleted one's card goes with it", async () => {
     const { rerender } = renderCards([dto({}), dto({ id: 'c4', name: 'Erp', title: 'ERP' })]);
 
-    expect(await screen.findByRole('link', { name: /CRM/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'CRM' })).toHaveAttribute(
       'href',
-      '/ui/p1/data-marts/create?connectorName=Crm'
+      '/ui/p1/data-marts/create?connectorName=Crm&connectorTitle=CRM'
     );
     expect(mocks.customs).not.toHaveBeenCalled();
 
@@ -140,7 +149,7 @@ describe('ConnectorSetupCards', () => {
 
     expect(await screen.findByRole('link', { name: 'Shopify' })).toHaveAttribute(
       'href',
-      '/ui/p1/data-marts/create?connectorName=Shopify'
+      '/ui/p1/data-marts/create?connectorName=Shopify&connectorTitle=Shopify'
     );
   });
 
