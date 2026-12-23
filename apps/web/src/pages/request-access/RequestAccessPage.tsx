@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { Button } from '@owox/ui/components/button';
 import { Alert, AlertDescription, AlertTitle } from '@owox/ui/components/alert';
 import { Badge } from '@owox/ui/components/badge';
+import { ExternalAnchor } from '@owox/ui/components/common/external-anchor';
 import {
   Select,
   SelectContent,
@@ -28,6 +29,7 @@ import {
   getMcpIntegration,
 } from '../../features/user-provisioning/utils/mcp-request-access';
 import { buildProjectPath } from '../../utils/path';
+import { appHelpLinks } from '../../shared/constants/app-help-links';
 
 function SummaryItem({ label, value }: { label: string; value: string }) {
   return (
@@ -259,6 +261,12 @@ export function RequestAccessPage() {
                     </Button>
                   )}
                 </div>
+                <ExternalAnchor
+                  href={appHelpLinks.requestAccess}
+                  className='max-w-full self-start text-sm [&>span]:whitespace-normal'
+                >
+                  Learn how project access requests work
+                </ExternalAnchor>
               </section>
             </div>
           )}
