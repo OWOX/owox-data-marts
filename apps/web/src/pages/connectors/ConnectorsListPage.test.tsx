@@ -22,6 +22,9 @@ vi.mock('../../features/connector-builder/shared/api/connector-builder-api.servi
     softDelete = softDelete;
   },
 }));
+vi.mock('../../features/quick-setup/components/ConnectorSetupCards', () => ({
+  ConnectorSetupCards: ({ from }: { from: string }) => <div>connector cards from {from}</div>,
+}));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
 // The page must navigate via the PROJECT-SCOPED hook so the builder routes
@@ -105,5 +108,26 @@ describe('ConnectorsListPage', () => {
     list.mockResolvedValue([]);
     render(<ConnectorsListPage />);
     expect(await screen.findByText('No custom connectors yet')).toBeInTheDocument();
+  });
+
+  it('offers every connector to set up above the custom connectors', async () => {
+    list.mockResolvedValue([]);
+    render(<ConnectorsListPage />);
+
+    const setUp = screen.getByRole('heading', { name: 'Set up a connector' });
+    const custom = screen.getByRole('heading', { name: 'Custom connectors' });
+    expect(screen.getByText('connector cards from connectors_page')).toBeInTheDocument();
+    expect(setUp.compareDocumentPosition(custom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await screen.findByRole('heading', { name: 'Custom connectors' });
+  });
+
+  it('offers no connector to set up to a viewer', async () => {
+    authUser.value = { id: 'u-1', projectId: 'p1', roles: ['viewer'] };
+    list.mockResolvedValue([]);
+    render(<ConnectorsListPage />);
+
+    await screen.findByRole('heading', { name: 'Custom connectors' });
+    expect(screen.queryByRole('heading', { name: 'Set up a connector' })).toBeNull();
+    expect(screen.queryByText('connector cards from connectors_page')).toBeNull();
   });
 });
