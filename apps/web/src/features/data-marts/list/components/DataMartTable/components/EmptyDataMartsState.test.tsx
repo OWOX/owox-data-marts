@@ -18,6 +18,9 @@ vi.mock('../../../../../quick-setup/model/feature-flag', () => ({
   useQuickSetupEnabled: () => mocks.quickSetup,
 }));
 vi.mock('../../../../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
+vi.mock('../../../../../quick-setup/components/ConnectorSetupCards', () => ({
+  ConnectorSetupCards: ({ from }: { from: string }) => <div>connector cards from {from}</div>,
+}));
 vi.mock('../../../../../../shared/hooks', () => ({
   useProjectRoute: () => ({ scope: (path: string) => path, projectId: 'project-1' }),
 }));
@@ -53,15 +56,29 @@ describe('EmptyDataMartsState', () => {
     mocks.trackEvent.mockClear();
   });
 
+  it('offers every connector as a card instead of a few presets', () => {
+    renderState();
+
+    expect(screen.getByText('connector cards from empty_state')).toBeInTheDocument();
+    for (const name of [
+      'Facebook Ads',
+      'LinkedIn Ads',
+      'TikTok Ads',
+      'Microsoft Ads',
+      'Other connector',
+    ]) {
+      expect(screen.queryByRole('link', { name })).toBeNull();
+    }
+  });
+
   it('starts the quick setup from a preset only while it is on, and a blank Data Mart by hand', () => {
     const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
     const { unmount } = renderState();
-    expect(href('Facebook Ads')).toBe('/data-marts/create?preset=facebook');
+    expect(href('SQL query')).toBe('/data-marts/create?preset=sql');
     unmount();
 
     mocks.quickSetup = true;
     renderState();
-    expect(href('Facebook Ads')).toBe('/quick-setup?new&preset=facebook');
     expect(href('SQL query')).toBe('/quick-setup?new&preset=sql');
     expect(href('Blank Data Mart')).toBe('/data-marts/create?preset=blank');
   });
