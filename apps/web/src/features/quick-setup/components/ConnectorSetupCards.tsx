@@ -8,6 +8,8 @@ import {
 } from '../../../shared/components/EmptyStateCard';
 import { ConnectorContextProvider } from '../../connectors/shared/model/context';
 import { useConnector } from '../../connectors/shared/model/hooks/useConnector';
+import type { ConnectorListItem } from '../../connectors/shared/model/types/connector';
+import { loadCustomConnectors } from '../../connectors/shared/utils';
 import { connectorSetupPath, type EntryPoint } from '../model/entry-link';
 import { useQuickSetupEnabled } from '../model/feature-flag';
 import { ConnectorLogo } from './pipeline';
@@ -25,12 +27,22 @@ function Cards({ from }: { from: EntryPoint }) {
   const { scope } = useProjectRoute();
   const quickSetup = useQuickSetupEnabled();
   const { connectors, error, fetchAvailableConnectors } = useConnector();
+  const [customs, setCustoms] = useState<ConnectorListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    void fetchAvailableConnectors().finally(() => {
-      setLoaded(true);
+    let live = true;
+    const loadCustoms = loadCustomConnectors({ skipErrorToast: true, skipLoadingIndicator: true })
+      .then(list => {
+        if (live) setCustoms(list);
+      })
+      .catch(() => undefined);
+    void Promise.all([fetchAvailableConnectors(), loadCustoms]).finally(() => {
+      if (live) setLoaded(true);
     });
+    return () => {
+      live = false;
+    };
   }, [fetchAvailableConnectors]);
 
   if (!loaded) {
@@ -65,6 +77,16 @@ function Cards({ from }: { from: EntryPoint }) {
         <EmptyStateCardActionButton
           key={c.name}
           href={scope(connectorSetupPath(c.name, from, quickSetup))}
+          icon={<ConnectorLogo logo={c.logoBase64} name={c.name} />}
+          title={c.displayName}
+          variant='outline'
+        />
+      ))}
+      {/* The setup lists only bundled connectors; a Data Mart made by hand can use a custom one */}
+      {customs.map(c => (
+        <EmptyStateCardActionButton
+          key={`custom:${c.id ?? c.name}`}
+          href={scope(connectorSetupPath(c.name, from, false))}
           icon={<ConnectorLogo logo={c.logoBase64} name={c.name} />}
           title={c.displayName}
           variant='outline'

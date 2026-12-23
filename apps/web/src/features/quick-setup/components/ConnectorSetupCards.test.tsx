@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   connectors: [] as { name: string; displayName: string; logoBase64: string | null }[],
   error: null as string | null,
   fetch: vi.fn(),
+  customs: vi.fn(),
 }));
 
 vi.mock('../model/feature-flag', () => ({ useQuickSetupEnabled: () => mocks.quickSetup }));
@@ -21,6 +22,8 @@ vi.mock('../../connectors/shared/model/hooks/useConnector', () => ({
     fetchAvailableConnectors: mocks.fetch,
   }),
 }));
+
+vi.mock('../../connectors/shared/utils', () => ({ loadCustomConnectors: mocks.customs }));
 
 import { ConnectorSetupCards } from './ConnectorSetupCards';
 
@@ -38,21 +41,43 @@ describe('ConnectorSetupCards', () => {
     mocks.error = null;
     mocks.connectors = [
       { name: 'Shopify', displayName: 'Shopify', logoBase64: null },
-      { name: 'My API & co', displayName: 'My API', logoBase64: null },
+      { name: 'GoogleAds', displayName: 'Google Ads', logoBase64: null },
     ];
     mocks.fetch.mockReset().mockResolvedValue(undefined);
+    mocks.customs
+      .mockReset()
+      .mockResolvedValue([
+        { name: 'My API & co', displayName: 'My API', logoBase64: null, isCustom: true, id: 'c1' },
+      ]);
   });
 
-  it('opens the quick setup with each listed connector, custom ones included', async () => {
+  it('opens the quick setup with each bundled connector', async () => {
     renderCards();
 
     expect(await screen.findByRole('link', { name: 'Shopify' })).toHaveAttribute(
       'href',
       '/ui/p1/quick-setup?new&connector=Shopify&from=connectors_page'
     );
-    expect(href('My API')).toBe(
-      '/ui/p1/quick-setup?new&connector=My%20API%20%26%20co&from=connectors_page'
+    expect(href('Google Ads')).toBe(
+      '/ui/p1/quick-setup?new&connector=GoogleAds&from=connectors_page'
     );
+  });
+
+  it("creates a Data Mart by hand with the project's custom connector, which the setup has no choice for", async () => {
+    renderCards();
+
+    expect(await screen.findByRole('link', { name: 'My API' })).toHaveAttribute(
+      'href',
+      '/ui/p1/data-marts/create?connectorName=My%20API%20%26%20co'
+    );
+  });
+
+  it('shows the bundled connectors when the custom ones fail to load', async () => {
+    mocks.customs.mockRejectedValue(new Error('down'));
+    renderCards();
+
+    expect(await screen.findByRole('link', { name: 'Shopify' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'My API' })).toBeNull();
   });
 
   it('creates the Data Mart by hand while the quick setup is off', async () => {
@@ -79,6 +104,7 @@ describe('ConnectorSetupCards', () => {
   ])('leaves the connector picker when the list %s', async (_, error, connectors) => {
     mocks.error = error;
     mocks.connectors = connectors;
+    mocks.customs.mockResolvedValue([]);
     const { unmount } = renderCards();
     expect(await screen.findByRole('link', { name: 'Choose a connector' })).toHaveAttribute(
       'href',
