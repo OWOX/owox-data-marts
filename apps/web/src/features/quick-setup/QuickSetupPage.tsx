@@ -125,9 +125,9 @@ function Shell({
     setOpen(undefined);
   };
   const startNew = () => {
-    // The empty page's pick was for the first setup; the goal step reads it until then
+    // The pick that opened the setup was for the first one; the goal step reads it until then
     const url = new URL(window.location.href);
-    url.searchParams.delete('preset');
+    for (const key of ['preset', 'connector', 'from']) url.searchParams.delete(key);
     window.history.replaceState(window.history.state, '', url);
     store.reset();
     setServer({ runs: [], reports: [] });
