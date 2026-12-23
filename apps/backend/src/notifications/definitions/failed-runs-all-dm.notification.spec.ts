@@ -48,7 +48,7 @@ describe('FailedRunsAllDmNotification', () => {
       appUrl: 'https://app.owox.com',
       creditsUsedUp: true,
     });
-    expect(bodyHtml).toContain('This project used all its credits.');
+    expect(bodyHtml).toContain('This project has no credits left.');
     expect(bodyHtml).toContain('href="https://app.owox.com/ui/project-1/project-settings/credit"');
   });
 
@@ -57,6 +57,6 @@ describe('FailedRunsAllDmNotification', () => {
     [{ appUrl: 'https://app.owox.com', creditsUsedUp: false }],
   ])('has no credits block for %j', runtimeConfig => {
     const { bodyHtml } = notification.getEmailContent([item], settings, runtimeConfig);
-    expect(bodyHtml).not.toContain('used all its credits');
+    expect(bodyHtml).not.toContain('no credits left');
   });
 });
