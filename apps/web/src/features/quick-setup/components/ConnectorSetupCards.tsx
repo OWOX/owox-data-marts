@@ -9,41 +9,57 @@ import {
 import { ConnectorContextProvider } from '../../connectors/shared/model/context';
 import { useConnector } from '../../connectors/shared/model/hooks/useConnector';
 import type { ConnectorListItem } from '../../connectors/shared/model/types/connector';
-import { loadCustomConnectors } from '../../connectors/shared/utils';
+import type { CustomConnectorListItemDto } from '../../connector-builder/shared/api/types';
+import { CustomConnectorIcon } from '../../connectors/shared/components/CustomConnectorIcon';
+import { loadCustomConnectors, toCustomConnectorItem } from '../../connectors/shared/utils';
+import { isUnpublishedCustomConnector } from '../../connectors/shared/utils/custom-connector-publish.utils';
 import { connectorSetupPath, type EntryPoint } from '../model/entry-link';
 import { useQuickSetupEnabled } from '../model/feature-flag';
 import { ConnectorLogo } from './pipeline';
 
+interface Props {
+  from: EntryPoint;
+  /** The page's own list of custom connectors, loaded here when it has none */
+  customs?: CustomConnectorListItemDto[];
+}
+
 /** Every connector a Data Mart can load from, each opening the setup with it picked */
-export function ConnectorSetupCards({ from }: { from: EntryPoint }) {
+export function ConnectorSetupCards(props: Props) {
   return (
     <ConnectorContextProvider>
-      <Cards from={from} />
+      <Cards {...props} />
     </ConnectorContextProvider>
   );
 }
 
-function Cards({ from }: { from: EntryPoint }) {
+function Cards({ from, customs: passed }: Props) {
   const { scope } = useProjectRoute();
   const quickSetup = useQuickSetupEnabled();
   const { connectors, error, fetchAvailableConnectors } = useConnector();
-  const [customs, setCustoms] = useState<ConnectorListItem[]>([]);
+  const [loadedCustoms, setCustoms] = useState<ConnectorListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const ownCustoms = !passed;
 
   useEffect(() => {
     let live = true;
-    const loadCustoms = loadCustomConnectors({ skipErrorToast: true, skipLoadingIndicator: true })
-      .then(list => {
-        if (live) setCustoms(list);
-      })
-      .catch(() => undefined);
+    const loadCustoms = ownCustoms
+      ? loadCustomConnectors({ skipErrorToast: true, skipLoadingIndicator: true })
+          .then(list => {
+            if (live) setCustoms(list);
+          })
+          .catch(() => undefined)
+      : undefined;
     void Promise.all([fetchAvailableConnectors(), loadCustoms]).finally(() => {
       if (live) setLoaded(true);
     });
     return () => {
       live = false;
     };
-  }, [fetchAvailableConnectors]);
+  }, [fetchAvailableConnectors, ownCustoms]);
+
+  const customs = (passed?.map(toCustomConnectorItem) ?? loadedCustoms).filter(
+    c => !isUnpublishedCustomConnector(c)
+  );
 
   if (!loaded) {
     return (
@@ -87,7 +103,13 @@ function Cards({ from }: { from: EntryPoint }) {
         <EmptyStateCardActionButton
           key={`custom:${c.id ?? c.name}`}
           href={scope(connectorSetupPath(c.name, from, false))}
-          icon={<ConnectorLogo logo={c.logoBase64} name={c.name} />}
+          icon={
+            c.logoBase64 ? (
+              <ConnectorLogo logo={c.logoBase64} name={c.name} />
+            ) : (
+              <CustomConnectorIcon size={20} />
+            )
+          }
           title={c.displayName}
           variant='outline'
         />

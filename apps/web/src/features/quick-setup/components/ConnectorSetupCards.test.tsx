@@ -23,16 +23,31 @@ vi.mock('../../connectors/shared/model/hooks/useConnector', () => ({
   }),
 }));
 
-vi.mock('../../connectors/shared/utils', () => ({ loadCustomConnectors: mocks.customs }));
+vi.mock('../../connectors/shared/utils', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../connectors/shared/utils')>()),
+  loadCustomConnectors: mocks.customs,
+}));
 
+import type { CustomConnectorListItemDto } from '../../connector-builder/shared/api/types';
 import { ConnectorSetupCards } from './ConnectorSetupCards';
 
-const renderCards = () =>
+const renderCards = (customs?: CustomConnectorListItemDto[]) =>
   render(
     <MemoryRouter>
-      <ConnectorSetupCards from='connectors_page' />
+      <ConnectorSetupCards from='connectors_page' customs={customs} />
     </MemoryRouter>
   );
+const dto = (over: Partial<CustomConnectorListItemDto>): CustomConnectorListItemDto => ({
+  id: 'c2',
+  name: 'Crm',
+  title: 'CRM',
+  description: null,
+  logo: null,
+  docUrl: null,
+  activeVersionId: 'v1',
+  activeVersion: 1,
+  ...over,
+});
 const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
 
 describe('ConnectorSetupCards', () => {
@@ -44,11 +59,16 @@ describe('ConnectorSetupCards', () => {
       { name: 'GoogleAds', displayName: 'Google Ads', logoBase64: null },
     ];
     mocks.fetch.mockReset().mockResolvedValue(undefined);
-    mocks.customs
-      .mockReset()
-      .mockResolvedValue([
-        { name: 'My API & co', displayName: 'My API', logoBase64: null, isCustom: true, id: 'c1' },
-      ]);
+    mocks.customs.mockReset().mockResolvedValue([
+      {
+        name: 'My API & co',
+        displayName: 'My API',
+        logoBase64: null,
+        isCustom: true,
+        id: 'c1',
+        version: 1,
+      },
+    ]);
   });
 
   it('opens the quick setup with each bundled connector', async () => {
@@ -66,10 +86,44 @@ describe('ConnectorSetupCards', () => {
   it("creates a Data Mart by hand with the project's custom connector, which the setup has no choice for", async () => {
     renderCards();
 
-    expect(await screen.findByRole('link', { name: 'My API' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: /My API/ })).toHaveAttribute(
       'href',
       '/ui/p1/data-marts/create?connectorName=My%20API%20%26%20co'
     );
+  });
+
+  it('leaves out a custom connector that was never published, which cannot run', async () => {
+    mocks.customs.mockResolvedValue([
+      { name: 'Draft', displayName: 'Draft', logoBase64: null, isCustom: true, id: 'c3' },
+    ]);
+    renderCards();
+
+    expect(await screen.findByRole('link', { name: 'Shopify' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Draft' })).toBeNull();
+  });
+
+  it('gives a custom connector without a logo the custom connector icon', async () => {
+    renderCards();
+
+    const card = await screen.findByRole('link', { name: /My API/ });
+    expect(card.querySelector('[aria-label="Custom connector"]')).not.toBeNull();
+  });
+
+  it("shows the custom connectors the page passes, so a deleted one's card goes with it", async () => {
+    const { rerender } = renderCards([dto({}), dto({ id: 'c4', name: 'Erp', title: 'ERP' })]);
+
+    expect(await screen.findByRole('link', { name: /CRM/ })).toHaveAttribute(
+      'href',
+      '/ui/p1/data-marts/create?connectorName=Crm'
+    );
+    expect(mocks.customs).not.toHaveBeenCalled();
+
+    rerender(
+      <MemoryRouter>
+        <ConnectorSetupCards from='connectors_page' customs={[dto({})]} />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('link', { name: /ERP/ })).toBeNull();
   });
 
   it('shows the bundled connectors when the custom ones fail to load', async () => {
@@ -77,7 +131,7 @@ describe('ConnectorSetupCards', () => {
     renderCards();
 
     expect(await screen.findByRole('link', { name: 'Shopify' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'My API' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /My API/ })).toBeNull();
   });
 
   it('creates the Data Mart by hand while the quick setup is off', async () => {

@@ -29,7 +29,7 @@ export const ConnectorsListPage = () => {
                 Pick a source to load its data into a Data Mart.
               </p>
             </div>
-            <ConnectorSetupCards from='connectors_page' />
+            <ConnectorSetupCards from='connectors_page' customs={connectors} />
           </section>
         )}
 
