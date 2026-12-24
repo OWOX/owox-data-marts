@@ -2,7 +2,7 @@
 
 ## 0.50.0
 
-### Minor Changes
+### Minor Changes 0.50.0
 
 - 1af19c2: **Connect Claude, ChatGPT and other AI assistants to your own OWOX Data Marts deployment**
 
@@ -24,7 +24,7 @@
 
   <!-- markdownlint-disable-file MD041 MD036 -->
 
-### Patch Changes
+### Patch Changes 0.50.0
 
 - @owox/internal-helpers@0.50.0
 - @owox/idp-protocol@0.50.0
