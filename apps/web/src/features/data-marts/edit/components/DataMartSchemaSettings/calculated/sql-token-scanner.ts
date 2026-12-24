@@ -256,3 +256,19 @@ function readNumber(sql: string, start: number): number {
 
   return j;
 }
+
+/**
+ * A rendered formula with a newline appended when it ENDS INSIDE a `--` comment, so that whatever
+ * is written after it is SQL rather than more of that comment.
+ *
+ * `SUM(x) -- note AS "a", SUM(y) AS "b"` reaches the warehouse as `SELECT SUM(x) SUM(y) AS "b"`.
+ *
+ * `--` only: no newline closes an unterminated block comment, and that SQL is already invalid.
+ */
+export function closingAnyLineComment(sql: string): string {
+  const tokens = scanSql(sql);
+  const last = tokens.at(-1);
+  const endsInLineComment =
+    last?.kind === 'comment' && last.end === sql.length && last.value.startsWith('--');
+  return endsInLineComment ? `${sql}\n` : sql;
+}

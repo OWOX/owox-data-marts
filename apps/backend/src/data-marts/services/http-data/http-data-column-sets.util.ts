@@ -32,13 +32,13 @@ export interface ReportingColumns {
    * what an existing wildcard caller receives. */
   implicitAllNative: string[];
   /** Every reporting-visible BLENDED field name, INCLUDING a joined Data Mart's calculated field
-   * — the existence authority an explicitly named blended column binds against, so naming one
-   * earns the refusal that says why it cannot be projected instead of a bare "Unknown column". */
+   * — the existence authority an explicitly named blended column binds against, so an explicit
+   * name works and a name the report cannot use is refused with its reason. */
   blended: string[];
   /** `blended` minus any calculated field of a joined Data Mart — the blended half of what a
-   * wildcard (`columns=**`) resolves to. Decision 10 again, across the join: such a field cannot
-   * be projected at all, so sweeping it in would turn an existing, unchanged wildcard request
-   * into a 400 the day someone adds a formula to a Data Mart it merely joins. */
+   * wildcard (`columns=**`) resolves to. Decision 10 again, across the join: a wildcard still
+   * skips such a field, so an existing, unchanged wildcard request keeps its columns the day
+   * someone adds a formula to a Data Mart it joins. */
   implicitAllBlended: string[];
   /** Alias paths of the joined sources this endpoint reads — included and accessible, the same
    * predicate `blended` is filtered by. A Unique Count may name only these: any other source is

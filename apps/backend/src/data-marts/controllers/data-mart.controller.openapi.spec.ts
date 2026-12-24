@@ -566,4 +566,20 @@ describe('DataMartController list OpenAPI', () => {
     // ordinary joined field's is, so nothing is published for it.
     expect(availableSourceSchema.properties).not.toHaveProperty('uniqueCountLabel');
   });
+
+  it('publishes the level and the unavailable reason of a joined calculated field', () => {
+    const fieldSchema = resolveRef('#/components/schemas/BlendedFieldDto');
+    expect(fieldSchema.properties.isCalculated).toMatchObject({ type: 'boolean' });
+    expect(fieldSchema.properties.unavailableReason).toMatchObject({ type: 'string' });
+    expect(fieldSchema.required).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(calculated|unavailableReason)$/)])
+    );
+    expect(JSON.stringify(fieldSchema.properties.calculated)).toContain(
+      '#/components/schemas/BlendedCalculatedFieldDto'
+    );
+    expect(resolveRef('#/components/schemas/BlendedCalculatedFieldDto')).toMatchObject({
+      properties: { level: { type: 'string', enum: ['metric', 'column'] } },
+      required: ['level'],
+    });
+  });
 });

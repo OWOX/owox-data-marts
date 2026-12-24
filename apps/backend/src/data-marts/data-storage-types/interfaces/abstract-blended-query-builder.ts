@@ -4,6 +4,7 @@ import {
   BlendedFieldEntry,
   BlendedQueryBuilder,
   BlendedQueryContext,
+  ResolvedRelationshipChain,
 } from './blended-query-builder.interface';
 import { DataStorageType } from '../enums/data-storage-type.enum';
 import {
@@ -28,6 +29,7 @@ import {
 } from '../../dto/schemas/aggregation-labels';
 import { isFloatingPointType } from '../../dto/schemas/field-type-category';
 import { FilterRule } from '../../dto/schemas/filter-config.schema';
+import { isHavingFilterRule } from '../../dto/domain/filter-clause';
 import {
   CalculatedPredicateOperand,
   ColumnRefResolver,
@@ -51,7 +53,9 @@ import {
   isJoinedCallLeftInPlace,
   planFormulaSleeves,
 } from '../blending/metric-sleeve.planner';
-import { SleevePull } from '../blending/blended-query.types';
+import { SleevePull, SleeveResult, presenceColumnAlias } from '../blending/blended-query.types';
+import { tryAliasPathToCteName } from '../../dto/schemas/filter-config.schema';
+import { readSetQuantifier } from '../../calculated-fields/set-quantifier';
 import {
   FormulaSpanReplacement,
   parseFormulaReferences,
@@ -62,8 +66,16 @@ import {
   liveFormulaReferences,
 } from '../../calculated-fields/formula-live-reference';
 import { scanSql } from '../../calculated-fields/sql-token-scanner';
+import { nestedJoinedCall } from '../../calculated-fields/formula-owner-plan';
 import { isDistinctCountingFormulaFunction } from '../../calculated-fields/formula-function-dialect';
 import type { FormulaReference } from '../../calculated-fields/formula-reference';
+
+/** One formula sleeve's plan and its call argument, rendered against the owner. */
+interface FormulaSleeveInput {
+  plan: FormulaSleevePlan;
+  valueSql: string;
+  isIdentity: boolean;
+}
 
 /**
  * Base class for blended SQL query builders.
@@ -144,8 +156,24 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     postJoinFilters: FilterRule[],
     calculatedFieldRenderOptions: CalculatedFieldRenderOptions,
     calculatedPredicateExpressions: ReadonlyMap<string, CalculatedPredicateOperand>,
+    restrictionSleeves: {
+      /** The formula sleeves of the plans that the restriction's HAVING names. */
+      inputs: readonly FormulaSleeveInput[];
+      outputAliasToRoot: ReadonlyMap<string, string>;
+      /** Filled here with the pulls that the HAVING splices in. */
+      replacements: Map<string, FormulaSpanReplacement[]>;
+    },
     resolveColumnType?: ColumnTypeResolver
-  ): { sql: string; params: SqlParameter[]; join: string; dimensions: string[] } | undefined {
+  ):
+    | {
+        sql: string;
+        params: SqlParameter[];
+        join: string;
+        dimensions: string[];
+        /** The restriction's own sleeves; they precede this CTE in the WITH clause. */
+        sleeves: SleeveResult[];
+      }
+    | undefined {
     const restriction = context.groupRestriction;
     if (!restriction?.having.length) return undefined;
 
@@ -191,6 +219,38 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     const projection = buildKeptGroupsProjection(agg.groupByParts, dimensions, name =>
       this.quoteIdentifier(name)
     );
+    // The HAVING reads sleeves at the restriction's grain; `buildAll` appends the calculated keys.
+    const sleeves = this.createSleeveBuilder().buildAll(
+      [],
+      {
+        ...context,
+        columns: columnDimensions,
+        aggregations: [],
+        dateTruncs: restrictionDateTruncs,
+        uniqueCountSources: [],
+      },
+      {
+        outputAliasToRoot: restrictionSleeves.outputAliasToRoot,
+        filters: postJoinFilters,
+        resolveColumnType,
+        formulaSleeves: restrictionSleeves.inputs,
+        calculatedDimensions:
+          calculatedDimensions.length > 0
+            ? {
+                plans: new Map(calculatedDimensions.map(metric => [metric.outputName, metric])),
+                renderOptions: calculatedFieldRenderOptions,
+              }
+            : undefined,
+        calculatedExpressions: calculatedPredicateExpressions,
+        paramPrefix: 'kgs',
+      }
+    );
+    this.assertSleevesAtGrain(sleeves, agg.groupByParts, KEPT_GROUPS_CTE);
+    this.spliceFormulaPulls(sleeves, restrictionSleeves.inputs, restrictionSleeves.replacements);
+    const restrictionRenderOptions: CalculatedFieldRenderOptions = {
+      ...calculatedFieldRenderOptions,
+      calculatedFieldReplacements: restrictionSleeves.replacements,
+    };
     const where = renderer.renderWhere(
       postJoinFilters,
       qualifyColumn,
@@ -200,9 +260,9 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     );
     // This CTE projects the dimension tuple alone, so nothing here renders the aggregate the report
     // printed and there is no `aggregateArgumentByLabel` to pass on — it comes from the
-    // restriction's own plans, through the same seats and the same options object the projection
-    // above used, so a filter on an aggregated calculated field compares one string here and
-    // in the report rather than two derivations of it.
+    // restriction's own plans, through the same seats and the same options the projection above
+    // used (plus the restriction's pulls), so a filter on an aggregated calculated field compares
+    // one string here and in the report rather than two derivations of it.
     const having = renderer.renderHaving(
       restriction.having,
       qualifyColumn,
@@ -211,12 +271,18 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       renderer.buildCalculatedAggregateArguments(
         restriction.calculatedHavingMetrics,
         restriction.having,
-        calculatedFieldRenderOptions
+        restrictionRenderOptions
       ),
-      calculatedPredicateExpressions
+      renderer.buildCalculatedPredicateExpressions(
+        context.calculatedFilterMetrics,
+        restrictionRenderOptions
+      )
     );
     const cteBuilder = new BlendCteBuilder(this.dialectPort());
-    const joinParts = cteBuilder.buildJoinParts(cteBuilder.buildTree(context.chains));
+    const joinParts = [
+      ...cteBuilder.buildJoinParts(cteBuilder.buildTree(context.chains)),
+      ...this.sleeveJoinLines(sleeves, renderer, context),
+    ];
 
     const body =
       `SELECT\n      ${projection.join(',\n      ')}\n    FROM ${this.quoteIdentifier('main')}` +
@@ -249,7 +315,128 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       params: [...where.params, ...having.params],
       join,
       dimensions,
+      sleeves,
     };
+  }
+
+  /** Plans the formula sleeves of `metrics` and renders each call's argument. */
+  private planFormulaSleeveInputs(
+    metrics: readonly CalculatedFieldPlan[],
+    context: BlendedQueryContext,
+    aliasByJoinedField: ReadonlyMap<string, string>
+  ): FormulaSleeveInput[] {
+    const metricByOutputName = new Map(metrics.map(metric => [metric.outputName, metric]));
+    return planFormulaSleeves(
+      metrics
+        .filter(metric => metric.formulaOwnership !== undefined)
+        .map(metric => ({
+          outputName: metric.outputName,
+          formula: metric.formula,
+          ownerPlan: metric.formulaOwnership!.plan,
+          origins: metric.formulaOrigins,
+        }))
+    ).map(plan => ({
+      plan,
+      ...this.renderFormulaSleeveValue(
+        plan,
+        metricByOutputName.get(plan.metricOutputName)!,
+        context,
+        aliasByJoinedField
+      ),
+    }));
+  }
+
+  /** Splices each formula sleeve's pull into its metric's expression, at the call's own span. */
+  private spliceFormulaPulls(
+    sleeves: readonly SleeveResult[],
+    inputs: readonly FormulaSleeveInput[],
+    replacements: Map<string, FormulaSpanReplacement[]>
+  ): void {
+    const planByCall = new Map(
+      inputs.map(({ plan }) => [`${plan.metricOutputName}\u241F${plan.callIndex}`, plan])
+    );
+    for (const s of sleeves) {
+      if (!s.formulaCall) continue;
+      const plan = planByCall.get(
+        `${s.formulaCall.metricOutputName}\u241F${s.formulaCall.callIndex}`
+      );
+      if (!plan || s.pulls.length !== 1) {
+        throw new Error(
+          `buildBlendedQuery: formula sleeve '${s.cteName}' for metric ` +
+            `'${s.formulaCall.metricOutputName}' call ${s.formulaCall.callIndex} has ` +
+            `${s.pulls.length} pull(s) and ${plan ? 'a' : 'no'} matching plan — one call is one ` +
+            `sleeve is one pull, and the splice has nothing to put in the formula otherwise`
+        );
+      }
+      const spans = replacements.get(plan.metricOutputName) ?? [];
+      spans.push({
+        start: plan.call.start,
+        end: plan.call.end,
+        sql: this.sleevePullExpression(s.cteName, s.pulls[0]),
+      });
+      replacements.set(plan.metricOutputName, spans);
+    }
+  }
+
+  /** NULL-safe join-back on the dimension tuple; a sleeve with none has one row, so CROSS JOIN. */
+  private sleeveJoinLines(
+    sleeves: readonly SleeveResult[],
+    renderer: SqlClauseRenderer,
+    context: BlendedQueryContext
+  ): string[] {
+    return sleeves.map(s =>
+      s.dimRefs.length > 0
+        ? `LEFT JOIN ${this.quoteIdentifier(s.cteName)} ON ${renderer.renderNullSafeJoinOn(
+            s.dimRefs.map(d => ({
+              left: d.outer,
+              right: d.sleeve,
+              nanSafe: isFloatingPointType(context.columnTypes?.postJoin?.get(d.column)),
+            }))
+          )}`
+        : `CROSS JOIN ${this.quoteIdentifier(s.cteName)}`
+    );
+  }
+
+  /**
+   * The sleeve's join-back is only correct because `dimRefs.outer` is byte-identical to the GROUP
+   * BY key of the query that joins it — but the two are derived INDEPENDENTLY (`renderAggregatedSelect`
+   * there, `renderDimensionExpr` in the sleeve). That invariant already broke once (a date-trunc'd
+   * dimension the sleeve projected untruncated, so the metric read NULL on every row), and a
+   * COUNT_DISTINCT pull COALESCEs to 0, so such a miss reads as a confident zero. Verify it.
+   */
+  private assertSleevesAtGrain(
+    sleeves: readonly SleeveResult[],
+    groupByParts: readonly string[],
+    /** The query that joins the sleeves: `outer` or `_kept_groups`. */
+    site: string
+  ): void {
+    const groupByKeys = new Set(groupByParts);
+    for (const s of sleeves) {
+      // The DANGEROUS direction: a GROUP BY key the sleeve does NOT carry makes the LEFT JOIN match
+      // one sleeve row against several groups, so ANY_VALUE hands each a value computed at a
+      // COARSER grain — a plausible number, no NULL, no error. Counted against the keys the query
+      // EMITS, not the de-duplicated set, or a report listing one column twice reads as a grain
+      // mismatch.
+      if (s.dimRefs.length !== groupByParts.length) {
+        throw new Error(
+          `buildBlendedQuery: metric sleeve '${s.cteName}' groups by ${s.dimRefs.length} ` +
+            `dimension(s) but the ${site} query groups by ${groupByParts.length} ` +
+            `[${groupByParts.join(', ')}] — a sleeve at a coarser grain would spread ` +
+            `one value across several groups instead of failing`
+        );
+      }
+      for (const d of s.dimRefs) {
+        if (!groupByKeys.has(d.outer)) {
+          throw new Error(
+            `buildBlendedQuery: metric sleeve '${s.cteName}' would join back on ` +
+              `'${d.outer}', which is not one of the ${site} GROUP BY keys ` +
+              `[${[...groupByKeys].join(', ')}] — the sleeve's dimension rendering has ` +
+              `drifted from the aggregated SELECT's, so the join-back would silently match ` +
+              `no rows (NULL metric, or 0 after the COUNT DISTINCT coalesce)`
+          );
+        }
+      }
+    }
   }
 
   /**
@@ -329,6 +516,8 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
    * A DISTINCT-COUNTING call over one field always reads RAW: counting distinct roll-ups conflates
    * raw values that happen to roll up alike. Keyed on `isDistinctCountingFormulaFunction` as well
    * as on the quantifier, so `APPROX_COUNT_DISTINCT(x)` is not answered off the roll-up.
+   *
+   * A call that a joined Data Mart wrote (`readsRawRows`) reads RAW, as in that Data Mart's own report.
    */
   private renderFormulaSleeveValue(
     plan: FormulaSleevePlan,
@@ -344,6 +533,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     const fields = new Map(plan.call.refs.map(ref => [`${ref.path}.${ref.field}`, ref]));
     const rolledUp = [...fields].filter(
       ([, ref]) =>
+        !plan.readsRawRows &&
         fieldIndex !== undefined &&
         identityOf(ref) !== undefined &&
         !isIdentityPreJoinField(identityOf(ref)!, fieldIndex, context)
@@ -381,6 +571,55 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         }
       ),
     };
+  }
+
+  /** `COALESCE(x, 0)` is not NULL without a joined row, so an in-place COUNT needs this guard. */
+  private planInPlaceCountGuards(
+    metrics: readonly CalculatedFieldPlan[],
+    chains: readonly ResolvedRelationshipChain[]
+  ): { spans: Map<string, FormulaSpanReplacement[]>; presenceCteNames: Set<string> } {
+    const chainByCte = new Map(chains.map(c => [c.cteName, c]));
+    const spans = new Map<string, FormulaSpanReplacement[]>();
+    const presenceCteNames = new Set<string>();
+    // One plan per name: a field both selected and filtered must not be wrapped twice.
+    for (const metric of new Map(metrics.map(m => [m.outputName, m])).values()) {
+      const tokens = scanSql(metric.formula);
+      for (const call of metric.formulaOwnership?.plan.calls ?? []) {
+        if (call.owner.kind !== 'joined') continue;
+        if (!isJoinedCallLeftInPlace(tokens, call, metric.formulaOrigins)) continue;
+        const valueStart = readSetQuantifier(tokens, call).valueStart;
+        // A joined call owns at least one reference.
+        const [only, ...more] = call.refs;
+        const around =
+          metric.formula.slice(valueStart, only.start) +
+          metric.formula.slice(only.end, call.argEnd);
+        // A bare field keeps the render of the report's COUNT on it, so both give one number.
+        if (more.length === 0 && /^[\s()]*$/.test(around)) continue;
+        const owner = chainByCte.get(tryAliasPathToCteName(call.owner.aliasPath) ?? '');
+        // A reference to a join this query lacks is refused by `assertJoinedReferencesRouted`.
+        if (!owner) continue;
+        let root = owner;
+        while (root.parentAlias !== 'main') root = chainByCte.get(root.parentAlias)!;
+        // A matched row's first join key is not NULL; a deeper owner is not in the outer query.
+        const presence =
+          root === owner
+            ? `${this.quoteIdentifier(owner.cteName)}.${this.quoteFieldRef(owner.relationship.joinConditions[0].targetFieldName)}`
+            : `${this.quoteIdentifier(root.cteName)}.${this.quoteIdentifier(presenceColumnAlias(owner.cteName))}`;
+        if (root !== owner) presenceCteNames.add(owner.cteName);
+        // Past an `ALL` the value starts right after the keyword, so the guard needs a space.
+        const gap = valueStart > call.argStart ? ' ' : '';
+        spans.set(metric.outputName, [
+          ...(spans.get(metric.outputName) ?? []),
+          {
+            start: valueStart,
+            end: valueStart,
+            sql: `${gap}CASE WHEN ${presence} IS NOT NULL THEN `,
+          },
+          { start: call.argEnd, end: call.argEnd, sql: ' END' },
+        ]);
+      }
+    }
+    return { spans, presenceCteNames };
   }
 
   /**
@@ -437,16 +676,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       // so an outer call wrapping nothing but a joined one owns no refs and classifies as
       // own-owner: `SUM(COUNT({{orders.amount}}))` escaped a joined-only pairing and emitted
       // `SUM(COUNT(orders.orders__amount))` — a warehouse error carrying no metric name.
-      const calls = metric.formulaOwnership?.plan.calls ?? [];
-      const nested = calls.find(inner =>
-        calls.some(
-          outer =>
-            outer !== inner &&
-            inner.start >= outer.start &&
-            inner.end <= outer.end &&
-            (inner.owner.kind === 'joined' || outer.owner.kind === 'joined')
-        )
-      );
+      const nested = nestedJoinedCall(metric.formulaOwnership?.plan.calls ?? []);
       if (nested) {
         throw new BusinessViolationException(
           `The calculated field '${metric.outputName}' nests the aggregate ${nested.fn}(...) ` +
@@ -493,7 +723,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
           ref.end <= c.end &&
           c.owner.kind === 'joined' &&
           c.owner.aliasPath === ref.path &&
-          isJoinedCallLeftInPlace(tokens, c)
+          isJoinedCallLeftInPlace(tokens, c, metric.formulaOrigins)
       );
       return !inPlace || alias === undefined || !outputAliasToRoot.has(alias);
     });
@@ -647,8 +877,8 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
 
     // All THREE channels a formula reaches the SQL through — selected, FILTERED (its formula is the
     // predicate's left-hand side) and a RESTRICTION dimension (rendered by the kept-groups CTE).
-    // Nothing plans a sleeve for the latter two, so neither reaches the routing a selected
-    // formula's joined call gets.
+    // Only a filter that the outer HAVING or the restriction names gets sleeves of its own, so the
+    // rest never reach the routing a selected formula's joined call gets.
     //
     // Iterating the selected metrics alone left both unchecked, and neither failure announces
     // itself: a mixed-owner call renders `main.<field>`, wrong wherever main owns a column of that
@@ -665,25 +895,30 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // identity projected into `<alias>_raw`, no aggregation rule mentions that chain, and only the
     // rendered classification says which sleeves those are.
     this.assertFormulaOwnershipIsRoutable(routableFormulas);
+    const countGuards = this.planInPlaceCountGuards(routableFormulas, chains);
     const aliasByJoinedField = this.buildJoinedFieldAliasIndex(context.fieldIndex);
     const metricByOutputName = new Map(calculatedFields.map(m => [m.outputName, m]));
-    const formulaSleeveInputs = planFormulaSleeves(
-      calculatedFields
-        .filter(metric => metric.formulaOwnership !== undefined)
-        .map(metric => ({
-          outputName: metric.outputName,
-          formula: metric.formula,
-          ownerPlan: metric.formulaOwnership!.plan,
-        }))
-    ).map(plan => ({
-      plan,
-      ...this.renderFormulaSleeveValue(
-        plan,
-        metricByOutputName.get(plan.metricOutputName)!,
-        context,
-        aliasByJoinedField
-      ),
-    }));
+    // The outer HAVING renders a filtered metric too, selected or not, so it needs the same sleeves.
+    const havingColumns = new Set(postJoinFilters.filter(isHavingFilterRule).map(r => r.column));
+    for (const metric of context.calculatedFilterMetrics ?? []) {
+      if (havingColumns.has(metric.outputName) && !metricByOutputName.has(metric.outputName)) {
+        metricByOutputName.set(metric.outputName, metric);
+      }
+    }
+    const formulaSleeveInputs = this.planFormulaSleeveInputs(
+      [...metricByOutputName.values()],
+      context,
+      aliasByJoinedField
+    );
+    // The restriction's HAVING renders the plans it names at its own grain, selected or not.
+    const restrictionColumns = new Set(
+      (context.groupRestriction?.having ?? []).filter(isHavingFilterRule).map(r => r.column)
+    );
+    const restrictionSleeveInputs = this.planFormulaSleeveInputs(
+      (context.calculatedFilterMetrics ?? []).filter(m => restrictionColumns.has(m.outputName)),
+      context,
+      aliasByJoinedField
+    );
 
     // C2.1: which chains' raw CTEs need the per-row surrogate (`__owox_rid`) — only a chain
     // that owns a joined SUM/AVG (a future value-sleeve metric) needs it; every other raw
@@ -694,7 +929,9 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       context,
       // Only the sleeves that read RAW: one reading a pre-join roll-up keys off the owner dedup
       // CTE's own group key, so projecting the surrogate for it is a window sort nothing reads.
-      formulaSleeveInputs.filter(input => input.isIdentity).map(input => input.plan)
+      [...formulaSleeveInputs, ...restrictionSleeveInputs]
+        .filter(input => input.isIdentity)
+        .map(input => input.plan)
     );
     // A joined Unique Count counts `<cte>_raw.<key>`, and a declared key is frequently referenced
     // by nothing else — so it rides the same projection path the value sleeve's identity uses.
@@ -708,6 +945,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         resolveColumnType,
         valueSleeveOwners,
         uniqueCountKeyColumns,
+        presenceCteNames: countGuards.presenceCteNames,
       });
       cteBlocks.push(...ctes);
       cteParams.push(...params);
@@ -721,10 +959,14 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // it needs that call's span — which only the plan carries. Declared HERE, ahead of everything
     // that renders a formula, so ONE options object serves the kept-groups CTE, every sleeve's
     // dimension rendering and the outer SELECT's: byte-identity by construction rather than by
-    // several derivations agreeing. It is still empty when the sleeve builder reads it, and that
-    // is exactly right — only an AGGREGATE call gets a sleeve, so a row-level plan never has an
-    // entry in it either way.
-    const formulaReplacements = new Map<string, FormulaSpanReplacement[]>();
+    // several derivations agreeing. It holds only the in-place COUNT guards when the sleeve builder
+    // reads it, and that is exactly right — only an AGGREGATE plan gets a guard or a sleeve, so a
+    // row-level plan never has an entry in it either way.
+    const seedGuards = (): Map<string, FormulaSpanReplacement[]> =>
+      new Map([...countGuards.spans].map(([name, guards]) => [name, [...guards]]));
+    const formulaReplacements = seedGuards();
+    // The restriction's pulls, which only the kept-groups HAVING reads.
+    const restrictionReplacements = seedGuards();
     const calculatedFieldRenderOptions: CalculatedFieldRenderOptions = {
       qualifyColumn,
       calculatedFieldReplacements: formulaReplacements,
@@ -738,15 +980,38 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // A predicate on a Calculated Field compares its FORMULA — its name is an
     // outer SELECT alias, not a column of any CTE. Rendered through the SAME options object as the
     // projection above, so the two spellings of one formula cannot drift. Only the FILTERED fields
-    // are rendered here: a selected metric whose joined call becomes a sleeve has its call site
-    // spliced later, and a map built from it now would hold the pre-splice expression — but a filter
-    // on such a field is refused, so nothing here ever needs the splice.
+    // are rendered here, BEFORE the splice: this map serves every WHERE and the kept-groups CTE. A
+    // WHERE holds row-level fields alone, and those never carry a sleeve. The outer HAVING and
+    // ORDER BY take a second rendering, made after the splice.
     const calculatedPredicateExpressions = renderer
       ? renderer.buildCalculatedPredicateExpressions(
           context.calculatedFilterMetrics,
           calculatedFieldRenderOptions
         )
       : new Map<string, CalculatedPredicateOperand>();
+
+    // Checked against the replacements ACTUALLY built, not against the plans: a sleeve lost
+    // anywhere between planning and here would otherwise leave its joined reference to be
+    // qualified against `main`.
+    const assertFormulasRouted = (): void => {
+      for (const metric of routableFormulas) {
+        const name = metric.outputName;
+        const restricted = restrictionColumns.has(name);
+        // Each site that renders a plan is checked against its own pulls.
+        const sites = [
+          ...(restricted ? [restrictionReplacements] : []),
+          ...(!restricted || metricByOutputName.has(name) ? [formulaReplacements] : []),
+        ];
+        for (const replacements of sites) {
+          this.assertJoinedReferencesRouted(
+            metric,
+            replacements.get(name) ?? [],
+            aliasByJoinedField,
+            outputAliasToRoot
+          );
+        }
+      }
+    };
 
     // Post-join aggregation: an outer GROUP BY over the flat blended result. The
     // bottom-up join guarantees that result has at most one row per main-mart row,
@@ -776,11 +1041,19 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         postJoinFilters,
         calculatedFieldRenderOptions,
         calculatedPredicateExpressions,
+        {
+          inputs: restrictionSleeveInputs,
+          outputAliasToRoot,
+          replacements: restrictionReplacements,
+        },
         resolveColumnType
       );
       if (keptGroups) {
-        cteBlocks.push(keptGroups.sql);
-        cteParams.push(...keptGroups.params);
+        // The restriction's sleeves come first: `_kept_groups` joins them.
+        for (const s of [...keptGroups.sleeves, keptGroups]) {
+          cteBlocks.push(s.sql);
+          cteParams.push(...s.params);
+        }
       }
 
       // A calculated field that is a GROUPING KEY: the outer GROUP BY keys on its
@@ -809,6 +1082,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         // SAME map, not a second rendering: the two predicates must select the same rows, and
         // `main` carries no column under the field's name for the fallback to have resolved.
         calculatedExpressions: calculatedPredicateExpressions,
+        reservedCteNames: keptGroups?.sleeves.map(s => s.cteName),
       });
       // Push each sleeve's SQL AND its WHERE params together, in WITH-clause order, so the
       // params array stays aligned with placeholder order for positional (Athena) binding.
@@ -819,59 +1093,14 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       // Recomputed AFTER the sleeve CTEs are pushed so they're part of the WITH clause.
       const withClause = `WITH\n${cteBlocks.join(',\n\n')}`;
 
-      const planByCall = new Map(
-        formulaSleeveInputs.map(({ plan }) => [
-          `${plan.metricOutputName}\u241F${plan.callIndex}`,
-          plan,
-        ])
+      this.spliceFormulaPulls(sleeves, formulaSleeveInputs, formulaReplacements);
+      assertFormulasRouted();
+      // The same options object, now holding the spliced pulls: a metric filter and its sort read
+      // the expression the SELECT projects, not the in-place calls the pre-splice map holds.
+      const splicedPredicateExpressions = renderer.buildCalculatedPredicateExpressions(
+        context.calculatedFilterMetrics,
+        calculatedFieldRenderOptions
       );
-      for (const s of sleeves) {
-        if (!s.formulaCall) continue;
-        const plan = planByCall.get(
-          `${s.formulaCall.metricOutputName}\u241F${s.formulaCall.callIndex}`
-        );
-        if (!plan || s.pulls.length !== 1) {
-          throw new Error(
-            `buildBlendedQuery: formula sleeve '${s.cteName}' for metric ` +
-              `'${s.formulaCall.metricOutputName}' call ${s.formulaCall.callIndex} has ` +
-              `${s.pulls.length} pull(s) and ${plan ? 'a' : 'no'} matching plan — one call is one ` +
-              `sleeve is one pull, and the splice has nothing to put in the formula otherwise`
-          );
-        }
-        const spans = formulaReplacements.get(plan.metricOutputName) ?? [];
-        spans.push({
-          start: plan.call.start,
-          end: plan.call.end,
-          sql: this.sleevePullExpression(s.cteName, s.pulls[0]),
-        });
-        formulaReplacements.set(plan.metricOutputName, spans);
-      }
-      // Checked against the replacements ACTUALLY built, not against the plans: a sleeve lost
-      // anywhere between planning and here would otherwise leave its joined reference to be
-      // qualified against `main`.
-      for (const metric of routableFormulas) {
-        this.assertJoinedReferencesRouted(
-          metric,
-          formulaReplacements.get(metric.outputName) ?? [],
-          aliasByJoinedField,
-          outputAliasToRoot
-        );
-      }
-      // `calculatedPredicateExpressions` was rendered ABOVE the splice loop, so it holds each
-      // filtered formula's PRE-splice text. That is correct only while no filtered field can carry
-      // a splice — which the validator guarantees by refusing a filter on a sleeve-routed
-      // aggregate-level field. Asserted rather than trusted: if one ever does, the predicate and the projection
-      // become two different renderings of one formula, and two renderings that disagree about
-      // which rows a metric covers is a wrong number with nothing on screen to say so.
-      for (const metric of context.calculatedFilterMetrics ?? []) {
-        if (!formulaReplacements.has(metric.outputName)) continue;
-        throw new Error(
-          `buildBlendedQuery: calculated field '${metric.outputName}' is FILTERED on and also had ` +
-            `an aggregate call lifted into a sleeve, but its predicate was rendered before the ` +
-            `splice — rebuild the predicate expressions after the splice loop, or the WHERE/HAVING ` +
-            `and the SELECT compare two different spellings of one formula`
-        );
-      }
 
       // Exclude sleeve metrics from the normal aggregated SELECT — they'd otherwise
       // re-aggregate as SUM over the dedup CTE; they're pulled from their sleeve below instead.
@@ -910,50 +1139,16 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
           ...calculatedFieldRenderOptions,
         }
       );
-      // the sleeve's join-back is only correct because `dimRefs.outer` is
-      // byte-identical to the outer GROUP BY key for the same dimension — but the two are
-      // derived INDEPENDENTLY (here via `renderAggregatedSelect`, in the sleeve via
-      // `renderDimensionExpr`). That invariant already broke once in this feature's history
-      // (a date-trunc'd dimension the sleeve projected untruncated → the NULL-safe join-back
-      // matched nothing → the metric came back NULL for every row), and since a
-      // COUNT_DISTINCT pull now COALESCEs to 0 such a miss would read as a confident zero
-      // rather than an obvious NULL. Verify it instead of trusting it.
-      const outerGroupByKeys = new Set(agg.groupByParts);
       // The same grouping key twice means the same column was projected twice: the sleeve
       // join-back would still work, but every count below compares against a de-duplicated set,
       // so say what is actually wrong instead of blaming the sleeve's grain.
-      if (outerGroupByKeys.size !== agg.groupByParts.length) {
+      if (new Set(agg.groupByParts).size !== agg.groupByParts.length) {
         throw new Error(
           `buildBlendedQuery: the outer query groups by the same key more than once ` +
             `[${agg.groupByParts.join(', ')}] — a column is projected twice`
         );
       }
-      for (const s of sleeves) {
-        // The DANGEROUS direction: an outer GROUP BY key the sleeve does NOT carry makes the LEFT
-        // JOIN match one sleeve row against several outer groups, so ANY_VALUE hands each a value
-        // computed at a COARSER grain — a plausible number, no NULL, no error. Counted against the
-        // keys the outer query EMITS, not the de-duplicated set, or a report listing one column
-        // twice reads as a grain mismatch.
-        if (s.dimRefs.length !== agg.groupByParts.length) {
-          throw new Error(
-            `buildBlendedQuery: metric sleeve '${s.cteName}' groups by ${s.dimRefs.length} ` +
-              `dimension(s) but the outer query groups by ${agg.groupByParts.length} ` +
-              `[${agg.groupByParts.join(', ')}] — a sleeve at a coarser grain would spread ` +
-              `one value across several outer groups instead of failing`
-          );
-        }
-        for (const d of s.dimRefs) {
-          if (!outerGroupByKeys.has(d.outer)) {
-            throw new Error(
-              `buildBlendedQuery: metric sleeve '${s.cteName}' would join back on ` +
-                `'${d.outer}', which is not one of the outer GROUP BY keys ` +
-                `[${[...outerGroupByKeys].join(', ')}] — the sleeve's dimension rendering has ` +
-                `drifted from the aggregated SELECT's, so the join-back would silently match ` +
-                `no rows (NULL metric, or 0 after the COUNT DISTINCT coalesce)`
-            );
-          }
-        }
-      }
+      this.assertSleevesAtGrain(sleeves, agg.groupByParts, 'outer');
       // One ANY_VALUE pull per METRIC, but the join-back below is still one per CTE — that shared
       // join-back is the point of merging.
       //
@@ -972,20 +1167,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
             p => `${this.sleevePullExpression(s.cteName, p)} AS ${this.quoteIdentifier(p.alias)}`
           )
         );
-      // No report dimensions (grand-total sleeve): the sleeve has exactly one row and no
-      // GROUP BY, so a NULL-safe dimension-tuple ON (empty pairs → '') would be invalid SQL —
-      // CROSS JOIN it instead.
-      const sleeveJoins = sleeves.map(s =>
-        s.dimRefs.length > 0
-          ? `LEFT JOIN ${this.quoteIdentifier(s.cteName)} ON ${renderer.renderNullSafeJoinOn(
-              s.dimRefs.map(d => ({
-                left: d.outer,
-                right: d.sleeve,
-                nanSafe: isFloatingPointType(context.columnTypes?.postJoin?.get(d.column)),
-              }))
-            )}`
-          : `CROSS JOIN ${this.quoteIdentifier(s.cteName)}`
-      );
+      const sleeveJoins = this.sleeveJoinLines(sleeves, renderer, context);
       // agg.selectSql can be empty (every requested column was sleeve-only, e.g. a lone
       // dimensionless COUNT_DISTINCT metric) — filter out empty pieces so we never emit a
       // stray leading comma.
@@ -1015,7 +1197,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         'h',
         resolveColumnType,
         agg.aggregateArgumentByLabel,
-        calculatedPredicateExpressions
+        splicedPredicateExpressions
       );
       // ORDER BY on a multi-aggregated column must resolve to its FIRST aggregation in RULE order,
       // and `agg.aliasByColumn` cannot honour that alone: built from `nonSleeveAggs`, it holds the
@@ -1038,7 +1220,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
           aliasByColumnWithSleeves,
           renderer.buildCalculatedSortExpressions(
             calculatedFields,
-            calculatedPredicateExpressions,
+            splicedPredicateExpressions,
             context.aggregations ?? [],
             calculatedFieldRenderOptions
           )
@@ -1063,15 +1245,13 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     // A ROW-LEVEL calculated field does NOT flip the query into the grouped shape, so
     // this projection is the only place it can appear — and without it the field was absent from
     // the SQL while a header was still published for it. The aggregated branch's
-    // reference assertion runs here too, over no replacement spans: this path lifts no call into a
-    // sleeve, so a joined reference has nowhere to be routed and must be refused rather than
+    // reference assertion runs here too, over empty replacement maps: this path lifts no call into
+    // a sleeve, so a joined reference has nowhere to be routed and must be refused rather than
     // qualified against `main`.
     const calculatedSelectItems = renderer
       ? renderer.renderCalculatedSelectItems(calculatedFields, calculatedFieldRenderOptions)
       : [];
-    for (const metric of routableFormulas) {
-      this.assertJoinedReferencesRouted(metric, [], aliasByJoinedField, outputAliasToRoot);
-    }
+    assertFormulasRouted();
 
     const selectParts = cteBuilder.buildSelectParts(
       columnSet,
@@ -1142,18 +1322,22 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       .join('.');
   }
 
-  // Percentiles are delegated to the clause renderer rather than given a second per-dialect
-  // override, so the blended and flat paths cannot spell them differently.
+  // Percentiles and BOOL_OR/BOOL_AND are delegated to the clause renderer rather than given a
+  // second per-dialect override, so the blended and flat paths cannot spell them differently.
   protected buildAggregation(
     aggregateFunction: ReportAggregateFunction,
     fieldName: string
   ): string {
-    if (isPercentileFunction(aggregateFunction)) {
+    if (
+      isPercentileFunction(aggregateFunction) ||
+      aggregateFunction === 'BOOL_OR' ||
+      aggregateFunction === 'BOOL_AND'
+    ) {
       const renderer = this.clauseRenderer;
       if (!renderer) {
         throw new Error(
           `buildAggregation: ${aggregateFunction} needs a clause renderer to spell the ` +
-            `percentile for this storage, and none is registered`
+            `function for this storage, and none is registered`
         );
       }
       return renderer.renderAggregateExpression(aggregateFunction, fieldName);

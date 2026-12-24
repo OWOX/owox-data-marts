@@ -43,6 +43,12 @@ export class SearchJoinedFieldsTool implements McpToolDefinition<SearchJoinedFie
                 name: z.string().describe('Joined field name. Copy it verbatim.'),
                 alias: z.string().describe('Analyst-set field alias; empty when unset.'),
                 type: z.string(),
+                calculated: z
+                  .object({ level: z.string(), rollupAggregations: z.array(z.string()).optional() })
+                  .optional()
+                  .describe(
+                    'Present on a joined Calculated Field. level "metric" is already aggregated, and its rollupAggregations is [] because its values for separate groups cannot be added up; "column" is a row-level dimension.'
+                  ),
               })
             )
             .describe('The fields of this source that match. Empty when only the source matches.'),

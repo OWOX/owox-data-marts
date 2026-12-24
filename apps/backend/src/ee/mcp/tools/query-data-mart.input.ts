@@ -148,6 +148,8 @@ export const MCP_AGGREGATE_FUNCTIONS = [
   'AVG',
   'MIN',
   'MAX',
+  'BOOL_OR',
+  'BOOL_AND',
   'P25',
   'P50',
   'P75',

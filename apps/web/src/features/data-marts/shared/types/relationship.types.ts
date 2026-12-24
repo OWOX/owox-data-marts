@@ -1,5 +1,5 @@
 import type { UserProjection } from '../../../../shared/types';
-import type { CalculatedFieldConfig } from './data-mart-schema.types';
+import type { CalculatedFieldConfig, CalculatedFieldLevel } from './data-mart-schema.types';
 
 // Keep this list in sync with `AGGREGATE_FUNCTIONS` on the backend side
 // (`apps/backend/src/data-marts/dto/schemas/aggregate-function.schema.ts`).
@@ -14,6 +14,8 @@ export const AGGREGATE_FUNCTIONS = [
   'COUNT',
   'COUNT_DISTINCT',
   'ANY_VALUE',
+  'BOOL_OR',
+  'BOOL_AND',
 ] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
@@ -120,11 +122,13 @@ export interface BlendedField {
   isHidden: boolean;
   /**
    * Whether this is a CALCULATED field of the joined Data Mart — a formula, with no column behind
-   * it. It is listed so a client can tell "not there" apart from "there, but not usable from here":
-   * a formula on the main Data Mart may not reference one, and it cannot be selected as a report
-   * column either. Optional on the wire — a response cached before the field existed carries none.
+   * it. Optional on the wire — a response cached before the field existed carries none.
    */
   isCalculated?: boolean;
+  /** The level of a calculated field. An old server sends none: the field is then remove-only. */
+  calculated?: { level: CalculatedFieldLevel };
+  /** Why this report cannot use the calculated field. The server refuses it with the same text. */
+  unavailableReason?: string;
   aggregateFunction: AggregateFunction;
   transitiveDepth: number;
   aliasPath: string;

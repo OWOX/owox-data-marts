@@ -115,11 +115,20 @@ describe('supportedAggregationsForType — the full menu a field type permits (p
     ]);
   });
 
-  it('boolean supports COUNT/COUNT_DISTINCT/ANY_VALUE', () => {
+  it('boolean supports COUNT/COUNT_DISTINCT/ANY_VALUE/BOOL_OR/BOOL_AND', () => {
     expect(supportedAggregationsForType('BOOLEAN')).toEqual([
       'COUNT',
       'COUNT_DISTINCT',
       'ANY_VALUE',
+      'BOOL_OR',
+      'BOOL_AND',
+    ]);
+  });
+
+  it('boolean default menu stays COUNT/COUNT_DISTINCT (BOOL_* are opt-in)', () => {
+    expect(resolveFieldGovernance('BOOLEAN').allowedAggregations).toEqual([
+      'COUNT',
+      'COUNT_DISTINCT',
     ]);
   });
 

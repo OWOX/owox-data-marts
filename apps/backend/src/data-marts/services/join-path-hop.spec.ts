@@ -121,6 +121,99 @@ describe('join-path-hop', () => {
     expect(kept.hiddenNames).toEqual(['m1__f2']);
   });
 
+  it('buildHop keeps a BOOL_OR override on a BOOLEAN field and defaults it on any other type', () => {
+    const target = {
+      ...mart('dm-flags'),
+      schema: {
+        type: 'bigquery-data-mart-schema',
+        fields: [
+          { name: 'id', type: 'STRING' },
+          { name: 'flag', type: 'BOOLEAN' },
+          { name: 'label', type: 'STRING' },
+          { name: 'amount', type: 'INTEGER' },
+        ],
+      },
+    } as unknown as DataMart;
+    const rel = relationship('rel-flags', target, { targetAlias: 'flags' });
+    const graph = buildJoinGraph(
+      [rel],
+      {
+        sources: [
+          {
+            path: 'flags',
+            alias: 'Flags',
+            fields: {
+              flag: { aggregateFunction: 'BOOL_OR' },
+              label: { aggregateFunction: 'BOOL_AND' },
+              amount: { aggregateFunction: 'BOOL_OR' },
+            },
+          },
+        ],
+      },
+      DataStorageType.GOOGLE_BIGQUERY,
+      false
+    );
+    const hop = buildHop(graph, rootHopState(main.id, ['id']), rel);
+    const dedup = Object.fromEntries(
+      hop.fields.map(f => [f.originalFieldName, f.aggregateFunction])
+    );
+
+    expect(dedup).toMatchObject({ flag: 'BOOL_OR', label: 'STRING_AGG', amount: 'SUM' });
+  });
+
+  it('buildHop gives a joined calculated field its level, and a metric its declared type and no aggregation', () => {
+    const target = {
+      ...mart('dm-stats'),
+      schema: {
+        type: 'bigquery-data-mart-schema',
+        fields: [
+          { name: 'id', type: 'STRING' },
+          { name: 'amount', type: 'FLOAT' },
+          {
+            name: 'label',
+            type: 'STRING',
+            calculated: { formula: 'UPPER({{ref field="id"}})', level: 'column' },
+          },
+          // The stored level is a cache: the formula aggregates, so the field is a metric.
+          {
+            name: 'total',
+            type: 'FLOAT',
+            calculated: { formula: 'SUM({{ref field="amount"}})', level: 'column' },
+          },
+        ],
+      },
+    } as unknown as DataMart;
+    const rel = relationship('rel-stats', target, { targetAlias: 'stats' });
+    const override = { aggregateFunction: 'COUNT_DISTINCT', postJoinAggregations: ['SUM'] };
+    const graph = buildJoinGraph(
+      [rel],
+      { sources: [{ path: 'stats', fields: { label: override, total: override } }] } as never,
+      DataStorageType.GOOGLE_BIGQUERY,
+      false
+    );
+    const fields = Object.fromEntries(
+      buildHop(graph, rootHopState(main.id, ['id']), rel).fields.map(f => [f.originalFieldName, f])
+    );
+
+    expect(fields.amount.calculated).toBeUndefined();
+    expect(fields.label).toMatchObject({
+      isCalculated: true,
+      calculated: { level: 'column' },
+      aggregateFunction: 'COUNT_DISTINCT',
+      type: 'INTEGER',
+      postJoinAggregations: ['SUM'],
+    });
+    expect(fields.label.calculated).toEqual({ level: 'column' });
+    expect(fields.total).toMatchObject({
+      isCalculated: true,
+      calculated: { level: 'metric', rollupAggregations: [] },
+      sourceFieldType: 'FLOAT',
+      type: 'FLOAT',
+      aggregateFunction: 'SUM',
+      postJoinAggregations: [],
+    });
+  });
+
   it('makeCompleteGraph(4, 2) gives 12 relationships', () => {
     expect(makeCompleteGraph(4, 2).relationships).toHaveLength(12);
   });

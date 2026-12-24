@@ -28,7 +28,7 @@ import {
   sameAggregationCategory,
 } from '../../../shared/utils/aggregation-governance';
 import { useDebounce } from '../../../../../hooks/useDebounce';
-import { isArrayFieldType } from '../ReportColumnPicker/output-controls-operators';
+import { isArrayFieldType, isBoolType } from '../ReportColumnPicker/output-controls-operators';
 
 type FilterMode = 'all' | 'visible' | 'hidden';
 
@@ -329,6 +329,9 @@ export function SourceFieldsTable({
                   <TableCell style={{ paddingTop: 8, paddingBottom: 8 }}>
                     {isArray ? (
                       'JSON array'
+                    ) : field.calculated?.level === 'metric' ? (
+                      // Computed over the distinct joined rows of a group: no dedup applies.
+                      'Aggregated formula'
                     ) : (
                       <Select
                         value={field.aggregateFunction}
@@ -362,7 +365,9 @@ export function SourceFieldsTable({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {AGGREGATE_FUNCTIONS.map(fn => (
+                          {AGGREGATE_FUNCTIONS.filter(
+                            fn => !fn.startsWith('BOOL_') || isBoolType(sourceType)
+                          ).map(fn => (
                             <SelectItem key={fn} value={fn}>
                               {fn}
                             </SelectItem>

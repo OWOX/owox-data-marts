@@ -677,37 +677,31 @@ describe('analyzeFormula', () => {
     ]);
   });
 
-  // PERMANENT: a formula may not read ANOTHER Data Mart's formula, whatever level
-  // that formula has. This passed with ZERO errors when the levelled states arrived — the metric
-  // level is exactly what disables the row-level joined guard above, and the calculated-metric arm
-  // then claimed the reference. Unreachable while the validator refuses a joined calculated
-  // reference out of band, which is precisely why the permanent rule needs a test of its own.
-  it('refuses a JOINED calculated reference at either level', () => {
-    for (const state of ['calculated-metric', 'calculated-column'] as const) {
-      const a = analyze('{{ref path="orders" field="roas"}} + 1', () => state);
-      // A refused reference contributes no level either: only an OWN-Data-Mart calculated field
-      // can make this formula a metric, so the permanent row-level joined guard still fires too.
-      expect(a.level).toBe('column');
-      expect(a.errors).toEqual([
-        expect.objectContaining({
-          code: 'FORMULA_JOINED_REFERENCE_ROW_LEVEL',
-          subject: 'orders.roas',
-        }),
-        expect.objectContaining({ code: 'FORMULA_CALCULATED_REFERENCE', subject: 'orders.roas' }),
-      ]);
-    }
+  // A joined metric reads like an own metric: it makes the formula a metric and may stand bare.
+  it('reads a bare joined calculated metric as a metric', () => {
+    const a = analyze('{{ref path="orders" field="order_count"}} * 2', () => 'calculated-metric');
+    expect(a.level).toBe('metric');
+    expect(a.errors).toEqual([]);
   });
 
-  // The own-Data-Mart refusal is the one lifted: two bare aggregate-level calculated references
-  // save clean and make the formula a metric (pinned above), and this is the same formula reaching
-  // for a JOINED one inside an aggregate — still refused, so nothing about the lift is symmetric.
-  it('refuses a joined calculated reference even inside an aggregate call', () => {
+  it('refuses a bare joined row-level reference, as for a joined column', () => {
+    const a = analyze('{{ref path="orders" field="full_name"}}', () => 'calculated-column');
+    expect(a.level).toBe('column');
+    expect(a.errors).toEqual([
+      expect.objectContaining({
+        code: 'FORMULA_JOINED_REFERENCE_ROW_LEVEL',
+        subject: 'orders.full_name',
+      }),
+    ]);
+  });
+
+  it('refuses wrapping a joined calculated metric in another aggregate call', () => {
     const a = analyze('SUM({{ref path="orders" field="roas"}})', () => 'calculated-metric');
     expect(a.errors).toEqual([
-      expect.objectContaining({ code: 'FORMULA_CALCULATED_REFERENCE', subject: 'orders.roas' }),
       expect.objectContaining({
         code: 'FORMULA_AGGREGATE_ON_AGGREGATE',
         subject: 'orders.roas',
+        message: expect.stringContaining('calculated field'),
       }),
     ]);
   });

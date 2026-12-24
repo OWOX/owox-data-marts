@@ -26,6 +26,7 @@ import {
   ResolvedRelationshipChain,
 } from '../data-storage-types/interfaces/blended-query-builder.interface';
 import { isQueryBuildResult } from '../data-storage-types/interfaces/data-mart-query-builder.interface';
+import { chainCteNameOf } from '../data-storage-types/blending/metric-sleeve.planner';
 import { ReportDataHeader } from '../dto/domain/report-data-header.dto';
 import {
   AvailableSourceDto,
@@ -59,24 +60,53 @@ import {
   calculatedFieldsOf,
   calculatedRollupAggregationsOf,
   columnFilterWithoutCalculatedFields,
-  joinedCalculatedFieldRefusals,
   type CalculatedSchemaField,
 } from '../calculated-fields/calculated-field.utils';
+import {
+  expandJoinedCalculatedField,
+  expandOwnFormula,
+  type ExpandedFormula,
+} from '../calculated-fields/joined-formula-expansion';
 import { partitionCalculatedPlans } from '../calculated-fields/calculated-plan-grain';
 import { filtersAndRestrictionOf } from './having-group-by.util';
-import { collectReportScope } from './report-scope.util';
+import { joinedMetricNamesOf } from '../calculated-fields/filter-clause-routing';
+import { collectReportScope, filtersNameColumnOutsideMain } from './report-scope.util';
 import {
   buildFormulaOwnerPlan,
   type FormulaOwnerAnalysis,
 } from '../calculated-fields/formula-owner-plan';
 import type { FormulaReference } from '../calculated-fields/formula-reference';
-import { liveFormulaReferences } from '../calculated-fields/formula-live-reference';
+import {
+  hasLiveJoinedReference,
+  liveFormulaReferences,
+} from '../calculated-fields/formula-live-reference';
 import {
   FORMULA_FUNCTION_DIALECT_RESOLVER,
   FormulaFunctionDialect,
 } from '../calculated-fields/formula-function-dialect';
 import { TypeResolver } from '../../common/resolver/type-resolver';
 import { CalculatedFieldPlan } from '../data-storage-types/utils/sql-clause-renderer';
+
+/** The join paths that joined formulas read, and what each path's raw CTE computes and projects. */
+interface JoinedFormulaReads {
+  aliasPaths: ReadonlySet<string>;
+  byPath: ReadonlyMap<string, Pick<ResolvedRelationshipChain, 'calculatedColumns' | 'rawColumns'>>;
+}
+
+/** What the joined calculated fields a report reads add to its query. */
+interface JoinedFormulas {
+  /** The plan of each joined metric the report names, by its blended name. */
+  metricPlans: ReadonlyMap<string, CalculatedFieldPlan>;
+  /** An own plan with its joined metrics and joined-reading dependencies inlined, or unchanged. */
+  withJoinedReads: (plan: CalculatedFieldPlan) => CalculatedFieldPlan;
+  reads: JoinedFormulaReads;
+}
+
+const NO_JOINED_FORMULAS: JoinedFormulas = {
+  metricPlans: new Map(),
+  withJoinedReads: plan => plan,
+  reads: { aliasPaths: new Set(), byPath: new Map() },
+};
 
 export interface BlendingDecisionOptions {
   /** Resolve report headers from stored schemas without composing SQL or refreshing SQL views. */
@@ -109,6 +139,30 @@ export class BlendedReportDataService {
     @Inject(FORMULA_FUNCTION_DIALECT_RESOLVER)
     private readonly formulaDialects: TypeResolver<DataStorageType, FormulaFunctionDialect>
   ) {}
+
+  /**
+   * The joined calculated metrics a filter can name, for the routers that see only A's schema. The
+   * schema is loaded only when a filter names a column A does not have, with the options the
+   * decision uses, so a caller can hand it on and the read loads it once.
+   */
+  async joinedMetricNamesFor(
+    report: ReportLike,
+    accessor: BlendableSchemaAccessor
+  ): Promise<{ names: Set<string>; blendableSchema?: BlendableSchemaDto }> {
+    const { dataMart } = report;
+    const blendableSchema = filtersNameColumnOutsideMain(report)
+      ? await this.blendableSchemaService.computeBlendableSchema(
+          dataMart.id,
+          dataMart.projectId,
+          accessor,
+          { showHiddenFields: shownHiddenFieldsOf(report), scope: collectReportScope(report) }
+        )
+      : undefined;
+    return {
+      names: joinedMetricNamesOf(blendableSchema, dataMart.schema?.fields ?? []),
+      blendableSchema,
+    };
+  }
 
   async resolveBlendingDecision(
     report: ReportLike,
@@ -216,9 +270,11 @@ export class BlendedReportDataService {
     const sortColumns = (sortConfig ?? []).map(s => s.column);
     const hasPreJoinFilters = preJoinFilterColumns.length > 0;
     // Set by Totals and by a havingGroupBy read; a persisted `Report` never carries one.
+    // Any filter loaded the schema above, so a filter on a joined metric is routed to HAVING.
     const { filters: routedFilters, groupRestriction } = filtersAndRestrictionOf(
       report,
-      dataMart.schema?.fields ?? []
+      dataMart.schema?.fields ?? [],
+      joinedMetricNamesOf(blendableSchema, dataMart.schema?.fields ?? [])
     );
     const restrictionColumns = [
       ...(groupRestriction?.dimensions ?? []),
@@ -270,21 +326,6 @@ export class BlendedReportDataService {
     );
 
     const blendedFieldsByName = new Map(blendableSchema.blendedFields.map(f => [f.name, f]));
-    // The restriction's own columns count as projected: Totals and a `havingGroupBy` read carry
-    // keys there that `columnConfig` lacks, and `referencedColumns` below folds them in for that
-    // reason — so a joined formula named only by a restriction reaches the chain builder by the
-    // same route a selected one does.
-    this.assertNoJoinedCalculatedColumns(
-      dataMart,
-      [...columnConfig, ...restrictionColumns],
-      blendableSchema.blendedFields
-    );
-    this.assertNoOrphanedColumnReferences(
-      dataMart,
-      columnConfig,
-      blendedFieldsByName,
-      blendableSchema.hiddenFieldNames
-    );
 
     // A calculated field renders through the builder's `calculatedFields` channel — its stored
     // formula, substituted and qualified against `main` — never as a plain projected column. Built
@@ -327,11 +368,8 @@ export class BlendedReportDataService {
       ...(selected && {
         rollupAggregations: calculatedRollupAggregationsOf(f, schemaFields, dataMart.storage.type),
       }),
-      // The formulas this one reads, carried so the renderer can substitute them. A
-      // dependency's own JOINED references are refused at that substitution rather than
-      // routed: `formulaJoinedFieldNames` below reads the SELECTED metrics' formulas only, so
-      // a source reachable only through a dependency would be joined without being
-      // access-checked.
+      // The formulas this one reads, carried so the renderer can substitute them. The joined
+      // expansion below inlines each one that reads joined data, so the access check sees it.
       dependencies: calculatedDependencyPlans(f, schemaFields),
       alias: f.alias?.trim() || undefined,
       description: f.description?.trim() || undefined,
@@ -352,33 +390,83 @@ export class BlendedReportDataService {
             report.aggregationConfig ?? undefined
           ).all
         : [];
-    const calculatedFields = plansFor(selectedCalculated, true);
-    const calculatedFilterMetrics = plansFor(filteredCalculated, false);
+    const ownCalculatedFields = plansFor(selectedCalculated, true);
+    const ownFilterMetrics = plansFor(filteredCalculated, false);
+    // The restriction's own columns count as read: Totals and a `havingGroupBy` read carry keys
+    // there that `columnConfig` lacks, so a joined formula named only by a restriction is planned
+    // as a selected one is.
+    const joined = await this.composeJoinedFormulas(
+      dataMart,
+      blendableSchema,
+      [
+        ...columnConfig,
+        ...preJoinFilterColumns,
+        ...postJoinFilterColumns,
+        ...sortColumns,
+        ...restrictionColumns,
+      ],
+      [...ownCalculatedFields, ...ownFilterMetrics],
+      usesSuffixedJoinedFieldNames(report) ? 'suffix' : 'prefix'
+    );
+    // After the joined refusal: a field that is both unavailable and hidden gets its reason.
+    this.assertNoOrphanedColumnReferences(
+      dataMart,
+      columnConfig,
+      blendedFieldsByName,
+      blendableSchema.hiddenFieldNames
+    );
+    const joinedMetricPlansOf = (columns: Iterable<string>): CalculatedFieldPlan[] =>
+      [...new Set(columns)].flatMap(column => joined.metricPlans.get(column) ?? []);
+    const calculatedFields = [
+      ...ownCalculatedFields.map(joined.withJoinedReads),
+      ...joinedMetricPlansOf(columnConfig),
+    ];
+    // The restriction sleeves are planned from this list, so it holds every plan the restriction
+    // names, selected or not.
+    const calculatedFilterMetrics = [
+      ...ownFilterMetrics.map(joined.withJoinedReads),
+      ...joinedMetricPlansOf(predicateColumns),
+    ];
+    const havingMetrics = [
+      ...(groupRestriction?.calculatedHavingMetrics ?? []).map(joined.withJoinedReads),
+      ...joinedMetricPlansOf((groupRestriction?.having ?? []).map(rule => rule.column)),
+    ];
+    const restriction = groupRestriction && {
+      ...groupRestriction,
+      calculatedHavingMetrics: havingMetrics.length > 0 ? havingMetrics : undefined,
+    };
     // Non-null: the helper only returns `undefined` for an undefined `columnFilter`, and the
     // null/undefined `columnConfig` branch above has already returned.
     const nonMetricColumns = columnFilterWithoutCalculatedFields(columnConfig, calculatedFields)!;
 
-    const referencedColumns = new Set<string>([
-      ...nonMetricColumns,
-      ...postJoinFilterColumns,
-      ...sortColumns,
-      // Totals and a `havingGroupBy` read keep restriction keys outside `columnConfig`. The
-      // emitted SQL still references them, so they must count as referenced here too:
-      // otherwise a JOINED restriction dimension never reaches `buildRelationshipChains`, its
-      // qualifier falls back to `main."<alias>"` (unrecognized name), its source is never
-      // access-checked, and a report whose ONLY blended reference was that dimension is routed
-      // to the flat builder altogether.
-      ...restrictionColumns,
-      // A joined reference inside a formula (`{{ref path="orders" field="amount"}}`) names its
-      // source by alias path and its field by the source's ORIGINAL name, so it appears in no
-      // column list at all. Every consequence of this set follows from it being here: the source
-      // is access-checked, the report routes to the blended builder instead of the flat one, and
-      // the chain projects the column the metric sleeve reads.
-      ...this.formulaJoinedFieldNames(calculatedFields, blendableSchema.blendedFields),
-    ]);
-    const hasBlendedColumns = Array.from(referencedColumns).some(col =>
-      blendedFieldsByName.has(col)
+    const referencedColumns = new Set<string>(
+      [
+        ...nonMetricColumns,
+        ...postJoinFilterColumns,
+        ...sortColumns,
+        // Totals and a `havingGroupBy` read keep restriction keys outside `columnConfig`. The
+        // emitted SQL still references them, so they must count as referenced here too:
+        // otherwise a JOINED restriction dimension never reaches `buildRelationshipChains`, its
+        // qualifier falls back to `main."<alias>"` (unrecognized name), its source is never
+        // access-checked, and a report whose ONLY blended reference was that dimension is routed
+        // to the flat builder altogether.
+        ...restrictionColumns,
+        // A joined reference inside a formula (`{{ref path="orders" field="amount"}}`) names its
+        // source by alias path and its field by the source's ORIGINAL name, so it appears in no
+        // column list at all. Every consequence of this set follows from it being here: the
+        // source is access-checked, the report routes to the blended builder instead of the flat
+        // one, and the chain projects the column the metric sleeve reads. A filtered metric
+        // renders in HAVING, so its formula counts as a selected one's does.
+        ...this.formulaJoinedFieldNames(
+          [...calculatedFields, ...calculatedFilterMetrics],
+          blendableSchema.blendedFields
+        ),
+        // A joined metric renders from its plan; its own table has no column of that name.
+      ].filter(column => !joined.metricPlans.has(column))
     );
+    const hasBlendedColumns =
+      Array.from(referencedColumns).some(col => blendedFieldsByName.has(col)) ||
+      joined.reads.aliasPaths.size > 0;
     const blendedDataHeaders = this.buildBlendedDataHeaders(
       nonMetricColumns,
       blendedFieldsByName,
@@ -406,6 +494,7 @@ export class BlendedReportDataService {
       referencedColumns,
       preJoinAliasPaths,
       uniqueCountAliasPaths,
+      joined.reads.aliasPaths,
       accessor
     );
 
@@ -462,6 +551,7 @@ export class BlendedReportDataService {
       publicOrigin,
       preJoinAliasPaths,
       uniqueCountAliasPaths,
+      joined.reads,
       tableReferences
     );
 
@@ -477,7 +567,8 @@ export class BlendedReportDataService {
       uniqueCountSources,
       blendableSchema.blendedFields,
       referencedColumns,
-      preJoinAliasPaths
+      preJoinAliasPaths,
+      joined.reads.aliasPaths
     );
 
     // `uniqueCountSources` is resolved from the CURRENT schema while `uniqueCountConfig` comes from
@@ -543,7 +634,7 @@ export class BlendedReportDataService {
         uniqueCountSources,
         columnTypes: this.buildBlendedColumnTypes(blendableSchema),
         fieldIndex,
-        groupRestriction,
+        groupRestriction: restriction,
         distinct: 'distinct' in report ? report.distinct : undefined,
       }
     );
@@ -569,7 +660,7 @@ export class BlendedReportDataService {
   }
 
   /**
-   * The blended column names a selected metric's formula reads from a joined Data Mart.
+   * The blended column names a selected or filtered metric's formula reads from a joined Data Mart.
    *
    * A `{{ref}}` tag carries the STRUCTURAL identity, while every column list downstream speaks the
    * unified `<path>__<field>` name, so the two are matched on `(aliasPath, originalFieldName)` and
@@ -700,12 +791,17 @@ export class BlendedReportDataService {
     uniqueCountSources: JoinedUniqueCountSource[],
     blendedFields: BlendedFieldDto[],
     referencedColumns: ReadonlySet<string>,
-    preJoinAliasPaths: ReadonlySet<string>
+    preJoinAliasPaths: ReadonlySet<string>,
+    formulaAliasPaths: ReadonlySet<string>
   ): ResolvedRelationshipChain[] {
     // Mirrors buildRelationshipChains' own `requestedBlendedFields` — the two must not drift.
     const stillNeeded = this.collectNeededAliasPaths(
       blendedFields.filter(f => referencedColumns.has(f.name)),
-      new Set([...preJoinAliasPaths, ...uniqueCountSources.map(s => s.aliasPath)])
+      new Set([
+        ...preJoinAliasPaths,
+        ...formulaAliasPaths,
+        ...uniqueCountSources.map(s => s.aliasPath),
+      ])
     );
     const keptCteNames = new Set(
       [...stillNeeded]
@@ -835,6 +931,7 @@ export class BlendedReportDataService {
     publicOrigin: string,
     preJoinAliasPaths: ReadonlySet<string>,
     uniqueCountAliasPaths: ReadonlySet<string>,
+    formulaReads: JoinedFormulaReads,
     tableReferences?: TableReferenceMemo
   ): Promise<ResolvedRelationshipChain[]> {
     const requestedBlendedFields = blendedFields.filter(f => referencedColumns.has(f.name));
@@ -842,7 +939,8 @@ export class BlendedReportDataService {
     if (
       requestedBlendedFields.length === 0 &&
       preJoinAliasPaths.size === 0 &&
-      uniqueCountAliasPaths.size === 0
+      uniqueCountAliasPaths.size === 0 &&
+      formulaReads.aliasPaths.size === 0
     ) {
       return [];
     }
@@ -851,7 +949,7 @@ export class BlendedReportDataService {
     // chain is contiguous; otherwise C would try to join directly to main using B's keys.
     const neededPaths = this.collectNeededAliasPaths(
       requestedBlendedFields,
-      new Set([...preJoinAliasPaths, ...uniqueCountAliasPaths])
+      new Set([...preJoinAliasPaths, ...uniqueCountAliasPaths, ...formulaReads.aliasPaths])
     );
 
     const sourceByPath = new Map(availableSources.map(s => [s.aliasPath, s]));
@@ -890,7 +988,7 @@ export class BlendedReportDataService {
       if (!rel) continue;
 
       const segments = src.aliasPath.split('.');
-      const cteName = segments.join('_');
+      const cteName = chainCteNameOf(src.aliasPath);
       const parentAlias = segments.length === 1 ? 'main' : segments.slice(0, -1).join('_');
 
       // A join target keeps its view: inline, its SQL would reach Run History readers who cannot
@@ -928,6 +1026,7 @@ export class BlendedReportDataService {
         targetPrimaryKeyFields: collectPrimaryKeyRowIdentity(
           rel.targetDataMart.schema?.fields ?? []
         ),
+        ...formulaReads.byPath.get(src.aliasPath),
       });
     }
 
@@ -937,36 +1036,131 @@ export class BlendedReportDataService {
   }
 
   /**
-   * A joined Data Mart's calculated field cannot be a projected column. No formula of a joined mart
-   * is ever rendered here — only the main mart's become `CalculatedFieldPlan`s — so the field is
-   * mapped to `targetFieldName: originalFieldName` and projected from the joined mart's PHYSICAL
-   * table, which either fails with an unrecognised name or, where that table still carries a column
-   * of that name, silently serves that column's dedup value in place of the formula.
+   * Expands each joined calculated field the report reads, by name or through the closure of an
+   * own formula: a plan per joined metric, own plans with their joined metrics and joined-reading
+   * dependencies inlined, and what each join path's raw CTE computes and projects for them. A field
+   * the expansion cannot use is refused with its reason, on every surface that names it.
    *
-   * The seat the validator cannot cover: it resolves a blendable schema only when `needsSchema`
-   * holds, which a bare projection — with or without a `limit` — does not, and it never sees
-   * `groupRestriction` at all. This path always holds the schema, so it answers those shapes; every
-   * rule surface is refused in the validator instead, where it also reaches report save.
-   *
-   * Runs BEFORE the orphan check, so a joined formula that is also hidden is refused for the more
-   * specific reason.
+   * The tree is one database read, so it is read only when the report reads such a field.
    */
-  private assertNoJoinedCalculatedColumns(
+  private async composeJoinedFormulas(
     dataMart: DataMart,
-    projectedColumns: string[],
-    blendedFields: BlendedFieldDto[]
-  ): void {
-    const refusals = joinedCalculatedFieldRefusals(
-      blendedFields,
-      projectedColumns,
-      new Set(collectSchemaFieldPaths(dataMart.schema?.fields ?? []))
+    blendableSchema: BlendableSchemaDto,
+    namedColumns: readonly string[],
+    ownPlans: readonly CalculatedFieldPlan[],
+    nameStyle: BlendedFieldNameStyle
+  ): Promise<JoinedFormulas> {
+    const schemaFields = dataMart.schema?.fields ?? [];
+    const ownColumnNames = new Set(collectSchemaFieldPaths(schemaFields));
+    const calculated = blendableSchema.blendedFields.filter(f => f.isCalculated === true);
+    // A native column wins over a joined field whose unified name it shares.
+    const byName = new Map(
+      calculated.filter(f => !ownColumnNames.has(f.name)).map(f => [f.name, f])
     );
-    if (refusals.length === 0) return;
+    const identities = new Set(calculated.map(f => `${f.aliasPath}\u241F${f.originalFieldName}`));
+    const named = [...new Set(namedColumns)].flatMap(column => byName.get(column) ?? []);
+    // A selected and a filtered plan of one field expand alike. An own plan whose text alone reads
+    // joined columns keeps its plan; one whose dependency reads joined data must inline it.
+    const readers = [...new Map(ownPlans.map(plan => [plan.outputName, plan])).values()].filter(
+      plan =>
+        (plan.dependencies ?? []).some(p => hasLiveJoinedReference(p.formula)) ||
+        this.liveReferencesOrNone(plan.formula).some(ref =>
+          identities.has(`${ref.path}\u241F${ref.field}`)
+        )
+    );
+    if (named.length === 0 && readers.length === 0) return NO_JOINED_FORMULAS;
 
-    throw new InvalidQueryColumnsException(refusals.map(r => r.message).join(' '), {
-      dataMartId: dataMart.id,
-      joinedCalculatedColumns: refusals.map(r => r.column),
-    });
+    const tree = await this.blendableSchemaService.joinedFormulaTree(
+      dataMart.id,
+      dataMart.projectId,
+      blendableSchema
+    );
+    const refusals: { column: string; message: string }[] = [];
+    const aliasPaths = new Set<string>();
+    const computed = new Map<
+      string,
+      { plans: Map<string, CalculatedFieldPlan>; columns: Set<string> }
+    >();
+    const compute = (
+      path: string,
+      plans: readonly CalculatedFieldPlan[],
+      columns: readonly string[]
+    ) => {
+      const entry = computed.get(path) ?? { plans: new Map(), columns: new Set<string>() };
+      for (const plan of plans) entry.plans.set(plan.outputName, plan);
+      for (const column of columns) entry.columns.add(column);
+      computed.set(path, entry);
+    };
+    const read = (expanded: ExpandedFormula) => {
+      for (const path of expanded.readsPaths) aliasPaths.add(path);
+      for (const [path, plans] of expanded.rowFieldsByPath) compute(path, plans, []);
+      for (const [path, columns] of expanded.rawColumnsByPath) compute(path, [], columns);
+    };
+
+    const metricPlans = new Map<string, CalculatedFieldPlan>();
+    for (const field of named) {
+      const expansion = expandJoinedCalculatedField(field.aliasPath, field.originalFieldName, tree);
+      if (expansion.kind === 'unavailable') {
+        refusals.push({ column: field.name, message: expansion.reason });
+      } else if (expansion.kind === 'column') {
+        compute(field.aliasPath, [expansion.plan], expansion.rawColumns);
+      } else {
+        const { expanded } = expansion;
+        read(expanded);
+        metricPlans.set(field.name, {
+          outputName: field.name,
+          type: field.type,
+          formula: expanded.formula,
+          formulaOrigins: expanded.origins,
+          level: 'metric',
+          // Not additive: each group computes the formula over its own distinct joined rows.
+          rollupAggregations: [],
+          formulaOwnership: buildFormulaOwnerPlan(expanded.formula, tree.isAggregateFunction),
+          alias: formatBlendedFieldDisplayName(field, nameStyle),
+          description: field.description || undefined,
+        });
+      }
+    }
+
+    const expandedOwn = new Map<string, Partial<CalculatedFieldPlan>>();
+    for (const plan of readers) {
+      const expanded = expandOwnFormula(plan, schemaFields, tree);
+      if ('kind' in expanded) {
+        refusals.push({ column: plan.outputName, message: expanded.reason });
+        continue;
+      }
+      read(expanded);
+      expandedOwn.set(plan.outputName, {
+        formula: expanded.formula,
+        formulaOrigins: expanded.origins,
+        formulaOwnership: buildFormulaOwnerPlan(expanded.formula, tree.isAggregateFunction),
+        dependencies: expanded.dependencies,
+      });
+    }
+
+    if (refusals.length > 0) {
+      throw new InvalidQueryColumnsException(
+        refusals.map(r => r.message).join(' '),
+        { dataMartId: dataMart.id, joinedCalculatedColumns: refusals.map(r => r.column) },
+        'JOINED_CALCULATED_FIELD_UNSUPPORTED'
+      );
+    }
+    return {
+      metricPlans,
+      withJoinedReads: plan => {
+        const expanded = expandedOwn.get(plan.outputName);
+        return expanded ? { ...plan, ...expanded } : plan;
+      },
+      reads: {
+        aliasPaths,
+        byPath: new Map(
+          [...computed].map(([path, { plans, columns }]) => [
+            path,
+            { calculatedColumns: [...plans.values()], rawColumns: [...columns] },
+          ])
+        ),
+      },
+    };
   }
 
   // Blended column refs are unified names from `buildBlendedFieldUnifiedName`
@@ -1010,6 +1204,7 @@ export class BlendedReportDataService {
     referencedColumns: ReadonlySet<string>,
     preJoinAliasPaths: ReadonlySet<string>,
     uniqueCountAliasPaths: ReadonlySet<string>,
+    formulaAliasPaths: ReadonlySet<string>,
     accessor: BlendableSchemaAccessor
   ): Promise<void> {
     const requested = blendedFields.filter(f => referencedColumns.has(f.name));
@@ -1017,10 +1212,22 @@ export class BlendedReportDataService {
     // selected column — a Unique Count must not be a way around the reporting grant.
     const neededPaths = this.collectNeededAliasPaths(
       requested,
-      new Set([...preJoinAliasPaths, ...uniqueCountAliasPaths])
+      new Set([...preJoinAliasPaths, ...uniqueCountAliasPaths, ...formulaAliasPaths])
     );
 
     const sourceByPath = new Map(availableSources.map(s => [s.aliasPath, s]));
+
+    // The expansion refuses a path its tree lacks; this holds if the tree and the schema disagree.
+    const unknownFormulaPaths = [...this.collectNeededAliasPaths([], formulaAliasPaths)].filter(
+      path => !sourceByPath.has(path)
+    );
+    if (unknownFormulaPaths.length > 0) {
+      throw new BusinessViolationException(
+        'Cannot build report SQL: a calculated field reads join paths that this report cannot use: ' +
+          unknownFormulaPaths.map(p => `"${p}"`).join(', '),
+        { unavailableAliasPaths: unknownFormulaPaths }
+      );
+    }
 
     // Defence-in-depth: the save-time validator rejects slices on excluded
     // sources (FILTER_ALIAS_PATH_NOT_INCLUDED), but the run path resolves slices

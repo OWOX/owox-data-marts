@@ -1458,11 +1458,10 @@ describe('SqlClauseRenderer', () => {
       ).not.toThrow();
     });
 
-    // ACCESS CONTROL, not merely correctness. Routing and the source access check are
-    // decided from the SELECTED metric's own text, so a joined source reachable only THROUGH a
-    // dependency would be joined without ever being access-checked. The caller's joined resolver
-    // must therefore never see a dependency's references — even though, as here, it would happily
-    // resolve them. Kills "pass the whole render options down into the dependency".
+    // A safety net: the compose layer inlines each dependency that reads joined data before the
+    // renderer sees it, and the access check reads that expanded text. A dependency that still
+    // reaches the renderer with a joined read was never access-checked, so the caller's joined
+    // resolver must not resolve it. Kills "pass the whole render options down into the dependency".
     it('refuses a joined reference reached through a substituted dependency', () => {
       const joinedRevenue: CalculatedFieldPlan = {
         outputName: 'joined_revenue',
@@ -1499,6 +1498,9 @@ describe('SqlClauseRenderer', () => {
       // …and it must NOT repeat the top-level advice, which cannot work here: a dependency is
       // expanded flat by design, so keeping the join on the report changes nothing.
       expect((caught as Error).message).not.toContain('report that keeps the join');
+      // A report does keep it: the compose layer inlines the dependency first.
+      expect((caught as Error).message).not.toContain('no report can keep it');
+      expect((caught as Error).message).toContain('this query does not join that source for it');
     });
 
     // Three hops: the refusal still names the SELECTED field, not the intermediate one it was

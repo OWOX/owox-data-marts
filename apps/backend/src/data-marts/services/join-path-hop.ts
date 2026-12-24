@@ -5,7 +5,13 @@ import {
   MainGrainMultiplication,
 } from '../dto/domain/blendable-schema.dto';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
-import { type CalculatedFieldConfig } from '../calculated-fields/calculated-field.utils';
+import {
+  calculatedFieldLevelOf,
+  calculatedFieldsOf,
+  type CalculatedFieldConfig,
+} from '../calculated-fields/calculated-field.utils';
+import type { CalculatedFieldLevel } from '../calculated-fields/formula-level';
+import type { DataMartSchemaField } from '../data-storage-types/data-mart-schema.type';
 import {
   classifyJoinedUniqueCountAvailability,
   collectPrimaryKeyRowIdentity,
@@ -22,6 +28,7 @@ import { BlendedFieldsConfig, BlendedSource } from '../dto/schemas/blended-field
 import { JoinCondition } from '../dto/schemas/join-condition.schema';
 import { AggregateFunction } from '../dto/schemas/aggregate-function.schema';
 import { resolveFieldGovernance } from '../dto/schemas/field-aggregation-governance';
+import { categorizeFieldType } from '../dto/schemas/field-type-category';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
 import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
@@ -29,6 +36,12 @@ import { buildBlendedFieldUnifiedName } from './blended-field-name';
 import { computeEffectiveType } from '../data-storage-types/field-aggregation';
 import { StorageFieldType } from '../dto/domain/storage-field-type';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
+
+// BOOL_OR and BOOL_AND read a truth value, so on any other type the stored override falls back.
+export function isUsableOverride(fn: AggregateFunction | undefined, rawFieldType: string): boolean {
+  if (fn !== 'BOOL_OR' && fn !== 'BOOL_AND') return fn !== undefined;
+  return categorizeFieldType(rawFieldType) === 'boolean';
+}
 
 function getDefaultAggregateFunction(rawFieldType: string): AggregateFunction {
   if (isNumericFieldType(rawFieldType)) return 'SUM';
@@ -52,8 +65,7 @@ interface FlatSchemaField {
   type: string;
   alias?: string;
   description?: string;
-  /** A formula, not a warehouse column — see `BlendedFieldDto.isCalculated` for who reads this. */
-  isCalculated?: boolean;
+  calculated?: CalculatedFieldConfig;
 }
 
 export function flattenSchemaFields(
@@ -81,7 +93,7 @@ export function flattenSchemaFields(
         type: reportType,
         alias: field.alias,
         description: field.description,
-        isCalculated: field.calculated !== undefined,
+        calculated: field.calculated,
       });
     }
   }
@@ -182,6 +194,8 @@ export interface JoinGraph {
   readonly sourcesByPath: ReadonlyMap<string, BlendedSource>;
   readonly storageType: DataStorageType;
   readonly includeDraftTargets: boolean;
+  /** Calculated field levels per Data Mart, so one request parses each Data Mart's formulas once. */
+  readonly calculatedLevels: Map<string, ReadonlyMap<string, CalculatedFieldLevel>>;
 }
 
 export interface HopState {
@@ -220,7 +234,26 @@ export function buildJoinGraph(
     sourcesByPath: new Map(config.sources.map(s => [s.path, s])),
     storageType,
     includeDraftTargets,
+    calculatedLevels: new Map(),
   };
+}
+
+function calculatedLevelsOf(
+  graph: JoinGraph,
+  dataMartId: string,
+  rawFields: readonly DataMartSchemaField[]
+): ReadonlyMap<string, CalculatedFieldLevel> {
+  let levels = graph.calculatedLevels.get(dataMartId);
+  if (!levels) {
+    levels = new Map(
+      calculatedFieldsOf(rawFields).map(field => [
+        field.name,
+        calculatedFieldLevelOf(field, rawFields),
+      ])
+    );
+    graph.calculatedLevels.set(dataMartId, levels);
+  }
+  return levels;
 }
 
 export function rootHopState(mainDataMartId: string, mainPrimaryKey: readonly string[]): HopState {
@@ -340,6 +373,7 @@ export function buildHop(
   availableSource.mainGrainCollapse = grain.collapse;
   if (grain.collapsedAt !== undefined) availableSource.mainGrainCollapsedAt = grain.collapsedAt;
 
+  const levels = calculatedLevelsOf(graph, rel.targetDataMart.id, rawTargetFields);
   const fields: BlendedFieldDto[] = [];
   for (const field of flatTargetFields) {
     const fieldOverride = sourceConfig?.fields?.[field.name];
@@ -352,6 +386,9 @@ export function buildHop(
     }
     if (keepField && !keepField(field.name, alias)) continue;
     const isArray = isArrayFieldType(field.type);
+    const level = field.calculated && levels.get(field.name);
+    // A metric is computed from the joined rows, never deduplicated, so Join Settings do not apply.
+    const isMetric = level === 'metric';
 
     const dto = new BlendedFieldDto();
     dto.name = buildBlendedFieldUnifiedName(currentPath, field.name);
@@ -365,7 +402,9 @@ export function buildHop(
     // Arrays use the dialect's JSON rollup, regardless of stale scalar overrides.
     const dedupFunction = isArray
       ? 'STRING_AGG'
-      : (fieldOverride?.aggregateFunction ?? getDefaultAggregateFunction(field.type));
+      : !isMetric && isUsableOverride(fieldOverride?.aggregateFunction, field.type)
+        ? fieldOverride!.aggregateFunction!
+        : getDefaultAggregateFunction(field.type);
     // A joined field's value in the blended result is its DEDUP (pre-join) output, so its
     // effective type — and thus which report-level aggregations are legal/offered — follows
     // the dedup function, not the raw source type. E.g. COUNT_DISTINCT on a STRING
@@ -373,11 +412,9 @@ export function buildHop(
     // For the default dedups the effective type is type-PRESERVING for numeric (→SUM) and
     // date (→MAX), so it equals the raw type; but `other` (→STRING_AGG) intentionally
     // recategorizes to string, since the STRING_AGG output genuinely IS a string.
-    const effectiveType = computeEffectiveType(
-      field.type as StorageFieldType,
-      dedupFunction,
-      graph.storageType
-    );
+    const effectiveType = isMetric
+      ? field.type
+      : computeEffectiveType(field.type as StorageFieldType, dedupFunction, graph.storageType);
     // Carry the RAW type BEFORE overwriting `type` with the effective type, so the web can
     // recompute effective types for type-preserving dedups off the true base.
     dto.sourceFieldType = field.type;
@@ -385,7 +422,9 @@ export function buildHop(
     dto.alias = alias;
     dto.description = field.description ?? '';
     dto.isHidden = fieldOverride?.isHidden ?? false;
-    dto.isCalculated = field.isCalculated === true;
+    dto.isCalculated = field.calculated !== undefined;
+    // A joined metric is not additive: each group computes the formula over its own joined rows.
+    if (level) dto.calculated = isMetric ? { level, rollupAggregations: [] } : { level };
     dto.aggregateFunction = dedupFunction;
     // Arrays cannot be aggregated after the join. For other values, no override → the
     // effective-type governance default; explicit `[]` = none allowed. An explicit override
@@ -395,11 +434,12 @@ export function buildHop(
     // non-scalar) but NOT percentiles — `P50` on a text field passed save-time validation and
     // only failed at the warehouse. Clamping here fixes it for every consumer at once: this
     // menu feeds the validator, the MCP field list and the web column picker.
-    dto.postJoinAggregations = isArray
-      ? []
-      : resolveFieldGovernance(effectiveType, {
-          allowedAggregations: fieldOverride?.postJoinAggregations,
-        }).allowedAggregations;
+    dto.postJoinAggregations =
+      isArray || isMetric
+        ? []
+        : resolveFieldGovernance(effectiveType, {
+            allowedAggregations: fieldOverride?.postJoinAggregations,
+          }).allowedAggregations;
     dto.transitiveDepth = state.depth;
 
     fields.push(dto);

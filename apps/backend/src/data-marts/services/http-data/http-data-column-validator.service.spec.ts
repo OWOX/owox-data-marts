@@ -14,9 +14,8 @@ describe('HttpDataColumnValidator', () => {
   };
 
   // The existence check binds against `blended`, never `implicitAllBlended`: a joined calculated
-  // field is a real, visible field of the join tree, so naming it must reach the downstream
-  // refusal that says WHY it cannot be projected — not come back as "Unknown column", which sends
-  // the caller to repair a schema link that is not broken.
+  // field is a real, visible field of the join tree, so an explicit name must reach the report
+  // (or the refusal that says why it is unavailable) — not come back as "Unknown column".
   it('treats a joined calculated field as known, even though a wildcard never expands to it', () => {
     const withJoinedCalculated: ReportingColumns = {
       native: ['date'],

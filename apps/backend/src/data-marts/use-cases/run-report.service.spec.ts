@@ -66,6 +66,7 @@ describe('RunReportService', () => {
     const blendedReportDataService = {
       // Default: no columnConfig -> no blending, no filter.
       resolveBlendingDecision: jest.fn().mockResolvedValue({ needsBlending: false }),
+      joinedMetricNamesFor: jest.fn().mockResolvedValue({ names: new Set<string>() }),
     };
     const dataMartService = {
       actualizeSchemaInEntity: jest.fn().mockResolvedValue(undefined),
@@ -1133,6 +1134,56 @@ describe('RunReportService', () => {
       (dataMartRun.reportDefinition as unknown as { outputConfig: { sortConfig: unknown } })
         .outputConfig.sortConfig
     ).toEqual([{ column: 'a', direction: 'asc' }]);
+  });
+
+  it('does not collapse a report filtered on a joined metric, and hands the loaded schema on', async () => {
+    const { service, reportReaderResolver, reportWriterResolver, blendedReportDataService } =
+      createService();
+    const report = createReport(DataDestinationType.GOOGLE_SHEETS);
+    report.dataMart = {
+      ...report.dataMart,
+      schema: {
+        fields: [
+          { name: 'country', type: 'STRING', status: 'CONNECTED' },
+          { name: 'sessions', type: 'INTEGER', status: 'CONNECTED' },
+        ],
+      },
+    } as never;
+    report.columnConfig = ['country', 'sessions'] as never;
+    report.filterConfig = [
+      { column: 'users__activation_rate', operator: 'gt', value: 0.5 },
+    ] as never;
+    const blendableSchema = { blendedFields: [] };
+    blendedReportDataService.joinedMetricNamesFor.mockResolvedValue({
+      names: new Set(['users__activation_rate']),
+      blendableSchema,
+    });
+
+    const reader = createReader();
+    reader.readReportDataBatch.mockResolvedValue(new ReportDataBatch([], undefined));
+    reportReaderResolver.resolve.mockResolvedValue(reader);
+    reportWriterResolver.resolve.mockResolvedValue(createWriter(DataDestinationType.GOOGLE_SHEETS));
+    const accessor = { userId: 'user-1', roles: ['admin'] };
+
+    await (
+      service as unknown as {
+        executeReport: (
+          report: Report,
+          accessor: { userId: string; roles: string[] }
+        ) => Promise<void>;
+      }
+    ).executeReport(report, accessor);
+
+    expect(blendedReportDataService.joinedMetricNamesFor).toHaveBeenCalledWith(report, accessor);
+    // Without the names the filter reads as a WHERE, and `sessions` would be summed.
+    expect(blendedReportDataService.resolveBlendingDecision).toHaveBeenCalledWith(
+      report,
+      accessor,
+      blendableSchema,
+      undefined,
+      { degradeStaleSort: true }
+    );
+    expect(blendedReportDataService.resolveBlendingDecision.mock.calls[0][2]).toBe(blendableSchema);
   });
 
   // A lift-only collapse (a row-level calculated ratio rewritten to group level) produces

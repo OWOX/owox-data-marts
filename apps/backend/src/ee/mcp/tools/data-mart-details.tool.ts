@@ -87,7 +87,7 @@ const makeCalculatedField = () =>
         .string()
         .optional()
         .describe(
-          '"metric" — the formula is ALREADY aggregated: select it by name and it is recomputed correctly at whatever grain your query asks for, including in a query that reads a joined Data Mart; it cannot be aggregated again (its allowedAggregations is empty), used as a group-by dimension, or given a date_bucket. This is also the meaning when the property is absent. "column" — the formula is row-level, so the field IS an ordinary dimension: select it by name and group by it exactly like a real column, including in a query that reads a joined Data Mart; it also accepts any aggregation listed in its own allowedAggregations (e.g. COUNT_DISTINCT), and applying one makes it a metric of that query rather than one of its grouping keys; when its declared type is DATE or TIMESTAMP it also takes a date_bucket, on the same rule a real date column follows. Filtering works at BOTH levels: a row-level field filters on its computed value like an ordinary column, and a metric filters on its aggregated value — but a metric filter needs the query to name its fields explicitly rather than relying on the default all-columns projection.'
+          '"metric" — the formula is ALREADY aggregated: select it by name and it is recomputed correctly at whatever grain your query asks for, including in a query that reads a joined Data Mart; it cannot be aggregated again (its allowedAggregations is empty), used as a group-by dimension, or given a date_bucket. This is also the meaning when the property is absent. "column" — the formula is row-level, so the field IS an ordinary dimension: select it by name and group by it exactly like a real column, including in a query that reads a joined Data Mart; it also accepts any aggregation listed in its own allowedAggregations (e.g. COUNT_DISTINCT), and applying one makes it a metric of that query rather than one of its grouping keys; when its declared type is DATE or TIMESTAMP it also takes a date_bucket with no time_zone — a Calculated Field has no time zone to convert, so a bucket that sets one is refused. Filtering works at BOTH levels: a row-level field filters on its computed value like an ordinary column, and a metric filters on its aggregated value — but a metric filter needs the query to name its fields explicitly rather than relying on the default all-columns projection.'
         ),
       rollupAggregations: z
         .array(z.string())
@@ -119,6 +119,16 @@ const GRAIN_CAVEAT_PREFIX =
   'Caveat to pass on to the user with this number — a change to its formula belongs in the ' +
   'Data Mart:';
 
+const makeUsageField = () =>
+  z
+    .string()
+    .optional()
+    .describe(
+      'Present on a field that needs reading before you query it: one the Data Mart has ' +
+        'ALREADY computed for you, one whose number a join can distort, or both. Read it ' +
+        'before writing a query that mentions this field.'
+    );
+
 const DataMartFieldSchema = z
   .object({
     name: z.string(),
@@ -129,14 +139,7 @@ const DataMartFieldSchema = z
     category: makeCategoryField(),
     allowedAggregations: makeAllowedAggregationsField(),
     calculated: makeCalculatedField(),
-    usage: z
-      .string()
-      .optional()
-      .describe(
-        'Present on a field that needs reading before you query it: one the Data Mart has ' +
-          'ALREADY computed for you, one whose number a join can distort, or both. Read it ' +
-          'before writing a query that mentions this field.'
-      ),
+    usage: makeUsageField(),
   })
   .passthrough();
 
@@ -176,6 +179,8 @@ const JoinedFieldSchema = z
         'Category of "sliceType" — the operators_by_category key for SLICE operators on this field. Omitted for array fields; otherwise present when sliceType is.'
       ),
     allowedAggregations: makeAllowedAggregationsField(),
+    calculated: makeCalculatedField(),
+    usage: makeUsageField(),
   })
   .passthrough();
 
@@ -254,7 +259,7 @@ export class GetDataMartDetailsTool implements McpToolDefinition<GetDataMartDeta
     joined_fields: z
       .array(JoinedFieldSchema)
       .describe(
-        'Fields available from joined/blended data marts when joined_fields_included is true. Reference each by its exact "name" in query_data_mart. Controllable joined fields may also be used in "slices"; an array field without category can only be used in "fields".'
+        'Fields available from joined/blended data marts when joined_fields_included is true. Reference each by its exact "name" in query_data_mart. Controllable joined fields may also be used in "slices", except a joined metric (calculated level metric), which cannot be a slice: use filters; an array field without category can only be used in "fields".'
       ),
     joins: z
       .array(JoinSchema)

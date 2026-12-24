@@ -2,17 +2,18 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isUnavailableJoinedField as backendIsUnavailableJoinedField } from '../../../../../../../../backend/src/data-marts/calculated-fields/formula-level';
 import { serializeFormulaReference } from '../../../../../../../../backend/src/data-marts/calculated-fields/formula-reference';
+import { isUnavailableJoinedField } from '../../../../shared/utils/calculated-field-level';
 import { DRAFT_FORMULA_MAX_LENGTH, MAX_DRAFT_CALCULATED_FIELDS } from './draft-calculated-fields';
 import { toAuthoringForm } from './formula-authoring';
 import { FORMULA_FUNCTION_DIALECT_NAME_LISTS } from './formula-function-dialects';
 
 /**
- * Two modules under this directory are hand-ported copies of backend source, and one web decision
- * — which fields the formula editor offers — is a reading of a backend RULE that no web module
- * copies. Nothing in the type system, the build, or either app's own tests connects any of the
- * three to its original, so the only thing keeping them in step is a reader noticing the "port the
- * change here too" comment — which is exactly the guarantee this file replaces with a failing test.
+ * Two modules under this directory are hand-ported copies of backend source. Nothing in the type
+ * system, the build, or either app's own tests connects either of them to its original, so the
+ * only thing keeping them in step is a reader noticing the "port the change here too" comment —
+ * which is exactly the guarantee this file replaces with a failing test.
  *
  * Every test here runs in the WEB suite on purpose: CI runs `@owox/web` for any change under
  * `apps/backend/**` as well as `apps/web/**` (see .github/workflows/test-owox.yml), so a drift
@@ -89,33 +90,6 @@ describe('the draft bounds match the endpoint that enforces them', () => {
     expect(draftEntryClass).toContain('@MaxLength(CALCULATED_FORMULA_MAX_LENGTH)');
     // `10_000` in the source: the separator is a numeric literal's, not part of the number.
     expect(Number(maxFormula?.replace(/_/g, ''))).toBe(DRAFT_FORMULA_MAX_LENGTH);
-  });
-});
-
-/**
- * The two reference indexes are deliberately asymmetric: `buildReferenceIndex` OFFERS a
- * calculated field of THIS Data Mart, `buildJoinedReferenceIndex` still skips one belonging to a
- * joined Data Mart. That asymmetry is not the web's taste — it is the backend analyzer's rule, and
- * the joined half of it is a security boundary: routing and `assertAllRequestedSourcesAccessible`
- * are both decided from the formula's own raw text, so a source reachable only through a joined
- * formula would be joined without ever being access-checked.
- *
- * Nothing in the web can notice that line moving in either direction — offering a joined formula
- * would push at the boundary, and re-refusing an own one would make every offer a guaranteed 400.
- * So the line is read here, from the source that draws it.
- */
-describe('a calculated reference is refused only when it is joined', () => {
-  it('has one refusal site, guarded on the reference having a path', () => {
-    const source = readBackend('formula-analyzer.ts');
-
-    expect(source.match(/FormulaViolations\.calculatedReference\(/g)).toHaveLength(1);
-
-    // The line immediately above the refusal, rather than any occurrence in the file: what is
-    // being pinned is what that one `errors.push` is conditional on.
-    const guard = /\n(.*)\n\s*errors\.push\(FormulaViolations\.calculatedReference\(/.exec(source);
-    expect(guard?.[1].trim()).toBe(
-      "if (ref.path && (state === 'calculated-metric' || state === 'calculated-column')) {"
-    );
   });
 });
 
@@ -224,5 +198,22 @@ describe('the dialect aggregate-function lists match the backend', () => {
       dialectNames.map(name => [name, backendLists[name]])
     );
     expect(FORMULA_FUNCTION_DIALECT_NAME_LISTS).toEqual(backendDialectLists);
+  });
+});
+
+// The picker disables a joined field with this predicate; the server refuses it with its own copy.
+describe('the unavailable joined field predicate matches the backend', () => {
+  it.each([
+    [
+      'a reason',
+      { isCalculated: true, calculated: { level: 'metric' }, unavailableReason: 'x' },
+      true,
+    ],
+    ['a calculated field with no level', { isCalculated: true }, true],
+    ['a level and no reason', { isCalculated: true, calculated: { level: 'column' } }, false],
+    ['a field that is not calculated', { isCalculated: false }, false],
+  ] as const)('gives the same answer for %s', (_shape, field, expected) => {
+    expect(isUnavailableJoinedField(field)).toBe(expected);
+    expect(backendIsUnavailableJoinedField(field)).toBe(expected);
   });
 });
