@@ -19,6 +19,7 @@ const SAFE_MESSAGES = new Set<string>([
   DATA_MART_ERROR_MESSAGES.LEGACY_STORAGE_REQUIRES_SQL,
   DATA_MART_ERROR_MESSAGES.CONNECTOR_TYPE_CHANGE_NOT_ALLOWED,
   DATA_MART_ERROR_MESSAGES.CREDENTIAL_REQUIRED,
+  DATA_MART_ERROR_MESSAGES.CREDENTIAL_REQUIRED_FOR_LIST,
   DATA_MART_ERROR_MESSAGES.MCP_CONNECTOR_CONFIGURATION_INVALID,
   DATA_MART_ERROR_MESSAGES.MCP_CONNECTOR_CREDENTIAL_REFERENCE_INVALID,
   DATA_MART_ERROR_MESSAGES.CREDENTIAL_AUTH_TYPE_CHANGE_NOT_ALLOWED,
@@ -50,6 +51,9 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   [OWOX_STORAGE_SETTING_UP_CODE]: OWOX_STORAGE_SETTING_UP_MESSAGE,
   SOURCE_CREDENTIAL_UNAVAILABLE:
     'The saved Credential is unavailable. Check it on the Credentials page in OWOX or select another saved Credential.',
+  SOURCE_CREDENTIAL_BUSY: 'Another request is using this Credential. Try again in a moment.',
+  CONNECTOR_TEST_CONCURRENCY_LIMIT:
+    'Too many lists are loading in this project. Try again in a moment.',
   [DataMartValidationCode.DEFINITION_NOT_FOUND]:
     'Set the Data Mart definition before validating or publishing it.',
   [DataMartValidationCode.STORAGE_CONFIG_NOT_FOUND]:

@@ -19,10 +19,11 @@ describe('AttributesEditor', () => {
     // so the parent's Set-based writer preserves OAUTH_FLOW.
   });
 
-  it('lists exactly the 4 authorable attributes (no SECRET/OAUTH_FLOW/DEPRECATED)', () => {
+  it('lists exactly the 5 authorable attributes (no SECRET/OAUTH_FLOW/DEPRECATED)', () => {
     render(<AttributesEditor value={[]} onToggle={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /attributes/i }));
     expect(screen.getByRole('option', { name: /manual_backfill|manual backfill/i })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /multiple/i })).toBeTruthy();
     expect(screen.queryByRole('option', { name: /^secret$/i })).toBeNull();
     expect(screen.queryByRole('option', { name: /oauth/i })).toBeNull();
   });

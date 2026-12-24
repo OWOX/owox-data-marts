@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, Param, Post, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { abortOnClose } from '../../common/helpers/abort-on-close.helper';
 import {
   Auth,
   AuthContext,
@@ -41,12 +42,7 @@ export class DataMartPreviewController {
   ): Promise<PreviewDataMartResponseApiDto> {
     // The browser drops the request when the person cancels or leaves the page: stop the
     // warehouse query instead of finishing rows nobody will see.
-    const abortController = new AbortController();
-    // Listens on the response: a request's own 'close' fires as soon as its body has been read.
-    response.on('close', () => {
-      if (!response.writableFinished) abortController.abort();
-    });
-
+    const signal = abortOnClose(response);
     return this.previewDataMartService.run(
       new PreviewDataMartCommand(
         id,
@@ -57,7 +53,7 @@ export class DataMartPreviewController {
         dto.filters,
         dto.sort
       ),
-      abortController.signal
+      signal
     );
   }
 }

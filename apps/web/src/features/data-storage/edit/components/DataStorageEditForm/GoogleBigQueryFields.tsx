@@ -1,7 +1,8 @@
 import { Button } from '@owox/ui/components/button';
 import type { GoogleBigQueryFormData } from '../../../shared';
 import { googleBigQueryLocationOptions } from '../../../shared';
-import { FieldCombobox, IdWithName, renderLocationLabel } from './FieldCombobox';
+import { IdWithName } from '../../../../../shared/components/Combobox/IdWithName.tsx';
+import { FieldCombobox, renderLocationLabel } from './FieldCombobox';
 import {
   FormField,
   FormItem,

@@ -3,6 +3,7 @@ import { ApiService } from '../../../../services/api-service';
 import type { BuilderManifest } from '../model/manifest.types';
 import type {
   ActivateVersionResultDto,
+  ConnectorTestOptionsResultDto,
   ConnectorTestResultDto,
   CreateCustomConnectorPayload,
   CustomConnectorDetailDto,
@@ -13,6 +14,7 @@ import type {
   FittingCredentialDto,
   FittingCredentialsQuery,
   PublishCustomConnectorResultDto,
+  TestConnectorOptionsPayload,
   TestConnectorPayload,
 } from './types';
 
@@ -82,6 +84,16 @@ export class ConnectorBuilderApiService extends ApiService {
 
   async test(payload: TestConnectorPayload): Promise<ConnectorTestResultDto> {
     return this.post<ConnectorTestResultDto>('/test', payload);
+  }
+
+  async testOptions(
+    payload: TestConnectorOptionsPayload,
+    config?: AxiosRequestConfig
+  ): Promise<ConnectorTestOptionsResultDto> {
+    return this.post<ConnectorTestOptionsResultDto>('/test-options', payload, {
+      ...REPORTED_BY_BUILDER,
+      ...config,
+    });
   }
 
   async fittingCredentials(query: FittingCredentialsQuery): Promise<FittingCredentialDto[]> {

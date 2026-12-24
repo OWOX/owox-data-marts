@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
@@ -152,6 +153,51 @@ export class TestConnectorRequestApiDto {
   @IsString()
   @IsNotEmpty()
   credentialId?: string;
+}
+
+export class TestConnectorOptionsRequestApiDto {
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  @IsObject()
+  @IsNotEmpty()
+  @MaxJsonSize(MAX_MANIFEST_SIZE_BYTES)
+  manifest: Record<string, unknown>;
+
+  // An empty field puts the test process into a normal run.
+  @ApiProperty({
+    example: 'Account',
+    maxLength: 128,
+    description: 'The parameter whose option list loads.',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  field: string;
+
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  @IsObject()
+  @MaxJsonSize(MAX_MANIFEST_SIZE_BYTES)
+  configuration: Record<string, unknown>;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'A Credential whose values the server merges into the configuration, which then carries no key parameter.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  credentialId?: string;
+
+  @ApiProperty({
+    required: false,
+    maxLength: 255,
+    description:
+      'The selective authentication branch. It applies when the configuration does not name one.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  selection?: string;
 }
 
 /** Exactly one of `manifest` and `connectorName`. */

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import type { CustomConnectorVersionStateDto } from '../domain/custom-connector.dto';
 import { CustomConnectorFieldApiDto } from '../../credentials/dto/credential-api.dto';
 import { ConnectorDefinitionVersionStatus } from '../../entities/connector-definition-version.entity';
+import { ConnectorFieldOptionResponseApiDto } from './connector-field-option-response-api.dto';
 
 /**
  * Response payloads of ConnectorDefinitionController.
@@ -189,6 +190,23 @@ export class ConnectorTestResultResponseApiDto {
     description: 'Raw upstream records captured for field discovery, before record selection.',
   })
   sample: Record<string, unknown>[];
+}
+
+export class ConnectorTestOptionsResponseApiDto {
+  @ApiProperty({ type: [ConnectorFieldOptionResponseApiDto] })
+  options: ConnectorFieldOptionResponseApiDto[];
+
+  @ApiProperty({
+    description: 'True when the list stopped at its cap and holds only the first values.',
+  })
+  truncated: boolean;
+
+  @ApiProperty({
+    type: 'integer',
+    description:
+      'The number of values the list left out: empty, longer than 200 characters, or holding a comma or a Credential value. Copies are not counted.',
+  })
+  dropped: number;
 }
 
 export class FittingCustomConnectorCredentialRefusalApiDto {

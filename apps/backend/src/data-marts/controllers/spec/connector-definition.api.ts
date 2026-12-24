@@ -12,6 +12,7 @@ import { ConnectorFieldsResponseApiDto } from '../../dto/presentation/connector-
 import { ConnectorSpecificationResponseApiDto } from '../../dto/presentation/connector-specification-response-api.dto';
 import {
   ActivateCustomConnectorVersionResponseApiDto,
+  ConnectorTestOptionsResponseApiDto,
   ConnectorTestResultResponseApiDto,
   CreateCustomConnectorResponseApiDto,
   CustomConnectorCredentialRequirementResponseApiDto,
@@ -28,6 +29,7 @@ import {
   CreateCustomConnectorRequestApiDto,
   FittingCustomConnectorCredentialsRequestApiDto,
   SaveDraftRequestApiDto,
+  TestConnectorOptionsRequestApiDto,
   TestConnectorRequestApiDto,
   UpdateCustomConnectorRequestApiDto,
 } from '../../dto/presentation/custom-connector.dto';
@@ -107,6 +109,34 @@ export function TestCustomConnectorSpec() {
     }),
     ApiResponse({ status: 403, description: 'The caller cannot use the Credential' }),
     ApiResponse({ status: 404, description: 'The Credential was not found' })
+  );
+}
+
+export function TestCustomConnectorOptionsSpec() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Load the option list of a parameter in a custom connector manifest',
+      description:
+        'Runs the optionsFrom request of one parameter of an unsaved manifest and returns its ' +
+        'values. No node runs. `dropped` counts the values the list left out. Editor access is ' +
+        'required.',
+    }),
+    ApiBody({ type: TestConnectorOptionsRequestApiDto }),
+    ApiCreatedResponse({ type: ConnectorTestOptionsResponseApiDto }),
+    ApiResponse({
+      status: 400,
+      description:
+        'Manifest is invalid, the test concurrency limit is hit, another request is using the ' +
+        'Credential, or the Credential is disabled, does not fit the manifest or is joined by ' +
+        'typed key parameters',
+    }),
+    ApiResponse({ status: 403, description: 'The caller cannot use the Credential' }),
+    ApiResponse({ status: 404, description: 'The Credential was not found' }),
+    ApiResponse({
+      status: 502,
+      description: 'The request failed, or it returned a list that is not valid',
+    }),
+    ApiResponse({ status: 504, description: 'The list did not load in time' })
   );
 }
 
@@ -230,8 +260,9 @@ export function PublishCustomConnectorSpec() {
       summary: 'Publish the draft version of a custom connector',
       description:
         'Marks the latest draft published and activates it in the same change. The response ' +
-        'carries `warnings`: credential-handling problems the publish did not refuse the ' +
-        'manifest for, and the only notice the author gets of them. Editor access is ' +
+        'carries `warnings`: problems the publish did not refuse the manifest for, such as ' +
+        'credential handling or an accounts split, and the only notice the author gets of ' +
+        'them. Editor access is ' +
         'required, and an editor also needs edit access to every Data Mart that follows the ' +
         'active version: those run the published version next, with their credentials.',
     }),

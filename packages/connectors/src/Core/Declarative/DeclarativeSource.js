@@ -19,10 +19,16 @@ import { RetrieverFactory } from './RetrieverFactory.js';
 import { createRateLimiter } from './rateLimiter.js';
 import { RecordFilter } from './RecordFilter.js';
 import { ManifestParser } from './ManifestParser.js';
+import { sliceOf } from './recordSlices.js';
 import { setPathSafe } from './pathUtils.js';
 import { finishSliceScope, readSliceCheckpoint, sliceCheckpointHash } from './sliceCheckpoint.js';
 import { isTimeSeriesManifestNode, nodeDateStrategy } from './timeSeries.js';
-import { PARAMETER_OWNER, DATE_STRATEGY, LOG_LEVEL } from '../../Constants/CommonConstants.js';
+import {
+  PARAMETER_OWNER,
+  DATE_STRATEGY,
+  LOG_LEVEL,
+  CONFIG_ATTRIBUTES,
+} from '../../Constants/CommonConstants.js';
 import { SampleEvent } from '../Events/SampleEvent.js';
 import {
   GENERATED_REFRESH_TOKEN_CONFIG_FIELD,
@@ -44,6 +50,12 @@ const STORAGE_FIELD_TYPES = new Set([
   'ARRAY',
   'OBJECT',
 ]);
+
+// A picker shows this many options; the 2,001st only proves the list is longer.
+const FIELD_OPTIONS_MAX = 2000;
+const FIELD_OPTIONS_MAX_PAGES = 100;
+const FIELD_OPTIONS_MAX_SLICES = 100;
+const FIELD_OPTION_MAX_LENGTH = 200;
 
 /**
  * Normalizes a manifest field type to the canonical UPPERCASE vocabulary the
@@ -234,42 +246,8 @@ export class DeclarativeSource extends AbstractSource {
       isSync && node.errorHandler ? new ErrorHandler(node.errorHandler) : null;
     this._pendingBackoff = null;
 
-    const auth = new Authenticator(
-      this.model.authentication || null,
-      this.templateEngine,
-      this.ssrfGuard,
-      {
-        // Survives this call: the Authenticator itself does not (a fresh one is
-        // built per fetchData), so the ACCESS token cache is owned by the source
-        // and passed down. See the constructor for why it is keyed, not shared
-        // blindly.
-        tokenCache: this._tokenCache,
-        // The Authenticator stays context-free: it reports a provider-rotated
-        // refresh token here. A fresh Authenticator is constructed on every
-        // fetchData call (this line runs per-node), so the token must ALSO be
-        // written into the run's GeneratedRefreshToken context parameter — not
-        // just forwarded to the host — or a later node in this same run would
-        // rebuild its scope from the still-stale manifest-configured value (see
-        // _setGeneratedRefreshToken / _baseScope).
-        onCredentialsUpdate: credentials => {
-          const rotated = credentials?.[GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD];
-          if (rotated) this._setGeneratedRefreshToken(rotated);
-          this.context.updateCredentials(credentials);
-        },
-        onToken: token => this.context.addSecret(token),
-      }
-    );
-    const requester = new Requester({
-      baseUrl: this.model.baseUrl,
-      httpClient: this,
-      auth,
-      ssrfGuard: this.ssrfGuard,
-      templateEngine: this.templateEngine,
+    const requester = this._buildRequester({
       responseFormat: node.recordSelector?.responseFormat,
-      rateLimiter: this.rateLimiter,
-      // Only so an errorHandler IGNORE that discards a response can say WHICH
-      // node and path it discarded (see Requester._reportIgnored).
-      context: this.context,
       nodeName,
     });
     const retriever = RetrieverFactory.build(
@@ -424,6 +402,131 @@ export class DeclarativeSource extends AbstractSource {
       this.context.emit(new SampleEvent(records.slice(0, this.sampleSize)));
     }
     return this._selectFields(new FieldCaster(node.fields || {}).cast(records), node, fields);
+  }
+
+  _buildRequester({ responseFormat, nodeName }) {
+    const auth = new Authenticator(
+      this.model.authentication || null,
+      this.templateEngine,
+      this.ssrfGuard,
+      {
+        // Survives this call: the Authenticator itself does not (a fresh one is
+        // built per fetchData), so the ACCESS token cache is owned by the source
+        // and passed down. See the constructor for why it is keyed, not shared
+        // blindly.
+        tokenCache: this._tokenCache,
+        // The Authenticator stays context-free: it reports a provider-rotated
+        // refresh token here. A fresh Authenticator is constructed on every
+        // fetchData call (this line runs per-node), so the token must ALSO be
+        // written into the run's GeneratedRefreshToken context parameter — not
+        // just forwarded to the host — or a later node in this same run would
+        // rebuild its scope from the still-stale manifest-configured value (see
+        // _setGeneratedRefreshToken / _baseScope).
+        onCredentialsUpdate: credentials => {
+          const rotated = credentials?.[GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD];
+          if (rotated) this._setGeneratedRefreshToken(rotated);
+          this.context.updateCredentials(credentials);
+        },
+        onToken: token => this.context.addSecret(token),
+      }
+    );
+    const requester = new Requester({
+      baseUrl: this.model.baseUrl,
+      httpClient: this,
+      auth,
+      ssrfGuard: this.ssrfGuard,
+      templateEngine: this.templateEngine,
+      responseFormat,
+      rateLimiter: this.rateLimiter,
+      // Only so an errorHandler IGNORE that discards a response can say WHICH
+      // node and path it discarded (see Requester._reportIgnored).
+      context: this.context,
+      nodeName,
+    });
+    return requester;
+  }
+
+  /**
+   * Lists the values a parameter's `optionsFrom` request offers, for a picker.
+   * Reads until MAX_OPTIONS + 1 kept options exist or the pages end, so `truncated` is true
+   * only when more than MAX_OPTIONS options exist or a page or slice cap ended the read.
+   * @param {string} field - parameter name
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: {value: string, label: string}[], truncated: boolean, dropped: number}>}
+   */
+  async fetchFieldOptions(field, signal) {
+    const spec = this.parameters[field];
+    const block = spec?.optionsFrom;
+    if (!block) throw new Error(`Parameter "${field}" does not list its values with optionsFrom`);
+    this._refuseKeyParameterMisuse(`optionsFrom:${field}`);
+    signal?.throwIfAborted();
+
+    // The same node shape a sync node has, minus the manifest keys a node adds.
+    const node = {
+      request: block.request,
+      pagination: block.pagination,
+      recordSelector: block.recordSelector,
+      partitionRouter: block.partitionRouter,
+    };
+    this._activeErrorHandler = block.errorHandler ? new ErrorHandler(block.errorHandler) : null;
+    this._pendingBackoff = null;
+
+    const requester = this._buildRequester({
+      responseFormat: block.recordSelector?.responseFormat,
+      nodeName: `optionsFrom:${field}`,
+    });
+    const scope = this._baseScope();
+    const dataScope = this._dataScope(scope);
+    const recordFilters = [].concat(block.recordFilter ?? []).map(c => new RecordFilter(c));
+    const multiple = Boolean(spec.attributes?.includes(CONFIG_ATTRIBUTES.MULTIPLE));
+    // A run adds the prefix back only to the parameter that is the whole `accounts.from`.
+    const prefix =
+      ManifestParser.accountsFromParameter(this.model.accounts) === field
+        ? this.model.accounts.parse?.prefix
+        : undefined;
+    const seen = new Set();
+    const options = [];
+    let dropped = 0;
+    // Called per page: true once the 2,001st kept option exists, so a long list is not read to its end.
+    const onRecords = records => {
+      for (const record of records) {
+        if (!recordFilters.every(f => f.keep(record, dataScope))) continue;
+        const recordScope = { ...dataScope, record, stream_slice: sliceOf(record) };
+        // An unresolved value drops the record; a scope or segment error is an authoring error.
+        let value = this.templateEngine.renderOptional(block.value, recordScope) ?? '';
+        // Checked before the prefix strip: the rest of a Credential value is not masked later.
+        const holdsSecret = this.context.redactSecrets(value) !== value;
+        if (prefix && value.startsWith(prefix)) value = value.slice(prefix.length);
+        if (
+          value === '' ||
+          holdsSecret ||
+          value.length > FIELD_OPTION_MAX_LENGTH ||
+          (multiple && /[,;]/.test(value))
+        ) {
+          dropped++;
+          continue;
+        }
+        // A copy is not counted: its value is in the list.
+        if (seen.has(value)) continue;
+        seen.add(value);
+        const label = block.label
+          ? this.templateEngine.render(block.label, recordScope, { lenient: true })
+          : '';
+        // Masked before the cut: a cut Credential value is not masked later.
+        const shown = this.context.redactSecrets(label || value);
+        options.push({ value, label: shown.slice(0, FIELD_OPTION_MAX_LENGTH) });
+        if (options.length > FIELD_OPTIONS_MAX) return true;
+      }
+      return false;
+    };
+    const retriever = RetrieverFactory.build(
+      node,
+      { requester, httpClient: this, ssrfGuard: this.ssrfGuard, context: this.context },
+      { maxPages: FIELD_OPTIONS_MAX_PAGES, maxSlices: FIELD_OPTIONS_MAX_SLICES, onRecords }
+    );
+    await retriever.run(scope);
+    const truncated = options.length > FIELD_OPTIONS_MAX || Boolean(retriever.stoppedAtLimit);
+    return { options: options.slice(0, FIELD_OPTIONS_MAX), truncated, dropped };
   }
 
   /**

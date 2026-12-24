@@ -1,12 +1,21 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  GatewayTimeoutException,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ChildProcess } from 'child_process';
 import { spawn } from 'cross-spawn';
+import { z } from 'zod';
 
 import { Core } from '@owox/connectors';
 import { castError } from '@owox/internal-helpers';
 import { ConcurrencyLimitExceededException } from '../../../common/exceptions/concurrency-limit-exceeded.exception';
 import { createSecretRedactor } from '../../../common/utils/secret-redaction';
+import { ConnectorFieldOptions } from '../../connector-types/connector-field-options';
+import { withoutOptionsFrom } from '../../connector-types/custom-connector-key-model';
 import { MAX_MANIFEST_SIZE_BYTES } from '../../connector-types/custom-connector-limits';
 import { createCapturedLineBuffer, inheritConnectorEnv } from './connector-process-spawner.service';
 
@@ -22,6 +31,18 @@ const SAMPLE_ONLY_FIELD = '__owox_sample__';
  * for a slot, since a run cannot outlive it — which is what `retryAfterSeconds` reports.
  */
 const DEFAULT_TIMEOUT_MS = 20000;
+
+/** The same limit as an in-process field options preview. */
+const FIELD_OPTIONS_TIMEOUT_MS = 15000;
+const FIELD_OPTIONS_TIMEOUT_ERROR = `The option list did not load in ${FIELD_OPTIONS_TIMEOUT_MS / 1000} seconds.`;
+const FIELD_OPTIONS_ABORT_ERROR = 'The option list stopped loading because the request closed.';
+
+/** The runner's FIELD_OPTIONS event. */
+const FieldOptionsEvent = z.object({
+  options: ConnectorFieldOptions,
+  truncated: z.boolean(),
+  dropped: z.number().int().nonnegative(),
+});
 
 /**
  * How many days of history one live test samples, ending today (UTC, inclusive).
@@ -97,6 +118,25 @@ export interface ConnectorTestRequest {
   credential?: ConnectorTestCredential;
 }
 
+export interface ConnectorFieldOptionsRequest {
+  projectId: string;
+  manifest: Record<string, unknown>;
+  /** The parameter whose values the list loads. */
+  field: string;
+  configuration: Record<string, unknown>;
+  /** Set when `configuration` carries a Credential's values. */
+  credential?: ConnectorTestCredential;
+  /** Stops the child, for example when the HTTP request closes. */
+  signal?: AbortSignal;
+}
+
+export interface ConnectorFieldOptionsResult {
+  options: ConnectorFieldOptions;
+  truncated: boolean;
+  /** Values the child left out, plus the ones that masking would change. */
+  dropped: number;
+}
+
 export interface ConnectorTestCredential {
   /** The parameters the Credential filled, for OW_KEY_PARAMETERS. */
   readonly keyParameters: readonly string[];
@@ -104,6 +144,8 @@ export interface ConnectorTestCredential {
   readonly values: readonly string[];
   /** Receives what the run rotated; that line never reaches the logs. */
   readonly onRotated: (credentials: Record<string, unknown>) => void;
+  /** True while the call holds the rotation lease: a list then runs to its end or its time limit. */
+  readonly leased?: boolean;
 }
 
 /**
@@ -138,12 +180,16 @@ function readRunFailureEnvelope(line: string): string | null {
   return null;
 }
 
-/** Keep API field names separate from provider data that can contain secret keys. */
-function redactValues(result: ConnectorTestResult, values: readonly string[]): ConnectorTestResult {
-  const redact = createSecretRedactor(values, {
+function redactorFor(values: readonly string[]): (value: unknown) => unknown {
+  return createSecretRedactor(values, {
     replacement: '***',
     minimumSubstringLength: MIN_REDACTED_VALUE_LENGTH,
   });
+}
+
+/** Keep API field names separate from provider data that can contain secret keys. */
+function redactValues(result: ConnectorTestResult, values: readonly string[]): ConnectorTestResult {
+  const redact = redactorFor(values);
   return {
     rows: redact(result.rows) as ConnectorTestResult['rows'],
     logs: redact(result.logs) as ConnectorTestResult['logs'],
@@ -171,13 +217,16 @@ export class ConnectorTestService {
     return Object.fromEntries(Object.entries(configuration).map(([k, v]) => [k, { value: v }]));
   }
 
-  /** Reduce the manifest to a single node so the runner processes only that one. */
+  /**
+   * Reduce the manifest to a single node so the runner processes only that one. The
+   * `optionsFrom` blocks go too: a node run reads none, and Load options checks them.
+   */
   pruneToNode(manifest: Record<string, unknown>, node: string): Record<string, unknown> {
     const nodes = (manifest.nodes ?? {}) as Record<string, unknown>;
     if (!nodes[node]) {
       throw new BadRequestException(`Unknown node "${node}"`);
     }
-    return { ...manifest, nodes: { [node]: nodes[node] } };
+    return withoutOptionsFrom({ ...manifest, nodes: { [node]: nodes[node] } });
   }
 
   /**
@@ -413,6 +462,95 @@ export class ConnectorTestService {
     }
   }
 
+  /**
+   * Loads the values of a custom connector's `optionsFrom` parameter in a child process, on
+   * the same slots, limits and masking as a live test.
+   */
+  async runFieldOptions(
+    args: ConnectorFieldOptionsRequest,
+    hooks: ConnectorTestHooks = {}
+  ): Promise<ConnectorFieldOptionsResult> {
+    const sourceConfig = this.wrapConfig(args.configuration ?? {});
+    this.assertFitsChildEnv('manifest', JSON.stringify(args.manifest));
+    this.assertFitsChildEnv('configuration', JSON.stringify(sourceConfig));
+    // Nobody waits for the list: do not take a slot for it.
+    if (args.signal?.aborted) throw new GatewayTimeoutException(FIELD_OPTIONS_ABORT_ERROR);
+
+    const release = this.acquireTestSlot(args.projectId);
+    try {
+      const env = this.childEnv(
+        {
+          OW_FIELD_OPTIONS: args.field,
+          // The list mode reads no node, so the child does not parse them.
+          OW_MANIFEST: JSON.stringify({ ...args.manifest, nodes: {} }),
+          OW_CONFIG: JSON.stringify({
+            source: { name: String(args.manifest.name ?? 'Custom'), config: sourceConfig },
+            storage: { name: 'LiveTest', config: {} },
+          }),
+        },
+        args.credential,
+        hooks
+      );
+      const hidden = [...(args.credential?.values ?? [])];
+      let event: unknown;
+      let runFailure: string | null = null;
+
+      const error = await this.spawnRunner(env, {
+        timeoutMs: FIELD_OPTIONS_TIMEOUT_MS,
+        timeoutError: FIELD_OPTIONS_TIMEOUT_ERROR,
+        // A stop in the middle of a token exchange would lose the rotated token.
+        signal: args.credential?.leased ? undefined : args.signal,
+        abortError: FIELD_OPTIONS_ABORT_ERROR,
+        // The requester writes TRACE lines to stdout too, so the event is found by its type.
+        stdout: line => {
+          let evt: { type?: unknown; credentials?: Record<string, unknown> } | null;
+          try {
+            evt = JSON.parse(line) as typeof evt;
+          } catch {
+            return;
+          }
+          if (evt?.type === 'CREDENTIALS') {
+            this.takeRotated(evt.credentials ?? {}, args.credential, hidden);
+          } else if (evt?.type === 'FIELD_OPTIONS') {
+            event ??= evt;
+          }
+        },
+        stderr: line => {
+          runFailure ??= readRunFailureEnvelope(line);
+        },
+        finished: reason => reason,
+      });
+
+      if (error === FIELD_OPTIONS_TIMEOUT_ERROR || error === FIELD_OPTIONS_ABORT_ERROR) {
+        throw new GatewayTimeoutException(error);
+      }
+      const redact = redactorFor(hidden);
+      // The runner's own report says more than the exit code of a crash after it.
+      const failure = runFailure ?? error;
+      if (failure !== null) throw new BadGatewayException(redact(failure) as string);
+      const parsed = FieldOptionsEvent.safeParse(event);
+      if (!parsed.success) {
+        throw new BadGatewayException(
+          event === undefined
+            ? 'The connector returned no option list.'
+            : 'The connector returned an option list that is not valid.'
+        );
+      }
+      // A masked value looks valid but fails in a run, so it is dropped, not shown masked.
+      const kept = parsed.data.options.filter(option => redact(option.value) === option.value);
+      return {
+        options: kept.map(option => ({
+          value: option.value,
+          label: redact(option.label) as string,
+        })),
+        truncated: parsed.data.truncated,
+        dropped: parsed.data.dropped + parsed.data.options.length - kept.length,
+      };
+    } finally {
+      release();
+    }
+  }
+
   private async execute(
     args: ConnectorTestRequest,
     hooks: ConnectorTestHooks
@@ -439,7 +577,7 @@ export class ConnectorTestService {
     // an answer about it: an author iterating on the first node while the second is
     // half-written would otherwise be locked out of testing anything. The parser names the
     // offending node, so the note is actionable without being an obstacle.
-    const untestedNodeError = this.manifestParseError(args.manifest);
+    const untestedNodeError = this.manifestParseError(withoutOptionsFrom(args.manifest));
 
     // The connector only fetches nodes selected via the `Fields` config param
     // (`"node field, ..."`). On a real run the data-mart UI supplies it; the live
@@ -480,31 +618,20 @@ export class ConnectorTestService {
     sourceConfig.LastRequestedDate = { value: dateWindow.start };
     sourceConfig.ReimportLookbackWindow = { value: 0 };
 
-    // Allow-list only what the spawned runner genuinely needs. Never spread
-    // `...process.env` here — the parent (backend) process env may carry
-    // secrets (API keys, DB credentials, etc.) that a project editor's
-    // arbitrary manifest/config should never be able to read or exfiltrate
-    // via the connector-test child process. The list is shared with
-    // ConnectorProcessSpawnerService, which applies it to production runs of the
-    // same user-authored manifests; note the test child deliberately does NOT
-    // inherit OW_ALLOW_LOCAL_EGRESS, so a live test can never reach a private host.
-    const env: Record<string, string | undefined> = {
-      ...inheritConnectorEnv(),
-      OW_DATAMART_ID: 'test',
-      OW_RUN_ID: 'test',
-      OW_TEST: '1',
-      OW_TEST_MAX_ROWS: String(maxRows),
-      OW_TEST_MAX_PAGES: String(maxPages),
-      OW_MANIFEST: JSON.stringify(pruned),
-      OW_CONFIG: JSON.stringify({
-        source: { name: String(args.manifest.name ?? 'Custom'), config: sourceConfig },
-        storage: { name: 'LiveTest', config: {} },
-      }),
-      OW_RUN_CONFIG: JSON.stringify({ type: 'INCREMENTAL', data: [], state: {} }),
-    };
-    if (args.credential) env.OW_KEY_PARAMETERS = JSON.stringify(args.credential.keyParameters);
-    if (hooks.hang) env.FAKE_HANG = '1';
-    if (hooks.env) Object.assign(env, hooks.env);
+    const env = this.childEnv(
+      {
+        OW_TEST_MAX_ROWS: String(maxRows),
+        OW_TEST_MAX_PAGES: String(maxPages),
+        OW_MANIFEST: JSON.stringify(pruned),
+        OW_CONFIG: JSON.stringify({
+          source: { name: String(args.manifest.name ?? 'Custom'), config: sourceConfig },
+          storage: { name: 'LiveTest', config: {} },
+        }),
+        OW_RUN_CONFIG: JSON.stringify({ type: 'INCREMENTAL', data: [], state: {} }),
+      },
+      args.credential,
+      hooks
+    );
 
     const marker: string = Core.TEST_ROW_MARKER;
     const rows: Record<string, unknown>[] = [];
@@ -517,21 +644,91 @@ export class ConnectorTestService {
     let sample: Record<string, unknown>[] = [];
     const hidden = [...(args.credential?.values ?? [])];
 
-    return new Promise<ConnectorTestResult>(resolve => {
-      const child = spawn('node', ['--no-deprecation', this.runnerPath()], {
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let settled = false;
-      const finish = (error: string | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        // A partial stderr line is still diagnostic on the paths that settle without
-        // waiting for `close` (timeout, maxRows reached). Safe to flush here because a
-        // stderr line only appends to `logs` — it can never re-enter `finish`, which
-        // flushing the stdout buffer could.
-        stderrBuffer.flush();
+    let held = 0;
+    let overBudget = false;
+    // Counts a line against MAX_TEST_OUTPUT_LENGTH; the line that would outgrow it ends the
+    // test with what arrived before it.
+    const admit = (line: string, finish: (error: string | null) => void): boolean => {
+      if (overBudget) return false;
+      if (held + line.length <= MAX_TEST_OUTPUT_LENGTH) {
+        held += line.length;
+        return true;
+      }
+      overBudget = true;
+      logs.push(
+        `Stopped reading the test output at ${MAX_TEST_OUTPUT_LENGTH / 1024 / 1024} MiB: ` +
+          `the rows shown are the ones that arrived by then.`
+      );
+      finish(null);
+      return false;
+    };
+
+    const onLine = (line: string, finish: (error: string | null) => void) => {
+      if (!line || !admit(line, finish)) return;
+      if (line.startsWith(marker)) {
+        try {
+          rows.push(JSON.parse(line.slice(marker.length)) as Record<string, unknown>);
+        } catch {
+          /* malformed */
+        }
+        if (rows.length >= maxRows) finish(null);
+        return;
+      }
+      try {
+        const evt = JSON.parse(line) as {
+          type?: string;
+          level?: string;
+          message?: string;
+          action?: string;
+          error?: unknown;
+          records?: Record<string, unknown>[];
+          credentials?: Record<string, unknown>;
+        };
+        if (evt && evt.type === 'CREDENTIALS') {
+          if (!this.takeRotated(evt.credentials ?? {}, args.credential, hidden)) {
+            logs.push(
+              'The provider issued new credentials during this test; they were not stored.'
+            );
+          }
+          return;
+        }
+        if (evt && evt.type === 'SAMPLE') {
+          // engine emits at most one SAMPLE event per run; if more arrive, last wins
+          sample = Array.isArray(evt.records) ? evt.records : [];
+          return;
+        }
+        // Track engine-level errors: the run may still exit 0, so we need this to mark
+        // the test failed below.
+        if (evt && evt.type === 'LOG' && evt.level === 'error' && typeof evt.message === 'string') {
+          errorLogs.push(evt.message);
+        }
+        if (
+          evt &&
+          evt.type === 'CONTROL' &&
+          evt.action === 'failed' &&
+          typeof evt.error === 'string'
+        ) {
+          runFailure ??= evt.error;
+        }
+      } catch {
+        /* not JSON — fall through to logs */
+      }
+      logs.push(line);
+    };
+
+    // Built when the run ends; the logs are read only after the child has exited.
+    const { result, diagnostics } = await this.spawnRunner(env, {
+      timeoutMs,
+      timeoutError: `Test run timed out after ${timeoutMs}ms`,
+      stdout: onLine,
+      stderr: (line, finish) => {
+        // Blank lines carry nothing; `onLine` drops them on the stdout side too.
+        if (!line || !admit(line, finish)) return;
+        logs.push(line);
+        const reported = readRunFailureEnvelope(line);
+        if (reported !== null) runFailure ??= reported;
+      },
+      finished: (error: string | null) => {
         const captured = rows.slice(0, maxRows);
         // Must stay in sync with boundTestLogsForMcp, which keeps the final diagnostics.
         const diagnostics: string[] = [];
@@ -570,118 +767,111 @@ export class ConnectorTestService {
         // In sample-only mode the cast rows are meaningless (no declared fields); the
         // raw `sample` is the payload. `captured` is left intact above so the 0-record
         // diagnostic still keys off the genuine record count.
-        const result = {
-          rows: sampleOnly ? [] : captured,
-          error,
-          sample,
-        };
-        // Resolve only once the child is gone. `runTest` releases the concurrency slot
+        return { result: { rows: sampleOnly ? [] : captured, error, sample }, diagnostics };
+      },
+    });
+
+    const shown: ConnectorTestResult = { ...result, logs: [...logs, ...diagnostics] };
+    return hidden.length > 0 ? redactValues(shown, hidden) : shown;
+  }
+
+  /**
+   * The child env: the allow-list, the test markers, `own`, the key parameters, the hooks.
+   *
+   * Allow-list only what the spawned runner genuinely needs. Never spread `...process.env`
+   * here — the parent (backend) process env may carry secrets (API keys, DB credentials,
+   * etc.) that a project editor's arbitrary manifest/config should never be able to read or
+   * exfiltrate via the connector-test child process. The list is shared with
+   * ConnectorProcessSpawnerService, which applies it to production runs of the same
+   * user-authored manifests; note the test child deliberately does NOT inherit
+   * OW_ALLOW_LOCAL_EGRESS, so a live test can never reach a private host.
+   */
+  private childEnv(
+    own: Record<string, string>,
+    credential: ConnectorTestCredential | undefined,
+    hooks: ConnectorTestHooks
+  ): Record<string, string | undefined> {
+    const env: Record<string, string | undefined> = {
+      ...inheritConnectorEnv(),
+      OW_DATAMART_ID: 'test',
+      OW_RUN_ID: 'test',
+      OW_TEST: '1',
+      ...own,
+    };
+    if (credential) env.OW_KEY_PARAMETERS = JSON.stringify(credential.keyParameters);
+    if (hooks.hang) env.FAKE_HANG = '1';
+    if (hooks.env) Object.assign(env, hooks.env);
+    return env;
+  }
+
+  /**
+   * Hides the values a CREDENTIALS event rotated, and hands them to the Credential at once.
+   * Returns false when no Credential stores them.
+   */
+  private takeRotated(
+    rotated: Record<string, unknown>,
+    credential: ConnectorTestCredential | undefined,
+    hidden: string[]
+  ): boolean {
+    hidden.push(
+      ...Object.values(rotated).filter((value): value is string => typeof value === 'string')
+    );
+    credential?.onRotated(rotated);
+    return credential !== undefined;
+  }
+
+  /**
+   * Spawns the runner and feeds its output lines to `run`. Resolves with what `finished`
+   * returned, only after the child has exited.
+   *
+   * `finish(error)` ends the run once: on the timeout, the abort signal, the child's exit or
+   * spawn error, or when a line handler calls it. `error` is null for a clean exit.
+   */
+  private spawnRunner<T>(
+    env: Record<string, string | undefined>,
+    run: {
+      timeoutMs: number;
+      timeoutError: string;
+      signal?: AbortSignal;
+      abortError?: string;
+      stdout: (line: string, finish: (error: string | null) => void) => void;
+      stderr: (line: string, finish: (error: string | null) => void) => void;
+      /** Runs once when the run ends, before the child is stopped. */
+      finished: (error: string | null) => T;
+    }
+  ): Promise<T> {
+    return new Promise<T>(resolve => {
+      const child = spawn('node', ['--no-deprecation', this.runnerPath()], {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let settled = false;
+      const finish = (error: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        run.signal?.removeEventListener('abort', onAbort);
+        // A partial stderr line is still diagnostic on the paths that settle without
+        // waiting for `close` (timeout, maxRows reached). Safe to flush here because
+        // `settled` is already set, so a stderr handler that calls `finish` returns at once.
+        stderrBuffer.flush();
+        const value = run.finished(error);
+        // Resolve only once the child is gone. The caller releases the concurrency slot
         // when this promise settles, and that slot bounds child PROCESSES — releasing it
         // while one is still running makes the cap count something that no longer exists.
-        void this.stopChild(child).then(() => {
-          const shown: ConnectorTestResult = { ...result, logs: [...logs, ...diagnostics] };
-          resolve(hidden.length > 0 ? redactValues(shown, hidden) : shown);
-        });
+        void this.stopChild(child).then(() => resolve(value));
       };
-      const timer = setTimeout(() => finish(`Test run timed out after ${timeoutMs}ms`), timeoutMs);
+      const timer = setTimeout(() => finish(run.timeoutError), run.timeoutMs);
+      const onAbort = () => finish(run.abortError ?? null);
 
-      let held = 0;
-      let overBudget = false;
-      // Counts a line against MAX_TEST_OUTPUT_LENGTH; the line that would outgrow it ends the
-      // test with what arrived before it.
-      const admit = (line: string): boolean => {
-        if (overBudget) return false;
-        if (held + line.length <= MAX_TEST_OUTPUT_LENGTH) {
-          held += line.length;
-          return true;
-        }
-        overBudget = true;
-        logs.push(
-          `Stopped reading the test output at ${MAX_TEST_OUTPUT_LENGTH / 1024 / 1024} MiB: ` +
-            `the rows shown are the ones that arrived by then.`
-        );
-        finish(null);
-        return false;
-      };
-
-      const onLine = (line: string) => {
-        if (!line || !admit(line)) return;
-        if (line.startsWith(marker)) {
-          try {
-            rows.push(JSON.parse(line.slice(marker.length)) as Record<string, unknown>);
-          } catch {
-            /* malformed */
-          }
-          if (rows.length >= maxRows) finish(null);
-          return;
-        }
-        try {
-          const evt = JSON.parse(line) as {
-            type?: string;
-            level?: string;
-            message?: string;
-            action?: string;
-            error?: unknown;
-            records?: Record<string, unknown>[];
-            credentials?: Record<string, unknown>;
-          };
-          if (evt && evt.type === 'CREDENTIALS') {
-            const rotated = evt.credentials ?? {};
-            hidden.push(
-              ...Object.values(rotated).filter(
-                (value): value is string => typeof value === 'string'
-              )
-            );
-            if (args.credential) args.credential.onRotated(rotated);
-            else {
-              logs.push(
-                'The provider issued new credentials during this test; they were not stored.'
-              );
-            }
-            return;
-          }
-          if (evt && evt.type === 'SAMPLE') {
-            // engine emits at most one SAMPLE event per run; if more arrive, last wins
-            sample = Array.isArray(evt.records) ? evt.records : [];
-            return;
-          }
-          // Track engine-level errors: the run may still exit 0, so we need this to mark
-          // the test failed below.
-          if (
-            evt &&
-            evt.type === 'LOG' &&
-            evt.level === 'error' &&
-            typeof evt.message === 'string'
-          ) {
-            errorLogs.push(evt.message);
-          }
-          if (
-            evt &&
-            evt.type === 'CONTROL' &&
-            evt.action === 'failed' &&
-            typeof evt.error === 'string'
-          ) {
-            runFailure ??= evt.error;
-          }
-        } catch {
-          /* not JSON — fall through to logs */
-        }
-        logs.push(line);
-      };
       // Reassemble lines through the SAME bounded buffer a production connector run
       // uses. A manifest echoes payloads from an API we do not control, so a single
       // newline-free line can be arbitrarily large; without the bound each live test
       // could grow the heap by that line, and up to MAX_CONNECTOR_TESTS_TOTAL of them
       // run at once. Over the cap the buffer emits a truncation notice and drops the
       // rest of that line, leaving later output intact.
-      const stdoutBuffer = createCapturedLineBuffer(onLine);
-      const stderrBuffer = createCapturedLineBuffer(line => {
-        // Blank lines carry nothing; `onLine` drops them on the stdout side too.
-        if (!line || !admit(line)) return;
-        logs.push(line);
-        const reported = readRunFailureEnvelope(line);
-        if (reported !== null) runFailure ??= reported;
-      });
+      const stdoutBuffer = createCapturedLineBuffer(line => run.stdout(line, finish));
+      const stderrBuffer = createCapturedLineBuffer(line => run.stderr(line, finish));
       // Decode on the STREAM, not per chunk. A pipe hands over bytes, so a multi-byte UTF-8
       // character is routinely split across two chunks -- at every 64 KiB boundary of a
       // large response, which is the size at which a connector echoes real payload data.
@@ -701,6 +891,9 @@ export class ConnectorTestService {
         finish(code === 0 ? null : `Test process exited with code ${String(code)}`);
       });
       child.on('error', err => finish(err.message));
+      // Last, so a failed spawn already has its `error` listener when the abort stops it.
+      if (run.signal?.aborted) onAbort();
+      else run.signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
 }

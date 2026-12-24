@@ -18,7 +18,7 @@ import { useTestCredentials } from '../../shared/model/hooks/useTestCredentials'
 import { ConnectorBuilderApiService } from '../../shared/api/connector-builder-api.service';
 import { apiErrorMessage } from '../../../../app/api/extract-api-error.util';
 import { TestSettingsPanel } from './TestSettingsPanel';
-import { credentialParameterNames } from '../../shared/model/credentialParameters';
+import { credentialParameterNames, testSelection } from '../../shared/model/credentialParameters';
 import {
   describeApiFailure,
   describeFailure,
@@ -102,18 +102,35 @@ export function ResultsDock({
   onToggleOpen: () => void;
   onFixWithAi?: (ctx: { logs: string[]; error: string }) => void;
 }) {
-  const { manifest, setSample, state, flushCodeEdits } = useBuilder();
+  const {
+    manifest,
+    setSample,
+    state,
+    flushCodeEdits,
+    testInputs,
+    setTestInputs,
+    credentialsRevision,
+    credentialCreated,
+  } = useBuilder();
   const nodeNames = Object.keys(manifest.nodes);
   const paramEntries = Object.entries(manifest.parameters);
 
   const [node, setNode] = useState('');
-  const [values, setValues] = useState<Record<string, string>>({});
+  // Load options runs with the same values and Credential, so they live in the builder model.
+  const { values, keysFrom, credentialId: chosenCredential } = testInputs;
+  const setValues = (next: Record<string, string>) => {
+    setTestInputs({ values: next });
+  };
+  const setKeysFrom = (next: 'values' | 'credential') => {
+    setTestInputs({ keysFrom: next });
+  };
+  const setChosenCredential = (next: string | null) => {
+    setTestInputs({ credentialId: next });
+  };
   const [maxRows, setMaxRows] = useState(DEFAULT_MAX_ROWS);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ConnectorTestResultDto | null>(null);
   const [settings, setSettings] = useState(false);
-  const [keysFrom, setKeysFrom] = useState<'values' | 'credential'>('values');
-  const [chosenCredential, setChosenCredential] = useState<string | null>(null);
   const [view, setView] = useState<ResultView>('table');
   const [dockHeight, setDockHeight] = useState(300);
   // The result last copied: it marks the copy step done and keeps the button saying so.
@@ -144,22 +161,30 @@ export function ResultsDock({
   );
 
   // The branch of a selective authentication the test picks, which decides the keys a Credential needs.
-  const selectionName =
-    manifest.authentication?.type === 'selective' ? manifest.authentication.selectionParameter : '';
-  const selection = selectionName
-    ? values[selectionName] ||
-      asText((manifest.parameters as Partial<typeof manifest.parameters>)[selectionName]?.default)
-    : '';
+  const selection = testSelection(manifest, values);
   const usingCredential = keysFrom === 'credential';
   const {
     state: credentialState,
     retry: retryCredentials,
-    refresh: refreshCredentials,
     refreshing: refreshingCredentials,
   } = useTestCredentials(
-    (settings || chosenCredential) && usingCredential && node
-      ? { manifest, node, ...(selection ? { selection } : {}) }
-      : null
+    // With no node, the panel still sets the Credential for Load options: it fits the whole draft.
+    (settings || chosenCredential) && usingCredential
+      ? { manifest, ...(node ? { node } : {}), ...(selection ? { selection } : {}) }
+      : null,
+    undefined,
+    undefined,
+    credentialsRevision
+  );
+  // The list Load options fits: the whole draft. The choice is shared, so only a Credential
+  // that fits neither list is dropped.
+  const { state: draftCredentials, refreshing: refreshingDraftCredentials } = useTestCredentials(
+    chosenCredential && usingCredential && node
+      ? { manifest, ...(selection ? { selection } : {}) }
+      : null,
+    undefined,
+    undefined,
+    credentialsRevision
   );
   const credentialId =
     credentialState.status === 'ready' &&
@@ -167,18 +192,23 @@ export function ResultsDock({
     credentialState.ids.includes(chosenCredential)
       ? chosenCredential
       : null;
+  // The Test sees no Credential while its list lacks the choice; the choice itself stays.
+  const testLacksChoice =
+    credentialState.status === 'ready' &&
+    !refreshingCredentials &&
+    chosenCredential !== null &&
+    !credentialId;
+  const draftLacksChoice =
+    draftCredentials.status === 'ready' &&
+    !refreshingDraftCredentials &&
+    chosenCredential !== null &&
+    !draftCredentials.ids.includes(chosenCredential);
   const runBlocked = usingCredential && !credentialId;
-  // Drop a choice the fresh fitting list lacks; a list still refreshing is not yet the answer.
+  // Drop a choice both fresh fitting lists lack (with no node, the Test's list is the whole-draft
+  // list); a list still refreshing is not yet the answer.
   useEffect(() => {
-    if (
-      credentialState.status === 'ready' &&
-      !refreshingCredentials &&
-      chosenCredential &&
-      !credentialId
-    ) {
-      setChosenCredential(null);
-    }
-  }, [credentialState.status, refreshingCredentials, chosenCredential, credentialId]);
+    if (testLacksChoice && (!node || draftLacksChoice)) setTestInputs({ credentialId: null });
+  }, [testLacksChoice, node, draftLacksChoice, setTestInputs]);
 
   // Test inputs persist per connector on this device, so they survive runs and reloads.
   // Only once the connector has an id: before that there is nothing to key them to, and a
@@ -199,11 +229,9 @@ export function ResultsDock({
     }
   };
   const updateValue = (name: string, value: string) => {
-    setValues(prev => {
-      const next = { ...prev, [name]: value };
-      persist(next, maxRows);
-      return next;
-    });
+    const next = { ...values, [name]: value };
+    setValues(next);
+    persist(next, maxRows);
   };
   const updateMaxRows = (next: number) => {
     setMaxRows(next);
@@ -583,7 +611,9 @@ export function ResultsDock({
               node={prefill.node}
               missing={Boolean(storageKey) && !nodeNames.includes(prefill.node)}
               credentialDropped={
-                Boolean(prefill.credentialId) && usingCredential && !chosenCredential
+                Boolean(prefill.credentialId) &&
+                usingCredential &&
+                (!chosenCredential || testLacksChoice)
               }
               ran={result !== null}
               copied={result !== null && copiedResult === result}
@@ -621,7 +651,7 @@ export function ResultsDock({
           onRetry: retryCredentials,
           value: credentialId,
           onChange: setChosenCredential,
-          onCreated: refreshCredentials,
+          onCreated: credentialCreated,
           consumerType: manifest.name || 'custom connector',
         }}
       />

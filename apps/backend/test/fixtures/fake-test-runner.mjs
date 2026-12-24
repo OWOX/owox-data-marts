@@ -19,6 +19,46 @@ if (process.env.FAKE_IGNORE_SIGTERM === '1') {
     process.stdout.write(`${MARKER}${JSON.stringify({ i })}\n`);
   }
   process.exit(exitCode);
+} else if (process.env.OW_FIELD_OPTIONS) {
+  // The list mode: TRACE lines come around the one FIELD_OPTIONS event, and a provider can
+  // rotate a token first. FAKE_FIELD_OPTIONS replaces fields of the event.
+  const cfg = JSON.parse(process.env.OW_CONFIG);
+  const values = Object.values(cfg.source.config).map(parameter => parameter.value);
+  process.stdout.write(JSON.stringify({ type: 'TRACE', message: 'GET /accounts' }) + '\n');
+  if (process.env.FAKE_CREDENTIALS === '1') {
+    process.stdout.write(
+      JSON.stringify({
+        type: 'CREDENTIALS',
+        credentials: { generated_refresh_token: 'private-rotated-token' },
+      }) + '\n'
+    );
+  }
+  if (process.env.FAKE_FIELD_OPTIONS_ERROR === '1') {
+    // A provider error that echoes the parameters it was sent, and the token it rotated.
+    if (process.env.FAKE_CREDENTIALS === '1') values.push('private-rotated-token');
+    process.stderr.write(
+      JSON.stringify({
+        type: 'error',
+        at: new Date().toISOString(),
+        error: `Error: HTTP 401 for ${values.join(' ')}\n    at fetchFieldOptions (DeclarativeSource.js:1:1)`,
+      }) + '\n'
+    );
+    process.exit(0);
+  }
+  process.stdout.write(
+    JSON.stringify({
+      type: 'FIELD_OPTIONS',
+      options: [
+        { value: 'a1', label: 'First' },
+        { value: 'a2', label: 'Second' },
+      ],
+      truncated: false,
+      dropped: 0,
+      ...JSON.parse(process.env.FAKE_FIELD_OPTIONS ?? '{}'),
+    }) + '\n'
+  );
+  process.stdout.write(JSON.stringify({ type: 'TRACE', message: 'GET /accounts done' }) + '\n');
+  process.exit(0);
 } else if (process.env.FAKE_CREDENTIALS === '1') {
   process.stdout.write(
     JSON.stringify({

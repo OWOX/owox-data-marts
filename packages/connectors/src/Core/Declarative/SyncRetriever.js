@@ -29,6 +29,7 @@ export class SyncRetriever {
    * @param {number} [deps.maxPages] - the run's own page cap (a live test sets 1). Without
    *   one, pagination still going after DEFAULT_MAX_PAGES pages fails the node.
    * @param {number} [deps.maxRows] - optional row cap for live test runs; default Infinity
+   * @param {(records: object[]) => boolean} [deps.onRecords] - called with each page's records; true stops the read
    * @param {import('../AbstractContext.js').AbstractContext} [deps.context] - run context; when provided, emits an `http_response` TRACE per page
    */
   constructor({
@@ -39,6 +40,7 @@ export class SyncRetriever {
     maxPages,
     maxRows = Infinity,
     context = null,
+    onRecords = null,
   }) {
     this.requester = requester;
     this.recordSelector = recordSelector;
@@ -51,6 +53,11 @@ export class SyncRetriever {
     this.pageCapIsChosen = maxPages !== undefined;
     this.maxRows = maxRows;
     this.context = context;
+    // True when a cap the run set, not the end of the data, ended the last run().
+    this.stoppedAtLimit = false;
+    // The caller asked to stop: `onRecords(records)` returned true. Not a limit.
+    this.onRecords = onRecords;
+    this.stoppedByCaller = false;
   }
 
   /**
@@ -89,6 +96,7 @@ export class SyncRetriever {
           );
         }
         this._reportPageBudgetExhausted(request);
+        this.stoppedAtLimit = true;
         break;
       }
       let body;
@@ -102,12 +110,18 @@ export class SyncRetriever {
       if (this.context && records.length > 0) {
         this.context.emit(new TraceEvent('http_response', { records: records.length }));
       }
+      if (this.onRecords?.(records)) {
+        if (records.length > 0) batches.push(records);
+        this.stoppedByCaller = true;
+        break;
+      }
       const remaining = this.maxRows - total;
       if (records.length > remaining) {
         // remaining is >= 1 here (the loop condition guarantees total < maxRows),
         // so this slice is never empty.
         batches.push(records.slice(0, remaining));
         total += remaining;
+        this.stoppedAtLimit = true;
         break;
       }
       if (records.length > 0) {

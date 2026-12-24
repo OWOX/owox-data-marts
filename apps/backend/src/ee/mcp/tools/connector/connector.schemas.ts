@@ -50,9 +50,22 @@ export const connectorPreviewSchema = connectorTargetSchema.extend({
     ),
 });
 export const connectorFieldOptionsPreviewSchema = connectorPreviewSchema.extend({
+  connector_name: connectorPreviewSchema.shape.connector_name.describe(
+    'Use a bundled connector name from list_connectors or the name of a custom connector from list_custom_connectors.'
+  ),
   field: z
     .string()
     .min(1)
     .max(128)
-    .describe('Use a parameter with the DYNAMIC_OPTIONS attribute in get_connector_specification.'),
+    .describe(
+      'Use a parameter with the DYNAMIC_OPTIONS attribute in get_connector_specification or get_custom_connector_specification.'
+    ),
+  search: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Keep only the options whose label or value contains this text. Case is ignored. Use it when the result is truncated.'
+    ),
 });

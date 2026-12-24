@@ -297,9 +297,10 @@ describe('ConnectorDefinition controller — the custom connector surface, pinne
       get: 'viewer',
       specification: 'viewer',
       fields: 'viewer',
-      // Every write. `test` included: it runs the submitted manifest against a live API.
+      // Every write. `test` and `testOptions` included: they run the submitted manifest against a live API.
       create: 'editor',
       test: 'editor',
+      testOptions: 'editor',
       update: 'editor',
       saveDraft: 'editor',
       publish: 'editor',

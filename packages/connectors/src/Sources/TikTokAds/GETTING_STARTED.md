@@ -48,7 +48,7 @@ For manual authentication, fill in these fields:
 Find the App ID and App Secret in **My Apps → App Detail → Basic Information**.
 
 In both methods, fill in **Advertiser IDs**. Use numeric IDs only. To import from several advertisers, separate the IDs with commas or semicolons. You receive these IDs with the access token. You can also find
-them in [TikTok Ads Manager](https://ads.tiktok.com/). The authorized TikTok user must access every listed advertiser.
+them in [TikTok Ads Manager](https://ads.tiktok.com/). The authorized TikTok user must access every listed advertiser. After you select the Credential, the field lists the advertisers that the authorized TikTok user can reach. Pick one or more, or type an ID and choose `Use "<text>"`.
 
 ![TikTok Ads connector fields for access token, App ID, App Secret, and Advertiser IDs](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/1e0af015-839d-4600-fceb-c94095e58f00/public)
 

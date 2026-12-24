@@ -31,3 +31,49 @@ describe('createConnectorPreviewSource', () => {
     expect(() => source.context.validate()).not.toThrow();
   });
 });
+
+describe('the preview context', () => {
+  interface EventContext {
+    updateCredentials(credentials: Record<string, unknown>): void;
+    log(level: string, message: string): void;
+  }
+  const make = (onRotated?: (credentials: Record<string, unknown>) => void) => {
+    const logger = { debug: jest.fn() } as unknown as Logger & { debug: jest.Mock };
+    const source = createConnectorPreviewSource(
+      'GoogleSheets',
+      { SpreadsheetId: 'spreadsheet-id' },
+      logger,
+      onRotated
+    ) as unknown as { context: EventContext };
+    return { context: source.context, logger };
+  };
+
+  it('never logs a credentials event and sends it to the store', () => {
+    const onRotated = jest.fn();
+    const { context, logger } = make(onRotated);
+
+    context.updateCredentials({ generated_refresh_token: 'rotated-secret' });
+
+    expect(onRotated).toHaveBeenCalledWith({ generated_refresh_token: 'rotated-secret' });
+    expect(JSON.stringify(logger.debug.mock.calls)).not.toContain('rotated-secret');
+  });
+
+  it('never logs a credentials event when nothing stores it', () => {
+    const { context, logger } = make();
+
+    expect(() =>
+      context.updateCredentials({ generated_refresh_token: 'rotated-secret' })
+    ).not.toThrow();
+    expect(logger.debug).not.toHaveBeenCalled();
+  });
+
+  it('logs other events at debug level', () => {
+    const onRotated = jest.fn();
+    const { context, logger } = make(onRotated);
+
+    context.log('info', 'listed 2 options');
+
+    expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('listed 2 options'));
+    expect(onRotated).not.toHaveBeenCalled();
+  });
+});

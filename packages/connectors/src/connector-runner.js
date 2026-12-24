@@ -115,6 +115,11 @@ async function main() {
     throw new Error('OW_RUN_ID environment variable is required');
   }
 
+  const fieldOptionsParameter = process.env.OW_FIELD_OPTIONS;
+  if (fieldOptionsParameter && !process.env.OW_MANIFEST) {
+    throw new Error('OW_FIELD_OPTIONS needs OW_MANIFEST');
+  }
+
   const isTestMode = Boolean(process.env.OW_TEST);
   const testLimits = isTestMode
     ? {
@@ -163,7 +168,10 @@ async function main() {
   // Build context (replaces NodeJsConfig + AbstractRunConfig)
   const context = (runContext = new Core.AbstractContext({
     source: { name: envConfig.source.name, config: envConfig.source.config || {} },
-    storage: { name: envConfig.storage.name, config: envConfig.storage.config || {} },
+    // The list mode reads no storage.
+    storage: fieldOptionsParameter
+      ? { name: 'None', config: {} }
+      : { name: envConfig.storage.name, config: envConfig.storage.config || {} },
     runConfig: runConfigData,
     env: {
       datamartId: process.env.OW_DATAMART_ID,
@@ -179,7 +187,7 @@ async function main() {
 
   // Resolve Storage class from globals (or use TestStorage in test mode)
   let StorageClass;
-  if (isTestMode) {
+  if (isTestMode || fieldOptionsParameter) {
     StorageClass = Core.TestStorage;
   } else {
     const storageClassName = context.storageName + 'Storage';
@@ -216,6 +224,14 @@ async function main() {
     throw new Error(
       `Source class "${sourceName}Source" not found and no declarative manifest for "${sourceName}"`
     );
+  }
+
+  if (fieldOptionsParameter) {
+    const { options, truncated, dropped } = await source.fetchFieldOptions(fieldOptionsParameter);
+    // A masked value such as acct_***_eu looks valid but fails in a run, so it is dropped.
+    const kept = options.filter(option => context.redactSecrets(option.value) === option.value);
+    context.emitFieldOptions(kept, truncated, dropped + options.length - kept.length);
+    return;
   }
 
   // Use the universal AbstractConnector (no per-connector Connector class)

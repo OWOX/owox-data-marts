@@ -21,6 +21,8 @@ export interface ConnectorSpecificationItemResponseApiDto {
   attributes?: string[];
   /** Fields that must be filled before this field's dynamic options can be loaded. */
   optionsDependsOn?: string[];
+  /** How the form compares a stored value with a list value; a stored value is never rewritten. */
+  parse?: { strip?: string; prefix?: string };
 }
 
 export interface ConnectorSpecificationOneOfResponseApiDto {
@@ -50,6 +52,8 @@ export interface ConnectorFieldOptionResponseApiDto {
   label: string;
   /** Opens this value in the provider (for example one tab of a spreadsheet), when known. */
   url?: string;
+  /** Values this option sets in other fields when picked, keyed by field name. */
+  fills?: Record<string, string>;
 }
 
 export interface ConnectorFieldsResponseApiDto {

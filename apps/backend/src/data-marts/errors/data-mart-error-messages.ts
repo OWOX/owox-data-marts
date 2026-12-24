@@ -7,6 +7,7 @@ export const DATA_MART_ERROR_MESSAGES = {
     'Input source type cannot be changed to or from a connector. Create a separate Data Mart instead.',
   CONFIGURATION_OUT_OF_DATE: 'This page is out of date. Reload it.',
   CREDENTIAL_REQUIRED: 'Select a Credential for each configuration.',
+  CREDENTIAL_REQUIRED_FOR_LIST: 'Select a Credential to load this list.',
   MCP_CONNECTOR_CONFIGURATION_INVALID:
     'Use only declared non-secret connector fields and saved Credential IDs',
   MCP_CONNECTOR_CREDENTIAL_REFERENCE_INVALID: 'Select credentials with credential_id',

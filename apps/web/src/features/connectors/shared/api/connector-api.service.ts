@@ -1,4 +1,5 @@
 import { ApiService } from '../../../../services/api-service';
+import apiClient from '../../../../app/api/apiClient';
 import type { AxiosRequestConfig } from '../../../../app/api';
 import type { OAuthExchangeCredentialTarget } from './types/request';
 import type {
@@ -44,18 +45,25 @@ export class ConnectorApiService extends ApiService {
     );
   }
 
+  /** `version` is a custom connector's pinned version; `truncated` tells a list cut at the cap. */
   async previewConnectorFieldOptions(
     connectorName: string,
     field: string,
     configuration: Record<string, unknown>,
     config?: AxiosRequestConfig,
-    dataMartId?: string
-  ): Promise<ConnectorFieldOptionResponseApiDto[]> {
-    return this.post<ConnectorFieldOptionResponseApiDto[]>(
-      `/${connectorName}/options/preview`,
-      { field, configuration, dataMartId },
+    dataMartId?: string,
+    version?: number
+  ): Promise<{ options: ConnectorFieldOptionResponseApiDto[]; truncated: boolean }> {
+    // `post` returns only the body, and the cut is reported in a header.
+    const response = await apiClient.post<ConnectorFieldOptionResponseApiDto[]>(
+      this.createUrl(`/${connectorName}/options/preview`),
+      { field, configuration, dataMartId, version },
       config
     );
+    return {
+      options: response.data,
+      truncated: response.headers['x-options-truncated'] === 'true',
+    };
   }
 
   async getCustomConnectorSpecification(

@@ -47,7 +47,35 @@ describe('ConnectorBuilderApiService writes', () => {
         api.credentialRequirement({ manifest: createEmptyManifest() }),
     ],
     ['softDelete', (api: ConnectorBuilderApiService) => api.softDelete('def-1')],
+    [
+      'testOptions',
+      (api: ConnectorBuilderApiService) =>
+        api.testOptions({ manifest: createEmptyManifest(), field: 'Account', configuration: {} }),
+    ],
   ])('%s leaves reporting a failure to the builder', async (_name, write) => {
     expect(await configsSentBy(write)).toEqual([expect.objectContaining({ skipErrorToast: true })]);
+  });
+});
+
+describe('ConnectorBuilderApiService.testOptions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts the draft to /test-options with the caller signal', async () => {
+    const post = vi
+      .spyOn(ApiService.prototype, 'post')
+      .mockResolvedValue({ options: [], truncated: false, dropped: 0 });
+    const payload = {
+      manifest: createEmptyManifest(),
+      field: 'Account',
+      configuration: { Region: 'eu' },
+      credentialId: 'c1',
+    };
+    const { signal } = new AbortController();
+
+    await new ConnectorBuilderApiService().testOptions(payload, { signal });
+
+    expect(post).toHaveBeenCalledWith('/test-options', payload, { skipErrorToast: true, signal });
   });
 });
