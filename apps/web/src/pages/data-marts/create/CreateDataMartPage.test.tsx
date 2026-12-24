@@ -141,4 +141,15 @@ describe('CreateDataMartPage', () => {
       { state: { createdDataMartId: 'dm-new' } }
     );
   });
+
+  it('keeps a Data Mart named after a long connector title within 100 characters', () => {
+    mocks.connectorName = 'acme';
+    mocks.search = `connectorName=acme&connectorTitle=${'A'.repeat(255)}`;
+    render(<CreateDataMartPage />);
+
+    expect(screen.getByTestId('create-form')).toHaveAttribute(
+      'data-title',
+      `${'A'.repeat(90)} Data Mart`
+    );
+  });
 });

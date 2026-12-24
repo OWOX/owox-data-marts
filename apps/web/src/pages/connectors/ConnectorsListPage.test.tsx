@@ -128,7 +128,7 @@ describe('ConnectorsListPage', () => {
     await screen.findByRole('heading', { name: 'Custom connectors' });
   });
 
-  it("gives the cards this page's custom connectors, which it reloads after a delete", async () => {
+  it("gives the cards this page's custom connectors", async () => {
     list.mockResolvedValue([
       {
         id: 'c1',

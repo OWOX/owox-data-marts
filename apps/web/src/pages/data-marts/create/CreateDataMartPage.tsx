@@ -14,7 +14,8 @@ export default function CreateDataMartPage() {
   const preset = useDataMartPreset();
   const connectorName = useConnectorNameParam();
   const [searchParams] = useSearchParams();
-  const connectorTitle = connectorName && searchParams.get('connectorTitle')?.trim();
+  const connectorTitle =
+    connectorName && searchParams.get('connectorTitle')?.trim().slice(0, 90).trim();
   const { navigate, projectId } = useProjectRoute();
   const isMcpPromoAvailable = useIsMcpSetupPromoAvailable();
 
