@@ -1,5 +1,38 @@
 # owox
 
+## 0.50.0
+
+### Minor Changes
+
+- 1af19c2: **Connect Claude, ChatGPT and other AI assistants to your own OWOX Data Marts deployment**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 20830e1: **OWOX Cloud billing pages are ready for new subscription types and top-up credits**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- cbe6eca: **Getting the first report is easier: one guided setup from a source to its destination**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 7f2f779: **Easier to discuss an AI-built dashboard: link to the exact block and sort any table**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3c31c11: **Editing long Output Schemas takes fewer clicks and saves are harder to miss**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes
+
+- @owox/internal-helpers@0.50.0
+- @owox/idp-protocol@0.50.0
+- @owox/idp-better-auth@0.50.0
+- @owox/idp-owox-better-auth@0.50.0
+- @owox/backend@0.50.0
+- @owox/web@0.50.0
+
 ## 0.49.0
 
 ### Minor Changes 0.49.0
