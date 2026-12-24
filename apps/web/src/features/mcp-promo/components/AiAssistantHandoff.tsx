@@ -7,9 +7,14 @@ import { cn } from '@owox/ui/lib/utils';
 import { useClipboard } from '../../../hooks/useClipboard';
 import { ChatGPTIcon, ClaudeIcon } from '../../../shared/icons';
 import { trackMcpPromoClicked, type McpPart, type McpPromoPlacement } from '../analytics';
-import { CHATGPT_PLUGIN_URL, CLAUDE_DIRECTORY_URL, MCP_SHARED_SERVER_URL } from '../constants';
-import { useIsMcpPromoAvailable, useMcpPromoShownWhenExpanded } from '../hooks';
-import { chatGptNewChatUrl, claudeNewChatUrl, setupGuideUrl } from '../prompts';
+import { MCP_SHARED_SERVER_URL } from '../constants';
+import { useConnectorLinks, useIsMcpPromoAvailable, useMcpPromoShownWhenExpanded } from '../hooks';
+import {
+  chatGptNewChatUrl,
+  claudeNewChatUrl,
+  setupGuideUrl,
+  withCustomConnector,
+} from '../prompts';
 
 type HandoffProps = {
   placement: McpPromoPlacement;
@@ -33,6 +38,7 @@ const cellClass =
 export function AiAssistantHandoff(props: HandoffProps) {
   const { placement, mcpPart, mode, title, subtitle, layout = 'grid', shownRef } = props;
   const available = useIsMcpPromoAvailable();
+  const { customUrl, claudeUrl, chatGptUrl, guideUrl } = useConnectorLinks();
   const { copiedSection, copyToClipboard } = useClipboard();
   const [copyFailed, setCopyFailed] = useState(false);
   const isDialog = layout === 'dialog';
@@ -41,9 +47,16 @@ export function AiAssistantHandoff(props: HandoffProps) {
   if (!available) return null;
 
   const isPrompt = props.mode === 'prompt';
-  const text = isPrompt ? props.prompt : MCP_SHARED_SERVER_URL;
-  const claudeHref = isPrompt ? claudeNewChatUrl(text) : CLAUDE_DIRECTORY_URL;
-  const chatGptHref = isPrompt ? chatGptNewChatUrl(text) : CHATGPT_PLUGIN_URL;
+  const text = isPrompt
+    ? withCustomConnector(props.prompt, customUrl)
+    : (customUrl ?? MCP_SHARED_SERVER_URL);
+  const claudeHref = isPrompt ? claudeNewChatUrl(text) : claudeUrl;
+  const chatGptHref = isPrompt ? chatGptNewChatUrl(text) : chatGptUrl;
+  const guideHref = setupGuideUrl(placement, undefined, guideUrl);
+  const shownSubtitle =
+    customUrl && !isPrompt
+      ? 'Add the MCP URL below to Claude or ChatGPT as a custom connector. Then sign in to OWOX.'
+      : subtitle;
   const claudeLabel = isPrompt ? 'Open in Claude' : 'Add to Claude';
   const chatGptLabel = isPrompt ? 'Open in ChatGPT' : 'Add to ChatGPT';
   const track = (action: 'claude' | 'chatgpt' | 'copy' | 'docs') => {
@@ -160,7 +173,7 @@ export function AiAssistantHandoff(props: HandoffProps) {
             </Button>
           </div>
           {link(
-            setupGuideUrl(placement),
+            guideHref,
             'docs',
             <>
               <GraduationCap className='size-4' />
@@ -177,7 +190,7 @@ export function AiAssistantHandoff(props: HandoffProps) {
   return (
     <div className='w-full'>
       {title && <p className='mb-1 text-sm font-medium'>{title}</p>}
-      {subtitle && <p className='text-muted-foreground mb-2.5 text-xs'>{subtitle}</p>}
+      {shownSubtitle && <p className='text-muted-foreground mb-2.5 text-xs'>{shownSubtitle}</p>}
       <div className='border-border overflow-hidden rounded-lg border'>
         <div className='[&>*:nth-child(-n+2)]:border-border [&>*:nth-child(odd)]:border-border grid grid-cols-2 [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(odd)]:border-r'>
           {link(
@@ -187,7 +200,7 @@ export function AiAssistantHandoff(props: HandoffProps) {
             cellClass
           )}
           {link(
-            setupGuideUrl(placement),
+            guideHref,
             'docs',
             cellContent(<GraduationCap className='size-4' />, 'MCP setup guide'),
             cellClass

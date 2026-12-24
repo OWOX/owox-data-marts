@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isMcpProjectId } from './mcp-project-id';
+import { getMcpPublicBaseUrl } from './mcp-public-urls';
 import type { McpResourceContext } from './mcp-resource-context';
 
 interface McpRequestLike {
@@ -93,11 +94,7 @@ export class McpResourceResolverService {
   }
 
   private get publicBaseUrl(): string {
-    const value = this.config.get<string>('MCP_PUBLIC_BASE_URL')?.trim();
-    if (!value) {
-      throw new Error('MCP_PUBLIC_BASE_URL is required for MCP');
-    }
-    return value.replace(/\/$/, '');
+    return getMcpPublicBaseUrl(this.config);
   }
 
   private get publicBaseProtocol(): string {

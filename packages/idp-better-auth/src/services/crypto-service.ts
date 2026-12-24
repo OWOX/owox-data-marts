@@ -13,7 +13,7 @@ export class CryptoServiceError extends Error {
 export class CryptoService {
   private readonly secret: string;
   private readonly algorithm: jwt.Algorithm;
-  private readonly expiresIn: number;
+  readonly expiresIn: number;
   private readonly aesAlgorithm: string;
   private readonly issuer: string;
 

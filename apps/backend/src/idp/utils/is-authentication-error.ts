@@ -1,5 +1,8 @@
+import { AuthenticationError } from '@owox/idp-protocol';
+
 /**
- * Identifies the `AuthenticationException` thrown by `@owox/idp-owox-better-auth`
+ * Identifies the protocol `AuthenticationError` (self-managed Better Auth) or the
+ * `AuthenticationException` thrown by `@owox/idp-owox-better-auth`
  * when an upstream token exchange fails with 401 (e.g. an expired or invalid
  * MCP refresh token).
  *
@@ -10,6 +13,7 @@
  * remain a server-side dependency error rather than become `invalid_grant`.
  */
 export function isAuthenticationError(err: unknown): err is Error {
+  if (err instanceof AuthenticationError) return true;
   if (!(err instanceof Error)) return false;
   return err.name === 'AuthenticationException';
 }

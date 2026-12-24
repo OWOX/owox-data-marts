@@ -121,6 +121,14 @@ jest.unstable_mockModule('../services/middleware-service.js', () => ({
   })),
 }));
 
+jest.unstable_mockModule('../services/mcp-oauth-service.js', () => ({
+  McpOAuthService: jest.fn().mockImplementation(() => ({
+    createAuthorizationCode: jest.fn(),
+    exchangeToken: jest.fn(),
+    verifyAccessToken: jest.fn(),
+  })),
+}));
+
 jest.unstable_mockModule('../services/page-service.js', () => ({
   PageService: jest.fn().mockImplementation(() => ({
     registerRoutes: jest.fn(),
@@ -846,50 +854,48 @@ describe('BetterAuthProvider', () => {
   });
 
   describe('MCP OAuth', () => {
-    it('does not support MCP OAuth token issuing', async () => {
+    it('delegates MCP OAuth to the MCP OAuth service', async () => {
       const provider = await createProvider();
+      const mcpOAuth = (
+        provider as unknown as {
+          mcpOAuthService: Record<
+            'createAuthorizationCode' | 'exchangeToken' | 'verifyAccessToken',
+            jest.Mock
+          >;
+        }
+      ).mcpOAuthService;
+      const request = {
+        clientId: 'client-1',
+        redirectUri: 'https://client.example/callback',
+        resource: 'https://data-marts.example.com/mcp',
+        scopes: ['mcp:read' as const],
+        state: 'state-1',
+        codeChallenge: 'challenge-1',
+        codeChallengeMethod: 'S256' as const,
+      };
+      const member = { userId: 'user-1', projectId: '0', roles: ['viewer' as const] };
+      const exchange = {
+        grantType: 'refresh_token' as const,
+        refreshToken: 'refresh-1',
+        clientId: 'client-1',
+        resource: 'https://data-marts.example.com/mcp',
+      };
 
-      await expect(
-        provider.createMcpOAuthAuthorizationCode(
-          {
-            clientId: 'client-1',
-            redirectUri: 'https://client.example/callback',
-            resource: 'https://mcp.owox.com/mcp',
-            scopes: ['mcp:read'],
-            state: 'state-1',
-            codeChallenge: 'challenge-1',
-            codeChallengeMethod: 'S256',
-          },
-          {
-            userId: 'user-1',
-            projectId: 'project-1',
-            roles: ['viewer'],
-          }
-        )
-      ).rejects.toBeInstanceOf(IdpOperationNotSupportedError);
+      await provider.createMcpOAuthAuthorizationCode(request, member, 'app-token');
+      await provider.exchangeMcpOAuthToken(exchange);
+      await provider.verifyMcpAccessToken('token-1', request.resource, ['mcp:read']);
 
-      await expect(
-        provider.exchangeMcpOAuthToken({
-          grantType: 'authorization_code',
-          code: 'code-1',
-          clientId: 'client-1',
-          redirectUri: 'https://client.example/callback',
-          resource: 'https://mcp.owox.com/mcp',
-          codeVerifier: 'verifier-1',
-        })
-      ).rejects.toBeInstanceOf(IdpOperationNotSupportedError);
-
-      await expect(provider.getMcpOAuthJwks()).rejects.toBeInstanceOf(
-        IdpOperationNotSupportedError
-      );
+      expect(mcpOAuth.createAuthorizationCode).toHaveBeenCalledWith(request, member, 'app-token');
+      expect(mcpOAuth.exchangeToken).toHaveBeenCalledWith(exchange);
+      expect(mcpOAuth.verifyAccessToken).toHaveBeenCalledWith('token-1', request.resource, [
+        'mcp:read',
+      ]);
     });
 
-    it('does not verify MCP access tokens', async () => {
+    it('publishes no JWKS because MCP access tokens are opaque', async () => {
       const provider = await createProvider();
 
-      await expect(
-        provider.verifyMcpAccessToken('token-1', 'https://mcp.owox.com/mcp', ['mcp:read'])
-      ).resolves.toBeNull();
+      await expect(provider.getMcpOAuthJwks()).resolves.toEqual({ keys: [] });
     });
   });
 });

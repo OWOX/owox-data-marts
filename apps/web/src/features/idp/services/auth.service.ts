@@ -12,6 +12,7 @@ export function currentUserResponseToUser(payload: CurrentUserResponse): User {
     projectId: payload.projectId,
     projectTitle: payload.projectTitle,
     mcpServerUrl: payload.mcpServerUrl,
+    mcpCustomConnector: payload.mcpCustomConnector === true ? true : undefined,
     avatar: payload.avatar,
     onboarding: payload.onboarding,
     // Only surface when true so normal sessions stay free of the flag.

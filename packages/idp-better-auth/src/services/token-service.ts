@@ -55,7 +55,7 @@ export class TokenService {
       const decrypted = await this.cryptoService.decrypt(cleanToken);
       const payload = JSON.parse(decrypted) as Payload;
 
-      if (!payload || !payload.userId) {
+      if (!payload || !payload.userId || payload.authFlow === 'mcp') {
         return null;
       }
 
@@ -205,13 +205,10 @@ export class TokenService {
 
   async refreshToken(refreshToken: string): Promise<AuthResult> {
     try {
-      const betterAuthTokenPrefix = this.auth.options.advanced?.cookies?.session_token?.attributes
-        ?.secure
-        ? '__Secure-'
-        : '';
+      // Better Auth picks the __Secure- name from the base URL scheme alone, so send both names.
       const session = await this.auth.api.getSession({
         headers: new Headers({
-          Cookie: `${betterAuthTokenPrefix}refreshToken=${refreshToken}`,
+          Cookie: `__Secure-refreshToken=${refreshToken}; refreshToken=${refreshToken}`,
         }),
       });
 
@@ -227,6 +224,7 @@ export class TokenService {
         email: session.user.email,
         fullName: session.user.name || session.user.email,
         ...(userRole ? { roles: [userRole] } : {}),
+        credentialVersion: await this.getSessionCredentialVersion(session),
       };
 
       const encryptedToken = await this.cryptoService.encrypt(JSON.stringify(payload));
@@ -237,6 +235,23 @@ export class TokenService {
       logger.error('Token refresh failed', {}, error as Error);
       throw new Error('Token refresh failed');
     }
+  }
+
+  /**
+   * A password change or reset deletes the existing sessions before it writes the password. The
+   * session is read after the version, so none of those sessions gets the version of the new
+   * password. A sign-in with the old password at that same moment is not covered.
+   */
+  private async getSessionCredentialVersion({
+    user,
+    session,
+  }: {
+    user: { id: string };
+    session: { token: string };
+  }): Promise<string | undefined> {
+    const version = await this.userManagementService.getCredentialVersion(user.id);
+    const { internalAdapter } = await this.auth.$context;
+    return version && (await internalAdapter.findSession(session.token)) ? version : undefined;
   }
 
   async revokeToken(token: string): Promise<void> {

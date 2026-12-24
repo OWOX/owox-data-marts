@@ -186,37 +186,22 @@ export class MysqlDatabaseStore implements DatabaseStore {
 
   async clearUserPassword(userId: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute("DELETE FROM account WHERE userId = ? AND providerId = 'credential'", [
-        userId,
-      ]);
-    } catch {
-      // Non-fatal: account might not exist
-    }
+    await pool.execute("DELETE FROM account WHERE userId = ? AND providerId = 'credential'", [
+      userId,
+    ]);
   }
 
   async revokeUserSessions(userId: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute('DELETE FROM session WHERE userId = ?', [userId]);
-    } catch (error) {
-      // A zero-row delete does not throw, so this catch only fires on a real DB
-      // failure. A silently failed session revoke is a security-relevant event,
-      // so log it rather than swallowing.
-      this.logger.error('Failed to revoke user sessions', { userId, error });
-    }
+    await pool.execute('DELETE FROM session WHERE userId = ?', [userId]);
   }
 
   async revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute('DELETE FROM session WHERE userId = ? AND token != ?', [
-        userId,
-        exceptSessionToken,
-      ]);
-    } catch (error) {
-      this.logger.error('Failed to revoke other user sessions', { userId, error });
-    }
+    await pool.execute('DELETE FROM session WHERE userId = ? AND token != ?', [
+      userId,
+      exceptSessionToken,
+    ]);
   }
 
   async updateUserName(userId: string, name: string): Promise<void> {

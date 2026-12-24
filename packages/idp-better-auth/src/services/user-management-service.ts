@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { createBetterAuthConfig } from '../auth/auth-config.js';
 import { MagicLinkService } from './magic-link-service.js';
 import { CryptoService } from './crypto-service.js';
@@ -202,6 +203,15 @@ export class UserManagementService {
       logger.error('Failed to get user role', { userId }, error as Error);
       throw new Error('Failed to get user role');
     }
+  }
+
+  /** Changes when the password changes. Undefined for a user without a password. */
+  async getCredentialVersion(userId: string): Promise<string | undefined> {
+    const { internalAdapter } = await this.auth.$context;
+    const account = await internalAdapter.findCredentialAccount(userId);
+    return account?.password
+      ? createHash('sha256').update(account.password).digest('hex')
+      : undefined;
   }
 
   // ========== Role Permission Methods ==========

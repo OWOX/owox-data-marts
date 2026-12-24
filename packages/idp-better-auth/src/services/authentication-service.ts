@@ -5,6 +5,21 @@ import { type Request, type Response, type NextFunction } from 'express';
 import type { UserManagementService } from './user-management-service.js';
 import { logger } from '../logger.js';
 
+/** A same-origin path to continue at after sign-in, such as `/oauth/authorize?...`; `/` otherwise. */
+export function safeRedirectPath(value: unknown): string {
+  if (typeof value !== 'string' || !value.startsWith('/')) {
+    return '/';
+  }
+  const base = 'http://localhost';
+  try {
+    const url = new URL(value, base);
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    return url.origin === base && !path.startsWith('//') ? path : '/';
+  } catch {
+    return '/';
+  }
+}
+
 export class AuthenticationService {
   private userManagementService?: UserManagementService;
 
@@ -138,7 +153,7 @@ export class AuthenticationService {
     _next: NextFunction
   ): Promise<void | Response> {
     try {
-      const { email, password } = req.body;
+      const { email, password, redirect } = req.body;
 
       if (!email || !password) {
         return res.status(400).json({ error: 'Email and password are required' });
@@ -155,19 +170,19 @@ export class AuthenticationService {
         response.headers.forEach((value: string, key: string) => {
           res.set(key, value);
         });
-        return res.redirect('/');
+        return res.redirect(safeRedirectPath(redirect));
       } else {
         // Redirect back to sign-in page with error message
         const errorMessage =
           response.status === 401
             ? 'Invalid email or password. Please try again.'
             : 'Sign in failed. Please try again.';
-        return res.redirect(`/auth/sign-in?error=${encodeURIComponent(errorMessage)}`);
+        return res.redirect(signInErrorPath(errorMessage, redirect));
       }
     } catch (error) {
       logger.error('Sign-in middleware error', {}, error as Error);
       const errorMessage = 'An error occurred during sign in. Please try again.';
-      return res.redirect(`/auth/sign-in?error=${encodeURIComponent(errorMessage)}`);
+      return res.redirect(signInErrorPath(errorMessage, req.body?.redirect));
     }
   }
 
@@ -256,4 +271,10 @@ export class AuthenticationService {
       return res.redirect('/auth/sign-in');
     }
   }
+}
+
+function signInErrorPath(error: string, redirect: unknown): string {
+  const target = safeRedirectPath(redirect);
+  const keepRedirect = target === '/' ? '' : `&redirect=${encodeURIComponent(target)}`;
+  return `/auth/sign-in?error=${encodeURIComponent(error)}${keepRedirect}`;
 }

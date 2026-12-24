@@ -72,4 +72,17 @@ describeSqlite('SqliteDatabaseStore — session revocation SQL', () => {
     expect(tokensFor('user-1')).toEqual([]);
     expect(tokensFor('user-2')).toEqual(['tok-elsewhere']);
   });
+
+  it('reports a failed delete, because a password reset must not claim success', async () => {
+    db.prepare('DROP TABLE session').run();
+
+    const noSession = { message: 'no such table: session' };
+    await expect(store.revokeUserSessions('user-1')).rejects.toMatchObject(noSession);
+    await expect(store.revokeOtherUserSessions('user-1', 'tok-current')).rejects.toMatchObject(
+      noSession
+    );
+    await expect(store.clearUserPassword('user-1')).rejects.toMatchObject({
+      message: 'no such table: account',
+    });
+  });
 });

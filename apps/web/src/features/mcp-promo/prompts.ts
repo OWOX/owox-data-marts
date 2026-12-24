@@ -1,4 +1,4 @@
-import { MCP_SETUP_GUIDE_URL } from './constants';
+import { MCP_CUSTOM_CONNECTOR_GUIDE_URL, MCP_SETUP_GUIDE_URL } from './constants';
 import type { McpPromoPlacement } from './analytics';
 
 export type McpPromptPlacement = Extract<
@@ -89,9 +89,24 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
   }
 }
 
+const CONNECTOR = 'Use the OWOX Data Marts connector';
+const CONNECT_HINT = `If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
+
 export function buildMcpPrompt(placement: McpPromptPlacement, ids: McpPromptIds): string {
   const intent = ids.intent ? ` ${ids.intent}` : '';
-  return `Use the OWOX Data Marts connector to ${task(placement, ids)}${intent} First check that the connector uses this project. If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
+  return `${CONNECTOR} to ${task(placement, ids)}${intent} First check that the connector uses this project. ${CONNECT_HINT}`;
+}
+
+/** A self-managed deployment is not in the assistants' directories: the prompt names its own MCP URL. */
+export function withCustomConnector(prompt: string, serverUrl: string | null): string {
+  return serverUrl
+    ? prompt
+        .replace(CONNECTOR, `${CONNECTOR} at ${serverUrl}`)
+        .replace(
+          CONNECT_HINT,
+          `If it is not connected, help me add it as a custom connector: ${MCP_CUSTOM_CONNECTOR_GUIDE_URL}`
+        )
+    : prompt;
 }
 
 export function claudeNewChatUrl(prompt: string): string {
@@ -104,9 +119,10 @@ export function chatGptNewChatUrl(prompt: string): string {
 
 export function setupGuideUrl(
   placement: McpPromoPlacement,
-  utm?: { medium: string; campaign: string }
+  utm?: { medium: string; campaign: string },
+  guideUrl = MCP_SETUP_GUIDE_URL
 ): string {
-  const url = new URL(MCP_SETUP_GUIDE_URL);
+  const url = new URL(guideUrl);
   url.searchParams.set('utm_source', 'owox_data_marts');
   url.searchParams.set('utm_medium', utm?.medium ?? placement);
   url.searchParams.set('utm_campaign', utm?.campaign ?? 'mcp_promo');
