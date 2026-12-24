@@ -531,6 +531,30 @@ describe('QuickSetupPage', () => {
     expect(stored().goal).toBeUndefined();
   });
 
+  it('drops the pick that opened the first setup when another is set up', async () => {
+    save('p1', {
+      goal: { sourceKind: 'sql', storageId: 's1', destinationKinds: [] },
+      ids: { dataMartId: 'dm1' },
+      startCompletedAtMs: 3,
+    });
+    window.history.replaceState(
+      null,
+      '',
+      '/quick-setup?preset=sql&connector=Shopify&from=connectors_page'
+    );
+    try {
+      render(<QuickSetupPage />);
+      await step('done');
+
+      fireEvent.click(screen.getByRole('button', { name: 'done.onSetUpAnother' }));
+
+      await step('goal');
+      expect(window.location.search).toBe('');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('lists the destinations again for a setup started from Done', async () => {
     const sqlToSheets = { sourceKind: 'sql', storageId: 's1', destinationKinds: ['google-sheets'] };
     save('p1', { goal: sqlToSheets, ids: { dataMartId: 'dm1' }, startCompletedAtMs: 3 });

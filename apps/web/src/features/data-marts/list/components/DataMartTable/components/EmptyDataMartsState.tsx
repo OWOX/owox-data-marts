@@ -7,7 +7,11 @@ import {
   buildMcpPrompt,
   useIsMcpSetupPromoAvailable,
 } from '../../../../../mcp-promo';
-import { OpenSetupForSiteHint, useQuickSetupEnabled } from '../../../../../quick-setup';
+import {
+  ConnectorSetupCards,
+  OpenSetupForSiteHint,
+  useQuickSetupEnabled,
+} from '../../../../../quick-setup';
 import { dataMartPresetsList } from '../../../../shared/utils/data-mart-presets';
 import { DataMartDefinitionType } from '../../../../shared';
 import {
@@ -35,11 +39,7 @@ export function EmptyDataMartsState() {
         : `/quick-setup?new&preset=${key}`
     );
 
-  // Split presets for visual grouping
-  const connectorPresets = dataMartPresetsList.filter(
-    p => p.definitionType === DataMartDefinitionType.CONNECTOR
-  );
-
+  // Connectors come from the project's list; the other presets are fixed
   const otherPresets = dataMartPresetsList.filter(
     p => p.definitionType !== DataMartDefinitionType.CONNECTOR
   );
@@ -64,17 +64,7 @@ export function EmptyDataMartsState() {
         {/* Connector-based section */}
         <EmptyStateCardSection>
           <EmptyStateCardSectionTitle>Connect a data source</EmptyStateCardSectionTitle>
-          <EmptyStateCardSectionContent>
-            {connectorPresets.map(preset => (
-              <EmptyStateCardActionButton
-                key={preset.key}
-                href={presetLink(preset.key)}
-                icon={preset.icon && <preset.icon className='h-4 w-4' />}
-                title={preset.title}
-                variant='outline'
-              />
-            ))}
-          </EmptyStateCardSectionContent>
+          <ConnectorSetupCards from='empty_state' />
         </EmptyStateCardSection>
 
         {/* SQL-based and Blank */}

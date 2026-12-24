@@ -1,5 +1,6 @@
 import { DataStorageType } from '../../data-storage/shared/model/types/data-storage-type.enum';
 import type { DestinationKind } from './types';
+import type { EntryPoint } from './entry-link';
 import { getDataMartPreset } from '../../data-marts/shared/utils/data-mart-presets';
 import { DataMartDefinitionType } from '../../data-marts/shared';
 
@@ -86,9 +87,24 @@ export function emptyStatePreset(search: string): Omit<SetupHint, 'from'> {
   return {};
 }
 
+/** The connector card picked on the page the link names */
+export function entryLinkHint(search: string, name: EntryPoint): Omit<SetupHint, 'from'> {
+  const params = new URLSearchParams(search);
+  const connector = params.get('connector');
+  return connector && params.get('from') === name ? { source: 'connector', connector } : {};
+}
+
+const linkHint = (name: EntryPoint) => {
+  const hint = entryLinkHint(window.location.search, name);
+  return name === 'empty_state' && !hint.connector
+    ? emptyStatePreset(window.location.search)
+    : hint;
+};
+
 // The click in the product is newer than the one on owox.com, so it comes first
 export const HINT_SOURCES: HintSource[] = [
-  { name: 'empty_state', read: () => emptyStatePreset(window.location.search) },
+  { name: 'empty_state', read: () => linkHint('empty_state') },
+  { name: 'connectors_page', read: () => linkHint('connectors_page') },
   { name: 'owox_com', read: () => owoxComCookies(document.cookie) },
 ];
 
