@@ -102,6 +102,33 @@ describe('Requester', () => {
     assert.deepStrictEqual(body, { rates: { USD: 1.1 } });
   });
 
+  for (const [baseUrl, path, expected] of [
+    ['https://api.example.com/', '/items', 'https://api.example.com/items'],
+    ['https://api.example.com/v1/', '/items', 'https://api.example.com/v1/items'],
+    [
+      'https://api.example.com/v1/',
+      opaque('/items?page=2'),
+      'https://api.example.com/v1/items?page=2',
+    ],
+    ['https://api.example.com/v1/', '/', 'https://api.example.com/v1/'],
+    // Without a path the address is the one that the author wrote: some APIs need the slash.
+    ['https://api.example.com/v1/', '', 'https://api.example.com/v1/'],
+    ['https://api.example.com/v1', '/items', 'https://api.example.com/v1/items'],
+  ]) {
+    it(`joins the base URL ${baseUrl} and the path into ${expected}`, async () => {
+      const captured = {};
+      const requester = new Requester({
+        baseUrl,
+        httpClient: fakeClient(captured),
+        auth: new Authenticator(null, engine),
+        ssrfGuard: guardFor(['api.example.com']),
+        templateEngine: engine,
+      });
+      await requester.send({ path }, baseScope);
+      assert.equal(captured.url, expected);
+    });
+  }
+
   it('rejects a request whose host is not allowlisted', async () => {
     const requester = new Requester({
       baseUrl: 'https://evil.com',

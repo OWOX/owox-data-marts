@@ -96,7 +96,7 @@ export function GeneralEditor() {
             </label>
             <ApiUrlField
               label='Base URL'
-              hint='Root address every request starts from. Each node’s path is appended to it, so omit the trailing slash, e.g. https://api.example.com.'
+              hint='Root address every request starts from. Each node’s path is appended to it, e.g. https://api.example.com.'
               value={manifest.baseUrl}
               onChange={value => {
                 setPath(['baseUrl'], value);

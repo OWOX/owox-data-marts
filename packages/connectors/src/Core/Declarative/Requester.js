@@ -114,7 +114,10 @@ export class Requester {
           : redactUrl(path).slice(0, 40);
         throw new Error(`Requester: rendered path must start with "/", got "${shown}"`);
       }
-      urlObj = new URL(this.baseUrl + path);
+      // The path brings its own slash. The base is trimmed here and not in the parsed manifest,
+      // whose hash decides whether an interrupted run resumes.
+      const base = path && this.baseUrl.endsWith('/') ? this.baseUrl.slice(0, -1) : this.baseUrl;
+      urlObj = new URL(base + path);
     }
     for (const [k, v] of Object.entries(req.query)) {
       if (followVerbatim && urlObj.searchParams.has(k)) continue;
