@@ -104,7 +104,7 @@ describe('AthenaBlendedQueryBuilder', () => {
     const { sql } = builder.buildBlendedQuery(buildContext([chain], ['order_names']));
 
     expect(sql).toContain(
-      "ARRAY_JOIN(ARRAY_AGG(CAST(order_name AS VARCHAR) ORDER BY CAST(order_name AS VARCHAR)), ', ') AS order_names"
+      "CASE WHEN COUNT(order_name) = 0 THEN NULL ELSE ARRAY_JOIN(ARRAY_AGG(CAST(order_name AS VARCHAR) ORDER BY CAST(order_name AS VARCHAR)), ', ') END AS order_names"
     );
     expect(sql).not.toContain('STRING_AGG');
     expect(sql).not.toContain('LISTAGG');

@@ -100,7 +100,7 @@ describe('DatabricksBlendedQueryBuilder', () => {
     const { sql } = builder.buildBlendedQuery(buildContext([chain], ['order_names']));
 
     expect(sql).toContain(
-      "CONCAT_WS(', ', SORT_ARRAY(COLLECT_LIST(CAST(order_name AS STRING)))) AS order_names"
+      "CASE WHEN COUNT(order_name) = 0 THEN NULL ELSE CONCAT_WS(', ', SORT_ARRAY(COLLECT_LIST(CAST(order_name AS STRING)))) END AS order_names"
     );
     expect(sql).not.toContain('STRING_AGG');
     expect(sql).not.toContain('LISTAGG');

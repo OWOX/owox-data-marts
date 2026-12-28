@@ -1344,7 +1344,8 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     }
     switch (aggregateFunction) {
       case 'STRING_AGG':
-        return this.buildStringAgg(fieldName);
+        // Athena, Databricks and Snowflake give '' for a group with no value, which COUNT counts.
+        return `CASE WHEN COUNT(${fieldName}) = 0 THEN NULL ELSE ${this.buildStringAgg(fieldName)} END`;
       case 'COUNT':
         return `COUNT(${fieldName})`;
       case 'COUNT_DISTINCT':

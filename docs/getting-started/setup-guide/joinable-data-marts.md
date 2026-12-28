@@ -137,7 +137,7 @@ A new field starts with `SUM` for numbers, `MAX` for dates, times and timestamps
 | `MIN` / `MAX`    | The smallest / largest value — the earliest / latest date.                                                                                                                      | Original type |
 | `COUNT`          | The number of rows with a value.                                                                                                                                                | Integer       |
 | `COUNT_DISTINCT` | The number of distinct values.                                                                                                                                                  | Integer       |
-| `STRING_AGG`     | All values, sorted, as one comma-separated text, e.g. `paid, paid, shipped`.                                                                                                    | Text          |
+| `STRING_AGG`     | All values, sorted, as one comma-separated text, e.g. `paid, paid, shipped`. A key with no value gets an empty value (NULL), not an empty text.                                 | Text          |
 | `BOOL_OR`        | `TRUE` when any value is `TRUE` (Any True). True/false fields only.                                                                                                             | Boolean       |
 | `BOOL_AND`       | `TRUE` when all values are `TRUE` (All True). True/false fields only.                                                                                                           | Boolean       |
 

@@ -923,7 +923,9 @@ describe('AbstractBlendedQueryBuilder', () => {
       expect(sql).toMatch(
         /\n {2}orders AS \([\s\S]*?FROM orders_joined\s+GROUP BY customer_id\s+\)/
       );
-      expect(sql).toContain('STRING_AGG(item_skus) AS item_skus');
+      expect(sql).toContain(
+        'CASE WHEN COUNT(item_skus) = 0 THEN NULL ELSE STRING_AGG(item_skus) END AS item_skus'
+      );
       expect(sql).toContain('orders.item_skus');
     });
 

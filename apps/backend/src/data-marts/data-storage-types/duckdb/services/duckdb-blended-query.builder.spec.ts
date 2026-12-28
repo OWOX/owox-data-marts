@@ -196,7 +196,7 @@ describe('DuckDbBlendedQueryBuilder', () => {
     const { sql } = builder.buildBlendedQuery(buildContext([chain], ['order_names']));
 
     expect(sql).toContain(
-      "string_agg(CAST(order_name AS VARCHAR), ', ' ORDER BY CAST(order_name AS VARCHAR)) AS order_names"
+      "CASE WHEN COUNT(order_name) = 0 THEN NULL ELSE string_agg(CAST(order_name AS VARCHAR), ', ' ORDER BY CAST(order_name AS VARCHAR)) END AS order_names"
     );
     expect(sql).not.toContain('ARRAY_JOIN');
     expect(sql).not.toContain('ARRAY_AGG');
