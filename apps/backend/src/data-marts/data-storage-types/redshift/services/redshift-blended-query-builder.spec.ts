@@ -231,13 +231,13 @@ describe('RedshiftBlendedQueryBuilder — one WITHIN GROUP order per SELECT', ()
     builder = module.get(RedshiftBlendedQueryBuilder);
   });
 
-  const listagg = (arg: string, orderBy: string, alias: string): string =>
-    `LISTAGG(CAST(${arg} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${orderBy}) AS ${alias}`;
+  const listagg = (arg: string): string =>
+    `CASE WHEN COUNT(${arg}) = 0 THEN NULL ELSE LISTAGG(CAST(${arg} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${arg}) END`;
 
-  // Each CTE and the outer query is its own SELECT; a CTE's nested subquery carries no aggregate.
+  // A SELECT's list comes before any subquery in its FROM, so each scope holds one SELECT's calls.
   function withinGroupOrdersPerSelect(sql: string): string[][] {
     return sql
-      .split(/^(?: {2}(?:"[^"]*"|\w+) AS \(|SELECT)$/m)
+      .split(/\bSELECT\b/)
       .map(scope => [
         ...new Set([...scope.matchAll(/WITHIN GROUP \(ORDER BY ([^)]*)\)/g)].map(m => m[1])),
       ]);
@@ -289,18 +289,24 @@ describe('RedshiftBlendedQueryBuilder — one WITHIN GROUP order per SELECT', ()
     ],
   });
 
-  it('orders every LISTAGG of one dedup CTE by the same list of its text fields', () => {
+  it('rolls up each text field of one dedup CTE in its own SELECT, ordered by its own values', () => {
     const { sql } = builder.buildBlendedQuery(
       buildContext([ordersChain], ['orders__order_name', 'orders__status', 'orders__amount'])
     );
 
-    expect(sql).toContain(listagg('order_name', 'order_name, status', 'orders__order_name'));
-    expect(sql).toContain(listagg('status', 'order_name, status', 'orders__status'));
-    // A non-text roll-up takes no part in the order.
-    expect(sql).toContain('MAX(amount) AS orders__amount');
+    expect(sql).toContain(
+      '  orders AS (\n' +
+        '    SELECT g.*, t0.orders__order_name, t1.orders__status\n' +
+        '    FROM (SELECT customer_id, MAX(amount) AS orders__amount FROM orders_raw GROUP BY customer_id) g\n' +
+        `    LEFT JOIN (SELECT customer_id, ${listagg('order_name')} AS orders__order_name FROM orders_raw GROUP BY customer_id) t0\n` +
+        '      ON g.customer_id = t0.customer_id\n' +
+        `    LEFT JOIN (SELECT customer_id, ${listagg('status')} AS orders__status FROM orders_raw GROUP BY customer_id) t1\n` +
+        '      ON g.customer_id = t1.customer_id\n' +
+        '  )'
+    );
   });
 
-  it('orders a deeper text field passed through by the same list as the parent own fields', () => {
+  it('rolls up a deeper text field passed through in its own SELECT too', () => {
     const { sql } = builder.buildBlendedQuery(
       buildContext(
         [ordersChain, itemsChain],
@@ -308,12 +314,18 @@ describe('RedshiftBlendedQueryBuilder — one WITHIN GROUP order per SELECT', ()
       )
     );
 
-    const order = 'order_name, status, orders_items__sku';
-    expect(sql).toContain(listagg('order_name', order, 'orders__order_name'));
-    expect(sql).toContain(listagg('status', order, 'orders__status'));
-    expect(sql).toContain(listagg('orders_items__sku', order, 'orders_items__sku'));
-    // The deeper CTE holds one LISTAGG, so it renders exactly as before.
-    expect(sql).toContain(listagg('sku', 'sku', 'orders_items__sku'));
+    expect(sql).toContain(
+      `    LEFT JOIN (SELECT customer_id, ${listagg('orders_items__sku')} AS orders_items__sku FROM orders_joined GROUP BY customer_id) t2\n` +
+        '      ON g.customer_id = t2.customer_id\n'
+    );
+    // The deeper CTE holds one LISTAGG, so it keeps its one SELECT.
+    expect(sql).toContain(
+      '  orders_items AS (\n' +
+        '    SELECT\n' +
+        '      order_id,\n' +
+        `      ${listagg('sku')} AS orders_items__sku\n` +
+        '    FROM orders_items_raw\n'
+    );
   });
 
   it('keeps one order in every SELECT of a report that also aggregates text and percentiles', () => {

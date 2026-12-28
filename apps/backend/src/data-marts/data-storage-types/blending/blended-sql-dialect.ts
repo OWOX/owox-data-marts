@@ -23,15 +23,12 @@ import { ColumnRefResolver, SqlClauseRenderer } from '../utils/sql-clause-render
 export interface BlendedSqlDialect {
   quoteIdentifier(name: string): string;
   quoteFieldRef(ref: string): string;
-  /** `stringAggOrderBy`: every STRING_AGG argument of the same SELECT, for Redshift's one order. */
-  buildAggregation(
-    aggregateFunction: ReportAggregateFunction,
-    fieldName: string,
-    stringAggOrderBy?: readonly string[]
-  ): string;
+  buildAggregation(aggregateFunction: ReportAggregateFunction, fieldName: string): string;
   buildArrayJsonRollup(fieldName: string, isJsonFragment: boolean): string;
   buildRowSurrogate(partitionByRefs: readonly string[]): string;
   clauseRenderer(): SqlClauseRenderer | null;
+  /** Redshift accepts one WITHIN GROUP order per SELECT, so each text roll-up needs its own. */
+  separateStringAggSelects?: boolean;
 }
 
 /**

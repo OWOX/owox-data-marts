@@ -8,6 +8,7 @@ import { RedshiftClauseRenderer } from './redshift-clause-renderer';
 export class RedshiftBlendedQueryBuilder extends AbstractBlendedQueryBuilder {
   readonly type = DataStorageType.AWS_REDSHIFT;
   protected readonly identifierQuoteChar = '"';
+  protected override readonly separateStringAggSelects = true;
 
   constructor(private readonly renderer: RedshiftClauseRenderer) {
     super();
@@ -17,9 +18,8 @@ export class RedshiftBlendedQueryBuilder extends AbstractBlendedQueryBuilder {
     return this.renderer;
   }
 
-  // Redshift allows one WITHIN GROUP order per SELECT; rows tied on the tuple tie on this field.
-  protected buildStringAgg(fieldName: string, orderBy: readonly string[]): string {
-    return `LISTAGG(CAST(${fieldName} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${orderBy.join(', ')})`;
+  protected buildStringAgg(fieldName: string): string {
+    return `LISTAGG(CAST(${fieldName} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${fieldName})`;
   }
 
   // Redshift's window ORDER BY requires an actual column identifier — it explicitly

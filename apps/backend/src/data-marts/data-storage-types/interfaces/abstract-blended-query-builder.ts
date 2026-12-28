@@ -136,14 +136,16 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     return {
       quoteIdentifier: name => this.quoteIdentifier(name),
       quoteFieldRef: ref => this.quoteFieldRef(ref),
-      buildAggregation: (fn, fieldName, stringAggOrderBy) =>
-        this.buildAggregation(fn, fieldName, stringAggOrderBy),
+      buildAggregation: (fn, fieldName) => this.buildAggregation(fn, fieldName),
       buildArrayJsonRollup: (fieldName, isJsonFragment) =>
         this.buildArrayJsonRollup(fieldName, isJsonFragment),
       buildRowSurrogate: partitionByRefs => this.buildRowSurrogate(partitionByRefs),
       clauseRenderer: () => this.clauseRenderer,
+      separateStringAggSelects: this.separateStringAggSelects,
     };
   }
+
+  protected readonly separateStringAggSelects: boolean = false;
 
   /**
    * The `_kept_groups` CTE plus the semi-join that restricts a Totals query to the rows of the
@@ -1327,8 +1329,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
   // second per-dialect override, so the blended and flat paths cannot spell them differently.
   protected buildAggregation(
     aggregateFunction: ReportAggregateFunction,
-    fieldName: string,
-    stringAggOrderBy?: readonly string[]
+    fieldName: string
   ): string {
     if (
       isPercentileFunction(aggregateFunction) ||
@@ -1347,7 +1348,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     switch (aggregateFunction) {
       case 'STRING_AGG':
         // Athena, Databricks and Snowflake give '' for a group with no value, which COUNT counts.
-        return `CASE WHEN COUNT(${fieldName}) = 0 THEN NULL ELSE ${this.buildStringAgg(fieldName, stringAggOrderBy ?? [fieldName])} END`;
+        return `CASE WHEN COUNT(${fieldName}) = 0 THEN NULL ELSE ${this.buildStringAgg(fieldName)} END`;
       case 'COUNT':
         return `COUNT(${fieldName})`;
       case 'COUNT_DISTINCT':
@@ -1368,7 +1369,7 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
     const fragment = isJsonFragment
       ? fieldName
       : `COALESCE(${this.serializeArrayAsJson(fieldName)}, 'null')`;
-    return `CASE WHEN COUNT(${fragment}) = 0 THEN NULL ELSE CONCAT('[', CONCAT(${this.buildStringAgg(fragment, [fragment])}, ']')) END`;
+    return `CASE WHEN COUNT(${fragment}) = 0 THEN NULL ELSE CONCAT('[', CONCAT(${this.buildStringAgg(fragment)}, ']')) END`;
   }
 
   private serializeArrayAsJson(fieldName: string): string {
@@ -1417,8 +1418,6 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
    * comes back NULL, or 0 once a COUNT DISTINCT pull coalesces, with no error anywhere. All three
    * dialects that spell this were changed for exactly that reason; the obvious implementation on
    * a new warehouse is the unordered one.
-   *
-   * `orderBy`: every STRING_AGG argument of the same SELECT; only Redshift needs one shared order.
    */
-  protected abstract buildStringAgg(fieldName: string, orderBy: readonly string[]): string;
+  protected abstract buildStringAgg(fieldName: string): string;
 }
