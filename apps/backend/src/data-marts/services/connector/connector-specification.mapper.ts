@@ -20,6 +20,7 @@ interface ConnectorConfigField {
   minimum?: number;
   attributes?: Core.CONFIG_ATTRIBUTES[];
   optionsDependsOn?: string[];
+  parse?: { strip?: string; prefix?: string };
   oneOf?: ConnectorSpecificationOneOf[];
 }
 
@@ -99,6 +100,7 @@ function mapConfigFieldToSchema(name: string, field: ConnectorConfigField) {
     // lookup depends on, not a value of its own, so withholding it would only leave the
     // form unable to tell when the list needs reloading.
     optionsDependsOn: field.optionsDependsOn,
+    parse: field.parse,
   };
 
   // The attributes are read AFTER ManifestParser has run, so this also covers the

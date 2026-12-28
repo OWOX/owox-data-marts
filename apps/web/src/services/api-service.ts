@@ -89,7 +89,7 @@ export class ApiService {
    * @param endpoint API endpoint
    * @returns Full URL
    */
-  private createUrl(endpoint: string): string {
+  protected createUrl(endpoint: string): string {
     return this.baseUrl ? `${this.baseUrl}${endpoint}` : endpoint;
   }
 }

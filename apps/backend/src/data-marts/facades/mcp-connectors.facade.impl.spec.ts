@@ -4,7 +4,11 @@ import { McpConnectorMapper } from '../mappers/mcp-connector.mapper';
 import { ConnectorMapper } from '../mappers/connector.mapper';
 import type { AuthorizationContext } from '../../idp';
 import { ConnectorPreviewCredentialsService } from '../services/connector/connector-preview-credentials.service';
+import { SourceCredentialInjectorService } from '../services/connector/source-credential-injector.service';
+import { SourceCredentialRotationLeaseService } from '../services/connector/source-credential-rotation-lease.service';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import { SourceCredentialBusyException } from '../exceptions/source-credential-busy.exception';
+import { ConcurrencyLimitExceededException } from '../../common/exceptions/concurrency-limit-exceeded.exception';
 import { SourceCredentialUnavailableException } from '../exceptions/source-credential-unavailable.exception';
 
 const actor: AuthorizationContext = { projectId: 'project', userId: 'user', roles: ['editor'] };
@@ -59,9 +63,13 @@ function fixture() {
     run: jest.fn().mockResolvedValue([{ name: 'sheet', fields: [{ name: 'id' }] }]),
   };
   const previewOptions = {
-    run: jest.fn().mockResolvedValue([{ value: 'id', label: 'Sheet', secret: 'never' }]),
+    run: jest.fn().mockResolvedValue({
+      options: [{ value: 'id', label: 'Sheet', secret: 'never' }],
+      truncated: true,
+    }),
   };
   const configuration = { assertNonSecretConfiguration: jest.fn().mockResolvedValue(undefined) };
+  Object.assign(previewOptions, { resolveVersion: jest.fn().mockResolvedValue(undefined) });
   const facade = new McpConnectorsFacadeImpl(
     list as never,
     specification as never,
@@ -95,9 +103,14 @@ describe('McpConnectorsFacadeImpl', () => {
         credentialId: 'credential',
       })
     ).toEqual([{ name: 'sheet', fields: [{ name: 'id' }] }]);
-    expect(f.configuration.assertNonSecretConfiguration).toHaveBeenCalledWith('project', 'Sheets', {
-      SpreadsheetId: 'sheet',
-    });
+    expect(f.configuration.assertNonSecretConfiguration).toHaveBeenCalledWith(
+      'project',
+      'Sheets',
+      {
+        SpreadsheetId: 'sheet',
+      },
+      undefined
+    );
     expect(f.previewFields.run).toHaveBeenCalledWith(
       actor,
       'Sheets',
@@ -114,8 +127,128 @@ describe('McpConnectorsFacadeImpl', () => {
         configuration: {},
         credentialId: 'credential',
       })
-    ).toEqual([{ value: 'id', label: 'Sheet' }]);
+    ).toEqual({ options: [{ value: 'id', label: 'Sheet' }], truncated: true });
   });
+
+  it('validates and runs a list with the version the preview service resolves', async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    f.previewOptions.resolveVersion.mockResolvedValue(3);
+    await f.facade.previewFieldOptions(
+      actor,
+      {
+        connectorName: 'custom',
+        field: 'Account',
+        configuration: { A: 1 },
+        dataMartId: 'dm',
+      },
+      signal
+    );
+    expect(f.previewOptions.resolveVersion).toHaveBeenCalledWith(
+      'project',
+      'custom',
+      'dm',
+      undefined
+    );
+    expect(f.configuration.assertNonSecretConfiguration).toHaveBeenCalledWith(
+      'project',
+      'custom',
+      { A: 1 },
+      3
+    );
+    expect(f.previewOptions.run).toHaveBeenCalledWith(
+      actor,
+      'custom',
+      'Account',
+      { A: 1 },
+      'dm',
+      3,
+      signal
+    );
+  });
+
+  it('keeps fills, filters by search before the cap and reports truncation', async () => {
+    const f = fixture();
+    const options = Array.from({ length: 500 }, (_, i) => ({
+      value: `id-${i}`,
+      label: i === 450 ? 'Needle Account' : `Account ${i}`,
+      fills: { Parent: 'p' },
+    }));
+    f.previewOptions.run.mockResolvedValue({ options, truncated: false });
+    const all = await f.facade.previewFieldOptions(actor, {
+      connectorName: 'x',
+      field: 'f',
+      configuration: {},
+    });
+    expect(all.options).toHaveLength(300);
+    expect(all.truncated).toBe(true);
+    expect(all.options[0]).toEqual({ value: 'id-0', label: 'Account 0', fills: { Parent: 'p' } });
+    const found = await f.facade.previewFieldOptions(actor, {
+      connectorName: 'x',
+      field: 'f',
+      configuration: {},
+      search: 'NEEDLE',
+    });
+    expect(found).toEqual({
+      options: [{ value: 'id-450', label: 'Needle Account', fills: { Parent: 'p' } }],
+      truncated: false,
+    });
+    const byValue = await f.facade.previewFieldOptions(actor, {
+      connectorName: 'x',
+      field: 'f',
+      configuration: {},
+      search: 'ID-45',
+    });
+    expect(byValue.options.map(option => option.value)).toEqual(
+      expect.arrayContaining(['id-45', 'id-450'])
+    );
+  });
+
+  it('after a search on a cut list, reports truncated only past 300 matches', async () => {
+    const f = fixture();
+    const options = Array.from({ length: 2000 }, (_, i) => ({
+      value: `id-${i}`,
+      label: `Account ${i}`,
+    }));
+    f.previewOptions.run.mockResolvedValue({ options, truncated: true });
+    const search = (text: string) =>
+      f.facade.previewFieldOptions(actor, {
+        connectorName: 'x',
+        field: 'f',
+        configuration: {},
+        search: text,
+      });
+
+    await expect(search('Account 1999')).resolves.toEqual({
+      options: [{ value: 'id-1999', label: 'Account 1999' }],
+      truncated: false,
+    });
+    await expect(search('Account')).resolves.toMatchObject({ truncated: true });
+  });
+
+  it.each([
+    [
+      new SourceCredentialBusyException(),
+      'Another request is using this Credential. Try again in a moment.',
+    ],
+    [
+      new ConcurrencyLimitExceededException('x', undefined, 'CONNECTOR_TEST_CONCURRENCY_LIMIT'),
+      'Too many lists are loading in this project. Try again in a moment.',
+    ],
+    [
+      new BusinessViolationException('Select a Credential to load this list.'),
+      'Select a Credential to load this list.',
+    ],
+  ])(
+    'gives a busy lease, the slot limit and a missing Credential their own text',
+    async (error, message) => {
+      const f = fixture();
+      f.previewOptions.run.mockRejectedValue(error);
+      await expect(
+        f.facade.previewFieldOptions(actor, { connectorName: 'x', field: 'f', configuration: {} })
+      ).rejects.toMatchObject({ message });
+    }
+  );
 
   it.each([
     { dataMartId: 'bound-dm', canEdit: true, allowed: true },
@@ -135,23 +268,41 @@ describe('McpConnectorsFacadeImpl', () => {
         assertCanUseCredential: jest
           .fn()
           .mockRejectedValue(new ForbiddenException('Credential USE denied')),
-        resolveCredential: jest.fn().mockResolvedValue({ credentialId: 'credential' }),
+        resolveCredential: jest.fn().mockResolvedValue({
+          credentialId: 'credential',
+          definitionId: 'source:Sheets:default',
+          secret: { fields: {} },
+          publicMetadata: null,
+        }),
       };
+      const injector = new SourceCredentialInjectorService(
+        {} as never,
+        {} as never,
+        credentials as never,
+        {} as never
+      );
       const previewCredentials = new ConnectorPreviewCredentialsService(
         {} as never,
         {} as never,
         { canAccess: jest.fn().mockResolvedValue(canEdit) } as never,
         credentials as never,
-        { previewBoundConfig: jest.fn().mockImplementation(config => config) } as never
+        { previewBoundConfig: jest.fn().mockImplementation(config => config) } as never,
+        new SourceCredentialRotationLeaseService(credentials as never, injector, {} as never)
       );
-      f.previewFields.run.mockImplementation(async (context, name, config, id) => {
-        await previewCredentials.inject(name, config, context, id);
-        return [];
-      });
-      f.previewOptions.run.mockImplementation(async (context, name, _field, config, id) => {
-        await previewCredentials.inject(name, config, context, id);
-        return [];
-      });
+      const inject = (
+        context: AuthorizationContext,
+        connectorName: string,
+        config: Record<string, unknown>,
+        dataMartId?: string
+      ) =>
+        previewCredentials.inject({ connectorName, config, context, dataMartId }, async () => []);
+      f.previewFields.run.mockImplementation(async (context, name, config, id) =>
+        inject(context, name, config, id)
+      );
+      f.previewOptions.run.mockImplementation(async (context, name, _field, config, id) => ({
+        options: await inject(context, name, config, id),
+        truncated: false,
+      }));
       const input = {
         connectorName: 'Sheets',
         credentialId: 'credential',
@@ -159,12 +310,15 @@ describe('McpConnectorsFacadeImpl', () => {
         configurationId: 'config',
         configuration: { SpreadsheetId: 'sheet' },
       };
-      for (const preview of [
-        () => f.facade.previewFields(actor, input),
-        () => f.facade.previewFieldOptions(actor, { ...input, field: 'SheetName' }),
-      ]) {
+      for (const [preview, empty] of [
+        [() => f.facade.previewFields(actor, input), []],
+        [
+          () => f.facade.previewFieldOptions(actor, { ...input, field: 'SheetName' }),
+          { options: [], truncated: false },
+        ],
+      ] as const) {
         if (allowed) {
-          await expect(preview()).resolves.toEqual([]);
+          await expect(preview()).resolves.toEqual(empty);
           expect(credentials.assertCanUseCredential).not.toHaveBeenCalled();
           expect(credentials.resolveCredential).toHaveBeenCalledWith('project', 'credential');
         } else {

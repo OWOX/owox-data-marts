@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 export class ConnectorFieldOptionsPreviewRequestApiDto {
   @ApiProperty({
@@ -27,4 +27,15 @@ export class ConnectorFieldOptionsPreviewRequestApiDto {
   @IsOptional()
   @IsString()
   dataMartId?: string;
+
+  @ApiPropertyOptional({
+    example: 2,
+    minimum: 1,
+    description:
+      'Version of a custom connector to read the list from. Without it, the list reads the version that dataMartId pins, else the active version.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  version?: number;
 }

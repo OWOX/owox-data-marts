@@ -1,5 +1,6 @@
 import { Input } from '@owox/ui/components/input';
 import { useBuilder } from '../../../shared/model/hooks/useBuilder';
+import { getAtPath } from '../../../shared/model/manifestPath';
 import { InfoLabel } from '../fields';
 
 /**
@@ -15,10 +16,17 @@ interface UnvalidatedNode {
   recordSelector?: { recordPath?: string[] };
 }
 
-export function RecordSelectorEditor({ nodeName }: { nodeName: string }) {
+/** Edits a node's record selector, or the one at `basePath` (e.g. `parameters.X.optionsFrom.recordSelector`). */
+export function RecordSelectorEditor({
+  nodeName,
+  basePath,
+}: {
+  nodeName?: string;
+  basePath?: (string | number)[];
+}) {
   const { manifest, setPath } = useBuilder();
-  const nodes: Record<string, UnvalidatedNode | undefined> = manifest.nodes;
-  const rawPath = nodes[nodeName]?.recordSelector?.recordPath;
+  const base = basePath ?? ['nodes', nodeName ?? '', 'recordSelector'];
+  const rawPath = (getAtPath(manifest, base) as UnvalidatedNode['recordSelector'])?.recordPath;
   // Same tolerance as the engine: anything that is not an array of segments is an empty path.
   const recordPath = Array.isArray(rawPath) ? rawPath : [];
 
@@ -30,10 +38,7 @@ export function RecordSelectorEditor({ nodeName }: { nodeName: string }) {
           value={recordPath.join('.')}
           onChange={e => {
             const v = e.target.value.trim();
-            setPath(
-              ['nodes', nodeName, 'recordSelector', 'recordPath'],
-              v === '' ? [] : v.split('.')
-            );
+            setPath([...base, 'recordPath'], v === '' ? [] : v.split('.'));
           }}
           placeholder='data.items (leave empty for the top-level array)'
           className='h-[34px] font-mono'

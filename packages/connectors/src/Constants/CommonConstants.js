@@ -47,6 +47,8 @@ export const CONFIG_ATTRIBUTES = Object.freeze({
   // `fetchFieldOptions(fieldName, signal)` and may list the fields it needs first
   // in the parameter's `optionsDependsOn`.
   DYNAMIC_OPTIONS: 'DYNAMIC_OPTIONS',
+  // The field takes many values, stored comma-joined. Runs do not read it; the form and MCP do.
+  MULTIPLE: 'MULTIPLE',
 });
 
 export const OAUTH_CONSTANTS = Object.freeze({
@@ -84,6 +86,7 @@ export const EVENT_TYPE = Object.freeze({
   CREDENTIALS: 'CREDENTIALS',
   SAMPLE: 'SAMPLE',
   FIELDS: 'FIELDS',
+  FIELD_OPTIONS: 'FIELD_OPTIONS',
 });
 
 // AbstractSource.getDateStrategy() return values

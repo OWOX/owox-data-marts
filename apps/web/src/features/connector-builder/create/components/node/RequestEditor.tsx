@@ -8,6 +8,7 @@ import {
 } from '@owox/ui/components/select';
 import { useBuilder } from '../../../shared/model/hooks/useBuilder';
 import type { ManifestNode, ManifestNodeRequest } from '../../../shared/model/manifest.types';
+import { getAtPath } from '../../../shared/model/manifestPath';
 import { InfoLabel } from '../fields';
 import { JsonBodyEditor } from '../JsonBodyEditor';
 import { QueryParametersEditor } from './QueryParametersEditor';
@@ -29,14 +30,19 @@ interface UnvalidatedNode {
   request?: Loosen<ManifestNodeRequest, 'method' | 'path'>;
 }
 
-export function RequestEditor({ nodeName }: { nodeName: string }) {
+/** Edits a node's request, or any request block at `basePath` (e.g. a parameter's `optionsFrom.request`). */
+export function RequestEditor({
+  nodeName,
+  basePath,
+}: {
+  nodeName?: string;
+  basePath?: (string | number)[];
+}) {
   const { manifest, setPath } = useBuilder();
-  const nodes: Record<string, UnvalidatedNode> = manifest.nodes;
-  const request = nodes[nodeName].request;
+  const base = basePath ?? ['nodes', nodeName ?? '', 'request'];
+  const request = getAtPath(manifest, base) as UnvalidatedNode['request'];
   // Same fallback the engine applies: no method means GET.
   const method = request?.method ?? 'GET';
-
-  const base = ['nodes', nodeName, 'request'] as (string | number)[];
 
   const setMethod = (method: ManifestNode['request']['method']) => {
     setPath([...base, 'method'], method);

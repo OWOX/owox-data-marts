@@ -72,6 +72,9 @@ export class AbstractSource {
   constructor(context) {
     if (!context) throw new Error('context is required');
     this.context = context;
+    // A caller with a short deadline, such as a list for the setup form, sets it to get the
+    // short retry budget of a test run without OW_TEST for its whole process.
+    this.shortRetries = false;
     // Subclasses set this.parameters and this.fieldsSchema in their constructor,
     // then call this._registerParameters().
   }
@@ -666,7 +669,7 @@ export class AbstractSource {
     // genuine failure surfaces fast WITH its diagnostic. Real runs keep the budget.
     // `maxRetries` is a TOTAL-attempts count (see below), so "one retry"
     // means 2 total attempts, not 1.
-    if (process.env.OW_TEST) {
+    if (process.env.OW_TEST || this.shortRetries) {
       maxRetries = Math.min(maxRetries, 2);
       initialDelay = Math.min(initialDelay, 500);
     }

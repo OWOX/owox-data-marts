@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { AxiosError, type AxiosResponse } from 'axios';
@@ -264,6 +264,12 @@ function Harness() {
   );
 }
 
+/** What the API method returns for a complete list. */
+const listed = (options: { value: string; label: string; fills?: Record<string, string> }[]) => ({
+  options,
+  truncated: false,
+});
+
 /** Types one character the way a browser does: append to the current DOM value. */
 function typeChar(input: HTMLInputElement, char: string) {
   fireEvent.change(input, { target: { value: input.value + char } });
@@ -506,7 +512,7 @@ describe('ConfigurationStep dynamic field options', () => {
   it('loads the sheet tabs once the spreadsheet is known', async () => {
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
-      .mockResolvedValue(sheets);
+      .mockResolvedValue(listed(sheets));
     const onChange = vi.fn();
 
     render(
@@ -518,7 +524,7 @@ describe('ConfigurationStep dynamic field options', () => {
     // The label names the combobox, required marker included, like any other field.
     const combobox = await screen.findByRole('combobox', { name: 'Sheet Name *' });
     expect(combobox).toBeDisabled();
-    expect(combobox).toHaveTextContent('Complete the settings above to load sheet names');
+    expect(combobox).toHaveTextContent('Complete the settings above to load sheets');
     expect(previewSpy).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Spreadsheet ID or URL *' }), {
@@ -533,13 +539,14 @@ describe('ConfigurationStep dynamic field options', () => {
       'SheetName',
       expect.objectContaining({ SpreadsheetId: 'sheet-1' }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      undefined,
       undefined
     );
   });
 
   it('keeps a stored sheet name visible while the tabs load and once it is confirmed', async () => {
     vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
-      sheets
+      listed(sheets)
     );
     const onChange = vi.fn();
 
@@ -567,7 +574,7 @@ describe('ConfigurationStep dynamic field options', () => {
 
   it('flags a sheet name that no longer exists instead of clearing it', async () => {
     vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
-      sheets
+      listed(sheets)
     );
     const onChange = vi.fn();
 
@@ -581,7 +588,7 @@ describe('ConfigurationStep dynamic field options', () => {
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '"Old tab" was not found among the available sheet names'
+      '"Old tab" was not found among the available sheets'
     );
     expect(screen.getByRole('combobox', { name: 'Sheet Name *' })).toHaveTextContent('Old tab');
     expect(screen.getByRole('combobox', { name: 'Sheet Name *' })).toHaveAttribute(
@@ -732,10 +739,12 @@ describe('ConfigurationStep Google Sheets Credential', () => {
   it('a Sheets Source Google account Credential lists the spreadsheets it can open', async () => {
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
-      .mockResolvedValue([
-        { value: 'sheet-1', label: 'Goals' },
-        { value: 'sheet-2', label: 'Budget' },
-      ]);
+      .mockResolvedValue(
+        listed([
+          { value: 'sheet-1', label: 'Goals' },
+          { value: 'sheet-2', label: 'Budget' },
+        ])
+      );
     const onConfigurationChange = renderNewSheets();
 
     await selectCredential('Marketing sheets');
@@ -749,7 +758,8 @@ describe('ConfigurationStep Google Sheets Credential', () => {
       'SpreadsheetId',
       expect.objectContaining({ _credential_id: 'sheets-oauth' }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
-      'dm-1'
+      'dm-1',
+      undefined
     );
     expect(screen.queryByRole('button', { name: 'Choose spreadsheet' })).not.toBeInTheDocument();
 
@@ -862,9 +872,9 @@ describe('ConfigurationStep Google Sheets Credential', () => {
   });
 
   it('forgets the listed spreadsheet name when a service-account Credential replaces the list', async () => {
-    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue([
-      { value: 'budget-id', label: 'Budget 2026' },
-    ]);
+    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+      listed([{ value: 'budget-id', label: 'Budget 2026' }])
+    );
     const onOptionLabelChange = vi.fn();
     function Harness() {
       const [configuration, setConfiguration] = useState<Record<string, unknown>>({});
@@ -904,7 +914,7 @@ describe('ConfigurationStep Google Sheets Credential', () => {
   it('a service account keeps the plain spreadsheet input and loads no list', async () => {
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
-      .mockResolvedValue([]);
+      .mockResolvedValue(listed([]));
     renderNewSheets();
 
     await selectCredential('Reporting robot');
@@ -917,14 +927,15 @@ describe('ConfigurationStep Google Sheets Credential', () => {
       'SpreadsheetId',
       expect.anything(),
       expect.anything(),
-      expect.anything()
+      expect.anything(),
+      undefined
     );
   });
 
   it('an old-key service account screen stays a plain input against the dynamic spec', async () => {
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
-      .mockResolvedValue([{ value: 'sheet-1', label: 'Goals' }]);
+      .mockResolvedValue(listed([{ value: 'sheet-1', label: 'Goals' }]));
     render(
       inDataMart(
         <ConfigurationStep
@@ -952,7 +963,7 @@ describe('ConfigurationStep Google Sheets Credential', () => {
   it('loads the tabs of a saved configuration with its Data Mart and bound Credential', async () => {
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
-      .mockResolvedValue([{ value: 'Data', label: 'Data' }]);
+      .mockResolvedValue(listed([{ value: 'Data', label: 'Data' }]));
 
     render(
       inDataMart(
@@ -986,13 +997,14 @@ describe('ConfigurationStep Google Sheets Credential', () => {
         'SheetName',
         expect.objectContaining({ _id: 'cfg-1', _credential_id: 'sheets-oauth' }),
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
-        'dm-1'
+        'dm-1',
+        undefined
       );
     });
     previewSpy.mockRestore();
   });
 
-  it('a configuration on its old key drops its spreadsheet when it takes a Credential', async () => {
+  it('a configuration on its old key keeps its spreadsheet when it takes a Credential', async () => {
     const onConfigurationChange = vi.fn();
     render(
       inDataMart(
@@ -1016,7 +1028,7 @@ describe('ConfigurationStep Google Sheets Credential', () => {
       _id: 'cfg-1',
       AuthType: { oauth2: {} },
       _credential_id: 'sheets-oauth',
-      SpreadsheetId: '',
+      SpreadsheetId: 'https://docs.google.com/spreadsheets/d/old/edit',
     });
   });
 
@@ -1063,9 +1075,9 @@ describe('ConfigurationStep Google Sheets Credential', () => {
   });
 
   it('a member who cannot see the Credential still gets the spreadsheet list', async () => {
-    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue([
-      { value: 'sheet-1', label: 'Goals' },
-    ]);
+    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+      listed([{ value: 'sheet-1', label: 'Goals' }])
+    );
     render(
       inDataMart(
         <ConfigurationStep
@@ -2421,6 +2433,1161 @@ describe('ConfigurationStep Credential', () => {
 
       expect(await within(document.body).findByText('No matching Data Marts')).toBeInTheDocument();
       expect(within(document.body).getByText(/that you can open/)).toBeInTheDocument();
+    });
+  });
+});
+
+describe('ConfigurationStep lists', () => {
+  const authType: ConnectorSpecificationResponseApiDto = {
+    name: 'AuthType',
+    title: 'Auth Type',
+    requiredType: RequiredType.OBJECT,
+    required: true,
+    oneOf: [
+      {
+        label: 'OAuth2',
+        value: 'oauth2',
+        requiredType: RequiredType.OBJECT,
+        attributes: ['OAUTH_FLOW'],
+        items: {
+          RefreshToken: {
+            name: 'RefreshToken',
+            title: 'Refresh Token',
+            requiredType: RequiredType.STRING,
+            required: true,
+            attributes: ['SECRET'],
+          },
+        },
+      },
+      {
+        label: 'Service Account',
+        value: 'service_account',
+        requiredType: RequiredType.OBJECT,
+        items: {
+          ServiceAccountKey: {
+            name: 'ServiceAccountKey',
+            title: 'Service Account Key',
+            requiredType: RequiredType.STRING,
+            required: true,
+            attributes: ['SECRET'],
+          },
+        },
+      },
+    ],
+  };
+  const customerId: ConnectorSpecificationResponseApiDto = {
+    name: 'CustomerId',
+    title: 'Customer ID',
+    requiredType: RequiredType.STRING,
+    required: true,
+  };
+  const customerList: ConnectorSpecificationResponseApiDto = {
+    ...customerId,
+    attributes: ['DYNAMIC_OPTIONS', 'MULTIPLE'],
+  };
+  const list = (name: string, extra: Partial<ConnectorSpecificationResponseApiDto> = {}) => ({
+    name,
+    title: name,
+    requiredType: RequiredType.STRING,
+    required: true,
+    attributes: ['DYNAMIC_OPTIONS'],
+    ...extra,
+  });
+  const customConnector: ConnectorListItem = {
+    name: 'MyApi',
+    displayName: 'My API',
+    description: '',
+    logoBase64: null,
+    docUrl: null,
+    isCustom: true,
+    id: 'cdef-1',
+    version: 2,
+  };
+  const customers = listed([{ value: '111', label: 'Shop EU' }]);
+
+  function Harness({
+    initial = {},
+    connectorItem = connector,
+    specification,
+    ...props
+  }: Partial<Parameters<typeof ConfigurationStep>[0]> & {
+    initial?: Record<string, unknown>;
+    connectorItem?: ConnectorListItem;
+    specification: ConnectorSpecificationResponseApiDto[];
+  }) {
+    const [configuration, setConfiguration] = useState<Record<string, unknown>>(initial);
+    return (
+      <ConfigurationStep
+        connector={connectorItem}
+        connectorSpecification={specification}
+        initialConfiguration={configuration}
+        onConfigurationChange={setConfiguration}
+        {...props}
+      />
+    );
+  }
+
+  /** Lets the debounce of every list pass. */
+  const settle = () =>
+    act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 500));
+    });
+
+  const expectBefore = (first: Element, second: Element) => {
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('Credential first', () => {
+    it('puts the Credential field before the first field', () => {
+      render(inDataMart(<Harness specification={[customerId, authType]} />));
+
+      expectBefore(
+        screen.getByRole('group', { name: 'Credential' }),
+        screen.getByRole('textbox', { name: 'Customer ID *' })
+      );
+    });
+
+    it('puts the Credential field first also when the first key field is in Advanced Settings', () => {
+      render(
+        inDataMart(
+          <Harness
+            specification={[
+              customerId,
+              {
+                name: 'ApiKey',
+                title: 'API Key',
+                requiredType: RequiredType.STRING,
+                attributes: ['SECRET', 'ADVANCED'],
+              },
+            ]}
+          />
+        )
+      );
+
+      expectBefore(
+        screen.getByRole('group', { name: 'Credential' }),
+        screen.getByRole('textbox', { name: 'Customer ID *' })
+      );
+    });
+
+    it('shows no Credential field for a connector without key fields', () => {
+      render(inDataMart(<Harness specification={[customerId]} />));
+
+      expect(screen.getByRole('textbox', { name: 'Customer ID *' })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Credential' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Credential' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('a list waits for a Credential when the form shows a Credential field', async () => {
+    credentialsState.credentials = [
+      credential('ads-oauth', 'source:GoogleAds:oauth2', 'Ads account'),
+      credential('ads-sa', 'source:GoogleAds:service_account', 'Ads robot'),
+    ];
+    const previewSpy = vi
+      .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+      .mockResolvedValue(customers);
+    render(inDataMart(<Harness specification={[customerList, authType]} />));
+
+    await settle();
+    expect(previewSpy).not.toHaveBeenCalled();
+
+    await selectCredential('Ads account');
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledWith(
+        'GoogleAds',
+        'CustomerId',
+        expect.objectContaining({ _credential_id: 'ads-oauth' }),
+        expect.anything(),
+        'dm-1',
+        undefined
+      );
+    });
+  });
+
+  it('a list of a connector without a Credential field does not wait for one', async () => {
+    const previewSpy = vi
+      .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+      .mockResolvedValue(customers);
+    render(inDataMart(<Harness specification={[customerList]} />));
+
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('on an old inline key', () => {
+    it('a MULTIPLE list waits for a Credential', async () => {
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValue(customers);
+      render(
+        inDataMart(
+          <Harness
+            specification={[customerList, authType]}
+            initial={{
+              _id: 'cfg-1',
+              _secrets_id: 'secret-1',
+              CustomerId: '111',
+              AuthType: { service_account: { ServiceAccountKey: '**********' } },
+            }}
+            isEditingExisting
+          />
+        )
+      );
+
+      expect(
+        await screen.findByText('Uses its own key until you select a Credential')
+      ).toBeInTheDocument();
+      await settle();
+      expect(previewSpy).not.toHaveBeenCalled();
+    });
+
+    it('Google Sheets keeps its tab list', async () => {
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValue(listed([{ value: 'Data', label: 'Data' }]));
+      render(
+        inDataMart(
+          <Harness
+            connectorItem={googleSheetsConnector}
+            specification={[
+              authType,
+              list('SpreadsheetId', { optionsDependsOn: ['AuthType'] }),
+              list('SheetName', { optionsDependsOn: ['AuthType', 'SpreadsheetId'] }),
+            ]}
+            initial={{
+              _id: 'cfg-1',
+              AuthType: { service_account: { ServiceAccountKey: '**********' } },
+              SpreadsheetId: 'sheet-1',
+            }}
+            isEditingExisting
+          />
+        )
+      );
+
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenCalledWith(
+          'GoogleSheets',
+          'SheetName',
+          expect.objectContaining({ SpreadsheetId: 'sheet-1' }),
+          expect.anything(),
+          'dm-1',
+          undefined
+        );
+      });
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('a custom connector list waits for a Credential', async () => {
+      builderApi.credentialRequirement.mockResolvedValue({
+        hosts: ['api.example.com'],
+        keyParameters: ['Token'],
+        fieldList: [],
+      });
+      builderApi.fittingCredentials.mockResolvedValue([]);
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValue(customers);
+      render(
+        inDataMart(
+          <Harness
+            connectorItem={customConnector}
+            specification={[
+              {
+                name: 'Token',
+                title: 'API Token',
+                requiredType: RequiredType.STRING,
+                required: true,
+                attributes: ['SECRET'],
+              },
+              list('Account'),
+            ]}
+            initial={{ _id: 'cfg-1', _secrets_id: 'secret-1', Token: '**********' }}
+            isEditingExisting
+          />
+        )
+      );
+
+      expect(
+        await screen.findByText('Uses its own key until you select a Credential')
+      ).toBeInTheDocument();
+      await settle();
+      expect(previewSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a list waits only for its required dependencies and reloads when any of them changes', async () => {
+    const previewSpy = vi
+      .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+      .mockResolvedValue(customers);
+    render(
+      inDataMart(
+        <Harness
+          specification={[
+            { name: 'Region', title: 'Region', requiredType: RequiredType.STRING, required: true },
+            { name: 'Filter', title: 'Filter', requiredType: RequiredType.STRING },
+            list('Account', { optionsDependsOn: ['Region', 'Filter'] }),
+          ]}
+        />
+      )
+    );
+
+    await settle();
+    expect(previewSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Region *' }), {
+      target: { value: 'eu' },
+    });
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), {
+      target: { value: 'shop' },
+    });
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('custom connector', () => {
+    beforeEach(() => {
+      builderApi.credentialRequirement.mockResolvedValue({
+        hosts: ['api.example.com'],
+        keyParameters: [],
+        fieldList: [],
+      });
+    });
+
+    it('sends the pinned version and reloads the list when the version changes', async () => {
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValue(customers);
+      function Versions() {
+        const [version, setVersion] = useState(3);
+        return (
+          <>
+            <button
+              onClick={() => {
+                setVersion(4);
+              }}
+            >
+              switch
+            </button>
+            <Harness
+              connectorItem={customConnector}
+              specification={[list('Account')]}
+              pinnedVersion={version}
+            />
+          </>
+        );
+      }
+      render(inDataMart(<Versions />));
+
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenLastCalledWith(
+          'MyApi',
+          'Account',
+          expect.anything(),
+          expect.anything(),
+          'dm-1',
+          3
+        );
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'switch' }));
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenLastCalledWith(
+          'MyApi',
+          'Account',
+          expect.anything(),
+          expect.anything(),
+          'dm-1',
+          4
+        );
+      });
+    });
+
+    it('sends the version its specification was loaded for when it follows the active one', async () => {
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValue(customers);
+      render(
+        inDataMart(<Harness connectorItem={customConnector} specification={[list('Account')]} />)
+      );
+
+      // Not the Data Mart's saved pin: the form shows the active version, 2.
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenLastCalledWith(
+          'MyApi',
+          'Account',
+          expect.anything(),
+          expect.anything(),
+          'dm-1',
+          2
+        );
+      });
+    });
+
+    it('loads its lists one at a time', async () => {
+      let resolveFirst: (value: ReturnType<typeof listed>) => void = () => undefined;
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockReturnValueOnce(
+          new Promise(resolve => {
+            resolveFirst = resolve;
+          })
+        )
+        .mockResolvedValue(customers);
+      render(
+        inDataMart(
+          <Harness
+            connectorItem={customConnector}
+            specification={[list('Account'), list('Project')]}
+          />
+        )
+      );
+
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenCalledTimes(1);
+      });
+      await settle();
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFirst(customers);
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenCalledTimes(2);
+      });
+    });
+  });
+
+  it('holds every list above its field: a list in closed Advanced Settings loads once', async () => {
+    const previewSpy = vi
+      .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+      .mockResolvedValue(listed([{ value: 'p1', label: 'Main project' }]));
+    render(
+      inDataMart(
+        <Harness
+          specification={[
+            customerId,
+            list('Project', { required: false, attributes: ['DYNAMIC_OPTIONS', 'ADVANCED'] }),
+          ]}
+          initial={{ Project: 'p1' }}
+        />
+      )
+    );
+
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced Settings' }));
+    const combobox = await screen.findByRole('combobox', { name: 'Project' });
+    expect(combobox).toBeEnabled();
+    expect(combobox).toHaveTextContent('Main project');
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('fill-ins', () => {
+    const region: ConnectorSpecificationResponseApiDto = {
+      name: 'Region',
+      title: 'Region',
+      requiredType: RequiredType.STRING,
+      required: true,
+    };
+
+    interface Report {
+      configuration: Record<string, unknown>;
+      automatic: boolean;
+    }
+
+    /** Records each report and whether it is automatic, as ConnectorEditForm reads it. */
+    function Reporting({
+      reports,
+      initial = {},
+      specification,
+      ...props
+    }: Partial<Parameters<typeof ConfigurationStep>[0]> & {
+      reports: Report[];
+      initial?: Record<string, unknown>;
+      specification: ConnectorSpecificationResponseApiDto[];
+    }) {
+      const [configuration, setConfiguration] = useState<Record<string, unknown>>(initial);
+      const onConfigurationChange = useCallback(
+        (next: Record<string, unknown>, automatic?: boolean) => {
+          reports.push({ configuration: next, automatic: automatic === true });
+          setConfiguration(next);
+        },
+        [reports]
+      );
+      return (
+        <ConfigurationStep
+          connector={connector}
+          connectorSpecification={specification}
+          initialConfiguration={configuration}
+          onConfigurationChange={onConfigurationChange}
+          {...props}
+        />
+      );
+    }
+
+    it('reports the picked, typed and filled-in values of each list to the form', async () => {
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockImplementation(
+        (_connector, field) =>
+          Promise.resolve(
+            field === 'CustomerId'
+              ? listed([
+                  { value: '111', label: 'Shop EU' },
+                  { value: '222', label: 'Shop US' },
+                ])
+              : listed([{ value: 'eu', label: 'Europe' }])
+          )
+      );
+      const onListValueCounts = vi.fn();
+      render(
+        inDataMart(
+          <Harness
+            specification={[customerList, list('Region')]}
+            initial={{ CustomerId: '111,222,999' }}
+            onListValueCounts={onListValueCounts}
+          />
+        )
+      );
+
+      await waitFor(() => {
+        expect(onListValueCounts).toHaveBeenLastCalledWith({
+          CustomerId: { picked: 2, typed: 1, auto: 0 },
+          Region: { picked: 0, typed: 0, auto: 1 },
+        });
+      });
+    });
+
+    it('fills in the one option of a required empty field, which alone does not make the form dirty', async () => {
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+        customers
+      );
+      const reports: Report[] = [];
+      render(inDataMart(<Reporting reports={reports} specification={[customerList, region]} />));
+
+      expect(await screen.findByText('Only customer available.')).toHaveClass(
+        'text-muted-foreground'
+      );
+      expect(screen.getByText('Shop EU')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(reports).toEqual([{ configuration: { CustomerId: '111' }, automatic: true }]);
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Shop EU' }));
+
+      expect(screen.queryByText('Only customer available.')).not.toBeInTheDocument();
+      expect(reports.at(-1)).toEqual({ configuration: { CustomerId: '' }, automatic: false });
+      // A value the member cleared is not filled in again from the same list.
+      await settle();
+      expect(screen.queryByText('Shop EU')).not.toBeInTheDocument();
+      expect(reports.at(-1)?.configuration).toEqual({ CustomerId: '' });
+
+      // The same value picked by the member is the member's value: no hint.
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Customer ID *' }));
+      fireEvent.click(await within(document.body).findByRole('option', { name: /^Shop EU/ }));
+      expect(reports.at(-1)).toEqual({ configuration: { CustomerId: '111' }, automatic: false });
+      expect(screen.queryByText('Only customer available.')).not.toBeInTheDocument();
+    });
+
+    it('a member edit that renders together with a fill-in makes the form dirty', async () => {
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+        customers
+      );
+      const reports: Report[] = [];
+      let edited = false;
+      // The field reports its label in the same effect flush as the fill-in, so both updates render together.
+      const editInTheSameRender = (field: string) => {
+        if (field !== 'CustomerId' || edited) return;
+        edited = true;
+        fireEvent.change(screen.getByRole('textbox', { name: 'Region *' }), {
+          target: { value: 'eu' },
+        });
+      };
+      render(
+        inDataMart(
+          <Reporting
+            reports={reports}
+            specification={[customerList, region]}
+            onOptionLabelChange={editInTheSameRender}
+          />
+        )
+      );
+
+      expect(await screen.findByText('Only customer available.')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(reports).toEqual([
+          { configuration: { CustomerId: '111', Region: 'eu' }, automatic: false },
+        ]);
+      });
+    });
+
+    it('a fill-in cleared to an empty configuration does not mark the next member edit automatic', async () => {
+      builderApi.credentialRequirement.mockResolvedValue({
+        hosts: ['api.example.com'],
+        keyParameters: [],
+        fieldList: [],
+      });
+      const previewSpy = vi
+        .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValueOnce(listed([{ value: 'a1', label: 'Main account' }]))
+        .mockResolvedValue(
+          listed([
+            { value: 'a2', label: 'US account' },
+            { value: 'a3', label: 'Canada account' },
+          ])
+        );
+      const reports: Report[] = [];
+      function Versions() {
+        const [version, setVersion] = useState(3);
+        return (
+          <>
+            <button
+              onClick={() => {
+                setVersion(4);
+              }}
+            >
+              switch
+            </button>
+            <Reporting
+              reports={reports}
+              connector={customConnector}
+              specification={[list('Account')]}
+              pinnedVersion={version}
+            />
+          </>
+        );
+      }
+      render(inDataMart(<Versions />));
+
+      expect(await screen.findByText('Only option available.')).toBeInTheDocument();
+      // The hint renders before the echo effect reports the fill-in.
+      await waitFor(() => {
+        expect(reports).toEqual([{ configuration: { Account: 'a1' }, automatic: true }]);
+      });
+
+      // The version is in the list key, so the fill-in is cleared and the configuration is empty.
+      fireEvent.click(screen.getByRole('button', { name: 'switch' }));
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenLastCalledWith(
+          'MyApi',
+          'Account',
+          {},
+          expect.anything(),
+          'dm-1',
+          4
+        );
+      });
+      fireEvent.click(await screen.findByRole('combobox', { name: /^Account/ }));
+      fireEvent.click(await within(document.body).findByRole('option', { name: /^US account/ }));
+
+      expect(reports.at(-1)).toEqual({ configuration: { Account: 'a2' }, automatic: false });
+    });
+
+    it('a fill-in that changes nothing leaves no automatic flag behind', async () => {
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+        customers
+      );
+      const reports: Report[] = [];
+      render(
+        inDataMart(
+          <Reporting
+            reports={reports}
+            specification={[customerList, region]}
+            initial={{ _id: 'cfg-1', CustomerId: '111' }}
+            isEditingExisting
+          />
+        )
+      );
+
+      expect(await screen.findByText('Shop EU')).toBeInTheDocument();
+      await settle();
+      expect(reports).toEqual([]);
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Region *' }), {
+        target: { value: 'eu' },
+      });
+
+      expect(reports.at(-1)).toEqual({
+        configuration: { _id: 'cfg-1', CustomerId: '111', Region: 'eu' },
+        automatic: false,
+      });
+      expect(screen.queryByText('Only customer available.')).not.toBeInTheDocument();
+    });
+
+    it('never replaces a saved value', async () => {
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+        customers
+      );
+      const reports: Report[] = [];
+      render(
+        inDataMart(
+          <Reporting
+            reports={reports}
+            specification={[customerList]}
+            initial={{ _id: 'cfg-1', CustomerId: '999' }}
+            isEditingExisting
+          />
+        )
+      );
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '"999" was not found among the available customers.'
+      );
+      await settle();
+      expect(reports).toEqual([]);
+      expect(screen.queryByText('Shop EU')).not.toBeInTheDocument();
+      expect(screen.queryByText('Only customer available.')).not.toBeInTheDocument();
+    });
+
+    it('never replaces a value typed while the list loads', async () => {
+      let resolveList: (value: typeof customers) => void = () => undefined;
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockReturnValue(
+        new Promise(resolve => {
+          resolveList = resolve;
+        })
+      );
+      const reports: Report[] = [];
+      render(inDataMart(<Reporting reports={reports} specification={[customerList]} />));
+
+      const input = screen.getByRole('combobox', { name: 'Customer ID *' });
+      fireEvent.mouseDown(input);
+      fireEvent.change(input, { target: { value: '42' } });
+      fireEvent.click(await screen.findByText('Use "42"'));
+      await settle();
+      await act(async () => {
+        resolveList(customers);
+        await Promise.resolve();
+      });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '"42" was not found among the available customers.'
+      );
+      expect(reports.at(-1)).toEqual({ configuration: { CustomerId: '42' }, automatic: false });
+      expect(screen.queryByText('Only customer available.')).not.toBeInTheDocument();
+    });
+
+    it('a dependency change clears the fill-in, and the old list does not fill it in again', async () => {
+      let resolveSecond: (value: ReturnType<typeof listed>) => void = () => undefined;
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValueOnce(listed([{ value: 'a1', label: 'Main account' }]))
+        .mockReturnValueOnce(
+          new Promise(resolve => {
+            resolveSecond = resolve;
+          })
+        );
+      const reports: Report[] = [];
+      render(
+        inDataMart(
+          <Reporting
+            reports={reports}
+            specification={[region, list('Account', { optionsDependsOn: ['Region'] })]}
+          />
+        )
+      );
+      const regionInput = screen.getByRole('textbox', { name: 'Region *' });
+
+      fireEvent.change(regionInput, { target: { value: 'eu' } });
+      expect(await screen.findByText('Only account available.')).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /^Account/ })).toHaveTextContent('Main account');
+      await waitFor(() => {
+        expect(reports.at(-1)).toEqual({
+          configuration: { Region: 'eu', Account: 'a1' },
+          automatic: true,
+        });
+      });
+
+      fireEvent.change(regionInput, { target: { value: 'us' } });
+      expect(reports.at(-2)).toEqual({
+        configuration: { Region: 'us', Account: 'a1' },
+        automatic: false,
+      });
+      expect(reports.at(-1)).toEqual({ configuration: { Region: 'us' }, automatic: true });
+      expect(screen.queryByText('Only account available.')).not.toBeInTheDocument();
+
+      // The old one-option list stays on screen while the new one loads.
+      await settle();
+      expect(screen.getByRole('combobox', { name: /^Account/ })).not.toHaveTextContent(
+        'Main account'
+      );
+      expect(reports.at(-1)?.configuration).toEqual({ Region: 'us' });
+
+      await act(async () => {
+        resolveSecond(
+          listed([
+            { value: 'a2', label: 'US account' },
+            { value: 'a3', label: 'Canada account' },
+          ])
+        );
+        await Promise.resolve();
+      });
+      await settle();
+      expect(reports.at(-1)?.configuration).toEqual({ Region: 'us' });
+    });
+
+    /** Picks a value of a MULTIPLE field, then closes the list, which hides the rest of the page. */
+    const pick = async (field: string, label: string) => {
+      const input = screen.getByRole('combobox', { name: field });
+      fireEvent.mouseDown(input);
+      fireEvent.click(
+        await within(document.body).findByRole('option', { name: new RegExp(`^${label}`) })
+      );
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      });
+    };
+
+    it('a value copied from another Data Mart stays when it equals an earlier fill-in', async () => {
+      toastMock.mockClear();
+      vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+        .mockResolvedValueOnce(listed([{ value: 'a1', label: 'Main account' }]))
+        .mockResolvedValue(
+          listed([
+            { value: 'a1', label: 'Main account' },
+            { value: 'a2', label: 'US account' },
+          ])
+        );
+      const reports: Report[] = [];
+      render(
+        inDataMart(
+          <Reporting
+            reports={reports}
+            specification={[region, list('Account', { optionsDependsOn: ['Region'] })]}
+          />
+        )
+      );
+      fireEvent.change(screen.getByRole('textbox', { name: 'Region *' }), {
+        target: { value: 'eu' },
+      });
+      expect(await screen.findByText('Only account available.')).toBeInTheDocument();
+
+      await reuseFrom([sourceDataMart({ Region: 'us', Account: 'a1' })]);
+      await waitFor(() => {
+        expect(toastMock).toHaveBeenCalled();
+      });
+      await settle();
+
+      expect(reports.at(-1)).toEqual({
+        configuration: { Region: 'us', Account: 'a1' },
+        automatic: false,
+      });
+      expect(screen.queryByText('Only account available.')).not.toBeInTheDocument();
+    });
+
+    describe('fills of picked options', () => {
+      const loginCustomerId: ConnectorSpecificationResponseApiDto = {
+        name: 'LoginCustomerId',
+        title: 'Login Customer ID',
+        requiredType: RequiredType.STRING,
+        required: false,
+        parse: { strip: '-' },
+      };
+      const managed = listed([
+        { value: '111', label: 'Shop EU (manager: 900)', fills: { LoginCustomerId: '900' } },
+        { value: '222', label: 'Shop US (manager: 901)', fills: { LoginCustomerId: '901' } },
+        { value: '333', label: 'Shop UK' },
+      ]);
+      const loginInput = () => screen.getByRole('textbox', { name: 'Login Customer ID' });
+
+      it('fill an empty target and follow the first picked value; a pick makes the form dirty', async () => {
+        vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+          managed
+        );
+        const reports: Report[] = [];
+        render(
+          inDataMart(
+            <Reporting reports={reports} specification={[customerList, loginCustomerId]} />
+          )
+        );
+        await settle();
+
+        await pick('Customer ID *', 'Shop EU');
+        expect(reports).toEqual([
+          { configuration: { CustomerId: '111' }, automatic: false },
+          { configuration: { CustomerId: '111', LoginCustomerId: '900' }, automatic: true },
+        ]);
+        expect(loginInput()).toHaveValue('900');
+
+        await pick('Customer ID *', 'Shop US');
+        expect(reports.at(-1)).toEqual({
+          configuration: { CustomerId: '111,222', LoginCustomerId: '900' },
+          automatic: false,
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Shop EU (manager: 900)' }));
+        expect(reports.at(-1)).toEqual({
+          configuration: { CustomerId: '222', LoginCustomerId: '901' },
+          automatic: true,
+        });
+
+        // A client reached directly carries no manager, so the filled one goes.
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Shop US (manager: 901)' }));
+        await pick('Customer ID *', 'Shop UK');
+        expect(reports.at(-1)).toEqual({ configuration: { CustomerId: '333' }, automatic: false });
+        expect(loginInput()).toHaveValue('');
+      });
+
+      it('a saved target follows the picks when it holds their value, and stays when it does not', async () => {
+        vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+          managed
+        );
+        for (const [saved, afterShopUs, afterShopUk] of [
+          ['900', '901', ''],
+          // Matches the picks by the field's own parse rule, as a run reads it.
+          ['9-00', '901', ''],
+          ['777', '777', '777'],
+        ]) {
+          const reports: Report[] = [];
+          const { unmount } = render(
+            inDataMart(
+              <Reporting
+                reports={reports}
+                specification={[customerList, loginCustomerId]}
+                initial={{ _id: 'cfg-1', CustomerId: '111', LoginCustomerId: saved }}
+                isEditingExisting
+              />
+            )
+          );
+          await settle();
+          expect(reports).toEqual([]);
+
+          fireEvent.click(screen.getByRole('button', { name: 'Remove Shop EU (manager: 900)' }));
+          await pick('Customer ID *', 'Shop US');
+          expect(loginInput()).toHaveValue(afterShopUs);
+
+          fireEvent.click(screen.getByRole('button', { name: 'Remove Shop US (manager: 901)' }));
+          await pick('Customer ID *', 'Shop UK');
+          expect(loginInput()).toHaveValue(afterShopUk);
+          unmount();
+        }
+      });
+
+      it('a target copied from another Data Mart with the value of the picks follows them', async () => {
+        toastMock.mockClear();
+        vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+          managed
+        );
+        render(
+          inDataMart(<Reporting reports={[]} specification={[customerList, loginCustomerId]} />)
+        );
+        await settle();
+        await pick('Customer ID *', 'Shop EU');
+        expect(loginInput()).toHaveValue('900');
+
+        await reuseFrom([sourceDataMart({ CustomerId: '111', LoginCustomerId: '900' })]);
+        await waitFor(() => {
+          expect(toastMock).toHaveBeenCalled();
+        });
+        await settle();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Shop EU (manager: 900)' }));
+        await pick('Customer ID *', 'Shop US');
+        expect(loginInput()).toHaveValue('901');
+      });
+
+      it('do not replace a typed target', async () => {
+        vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+          managed
+        );
+        const reports: Report[] = [];
+        render(
+          inDataMart(
+            <Reporting reports={reports} specification={[customerList, loginCustomerId]} />
+          )
+        );
+        fireEvent.change(loginInput(), { target: { value: '777' } });
+        await settle();
+
+        await pick('Customer ID *', 'Shop EU');
+        await settle();
+
+        expect(reports.at(-1)).toEqual({
+          configuration: { LoginCustomerId: '777', CustomerId: '111' },
+          automatic: false,
+        });
+      });
+
+      it('picked options of different fills show a warning that does not block Save', async () => {
+        const accountIds: ConnectorSpecificationResponseApiDto = {
+          name: 'AccountIDs',
+          title: 'Account ID(s)',
+          requiredType: RequiredType.STRING,
+          required: true,
+          attributes: ['DYNAMIC_OPTIONS', 'MULTIPLE'],
+        };
+        const customerTarget: ConnectorSpecificationResponseApiDto = {
+          name: 'CustomerID',
+          title: 'Customer ID',
+          requiredType: RequiredType.STRING,
+          required: true,
+        };
+        const accounts = listed([
+          { value: '1', label: 'Alpha (customer: 10)', fills: { CustomerID: '10' } },
+          { value: '3', label: 'Gamma (customer: 20)', fills: { CustomerID: '20' } },
+        ]);
+        const cases = [
+          {
+            specification: [customerList, loginCustomerId],
+            list: managed,
+            field: 'Customer ID *',
+            labels: ['Shop EU', 'Shop US'],
+            warning: 'Pick customers of one manager. The connector reads one Login Customer ID.',
+          },
+          {
+            specification: [accountIds, customerTarget],
+            list: accounts,
+            field: 'Account ID(s) *',
+            labels: ['Alpha', 'Gamma'],
+            warning: 'Pick accounts of one customer. The connector reads one Customer ID.',
+          },
+        ];
+        for (const { specification, list: options, field, labels, warning } of cases) {
+          vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue(
+            options
+          );
+          const onValidationChange = vi.fn();
+          const { unmount } = render(
+            inDataMart(
+              <Harness specification={specification} onValidationChange={onValidationChange} />
+            )
+          );
+          await settle();
+
+          await pick(field, labels[0]);
+          expect(screen.queryByText(warning)).not.toBeInTheDocument();
+          await pick(field, labels[1]);
+
+          expect(screen.getByText(warning)).toHaveClass('text-warning');
+          expect(screen.getByRole('combobox', { name: field })).toHaveAccessibleDescription(
+            warning
+          );
+          expect(onValidationChange).toHaveBeenLastCalledWith(true);
+          unmount();
+        }
+      });
+    });
+
+    describe('a Credential change', () => {
+      beforeEach(() => {
+        // The Credential list asks for the bundled connectors' logos.
+        vi.spyOn(ConnectorApiService.prototype, 'getAvailableConnectors').mockResolvedValue([]);
+        credentialsState.credentials = [
+          credential('ads-a', 'source:GoogleAds:oauth2', 'Ads A'),
+          credential('ads-b', 'source:GoogleAds:oauth2', 'Ads B'),
+        ];
+      });
+
+      it('clears only untouched fill-ins; picked and typed values stay', async () => {
+        const loginCustomerId: ConnectorSpecificationResponseApiDto = {
+          name: 'LoginCustomerId',
+          title: 'Login Customer ID',
+          requiredType: RequiredType.STRING,
+          required: false,
+        };
+        vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockImplementation(
+          (_name, field, configuration) =>
+            Promise.resolve(
+              configuration._credential_id === 'ads-a'
+                ? field === 'Account'
+                  ? listed([{ value: 'a1', label: 'Main account' }])
+                  : listed([
+                      {
+                        value: '111',
+                        label: 'Shop EU (manager: 900)',
+                        fills: { LoginCustomerId: '900' },
+                      },
+                      { value: '333', label: 'Shop UK' },
+                    ])
+                : field === 'Account'
+                  ? listed([
+                      { value: 'b1', label: 'B one' },
+                      { value: 'b2', label: 'B two' },
+                    ])
+                  : listed([{ value: '444', label: 'Shop CA' }])
+            )
+        );
+        const reports: Report[] = [];
+        render(
+          inDataMart(
+            <Reporting
+              reports={reports}
+              specification={[authType, customerList, loginCustomerId, region, list('Account')]}
+            />
+          )
+        );
+
+        await selectCredential('Ads A');
+        expect(await screen.findByText('Only account available.')).toBeInTheDocument();
+        await pick('Customer ID *', 'Shop EU');
+        fireEvent.change(screen.getByRole('textbox', { name: 'Region *' }), {
+          target: { value: 'eu' },
+        });
+        expect(reports.at(-1)?.configuration).toMatchObject({
+          Account: 'a1',
+          CustomerId: '111',
+          LoginCustomerId: '900',
+          Region: 'eu',
+        });
+
+        await selectCredential('Ads B');
+        await settle();
+
+        expect(reports.at(-1)?.configuration).toEqual({
+          AuthType: { oauth2: {} },
+          _credential_id: 'ads-b',
+          CustomerId: '111',
+          Region: 'eu',
+        });
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          '"111" was not found among the available customers.'
+        );
+        expect(screen.queryByText('Only account available.')).not.toBeInTheDocument();
+      });
+
+      it('a list for the old Credential that arrives after the change fills nothing', async () => {
+        const pending: ((value: ReturnType<typeof listed>) => void)[] = [];
+        const previewSpy = vi
+          .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
+          .mockImplementation(
+            () =>
+              new Promise(resolve => {
+                pending.push(resolve);
+              })
+          );
+        const reports: Report[] = [];
+        render(
+          inDataMart(<Reporting reports={reports} specification={[authType, list('Account')]} />)
+        );
+
+        await selectCredential('Ads A');
+        await waitFor(() => {
+          expect(previewSpy).toHaveBeenCalledTimes(1);
+        });
+        await selectCredential('Ads B');
+        await act(async () => {
+          pending[0](listed([{ value: 'a1', label: 'Main account' }]));
+          await Promise.resolve();
+        });
+        await settle();
+
+        expect(reports.at(-1)?.configuration).toEqual({
+          AuthType: { oauth2: {} },
+          _credential_id: 'ads-b',
+        });
+        expect(screen.queryByText('Only account available.')).not.toBeInTheDocument();
+      });
     });
   });
 });

@@ -1029,6 +1029,32 @@ describe('redactMcpTelemetry for custom connectors', () => {
     expect(createMcpInputSecretRedactor(input)('GetPageQueryStats')).toBe('GetPageQueryStats');
   });
 
+  it('keeps the parent key of a parameter optionsFrom substream as a path', () => {
+    const input = {
+      manifest: {
+        ...keyParameterAuth,
+        parameters: {
+          ...keyParameterAuth.parameters,
+          Account: {
+            attributes: ['DYNAMIC_OPTIONS'],
+            optionsFrom: {
+              request: { method: 'GET', path: '/accounts' },
+              partitionRouter: { type: 'substream', parent: parentList, partitionField: 'page' },
+            },
+          },
+        },
+      },
+    };
+
+    expect(redactMcpTelemetry(input)).toMatchObject({
+      manifest: {
+        parameters: {
+          Account: { optionsFrom: { partitionRouter: { parent: { key: 'Query' } } } },
+        },
+      },
+    });
+  });
+
   it('protects flagged values even when parameter definitions are unfinished', () => {
     const input = {
       manifest: {
@@ -1458,6 +1484,24 @@ describe('mcpSecretParameterNames', () => {
       'items'
     );
     expect([...names]).toEqual(expect.arrayContaining(['ClientId', 'GeneratedRefreshToken']));
+  });
+
+  it('reads the key parameters when an optionsFrom block is unfinished', () => {
+    const names = mcpSecretParameterNames(
+      {
+        manifest: manifest(
+          { type: 'basic', username: '{{ parameters.User }}', password: '{{ parameters.Pass }}' },
+          {
+            User: { requiredType: 'string' },
+            Pass: { requiredType: 'string', attributes: ['SECRET'] },
+            // No value template yet: the parser refuses this block.
+            Account: { requiredType: 'string', optionsFrom: { request: { path: '/accounts' } } },
+          }
+        ),
+      },
+      'items'
+    );
+    expect(names.has('User')).toBe(true);
   });
 
   it('keeps the selection parameter of a selective authentication out of the keys', () => {

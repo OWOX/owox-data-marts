@@ -61,7 +61,9 @@ describe('connector tools through MCP SDK', () => {
         .fn()
         .mockResolvedValue([{ name: 'sheet', fields: [{ name: 'id', type: 'string' }] }]),
       previewFields: jest.fn().mockResolvedValue([{ name: 'sheet', fields: [{ name: 'id' }] }]),
-      previewFieldOptions: jest.fn().mockResolvedValue([{ value: 'Sheet1', label: 'Sheet 1' }]),
+      previewFieldOptions: jest
+        .fn()
+        .mockResolvedValue({ options: [{ value: 'Sheet1', label: 'Sheet 1' }], truncated: false }),
     };
   });
   afterEach(async () => {
@@ -136,7 +138,48 @@ describe('connector tools through MCP SDK', () => {
           arguments: { ...arguments_, field: 'SheetName' },
         })
       ).structuredContent
-    ).toEqual({ options: [{ value: 'Sheet1', label: 'Sheet 1' }] });
+    ).toEqual({ options: [{ value: 'Sheet1', label: 'Sheet 1' }], truncated: false });
+  });
+
+  it('passes a custom connector name and the search text to the options facade', async () => {
+    const client = await open();
+    await client.callTool({
+      name: 'preview_connector_field_options',
+      arguments: {
+        connector_name: 'my_custom',
+        field: 'Account',
+        configuration: {},
+        search: 'acme',
+      },
+    });
+    expect(facade.previewFieldOptions).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ connectorName: 'my_custom', field: 'Account', search: 'acme' }),
+      expect.any(AbortSignal)
+    );
+  });
+
+  it('passes the call signal to the options facade', async () => {
+    const controller = new AbortController();
+    await new PreviewConnectorFieldOptionsTool(facade).handler(
+      { connector_name: 'my_custom', field: 'Account', configuration: {} },
+      adminMcpContext,
+      controller.signal
+    );
+    expect(facade.previewFieldOptions.mock.calls[0][2]).toBe(controller.signal);
+  });
+
+  it('names custom connectors, search, truncated and fills in the options tool description', async () => {
+    const client = await open();
+    const tool = (await client.listTools()).tools.find(
+      item => item.name === 'preview_connector_field_options'
+    );
+    for (const word of ['custom connector', 'search', 'truncated', 'fills']) {
+      expect(tool?.description).toContain(word);
+    }
+    expect(tool?.description).toContain(
+      'If the value is not in the list after a search, the account can be past the values the list shows: ask the user to type it.'
+    );
   });
 
   it.each([

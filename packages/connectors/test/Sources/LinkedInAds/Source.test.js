@@ -1258,3 +1258,104 @@ describe('fetchAdAnalyticsByMember', () => {
     expect(rows).toHaveLength(3);
   });
 });
+
+describe('AccountURNs options', () => {
+  class ConnectorConfigurationException extends Error {}
+  Object.assign(globalThis, {
+    ConnectorConfigurationException,
+    OAUTH_CONSTANTS: { UI: 'UI', SECRET: 'SECRET', REQUIRED: 'REQUIRED' },
+    PARAMETER_OWNER: { SOURCE: 'source', STORAGE: 'storage' },
+    CONFIG_ATTRIBUTES: {
+      ...globalThis.CONFIG_ATTRIBUTES,
+      DYNAMIC_OPTIONS: 'DYNAMIC_OPTIONS',
+      MULTIPLE: 'MULTIPLE',
+    },
+  });
+  const accountsPage = (from, count, extra = {}) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: from + i,
+      name: `Account ${from + i}`,
+      status: 'ACTIVE',
+      ...extra,
+    }));
+
+  it('declares a dynamic multiple field with the sponsoredAccount prefix', () => {
+    const source = new LinkedInAdsSource({
+      getParameter: () => null,
+      registerParameters() {},
+      log() {},
+    });
+    expect(source.parameters.AccountURNs.attributes).toEqual(['DYNAMIC_OPTIONS', 'MULTIPLE']);
+    expect(source.parameters.AccountURNs.parse).toEqual({ prefix: 'urn:li:sponsoredAccount:' });
+  });
+
+  it('lists accounts with status labels, inactive last, and follows the page token', async () => {
+    const urls = [];
+    const { self } = buildSource({
+      makeRequest: async url => {
+        urls.push(url);
+        return url.includes('pageToken=t2')
+          ? { elements: [{ id: 3, name: 'Three', status: 'ACTIVE', test: true }] }
+          : {
+              elements: [
+                { id: 1, name: 'One', status: 'CANCELED' },
+                { id: 2, name: 'Two', status: 'ACTIVE' },
+              ],
+              metadata: { nextPageToken: 't2' },
+            };
+      },
+    });
+
+    const result = await sourceProto.fetchFieldOptions.call(self, 'AccountURNs');
+
+    expect(result).toEqual({
+      options: [
+        { value: '2', label: 'Two' },
+        { value: '3', label: 'Three (test)' },
+        { value: '1', label: 'One (canceled)' },
+      ],
+      truncated: false,
+    });
+    expect(urls).toEqual([
+      'https://api.linkedin.com/rest/adAccounts?q=search&pageSize=1000',
+      'https://api.linkedin.com/rest/adAccounts?q=search&pageSize=1000&pageToken=t2',
+    ]);
+  });
+
+  it('stops requesting once past 2000 and cuts to 2000', async () => {
+    const makeRequest = vi.fn(async () => ({
+      elements: accountsPage(1, 1001),
+      metadata: { nextPageToken: 'more' },
+    }));
+    const { self } = buildSource({ makeRequest });
+
+    const result = await sourceProto.fetchFieldOptions.call(self, 'AccountURNs');
+
+    expect(makeRequest).toHaveBeenCalledTimes(2);
+    expect(result.options).toHaveLength(2000);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('does not request the next page after the signal aborts', async () => {
+    const controller = new AbortController();
+    const makeRequest = vi.fn(async () => {
+      controller.abort();
+      return { elements: accountsPage(1, 1), metadata: { nextPageToken: 'more' } };
+    });
+    const { self } = buildSource({ makeRequest });
+
+    await expect(
+      sourceProto.fetchFieldOptions.call(self, 'AccountURNs', controller.signal)
+    ).rejects.toThrow();
+    expect(makeRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes an API error on', async () => {
+    const { self } = buildSource({
+      makeRequest: async () => {
+        throw new Error('403');
+      },
+    });
+    await expect(sourceProto.fetchFieldOptions.call(self, 'AccountURNs')).rejects.toThrow('403');
+  });
+});

@@ -110,6 +110,7 @@ const make = (size: number, { active = true }: { active?: boolean } = {}) => {
     new ConnectorDefinitionMapper(),
     new ConnectorMapper(),
     {} as never,
+    {} as never,
     {} as never
   );
 

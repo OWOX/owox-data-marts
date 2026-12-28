@@ -7,6 +7,10 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+const LINKEDIN_PAGES_OPTIONS_MAX = 2000;
+const LINKEDIN_PAGES_ACL_PAGE_SIZE = 100;
+const LINKEDIN_PAGES_LOOKUP_BATCH = 100;
+
 export class LinkedInPagesSource extends AbstractSource {
   constructor(context) {
     super(context);
@@ -180,6 +184,8 @@ export class LinkedInPagesSource extends AbstractSource {
         isRequired: true,
         label: 'Organization URNs',
         description: 'LinkedIn Organization URNs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
+        parse: { prefix: 'urn:li:organization:' },
       },
       CreateEmptyTables: {
         requiredType: 'boolean',
@@ -207,6 +213,64 @@ export class LinkedInPagesSource extends AbstractSource {
     return FormatUtils.parseIds(urnsParam.value, { prefix: 'urn:li:organization:' }).map(id => ({
       id,
     }));
+  }
+
+  /**
+   * Lists the pages the Credential administers; names come from a batch lookup.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'OrganizationURNs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    const ids = [];
+    for (let start = 0; ; start += LINKEDIN_PAGES_ACL_PAGE_SIZE) {
+      signal?.throwIfAborted();
+      const page = await this.makeRequest(
+        `${this.BASE_URL}organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED` +
+          `&start=${start}&count=${LINKEDIN_PAGES_ACL_PAGE_SIZE}`
+      );
+      const elements = page.elements ?? [];
+      for (const element of elements) {
+        // The docs use both keys.
+        const urn = element.organization ?? element.organizationTarget;
+        const id = urn ? String(urn).split(':').pop() : null;
+        if (id && !ids.includes(id)) ids.push(id);
+      }
+      // Past the cap the list is truncated whatever follows, so reading stops.
+      if (elements.length < LINKEDIN_PAGES_ACL_PAGE_SIZE || ids.length > LINKEDIN_PAGES_OPTIONS_MAX) {
+        break;
+      }
+    }
+
+    const truncated = ids.length > LINKEDIN_PAGES_OPTIONS_MAX;
+    const kept = ids.slice(0, LINKEDIN_PAGES_OPTIONS_MAX);
+    const names = {};
+    let lookupRefused = false;
+    for (let i = 0; i < kept.length && !lookupRefused; i += LINKEDIN_PAGES_LOOKUP_BATCH) {
+      signal?.throwIfAborted();
+      try {
+        const batch = kept.slice(i, i + LINKEDIN_PAGES_LOOKUP_BATCH);
+        const res = await this.makeRequest(
+          `${this.BASE_URL}organizationsLookup?ids=List(${batch.join(',')})`
+        );
+        for (const [id, org] of Object.entries(res.results ?? {})) {
+          if (org?.localizedName) names[id] = org.localizedName;
+        }
+      } catch (error) {
+        // A refused lookup leaves the ids as labels; the list does not fail.
+        if (signal?.aborted) throw error;
+        lookupRefused = true;
+      }
+    }
+    return {
+      options: kept.map(id => ({ value: id, label: names[id] ?? id })),
+      truncated,
+    };
   }
 
   async exchangeOauthCredentials(credentials, variables) {

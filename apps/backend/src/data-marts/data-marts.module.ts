@@ -204,6 +204,7 @@ import { ConnectorStorageConfigService } from './services/connector/connector-st
 import { ConnectorSourceConfigService } from './services/connector/connector-source-config.service';
 import { ConnectorCredentialInjectorService } from './services/connector/connector-credential-injector.service';
 import { SourceCredentialInjectorService } from './services/connector/source-credential-injector.service';
+import { SourceCredentialRotationLeaseService } from './services/connector/source-credential-rotation-lease.service';
 import { ConnectorPreviewCredentialsService } from './services/connector/connector-preview-credentials.service';
 import { ConnectorMapper } from './mappers/connector.mapper';
 import { ConnectorDefinitionMapper } from './mappers/connector-definition.mapper';
@@ -491,6 +492,7 @@ import { DeleteCustomConnectorService } from './use-cases/custom-connectors/dele
 import { GetCustomConnectorSpecificationService } from './use-cases/custom-connectors/get-custom-connector-specification.service';
 import { GetCustomConnectorFieldsService } from './use-cases/custom-connectors/get-custom-connector-fields.service';
 import { TestCustomConnectorService } from './use-cases/custom-connectors/test-custom-connector.service';
+import { TestCustomConnectorOptionsService } from './use-cases/custom-connectors/test-custom-connector-options.service';
 import { CreateContextService } from './use-cases/contexts/create-context.service';
 import { UpdateContextMetadataService } from './use-cases/contexts/update-context-metadata.service';
 import { GetContextImpactService } from './use-cases/contexts/get-context-impact.service';
@@ -934,6 +936,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     ConnectorSourceConfigService,
     ConnectorCredentialInjectorService,
     SourceCredentialInjectorService,
+    SourceCredentialRotationLeaseService,
     ConnectorPreviewCredentialsService,
     ConnectorMapper,
     ConnectorDefinitionMapper,
@@ -1141,6 +1144,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     GetCustomConnectorSpecificationService,
     GetCustomConnectorFieldsService,
     TestCustomConnectorService,
+    TestCustomConnectorOptionsService,
     CreateContextService,
     UpdateContextMetadataService,
     GetContextImpactService,

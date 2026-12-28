@@ -145,11 +145,13 @@ interface ParsedManifestAuthReport {
   /** Credential references with no parameter declaration to mark — unprotected. */
   undeclaredAuthParameters?: string[];
   /**
-   * Credential-looking parameters a NODE REQUEST interpolates without a SECRET attribute.
-   * The parser reports these instead of marking them: a node request also carries page
-   * sizes, dates and account ids, so it is not a credential position.
+   * Credential-looking parameters a node or option list request interpolates without a
+   * SECRET attribute. The parser reports these instead of marking them: such a request also
+   * carries page sizes, dates and account ids, so it is not a credential position.
    */
   unprotectedRequestParameters?: { parameter: string; usedIn?: string[] }[];
+  /** Set when `accounts.parse.split` reads the comma-joined values of a MULTIPLE parameter as one. */
+  accountsSplitWarning?: string | null;
   /** The parameter map AFTER the parser's SECRET sweep, i.e. the attributes that will apply. */
   parameters?: Record<string, unknown>;
 }
@@ -990,15 +992,15 @@ export class ConnectorDefinitionService {
     }
 
     // The sweep's remaining blind spot. Auto-marking is safe for `authentication` because
-    // that IS a credential position; a node request is not — it also carries page sizes,
-    // dates, account ids and field lists, and marking those would mask ordinary
+    // that IS a credential position; a node or option list request is not — it also carries
+    // page sizes, dates, account ids and field lists, and marking those would mask ordinary
     // configuration and externalise it into the credentials table. So the parser reports
     // instead, and this is where the author finds out, while the decision stays theirs.
     for (const entry of model.unprotectedRequestParameters ?? []) {
       const where = entry.usedIn?.length ? ` at ${entry.usedIn.join(', ')}` : '';
       warnings.push(
         `${prefix} parameter '${entry.parameter}' looks like a ` +
-          `credential and is interpolated into a node request${where}, but is not marked SECRET. ` +
+          `credential and is interpolated into a request${where}, but is not marked SECRET. ` +
           `Its value stays in plain text in the Data Mart definition and is returned to anyone ` +
           `who can read the Data Mart. Add "attributes": ["SECRET"] to the parameter if it is a ` +
           `credential.`
@@ -1014,6 +1016,8 @@ export class ConnectorDefinitionService {
           `a credential.`
       );
     }
+
+    if (model.accountsSplitWarning) warnings.push(`${prefix} ${model.accountsSplitWarning}`);
 
     for (const warning of warnings) {
       this.logger.warn(warning);

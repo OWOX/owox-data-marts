@@ -973,6 +973,49 @@ describe('ConnectorDefinitionService', () => {
       expect(warnings[0]).toContain('SECRET');
     });
 
+    const accountsOptionsFrom = {
+      request: { method: 'GET', path: '/accounts' },
+      recordSelector: { recordPath: ['data'] },
+      value: '{{ record.id }}',
+    };
+
+    it('reports a credential-looking parameter an option list request interpolates unprotected', async () => {
+      const { warnings } = await publishManifest({
+        ...validManifest,
+        parameters: {
+          ApiKey: { requiredType: 'string', label: 'API key' },
+          Account: {
+            requiredType: 'string',
+            optionsFrom: {
+              ...accountsOptionsFrom,
+              request: {
+                ...accountsOptionsFrom.request,
+                headers: { 'X-Key': '{{ parameters.ApiKey }}' },
+              },
+            },
+          },
+        },
+      });
+      expect(warnings).toEqual([
+        "Connector 'A' v1: parameter 'ApiKey' looks like a credential and is interpolated into a " +
+          'request at parameters.Account.optionsFrom.request.headers.X-Key, but is not marked SECRET. ' +
+          'Its value stays in plain text in the Data Mart definition and is returned to anyone who ' +
+          'can read the Data Mart. Add "attributes": ["SECRET"] to the parameter if it is a credential.',
+      ]);
+    });
+
+    it('reports an accounts split that reads the picked values as one account', async () => {
+      const { warnings } = await publishManifest({
+        ...validManifest,
+        parameters: { Account: { requiredType: 'string', optionsFrom: accountsOptionsFrom } },
+        accounts: { from: '{{ parameters.Account }}', parse: { split: '\\|' } },
+      });
+      expect(warnings).toEqual([
+        'Connector \'A\' v1: Parameter "Account" takes more than one value, but ' +
+          'accounts.parse.split does not split "a,b". A run reads the picked values as one account.',
+      ]);
+    });
+
     /**
      * The other half of the specification fix: a SECRET parameter's `default` no longer
      * reaches the config form, so an author who put a working credential there has to be

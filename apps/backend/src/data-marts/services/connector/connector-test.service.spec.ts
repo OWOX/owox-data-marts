@@ -1,4 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  GatewayTimeoutException,
+  Logger,
+} from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import type { ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
 import { join } from 'path';
 import { PassThrough } from 'stream';
@@ -14,6 +21,7 @@ import {
 // (the fake-runner fixture must still really execute).
 const actualCrossSpawn = jest.requireActual<typeof import('cross-spawn')>('cross-spawn');
 let capturedSpawnEnv: Record<string, string | undefined> | undefined;
+let lastSpawnedChild: ChildProcess | undefined;
 /**
  * When set, the child is a stub whose stdout/stderr the test writes byte by byte instead
  * of a real process. Only the chunk-boundary cases use it: where a pipe splits a chunk is
@@ -28,7 +36,8 @@ jest.mock('cross-spawn', () => ({
     if (stubbedChild) {
       return stubbedChild() as ReturnType<typeof actualCrossSpawn.spawn>;
     }
-    return actualCrossSpawn.spawn(...args);
+    lastSpawnedChild = actualCrossSpawn.spawn(...args);
+    return lastSpawnedChild;
   },
 }));
 
@@ -49,6 +58,27 @@ describe('ConnectorTestService helpers', () => {
     >;
     const pruned = svc.pruneToNode(manifest, 'b');
     expect(Object.keys((pruned as { nodes: Record<string, unknown> }).nodes)).toEqual(['b']);
+  });
+
+  it('pruneToNode leaves out the optionsFrom blocks, which a node run never reads', () => {
+    const pruned = svc.pruneToNode(
+      {
+        name: 'X',
+        parameters: {
+          Account: {
+            requiredType: 'string',
+            optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+          },
+          Region: { requiredType: 'string' },
+        },
+        nodes: { a: {} },
+      },
+      'a'
+    );
+    expect(pruned.parameters).toEqual({
+      Account: { requiredType: 'string' },
+      Region: { requiredType: 'string' },
+    });
   });
 
   it('pruneToNode throws on unknown node', () => {
@@ -376,6 +406,31 @@ describe('ConnectorTestService.runTest (against a fake runner)', () => {
       expect(logs).toContain('orders');
       expect(logs).toContain('recordSelector');
       expect(logs).toMatch(/cannot be published/i);
+    });
+
+    // The row action writes the block before the author fills it in.
+    it('runs the node and says nothing while a parameter holds an unfinished optionsFrom', async () => {
+      const svc = makeService();
+
+      const res = await svc.runTest({
+        projectId: 'p',
+        manifest: {
+          ...manifest,
+          parameters: {
+            Account: {
+              requiredType: 'string',
+              optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+            },
+          },
+        },
+        node: 'items',
+        configuration: {},
+        maxRows: 3,
+      });
+
+      expect(res.rows.length).toBe(3);
+      expect(res.error).toBeNull();
+      expect(res.logs.join('\n')).not.toMatch(/cannot be published/i);
     });
 
     it('says nothing when every other node parses', async () => {
@@ -1144,5 +1199,402 @@ describe('ConnectorTestService.runTest on a Credential (against a fake runner)',
     expect(result.rows).toEqual([expect.objectContaining({ Value: '***' })]);
     expect(result.sample).toEqual([expect.objectContaining({ Value: '***' })]);
     expect(result.error).toBeNull();
+  });
+});
+
+describe('ConnectorTestService.runFieldOptions (against a fake runner)', () => {
+  const fakeRunner = join(__dirname, '../../../../test/fixtures/fake-test-runner.mjs');
+  const manifest = {
+    version: '1.0',
+    name: 'Picker',
+    baseUrl: 'https://api.example.com',
+    parameters: {
+      ApiKey: { requiredType: 'string' },
+      AccountId: {
+        requiredType: 'string',
+        optionsFrom: {
+          request: { method: 'GET', path: '/accounts' },
+          recordSelector: { recordPath: ['data'] },
+          value: '{{ record.id }}',
+        },
+      },
+    },
+    nodes: {
+      items: {
+        request: { method: 'GET', path: '/x' },
+        recordSelector: { recordPath: ['data'] },
+        fields: { i: { type: 'integer' } },
+      },
+    },
+  };
+  const apiKey = 'sk_live_4f2b9a';
+  const rotatedToken = 'private-rotated-token';
+
+  function makeService(perProject?: number) {
+    const configService =
+      perProject === undefined
+        ? undefined
+        : ({
+            get: (key: string, fallback: unknown) =>
+              key === 'MAX_CONNECTOR_TESTS_PER_PROJECT' ? perProject : fallback,
+          } as unknown as ConfigService);
+    const svc = new ConnectorTestService(configService);
+    (svc as unknown as { runnerPath: () => string }).runnerPath = () => fakeRunner;
+    return svc;
+  }
+
+  const request = (extra: Record<string, unknown> = {}) => ({
+    projectId: 'p',
+    manifest,
+    field: 'AccountId',
+    configuration: { ApiKey: apiKey },
+    ...extra,
+  });
+  const credential = (onRotated = jest.fn()) => ({
+    keyParameters: ['ApiKey'],
+    values: [apiKey],
+    onRotated,
+  });
+  const listing = (event: Record<string, unknown>, env: Record<string, string> = {}) => ({
+    env: { FAKE_FIELD_OPTIONS: JSON.stringify(event), ...env },
+  });
+
+  it('returns the FIELD_OPTIONS event among the other output lines', async () => {
+    const result = await makeService().runFieldOptions(request());
+
+    expect(result).toEqual({
+      options: [
+        { value: 'a1', label: 'First' },
+        { value: 'a2', label: 'Second' },
+      ],
+      truncated: false,
+      dropped: 0,
+    });
+  });
+
+  it('runs the list mode with a manifest without nodes, the key parameters and no Fields or date clamp', async () => {
+    await makeService().runFieldOptions(request({ credential: credential() }));
+
+    expect(capturedSpawnEnv?.OW_FIELD_OPTIONS).toBe('AccountId');
+    expect(JSON.parse(capturedSpawnEnv!.OW_MANIFEST!)).toEqual({ ...manifest, nodes: {} });
+    expect(capturedSpawnEnv?.OW_KEY_PARAMETERS).toBe('["ApiKey"]');
+    expect(JSON.parse(capturedSpawnEnv!.OW_CONFIG!)).toMatchObject({
+      source: { name: 'Picker', config: { ApiKey: { value: apiKey } } },
+    });
+    expect(
+      Object.keys(
+        (JSON.parse(capturedSpawnEnv!.OW_CONFIG!) as { source: { config: object } }).source.config
+      )
+    ).toEqual(['ApiKey']);
+    expect(capturedSpawnEnv?.PATH).toBe(process.env.PATH);
+  });
+
+  it('shares the slot with runTest: a fourth call in a project is refused', async () => {
+    const svc = makeService();
+    const stop = new AbortController();
+    const hangingTest = () =>
+      svc.runTest(
+        { projectId: 'p', manifest, node: 'items', configuration: {}, timeoutMs: 500 },
+        { hang: true }
+      );
+    const running = [
+      hangingTest(),
+      hangingTest(),
+      svc.runFieldOptions(request({ signal: stop.signal }), { hang: true }),
+    ];
+
+    await expect(svc.runFieldOptions(request())).rejects.toMatchObject({
+      code: 'CONNECTOR_TEST_CONCURRENCY_LIMIT',
+    });
+    await expect(hangingTest()).rejects.toMatchObject({
+      code: 'CONNECTOR_TEST_CONCURRENCY_LIMIT',
+    });
+
+    stop.abort();
+    await Promise.allSettled(running);
+  });
+
+  it('refuses a manifest too large for the runner, without a spawn', async () => {
+    capturedSpawnEnv = undefined;
+
+    await expect(
+      makeService().runFieldOptions(
+        request({ manifest: { ...manifest, pad: 'x'.repeat(120 * 1024) } })
+      )
+    ).rejects.toThrow(BadRequestException);
+    expect(capturedSpawnEnv).toBeUndefined();
+  });
+
+  it('masks Credential values and a rotated token, and drops an option whose value masking changes', async () => {
+    const onRotated = jest.fn();
+
+    const result = await makeService().runFieldOptions(
+      request({ credential: credential(onRotated) }),
+      listing(
+        {
+          options: [
+            { value: 'a1', label: `Account of ${apiKey}` },
+            { value: `acct_${apiKey}_eu`, label: 'Masked value' },
+            { value: apiKey, label: 'Whole value' },
+            { value: rotatedToken, label: 'Rotated value' },
+            { value: 'a2', label: `Rotated ${rotatedToken}` },
+          ],
+          truncated: true,
+          dropped: 3,
+        },
+        { FAKE_CREDENTIALS: '1' }
+      )
+    );
+
+    expect(result).toEqual({
+      options: [
+        { value: 'a1', label: 'Account of ***' },
+        { value: 'a2', label: 'Rotated ***' },
+      ],
+      truncated: true,
+      dropped: 6,
+    });
+    expect(onRotated).toHaveBeenCalledWith({ generated_refresh_token: rotatedToken });
+  });
+
+  it('masks Credential values in the reason of a child failure', async () => {
+    const run = makeService().runFieldOptions(request({ credential: credential() }), {
+      env: { FAKE_FIELD_OPTIONS_ERROR: '1' },
+    });
+
+    await expect(run).rejects.toThrow(BadGatewayException);
+    await expect(run).rejects.toThrow(/^HTTP 401 for \*\*\*$/);
+  });
+
+  it('never logs a credentials event', async () => {
+    const onRotated = jest.fn();
+    const spies = [
+      ...(['log', 'info', 'warn', 'error', 'debug'] as const).map(method =>
+        jest.spyOn(console, method).mockImplementation(() => undefined)
+      ),
+      ...(['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const).map(method =>
+        jest.spyOn(Logger.prototype, method).mockImplementation(() => undefined)
+      ),
+    ];
+    try {
+      const run = makeService().runFieldOptions(request({ credential: credential(onRotated) }), {
+        env: { FAKE_CREDENTIALS: '1', FAKE_FIELD_OPTIONS_ERROR: '1' },
+      });
+
+      await expect(run).rejects.toThrow(BadGatewayException);
+      await expect(run).rejects.toThrow(/^HTTP 401 for \*\*\* \*\*\*$/);
+      expect(onRotated).toHaveBeenCalledWith({ generated_refresh_token: rotatedToken });
+      for (const spy of spies) {
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(rotatedToken);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it('refuses an event whose options do not fit ConnectorFieldOptions', async () => {
+    await expect(
+      makeService().runFieldOptions(request(), listing({ options: [{ value: 5, label: 'Five' }] }))
+    ).rejects.toThrow(BadGatewayException);
+  });
+
+  it('frees the slot after a crash and after a bad event', async () => {
+    const svc = makeService(1);
+
+    await expect(svc.runFieldOptions(request(), { env: { FAKE_EXIT_CODE: '2' } })).rejects.toThrow(
+      BadGatewayException
+    );
+    await expect(svc.runFieldOptions(request(), listing({ options: 'none' }))).rejects.toThrow(
+      BadGatewayException
+    );
+    await expect(svc.runFieldOptions(request())).resolves.toMatchObject({ dropped: 0 });
+  });
+
+  it('stops the child when its abort signal fires, and frees the slot', async () => {
+    const svc = makeService(1);
+    const stop = new AbortController();
+    lastSpawnedChild = undefined;
+
+    const run = svc.runFieldOptions(request({ signal: stop.signal }), { hang: true });
+    stop.abort();
+
+    await expect(run).rejects.toThrow(GatewayTimeoutException);
+    const child = lastSpawnedChild as unknown as ChildProcess;
+    // Waits for the exit, so a slow machine does not fail the check; a child that never exits times the test out.
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise(resolve => child.once('exit', resolve));
+    }
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    await expect(svc.runFieldOptions(request())).resolves.toMatchObject({ dropped: 0 });
+  }, 10000);
+
+  it('refuses an already aborted list as a timeout before it takes a slot or spawns', async () => {
+    const svc = makeService(1);
+    const busy = new AbortController();
+    const running = svc.runFieldOptions(request({ signal: busy.signal }), { hang: true });
+    const stop = new AbortController();
+    stop.abort();
+    capturedSpawnEnv = undefined;
+
+    await expect(svc.runFieldOptions(request({ signal: stop.signal }))).rejects.toThrow(
+      GatewayTimeoutException
+    );
+    expect(capturedSpawnEnv).toBeUndefined();
+
+    busy.abort();
+    await Promise.allSettled([running]);
+  }, 10000);
+
+  describe('on a stub child', () => {
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+
+    function makeStubChild() {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        pid: 4243,
+        exitCode: null as number | null,
+        signalCode: null as string | null,
+        kill: jest.fn((signal: string) => {
+          child.signalCode = signal;
+          child.emit('close', null, signal);
+          return true;
+        }),
+      });
+      return child;
+    }
+
+    afterEach(() => {
+      stubbedChild = undefined;
+      jest.useRealTimers();
+    });
+
+    const optionsLine = (options: { value: string; label: string }[] = []) =>
+      JSON.stringify({ type: 'FIELD_OPTIONS', options, truncated: false, dropped: 0 }) + '\n';
+
+    it('stops the child after 15 s, rejects as a timeout and frees the slot', async () => {
+      jest.useFakeTimers();
+      const child = makeStubChild();
+      stubbedChild = () => child;
+      const svc = makeService(1);
+
+      const run = svc.runFieldOptions(request());
+      const outcome = jest.fn();
+      run.catch(outcome);
+
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(outcome).not.toHaveBeenCalled();
+      expect(child.kill).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+      await expect(run).rejects.toThrow(GatewayTimeoutException);
+
+      jest.useRealTimers();
+      const next = makeStubChild();
+      stubbedChild = () => next;
+      const second = svc.runFieldOptions(request());
+      next.stdout.write(optionsLine());
+      await settle();
+      next.exitCode = 0;
+      next.emit('close', 0);
+      await expect(second).resolves.toMatchObject({ options: [] });
+    });
+
+    it('keeps a child that holds the rotation lease past the abort and takes its rotated token', async () => {
+      const child = makeStubChild();
+      stubbedChild = () => child;
+      const onRotated = jest.fn();
+      const stop = new AbortController();
+
+      const run = makeService().runFieldOptions(
+        request({ credential: { ...credential(onRotated), leased: true }, signal: stop.signal })
+      );
+      stop.abort();
+      await settle();
+      expect(child.kill).not.toHaveBeenCalled();
+
+      child.stdout.write(
+        JSON.stringify({
+          type: 'CREDENTIALS',
+          credentials: { generated_refresh_token: rotatedToken },
+        }) + '\n'
+      );
+      child.stdout.write(optionsLine([{ value: 'b1', label: 'B' }]));
+      await settle();
+      child.exitCode = 0;
+      child.emit('close', 0);
+
+      await expect(run).resolves.toMatchObject({ options: [{ value: 'b1', label: 'B' }] });
+      expect(onRotated).toHaveBeenCalledWith({ generated_refresh_token: rotatedToken });
+    });
+
+    it('keeps the failure the runner reported when the child crashes after it', async () => {
+      const child = makeStubChild();
+      stubbedChild = () => child;
+
+      const run = makeService().runFieldOptions(request());
+      child.stderr.write(
+        JSON.stringify({
+          type: 'error',
+          at: new Date().toISOString(),
+          error: 'Error: HTTP 403 for the account list\n    at fetchFieldOptions (x.js:1:1)',
+        }) + '\n'
+      );
+      await settle();
+      child.exitCode = 1;
+      child.emit('close', 1);
+
+      await expect(run).rejects.toThrow(BadGatewayException);
+      await expect(run).rejects.toThrow(/^HTTP 403 for the account list$/);
+    });
+
+    it('stores the rotated token on the event', async () => {
+      const child = makeStubChild();
+      stubbedChild = () => child;
+      const onRotated = jest.fn();
+
+      const run = makeService().runFieldOptions(request({ credential: credential(onRotated) }));
+      child.stdout.write(
+        JSON.stringify({
+          type: 'CREDENTIALS',
+          credentials: { generated_refresh_token: rotatedToken },
+        }) + '\n'
+      );
+      await settle();
+
+      expect(onRotated).toHaveBeenCalledWith({ generated_refresh_token: rotatedToken });
+
+      child.stdout.write(
+        JSON.stringify({
+          type: 'FIELD_OPTIONS',
+          options: [{ value: 'b1', label: 'B' }],
+          truncated: false,
+          dropped: 0,
+        }) + '\n'
+      );
+      await settle();
+      child.exitCode = 0;
+      child.emit('close', 0);
+
+      await expect(run).resolves.toEqual({
+        options: [{ value: 'b1', label: 'B' }],
+        truncated: false,
+        dropped: 0,
+      });
+    });
+
+    it('rejects when the child ends without a FIELD_OPTIONS event', async () => {
+      const child = makeStubChild();
+      stubbedChild = () => child;
+
+      const run = makeService().runFieldOptions(request());
+      child.stdout.write(JSON.stringify({ type: 'TRACE', message: 'GET /accounts' }) + '\n');
+      await settle();
+      child.exitCode = 0;
+      child.emit('close', 0);
+
+      await expect(run).rejects.toThrow(BadGatewayException);
+    });
   });
 });

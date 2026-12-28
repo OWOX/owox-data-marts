@@ -20,7 +20,7 @@ Some APIs need logic a manifest cannot express — for example, an API that answ
 
 A manifest has three main parts:
 
-- **Parameters** — the values that change from one Data Mart to another, such as an account ID, a date range or an API key. They are filled in when the connector is set up in a Data Mart; keys come from a Credential.
+- **Parameters** — the values that change from one Data Mart to another, such as an account ID, a date range or an API key. They are filled in when the connector is set up in a Data Mart; keys come from a Credential. A parameter can list its values from the API, so the member picks an account instead of typing its ID; see [Options from the API](manifest-reference.md#options-from-the-api).
 - **Authentication** — how the API authorizes requests. Keys and tokens come from Secret parameters, never from the manifest itself.
 - **Nodes** — the data streams. Each node is one request to the API, the place in the response where the records are, and the output fields with their types. A node becomes one table in your storage.
 
@@ -33,6 +33,7 @@ The engine handles what most APIs need:
 - Incremental loading by date window, day by day or as one range, with backfills.
 - Child requests made once for each record of a parent list, such as each account's campaigns, or once for each value in a list.
 - Several accounts in one run.
+- Value lists: a parameter can load its values from the API, such as the accounts a Credential can see.
 - Asynchronous report APIs: create a job, wait for it, download the result.
 - Record filters, transformations (add, remove, lower-case or flatten fields), retries on errors, and a limit on requests per time window.
 

@@ -6,7 +6,10 @@ import {
   type CustomConnectorCredentialRequirement,
   type CustomConnectorKeyModel,
 } from '../../connector-types/custom-connector-credential-fit';
-import { customConnectorKeyModel } from '../../connector-types/custom-connector-key-model';
+import {
+  customConnectorKeyModel,
+  withoutOptionsFrom,
+} from '../../connector-types/custom-connector-key-model';
 import { CREDENTIAL_UNSUITABLE } from '../../connector-types/source-credential-binding.service';
 import { isCustomConnectorMetadata } from '../../credentials/credential.types';
 import { CredentialService } from '../../credentials/services/credential.service';
@@ -83,8 +86,9 @@ export class ListFittingCustomConnectorCredentialsService {
     query: FittingCredentialsQuery
   ): Promise<{ model: CustomConnectorKeyModel; selection: string | undefined }> {
     const manifest = await this.manifestOf(projectId, query);
+    // A Credential fits the runs; Load options checks the `optionsFrom` blocks.
     const model = customConnectorKeyModel(
-      query.node ? this.tests.pruneToNode(manifest, query.node) : manifest
+      query.node ? this.tests.pruneToNode(manifest, query.node) : withoutOptionsFrom(manifest)
     );
     const name = model.authentication?.selectionParameter;
     return { model, selection: selectionOf(model, name ? { [name]: query.selection } : {}) };

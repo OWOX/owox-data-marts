@@ -28,6 +28,8 @@ export async function runChildSlices(
     maxPages,
     maxRows = Infinity,
     context = null,
+    onLimit = () => {},
+    onRecords = null,
   },
   scope,
   { startAt = 0, onSlice } = {}
@@ -52,8 +54,20 @@ export async function runChildSlices(
       maxPages,
       maxRows: maxRows - total,
       context,
+      // The slice link must exist before the caller reads a record's stream_slice.
+      onRecords: onRecords
+        ? recs => {
+            linkSlice(recs, slice);
+            return onRecords(recs);
+          }
+        : null,
     });
     const records = await child.run(childScope);
+    if (child.stoppedAtLimit) onLimit();
+    if (child.stoppedByCaller) {
+      if (records.length > 0) batches.push(records);
+      break;
+    }
     linkSlice(records, slice);
     if (onSlice) {
       await onSlice(records, i);

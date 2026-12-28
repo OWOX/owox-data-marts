@@ -15,6 +15,7 @@ jest.mock('../../idp', () => ({
   ViewOnlySafe: () => () => undefined,
 }));
 
+import { EventEmitter } from 'events';
 import { Reflector } from '@nestjs/core';
 import { ConnectorDefinitionController } from './connector-definition.controller';
 import { ConnectorMapper } from '../mappers/connector.mapper';
@@ -102,6 +103,7 @@ describe('ConnectorDefinitionController specification and fields', () => {
       new ConnectorDefinitionMapper(),
       new ConnectorMapper(),
       {} as never,
+      {} as never,
       {} as never
     );
   };
@@ -156,11 +158,90 @@ describe('ConnectorDefinitionController response boundary', () => {
       new ConnectorDefinitionMapper(),
       new ConnectorMapper(),
       {} as never,
+      {} as never,
       {} as never
     );
     const ctx = { projectId: 'proj-1', userId: 'u', roles: ['viewer'] } as AuthorizationContext;
     expect(await controller.list(ctx)).toEqual([metadata]);
     expect(await controller.get(ctx, 'def-1')).toEqual({ ...metadata, versions: [version] });
     expect(await controller.update(ctx, 'def-1', {})).toEqual({ ...metadata, versions: [version] });
+  });
+});
+
+describe('ConnectorDefinitionController Load options', () => {
+  const ctx = { projectId: 'proj-1', userId: 'u', roles: ['editor'] } as AuthorizationContext;
+  const listed = { options: [{ value: 'a1', label: 'A 1' }], truncated: true, dropped: 2 };
+
+  const make = () => {
+    const testOptions = { run: jest.fn().mockResolvedValue(listed) };
+    const controller = new ConnectorDefinitionController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      new ConnectorDefinitionMapper(),
+      new ConnectorMapper(),
+      {} as never,
+      {} as never,
+      testOptions as never
+    );
+    const response = new EventEmitter() as EventEmitter & { writableFinished: boolean };
+    response.writableFinished = false;
+    return { controller, testOptions, response };
+  };
+  const body = {
+    manifest: { name: 'CustomApi' },
+    field: 'Account',
+    configuration: { Region: 'eu' },
+    credentialId: 'cred-1',
+    selection: 'basic',
+  };
+
+  it('runs the draft list on the caller and returns the options with their counts', async () => {
+    const { controller, testOptions, response } = make();
+
+    const result = await controller.testOptions(ctx, body, response as never);
+
+    expect(result).toEqual(listed);
+    const [command, signal] = testOptions.run.mock.calls[0] as [unknown, AbortSignal];
+    expect(command).toEqual({
+      projectId: 'proj-1',
+      input: {
+        manifest: { name: 'CustomApi' },
+        field: 'Account',
+        configuration: { Region: 'eu' },
+        selection: 'basic',
+      },
+      credential: { credentialId: 'cred-1', userId: 'u', roles: ['editor'] },
+    });
+    expect(signal.aborted).toBe(false);
+  });
+
+  it('runs without a caller Credential when the body names none', async () => {
+    const { controller, testOptions, response } = make();
+
+    await controller.testOptions(ctx, { ...body, credentialId: undefined }, response as never);
+
+    expect((testOptions.run.mock.calls[0] as [{ credential?: unknown }])[0].credential).toBe(
+      undefined
+    );
+  });
+
+  it('stops the list when the browser drops the request', async () => {
+    const { controller, testOptions, response } = make();
+    await controller.testOptions(ctx, body, response as never);
+    const [, signal] = testOptions.run.mock.calls[0] as [unknown, AbortSignal];
+
+    response.emit('close');
+
+    expect(signal.aborted).toBe(true);
   });
 });

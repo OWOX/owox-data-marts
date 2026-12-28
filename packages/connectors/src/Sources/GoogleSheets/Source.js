@@ -734,11 +734,11 @@ export class GoogleSheetsSource extends AbstractSource {
     } catch {
       // An empty or malformed value is the ordinary state of a half-filled form.
     }
-    // ponytail: one page of 1000 files; drive.file lists only picked files. Page when an account fills it.
+    // One page of 1000 files; drive.file lists only picked files. nextPageToken marks a longer list.
     const query = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
     const url =
       'https://www.googleapis.com/drive/v3/files' +
-      `?q=${encodeURIComponent(query)}&fields=${encodeURIComponent('files(id,name)')}` +
+      `?q=${encodeURIComponent(query)}&fields=${encodeURIComponent('nextPageToken,files(id,name)')}` +
       '&orderBy=modifiedTime%20desc&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true';
     const payload = await this._fetchSheetsApiJson(url, {
       signal,
@@ -748,12 +748,14 @@ export class GoogleSheetsSource extends AbstractSource {
     });
     const files = Array.isArray(payload.files) ? payload.files : [];
 
-    return files
+    const options = files
       .filter(file => typeof file?.id === 'string' && file.id !== '')
       .map(file => ({
         value: file.id === storedId ? storedValue : file.id,
         label: typeof file.name === 'string' && file.name !== '' ? file.name : file.id,
       }));
+
+    return payload.nextPageToken ? { options, truncated: true } : options;
   }
 
   /**

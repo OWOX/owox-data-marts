@@ -61,6 +61,22 @@ describe('ConnectorDefinitionMapper commands', () => {
     ).toEqual({ credentialId: 'cred', userId: 'editor', roles: [] });
   });
 
+  it('builds a Load options command with the Credential only when the caller selects one', () => {
+    const input = {
+      manifest: { name: 'CustomApi' },
+      field: 'Account',
+      configuration: { a: 1 },
+      selection: 'basic',
+    };
+    const caller = { projectId: 'project', userId: 'editor' };
+    const command = mapper.toTestOptionsCommand(caller, input);
+    expect(command.input).toEqual(input);
+    expect(command.credential).toBeUndefined();
+    expect(
+      mapper.toTestOptionsCommand(caller, { ...input, credentialId: 'cred' }).credential
+    ).toEqual({ credentialId: 'cred', userId: 'editor', roles: [] });
+  });
+
   it('builds the fitting command from the body and the caller', () => {
     const body = {
       connectorName: 'CustomApi',

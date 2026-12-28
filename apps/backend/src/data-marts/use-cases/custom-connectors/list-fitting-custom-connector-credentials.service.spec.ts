@@ -1,4 +1,5 @@
 import { ListFittingCustomConnectorCredentialsCommand } from '../../dto/domain/list-fitting-custom-connector-credentials.command';
+import { ConnectorTestService } from '../../services/connector/connector-test.service';
 import { ListFittingCustomConnectorCredentialsService } from './list-fitting-custom-connector-credentials.service';
 
 const manifest = {
@@ -42,14 +43,16 @@ describe('ListFittingCustomConnectorCredentialsService', () => {
       ),
     };
     const definitions = { tryResolveManifest: jest.fn().mockResolvedValue(null) };
-    const tests = { pruneToNode: jest.fn((m: Record<string, unknown>) => m) };
+    const tests = {
+      pruneToNode: jest.fn((m: Record<string, unknown>, _node: string) => m),
+    };
     const service = new ListFittingCustomConnectorCredentialsService(
       credentials as never,
       access as never,
       definitions as never,
       tests as never
     );
-    return { service, access, definitions };
+    return { service, access, definitions, tests };
   };
   const command = (query: object) =>
     new ListFittingCustomConnectorCredentialsCommand('proj', 'user', ['editor'], query);
@@ -142,6 +145,29 @@ describe('ListFittingCustomConnectorCredentialsService', () => {
     await expect(service.requirement(command({ manifest: leaky }))).resolves.toMatchObject({
       misuse: ['Key parameter "ApiKey" cannot be used in transformations.add of node "items"'],
     });
+  });
+
+  it('lists the Credentials while a parameter holds an unfinished optionsFrom', async () => {
+    const { service, tests } = make([credential('fit-ok', ['api.example.com'])], ['fit-ok']);
+    tests.pruneToNode.mockImplementation((m: Record<string, unknown>, node: string) =>
+      new ConnectorTestService().pruneToNode(m, node)
+    );
+    const draft = {
+      ...manifest,
+      parameters: {
+        ...manifest.parameters,
+        Account: {
+          requiredType: 'string',
+          optionsFrom: { request: { method: 'GET', path: '' }, value: '' },
+        },
+      },
+    };
+
+    for (const query of [{ manifest: draft }, { manifest: draft, node: 'items' }]) {
+      await expect(service.run(command(query))).resolves.toEqual([
+        expect.objectContaining({ id: 'fit-ok', refusal: null }),
+      ]);
+    }
   });
 
   it('refuses a query with both or neither of manifest and connectorName', async () => {

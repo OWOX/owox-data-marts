@@ -94,15 +94,17 @@ export function useSheetTabUrl(
     queryKey: [SHEET_TABS_QUERY_KEY, source.name, dataMartId, configuration],
     queryFn: async ({ signal }) => {
       const loadTabs = () =>
-        new ConnectorApiService().previewConnectorFieldOptions(
-          source.name,
-          'SheetName',
-          configuration,
-          // The card falls back to the spreadsheet link: a failed lookup must not toast or
-          // flash the global loading indicator.
-          { signal, skipErrorToast: true, skipLoadingIndicator: true },
-          dataMartId
-        );
+        new ConnectorApiService()
+          .previewConnectorFieldOptions(
+            source.name,
+            'SheetName',
+            configuration,
+            // The card falls back to the spreadsheet link: a failed lookup must not toast or
+            // flash the global loading indicator.
+            { signal, skipErrorToast: true, skipLoadingIndicator: true },
+            dataMartId
+          )
+          .then(({ options }) => options);
       try {
         return await loadTabs();
       } catch (error) {

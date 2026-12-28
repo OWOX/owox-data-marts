@@ -7,6 +7,8 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+const LINKEDIN_ADS_ACCOUNT_OPTIONS_MAX = 2000;
+
 export class LinkedInAdsSource extends AbstractSource {
   constructor(context) {
     super(context);
@@ -180,6 +182,8 @@ export class LinkedInAdsSource extends AbstractSource {
         isRequired: true,
         label: 'Account URNs',
         description: 'LinkedIn Ads Account URNs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
+        parse: { prefix: 'urn:li:sponsoredAccount:' },
       },
       CreateEmptyTables: {
         requiredType: 'boolean',
@@ -286,6 +290,49 @@ export class LinkedInAdsSource extends AbstractSource {
     return FormatUtils.parseIds(urnsParam.value, { prefix: 'urn:li:sponsoredAccount:' }).map(
       id => ({ id })
     );
+  }
+
+  /**
+   * Lists the ad accounts the Credential can reach; inactive accounts come last.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AccountURNs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    const active = [];
+    const inactive = [];
+    let pageToken = null;
+    // Past the cap the list is truncated whatever follows, so reading stops.
+    do {
+      signal?.throwIfAborted();
+      const url = `${this.BASE_URL}adAccounts?q=search&pageSize=1000${
+        pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''
+      }`;
+      const page = await this.makeRequest(url);
+      for (const account of page.elements ?? []) {
+        const name = account.name || String(account.id);
+        const isActive = account.status === 'ACTIVE';
+        const label = [
+          name,
+          account.test ? '(test)' : '',
+          isActive || !account.status ? '' : `(${String(account.status).toLowerCase()})`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        (isActive ? active : inactive).push({ value: String(account.id), label });
+      }
+      pageToken = page.metadata?.nextPageToken || null;
+    } while (pageToken && active.length + inactive.length <= LINKEDIN_ADS_ACCOUNT_OPTIONS_MAX);
+
+    const options = [...active, ...inactive];
+    return options.length > LINKEDIN_ADS_ACCOUNT_OPTIONS_MAX
+      ? { options: options.slice(0, LINKEDIN_ADS_ACCOUNT_OPTIONS_MAX), truncated: true }
+      : { options, truncated: false };
   }
 
   async exchangeOauthCredentials(credentials, variables) {
