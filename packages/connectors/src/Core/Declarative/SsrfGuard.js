@@ -307,7 +307,7 @@ export class SsrfGuard {
    */
   async dispatcher() {
     if (SsrfGuard._allowLocalEgress()) return undefined;
-    // Not undici 6, which the backend has: the fetch of Node 26 rejects its Agent.
+    // Not undici 6: the fetch of Node 26 rejects its Agent.
     this._dispatcher ??= import('undici').then(
       ({ Agent }) => new Agent({ connect: { lookup: this._connectLookup.bind(this) } })
     );

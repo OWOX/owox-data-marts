@@ -80,6 +80,15 @@ jobs:
           - name: 'Type tests @owox/connectors'
             command: 'npm run test:types -w @owox/connectors'
             timeout: 10
+          # The built-in fetch of a new Node can reject an undici Agent that an older Node
+          # accepts, so the tests that send a request through one also run on the current LTS.
+          - name: 'Outbound requests on Node 26'
+            command: >-
+              npm run test -w @owox/backend -- guarded-dispatcher &&
+              npm run test -w @owox/ctl -- base-command.test &&
+              node --test packages/connectors/tests/declarative/SsrfGuard.test.js
+            node: '26'
+            timeout: 10
 
     steps:
       - name: Checkout repository
@@ -88,7 +97,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: ${{ matrix.test.node || '22' }}
           cache: 'npm'
 
       - name: Install dependencies

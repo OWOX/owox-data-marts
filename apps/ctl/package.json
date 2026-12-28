@@ -17,7 +17,7 @@
     "@oclif/plugin-help": "^6",
     "@owox/api-client": "*",
     "@owox/internal-helpers": "*",
-    "undici": "^6.26.0"
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@owox/eslint-config": "*",

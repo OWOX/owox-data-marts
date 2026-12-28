@@ -5,6 +5,9 @@ jest.mock('node:dns', () => ({
 }));
 
 import dns from 'node:dns';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { guardedDispatcher, guardedLookup } from './guarded-dispatcher';
 
 const lookup = dns.lookup as unknown as jest.Mock;
@@ -52,6 +55,25 @@ describe('guardedDispatcher', () => {
     answer('93.184.216.34', '10.0.0.5');
 
     await expect(get()).rejects.toThrow();
+  });
+
+  // The refusals do not show that a permitted request goes out. A literal IP has no lookup, which
+  // lets a local server answer.
+  it('carries a request through the built-in fetch', async () => {
+    const server = createServer((_request, response) => response.end('answer'));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/`, {
+        dispatcher: guardedDispatcher,
+      } as RequestInit);
+
+      expect(await response.text()).toBe('answer');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   // Asserted on the lookup itself: a public answer has to reach the socket unchanged, and
