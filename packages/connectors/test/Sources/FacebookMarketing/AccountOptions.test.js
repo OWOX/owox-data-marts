@@ -1,16 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { loadGasClass } from '../../support/loadGasClass.js';
 import { FacebookMarketingSource } from '../../../src/Sources/FacebookMarketing/Source.js';
-
-// The retry code reads FB_RETRYABLE_ERROR_CODES as a bare global, as the bundle supplies it.
-loadGasClass(
-  path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../src/Sources/FacebookMarketing/Constants/ErrorCodes.js'
-  )
-);
 
 class ConnectorConfigurationException extends Error {}
 class OauthFlowException extends Error {}

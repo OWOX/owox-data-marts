@@ -6,16 +6,11 @@ import { FacebookMarketingSource } from '../../../src/Sources/FacebookMarketing/
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const httpConstantsPath = path.join(__dirname, '../../../src/Constants/HttpConstants.js');
-const errorCodesPath = path.join(
-  __dirname,
-  '../../../src/Sources/FacebookMarketing/Constants/ErrorCodes.js'
-);
 
-// HTTP_STATUS, FB_RETRYABLE_ERROR_CODES and LOG_LEVEL stay bare globals, the way the built
-// bundle supplies them to every source; the source and its base class are ES modules and
+// HTTP_STATUS and LOG_LEVEL stay bare globals, the way the built bundle supplies them to
+// every source; the source, its base class and the Graph API retry rules are ES modules and
 // are imported instead.
 loadGasClass(httpConstantsPath);
-loadGasClass(errorCodesPath);
 globalThis.LOG_LEVEL = { INFO: 'info', WARN: 'warn', ERROR: 'error' };
 const proto = FacebookMarketingSource.prototype;
 
@@ -38,7 +33,7 @@ describe('_isAuthError', () => {
   });
 
   // Facebook reuses OAuthException for throttling and outages. Those are listed in
-  // FB_RETRYABLE_ERROR_CODES, so exhausting retries on them is a real failure to alert on.
+  // META_GRAPH_RETRYABLE_ERROR_CODES, so exhausting retries on them is a real failure to alert on.
   it.each([
     ['ad-account rate limit', 80004],
     ['temporary service unavailability', 2],
