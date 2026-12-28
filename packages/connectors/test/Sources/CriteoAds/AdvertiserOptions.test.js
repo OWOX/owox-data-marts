@@ -41,10 +41,10 @@ function stubFetch(responder) {
 
 const ADVERTISERS_URL = 'https://api.criteo.com/2026-07/advertisers/me';
 
-function createSource() {
+function createSource(storedToken) {
   const parameters = {
     MaxFetchRetries: { value: 1 },
-    AccessToken: { value: undefined },
+    AccessToken: { value: storedToken },
     ClientId: { value: 'client-1' },
     ClientSecret: { value: 'fake-secret' },
   };
@@ -128,6 +128,43 @@ describe('Criteo AdvertiserIDs options', () => {
       createSource().fetchFieldOptions('AdvertiserIDs', controller.signal)
     ).rejects.toThrow();
     expect(calls).toHaveLength(1);
+  });
+
+  it('refreshes an expired stored token once and lists with the new one', async () => {
+    const calls = stubFetch((url, count) => {
+      if (url.endsWith('/oauth2/token'))
+        return json({ access_token: 'fake-token', expires_in: 900 });
+      return count === 1
+        ? new Response(JSON.stringify({ errors: [{ code: 'authorization-token-expired' }] }), {
+            status: 401,
+          })
+        : json({ data: advertisers(1, 1) });
+    });
+
+    const result = await createSource('stored-token').fetchFieldOptions('AdvertiserIDs');
+
+    expect(result.options).toEqual([{ value: '1', label: 'Advertiser 1' }]);
+    expect(calls.map(c => c.url)).toEqual([
+      ADVERTISERS_URL,
+      'https://api.criteo.com/oauth2/token',
+      ADVERTISERS_URL,
+    ]);
+    expect(calls[0].options.headers.authorization).toBe('Bearer stored-token');
+    expect(calls[2].options.headers.authorization).toBe('Bearer fake-token');
+  });
+
+  it('fails on a 401 that is not an expired token, without a refresh', async () => {
+    const calls = stubFetch(
+      () =>
+        new Response(JSON.stringify({ errors: [{ code: 'authentication-failed' }] }), {
+          status: 401,
+        })
+    );
+
+    await expect(createSource('stored-token').fetchFieldOptions('AdvertiserIDs')).rejects.toThrow(
+      /401/
+    );
+    expect(calls.map(c => c.url)).toEqual([ADVERTISERS_URL]);
   });
 
   it('fails on an API error', async () => {

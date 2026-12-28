@@ -3200,6 +3200,28 @@ describe('ManifestParser key parameters', () => {
         assert.deepEqual(m.parameters.Account.optionsDependsOn, ['Parent']);
       });
 
+      it('lists the selection parameter of a selective authentication in optionsDependsOn', () => {
+        const m = parseWith(
+          {
+            AuthMode: { requiredType: 'string' },
+            Key: { requiredType: 'string', attributes: ['SECRET'] },
+            Account: { requiredType: 'string', optionsFrom: block() },
+          },
+          { authoring: true },
+          {
+            type: 'selective',
+            selectionParameter: 'AuthMode',
+            authenticators: {
+              apikey: {
+                type: 'apiKey',
+                inject: { into: 'header', name: 'X-API-Key', format: '{{ parameters.Key }}' },
+              },
+            },
+          }
+        );
+        assert.deepEqual(m.parameters.Account.optionsDependsOn, ['AuthMode']);
+      });
+
       it('lists only declared parameters in optionsDependsOn', () => {
         const m = parseWith({
           Parent: { requiredType: 'string' },

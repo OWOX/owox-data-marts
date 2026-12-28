@@ -476,6 +476,13 @@ export class DeclarativeSource extends AbstractSource {
       nodeName: `optionsFrom:${field}`,
     });
     const scope = this._baseScope();
+    // A run's validate() puts the default in for an empty value; a list does not validate.
+    for (const [name, def] of Object.entries(this.parameters)) {
+      const value = scope.parameters[name];
+      if (def?.default !== undefined && (value === undefined || value === null || value === '')) {
+        scope.parameters[name] = def.default;
+      }
+    }
     const dataScope = this._dataScope(scope);
     const recordFilters = [].concat(block.recordFilter ?? []).map(c => new RecordFilter(c));
     const multiple = Boolean(spec.attributes?.includes(CONFIG_ATTRIBUTES.MULTIPLE));

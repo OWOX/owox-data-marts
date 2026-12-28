@@ -1486,6 +1486,24 @@ describe('mcpSecretParameterNames', () => {
     expect([...names]).toEqual(expect.arrayContaining(['ClientId', 'GeneratedRefreshToken']));
   });
 
+  it('reads the key parameters when an optionsFrom block is unfinished', () => {
+    const names = mcpSecretParameterNames(
+      {
+        manifest: manifest(
+          { type: 'basic', username: '{{ parameters.User }}', password: '{{ parameters.Pass }}' },
+          {
+            User: { requiredType: 'string' },
+            Pass: { requiredType: 'string', attributes: ['SECRET'] },
+            // No value template yet: the parser refuses this block.
+            Account: { requiredType: 'string', optionsFrom: { request: { path: '/accounts' } } },
+          }
+        ),
+      },
+      'items'
+    );
+    expect(names.has('User')).toBe(true);
+  });
+
   it('keeps the selection parameter of a selective authentication out of the keys', () => {
     const names = mcpSecretParameterNames(
       {

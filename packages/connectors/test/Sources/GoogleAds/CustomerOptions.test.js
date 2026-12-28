@@ -224,6 +224,27 @@ describe('Google Ads CustomerId options', () => {
     expect(options.map(o => o.value)).toEqual(['2']);
   });
 
+  it('fails when a customer query fails with a server error, not a refusal', async () => {
+    stubFetch(url => {
+      if (url.endsWith('listAccessibleCustomers')) return accessible(1, 2);
+      return customerOf(url) === '1'
+        ? json({ error: { message: 'backend error' } }, 500)
+        : json({ results: [row(2)] });
+    });
+
+    await expect(createSource().fetchFieldOptions('CustomerId')).rejects.toThrow(/500/);
+  });
+
+  it('fails when a customer query has a network error', async () => {
+    stubFetch(url => {
+      if (url.endsWith('listAccessibleCustomers')) return accessible(1, 2);
+      if (customerOf(url) === '1') throw new TypeError('fetch failed');
+      return json({ results: [row(2)] });
+    });
+
+    await expect(createSource().fetchFieldOptions('CustomerId')).rejects.toThrow(/fetch failed/);
+  });
+
   it('fails when every customer query fails', async () => {
     stubFetch(url =>
       url.endsWith('listAccessibleCustomers')

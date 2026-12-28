@@ -1,6 +1,7 @@
 import { Core } from '@owox/connectors';
 import { z } from 'zod';
 import { createSecretRedactor } from '../../../common/utils/secret-redaction';
+import { withoutOptionsFrom } from '../../../data-marts/connector-types/custom-connector-key-model';
 import { credentialListItemSchema } from '../tools/credential/credential.schemas';
 
 export const REDACT_KEYS =
@@ -396,7 +397,7 @@ export function mcpSecretParameterNames(
     // The engine also keys clientId and a Basic username, which masking leaves visible. Parse only
     // the tested node, as the test does: another node of a draft can still be unfinished.
     const nodes = (input.manifest.nodes ?? {}) as Record<string, unknown>;
-    const pruned = { ...input.manifest, nodes: { [node]: nodes[node] } };
+    const pruned = withoutOptionsFrom({ ...input.manifest, nodes: { [node]: nodes[node] } });
     const model = new Core.ManifestParser().parse(JSON.stringify(pruned)) as {
       keyParameters?: string[];
     };

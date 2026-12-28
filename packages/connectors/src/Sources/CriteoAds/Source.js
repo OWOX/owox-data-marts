@@ -272,18 +272,29 @@ export class CriteoAdsSource extends AbstractSource {
     }
     signal?.throwIfAborted();
     await this.getAccessToken();
-    signal?.throwIfAborted();
-    const response = await this.urlFetchJsonWithRetry(
-      `https://api.criteo.com/${CRITEO_API_VERSION}/advertisers/me`,
-      {
-        method: 'GET',
-        signal,
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${this.context.getParameter('AccessToken')?.value}`,
-        },
-      }
-    );
+    const request = () => {
+      signal?.throwIfAborted();
+      return this.urlFetchJsonWithRetry(
+        `https://api.criteo.com/${CRITEO_API_VERSION}/advertisers/me`,
+        {
+          method: 'GET',
+          signal,
+          headers: {
+            accept: 'application/json',
+            authorization: `Bearer ${this.context.getParameter('AccessToken')?.value}`,
+          },
+        }
+      );
+    };
+    let response;
+    try {
+      response = await request();
+    } catch (error) {
+      // A stored token is used until Criteo calls it expired, as in _makeApiRequest.
+      if (!this._isAuthorizationTokenExpired(error)) throw error;
+      await this.getAccessToken({ forceRefresh: true });
+      response = await request();
+    }
     const options = new Map();
     for (const advertiser of response.data ?? []) {
       const value = String(advertiser.id);

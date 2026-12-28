@@ -1208,7 +1208,8 @@ export class ManifestParser {
     const accountsSplitWarning = this._markOptionsFrom(
       raw.accounts,
       parameters,
-      new Set(keyInfo.keyParameters)
+      new Set(keyInfo.keyParameters),
+      raw.authentication
     );
 
     return {
@@ -1227,12 +1228,14 @@ export class ManifestParser {
    * Marks the `optionsFrom` parameters, replacing entries and never editing them in place.
    * Returns the split warning, or null.
    */
-  _markOptionsFrom(accounts, parameters, keyParameters) {
+  _markOptionsFrom(accounts, parameters, keyParameters, authentication) {
     const from = ManifestParser.accountsFromParameter(accounts);
     let warning = null;
     for (const [name, spec] of Object.entries(parameters)) {
       if (!spec || typeof spec !== 'object' || spec.optionsFrom === undefined) continue;
       const refs = this._optionsFromRefs(spec.optionsFrom);
+      // The selected branch signs the list request, so another branch needs another list.
+      if (authentication?.type === 'selective') refs.add(authentication.selectionParameter);
       const multiple = name === from;
       const attributes = [
         ...new Set([

@@ -105,6 +105,21 @@ describe('DeclarativeSource.fetchFieldOptions', () => {
     });
   });
 
+  it('uses the default of a parameter whose value is empty, as a run does', async () => {
+    const manifest = JSON.parse(
+      manifestWith({
+        block: optionsBlock({ request: { method: 'GET', path: '/{{ parameters.Version }}/me' } }),
+      })
+    );
+    manifest.parameters.Version = { requiredType: 'string', default: 'v2' };
+    respondWith(() => okResponse({ data: rows(1) }));
+    await makeSource(JSON.stringify(manifest), {
+      ApiKey: { value: 'KEY' },
+      Version: { value: '' },
+    }).fetchFieldOptions('AccountId');
+    assert.deepStrictEqual(urls, ['https://api.example.com/v2/me']);
+  });
+
   it('follows cursor pagination', async () => {
     respondWith(url =>
       okResponse(

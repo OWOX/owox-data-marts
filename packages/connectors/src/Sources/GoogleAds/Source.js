@@ -299,8 +299,12 @@ export class GoogleAdsSource extends AbstractSource {
           pageToken = page.nextPageToken;
         } while (pageToken && !capped());
       } catch (error) {
-        // A disabled customer fails its own query; the others stay listed.
-        if (signal?.aborted) throw error;
+        // Only a refusal (a disabled customer) is skipped; any other failure would hide its clients
+        // in a list that looks complete.
+        const refused =
+          error.statusCode === HTTP_STATUS.UNAUTHORIZED ||
+          error.statusCode === HTTP_STATUS.FORBIDDEN;
+        if (signal?.aborted || !refused) throw error;
         lastError = error;
       }
     }
