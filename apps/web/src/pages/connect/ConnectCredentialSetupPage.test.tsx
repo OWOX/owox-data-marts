@@ -362,6 +362,41 @@ describe('ConnectCredentialSetupPage', () => {
     expect(screen.queryByText(/Could not read the hosts/)).not.toBeInTheDocument();
   });
 
+  function answerRequirement(extra: Record<string, unknown>) {
+    const answer = mocks.post.getMockImplementation()!;
+    mocks.post.mockImplementation(async (url: string, body?: { credentialId?: string }) => {
+      if (url !== '/connectors/custom/credential-requirement') return answer(url, body);
+      const { data } = (await answer(url, body)) as { data: Record<string, unknown> };
+      return { data: { ...data, ...extra } };
+    });
+  }
+
+  it.each([
+    ['with the key fields of the connector', {}],
+    ['with a selective authentication', { selectionParameter: 'AuthMode' }],
+  ])('warns that the keys go over plain HTTP, %s', async (_name, extra) => {
+    answerRequirement({ plainHttpHosts: ['tracker.example.com'], ...extra });
+    openCustomConnectorSetup();
+
+    expect(
+      await screen.findByText(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it.each([
+    ['uses HTTPS only', { plainHttpHosts: [] }],
+    ['is read from an older server', {}],
+  ])('does not warn when the connector %s', async (_name, extra) => {
+    answerRequirement(extra);
+    openCustomConnectorSetup();
+
+    expect(await screen.findByLabelText('Client ID')).toBeInTheDocument();
+    expect(screen.queryByText(/without encryption/)).not.toBeInTheDocument();
+  });
+
   it('creates a private Credential with the server provider and completes the exact request', async () => {
     definitions = [
       { ...definition, id: 'openai', displayName: 'OpenAI', secretLabel: 'OpenAI API key' },

@@ -73,7 +73,7 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       : definitionsQuery.definitions.find(item => item.id === setup?.definitionId);
   const prefillQuery = useQuery({
     queryKey: ['credential-setup-prefill', projectId, setupId, connectorId],
-    queryFn: () => customConnectorPrefill(connectorId ?? ''),
+    queryFn: () => readCustomConnector(connectorId ?? ''),
     enabled: Boolean(
       connectorId &&
       needsForm &&
@@ -240,7 +240,8 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       (needsOAuthSettings && oauthSettingsQuery.isPending) ||
       // Without the prefill, the form opens empty.
       prefillQuery.isLoading,
-    customConnectorPrefill: prefillQuery.data ?? undefined,
+    customConnectorPrefill: prefillQuery.data?.prefill,
+    plainHttpHosts: prefillQuery.data?.plainHttpHosts ?? [],
     customConnectorPrefillFailed: prefillQuery.isError,
     // A temporary background error must not remove the form and its unsaved secrets.
     loadError:
@@ -262,8 +263,8 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
   };
 }
 
-/** The hosts and key fields of the connector's newest draft, else of its active version. */
-async function customConnectorPrefill(connectorId: string) {
+/** What the connector's newest draft, else its active version, needs from a Credential. */
+async function readCustomConnector(connectorId: string) {
   const api = new ConnectorBuilderApiService();
   // The page says when the prefill fails; a toast would repeat it.
   const quiet = { skipErrorToast: true };
@@ -273,9 +274,15 @@ async function customConnectorPrefill(connectorId: string) {
     connector.activeVersion;
   if (!version) return null;
   const { manifest } = await api.getVersion(connector.id, version, quiet);
-  const { hosts, fieldList, selectionParameter } = await api.credentialRequirement({ manifest });
-  // A selective authentication keys the branch a configuration picks, so the user lists its fields.
-  return fieldList.length > 0 && selectionParameter === undefined ? { hosts, fieldList } : null;
+  const { hosts, fieldList, selectionParameter, plainHttpHosts } = await api.credentialRequirement({
+    manifest,
+  });
+  return {
+    // A selective authentication keys the branch a configuration picks, so the user lists its fields.
+    prefill:
+      fieldList.length > 0 && selectionParameter === undefined ? { hosts, fieldList } : undefined,
+    plainHttpHosts,
+  };
 }
 
 function readSavedId(key: string): string | null {

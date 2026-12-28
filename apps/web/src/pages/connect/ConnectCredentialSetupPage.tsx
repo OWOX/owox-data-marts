@@ -3,6 +3,8 @@ import { CopyableField } from '@owox/ui/components/common/copyable-field';
 import type { AxiosError } from 'axios';
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { PlainHttpNotice } from '../../features/connector-builder/shared/components/PlainHttpNotice';
+import { plainHttpKeysText } from '../../features/connector-builder/shared/model/apiScheme';
 import { CredentialForm } from '../../features/credentials/components/CredentialConfigSheet/CredentialForm';
 import { ReplaceSecretDialog } from '../../features/credentials/components/ReplaceSecretDialog';
 import { useCredentialPermissions } from '../../features/credentials/useCredentialPermissions';
@@ -184,6 +186,11 @@ function CredentialSetupContent({ setupId }: { setupId: string }) {
             initialDefinitionId={setup.definitionId ?? undefined}
             initialTitle={setup.title ?? undefined}
             customConnectorPrefill={flow.customConnectorPrefill}
+            authenticationNote={
+              flow.plainHttpHosts.length > 0 && (
+                <PlainHttpNotice>{plainHttpKeysText(flow.plainHttpHosts)}</PlainHttpNotice>
+              )
+            }
             allowedDefinitionIds={setup.definitionId ? [setup.definitionId] : undefined}
             isSaving={flow.operation !== null}
             onSubmit={flow.save}
