@@ -109,6 +109,9 @@ import { TypeResolver } from 'src/common/resolver/type-resolver';
  *  24. The exact-decimal trade, stated as a loud error: a value beyond `DECIMAL(38,18)` and
  *      `NUMERIC(38,9)` alike raises, while the same value under a FLOAT declaration still sums.
  *
+ * And, on a report whose joined source rolls up TEXT:
+ *  25. Two text fields of one joined source and a deeper text field, rolled up in one query.
+ *
  * THE FIXTURE IS THE PROOF. Rows 1 and 2 carry DIFFERENT `part_a`/`part_b` values that produce the
  * SAME `session_key`, so "group by the expression" and "group by the columns the expression
  * mentions" return a different number of rows with different sums. `channel` is coarser than the
@@ -462,6 +465,28 @@ const SESSION_KEY_COUNT_DISTINCT = `${SESSION_KEY} | COUNTUNIQUE`;
  */
 const ORDERS_CUSTOMER_ID = `${ORDERS_ALIAS}__customer_id`;
 const ORDERS_CUSTOMER_ID_COUNT = `${ORDERS_CUSTOMER_ID} | COUNT`;
+
+// ---------------------------------------------------------------------------
+// Joined TEXT roll-ups: a mart over the `orders` table joins `sessions` (the five-row table) on
+// `customer_id`, and `sessions` joins `visits` (the eight-row table) on `customer_id`.
+// ---------------------------------------------------------------------------
+
+const SESSIONS_ALIAS = 'sessions';
+const VISITS_ALIAS = 'visits';
+const SESSIONS_CHANNEL = `${SESSIONS_ALIAS}__channel`;
+const SESSIONS_PART_A = `${SESSIONS_ALIAS}__part_a`;
+const SESSIONS_VISITS_COUNTRY = `${SESSIONS_ALIAS}_${VISITS_ALIAS}__country`;
+
+// Per customer from SEED_ROWS and AGG_SEED_ROWS; each field sorts the same under every storage.
+const TEXT_ROLL_UPS_BY_CUSTOMER: Record<
+  string,
+  { channel: string; partA: string; country: string }
+> = {
+  c1: { channel: 'paid', partA: 'x', country: 'US, US' },
+  c2: { channel: 'paid', partA: 'xy', country: 'UK, US' },
+  c3: { channel: 'organic, paid', partA: 'p, p', country: 'UK, UK, US, UK, UK, US' },
+  c4: { channel: 'organic', partA: 'm', country: 'UK' },
+};
 
 // ---------------------------------------------------------------------------
 // A formula referencing another formula — every number below computed by hand
@@ -2670,6 +2695,7 @@ function registerSuite(storage: StorageCase): void {
     let filterDataMartId: string;
     let quietShapeDataMartId: string;
     let storageId: string;
+    let textRollUpDataMartId: string;
 
     beforeAll(async () => {
       await storage.seed();
@@ -3173,6 +3199,38 @@ function registerSuite(storage: StorageCase): void {
           joinConditions: [{ sourceFieldName: 'customer_id', targetFieldName: 'customer_id' }],
         });
       expect(quietShapeRelationshipRes.status).toBe(201);
+
+      // ── Joined text roll-ups: orders → sessions → visits, all three marts its own ──────────────
+      const textRollUp = await provisionMart(
+        storageId,
+        'text-roll-up-mart',
+        storage.ordersFullyQualifiedName()
+      );
+      textRollUpDataMartId = textRollUp.id;
+      const sessions = await provisionMart(
+        storageId,
+        'text-roll-up-sessions-mart',
+        storage.fullyQualifiedName()
+      );
+      const visits = await provisionMart(
+        storageId,
+        'text-roll-up-visits-mart',
+        storage.aggFullyQualifiedName()
+      );
+      for (const [sourceId, targetDataMartId, targetAlias] of [
+        [textRollUp.id, sessions.id, SESSIONS_ALIAS],
+        [sessions.id, visits.id, VISITS_ALIAS],
+      ]) {
+        const res = await agent
+          .post(`/api/data-marts/${sourceId}/relationships`)
+          .set(AUTH_HEADER)
+          .send({
+            targetDataMartId,
+            targetAlias,
+            joinConditions: [{ sourceFieldName: 'customer_id', targetFieldName: 'customer_id' }],
+          });
+        expect(res.status).toBe(201);
+      }
     }, 600000);
 
     afterAll(async () => {
@@ -3499,6 +3557,33 @@ function registerSuite(storage: StorageCase): void {
         )
         .sort();
       expect(actual).toEqual(UNGROUPED_JOINED_ROWS.map(asStrings).sort());
+    }, 180000);
+
+    // Redshift refused this SELECT while its three LISTAGG calls had different WITHIN GROUP orders.
+    it('rolls up two joined text fields and a deeper one in one query', async () => {
+      const report: ReportLikeReadPlan = {
+        dataMart: await dataMartService.getByIdAndProjectId(
+          textRollUpDataMartId,
+          NULL_IDP_PROJECT_ID
+        ),
+        columnConfig: [CUSTOMER_ID, SESSIONS_CHANNEL, SESSIONS_PART_A, SESSIONS_VISITS_COUNTRY],
+      };
+
+      const rows = await readReportRows(storage.storageType, report);
+
+      expect(
+        Object.fromEntries(
+          rows.map(row => [
+            String(row[CUSTOMER_ID]),
+            {
+              channel: String(row[SESSIONS_CHANNEL]),
+              partA: String(row[SESSIONS_PART_A]),
+              country: String(row[SESSIONS_VISITS_COUNTRY]),
+            },
+          ])
+        )
+      ).toEqual(TEXT_ROLL_UPS_BY_CUSTOMER);
+      expect(rows).toHaveLength(Object.keys(TEXT_ROLL_UPS_BY_CUSTOMER).length);
     }, 180000);
 
     it('restricts joined Totals to the groups the report shows (blended)', async () => {
