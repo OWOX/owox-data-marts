@@ -67,6 +67,7 @@
     "@owox/prettier-config": "/packages/prettier-config",
     "@owox/typescript-config": "/packages/typescript-config",
     "cross-env": "^7.0.3",
+    "domutils": "file:tools/domutils-compat",
     "eslint": "~9.39.0",
     "eslint-plugin-prettier": "~5.5.0",
     "husky": "^9.1.7",
@@ -133,6 +134,10 @@
       "postcss-selector-parser": "^7.1.6"
     },
     "sharp": "^0.35.0",
-    "css-what": "^8.1.0"
+    "css-what": "^8.1.0",
+    "domutils": "$domutils",
+    "cheerio": {
+      "parse5": "^8.1.1"
+    }
   }
 }
