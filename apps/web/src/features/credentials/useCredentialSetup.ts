@@ -80,6 +80,8 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
     enabled: Boolean(connectorId && needsForm && definition?.auth?.type === 'custom-connector'),
     retry: false,
     staleTime: Infinity,
+    // After a failed read, a new one would show "Loading" and drop the form with its typed keys.
+    refetchOnReconnect: false,
   });
   const oauthSettingsQuery = useGoogleOAuthSettings(
     definition?.auth?.type === 'oauth' ? definition.auth.client : undefined
@@ -240,8 +242,7 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       prefillQuery.isLoading,
     customConnectorPrefill: prefillQuery.data?.prefill,
     plainHttpHosts: prefillQuery.data?.plainHttpHosts ?? [],
-    // A saved Credential keeps its own hosts and key fields, so an update misses no prefill.
-    customConnectorPrefillFailed: prefillQuery.isError && setup?.mode === 'create',
+    customConnectorReadFailed: prefillQuery.isError,
     // A temporary background error must not remove the form and its unsaved secrets.
     loadError:
       (query.isLoadingError ? query.error : null) ??
@@ -262,25 +263,30 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
   };
 }
 
-/** What the connector's newest draft, else its active version, needs from a Credential. */
+/**
+ * What the connector's newest draft, else its active version, needs from a Credential, and the
+ * plain HTTP hosts of both: a test runs the draft, and a Data Mart runs the active version.
+ */
 async function readCustomConnector(connectorId: string) {
   const api = new ConnectorBuilderApiService();
-  // The page says when the prefill fails; a toast would repeat it.
+  // The page says when the read fails; a toast would repeat it.
   const quiet = { skipErrorToast: true };
   const connector = await api.getById(connectorId, quiet);
-  const version =
-    [...connector.versions].reverse().find(item => item.status === 'draft')?.version ??
-    connector.activeVersion;
-  if (!version) return null;
-  const { manifest } = await api.getVersion(connector.id, version, quiet);
-  const { hosts, fieldList, selectionParameter, plainHttpHosts } = await api.credentialRequirement({
-    manifest,
-  });
+  const draft = [...connector.versions].reverse().find(item => item.status === 'draft')?.version;
+  const versions = [draft, connector.activeVersion].filter(version => version != null);
+  if (versions.length === 0) return null;
+  const requirements = await Promise.all(
+    versions.map(async version => {
+      const { manifest } = await api.getVersion(connector.id, version, quiet);
+      return api.credentialRequirement({ manifest });
+    })
+  );
+  const { hosts, fieldList, selectionParameter } = requirements[0];
   return {
     // A selective authentication keys the branch a configuration picks, so the user lists its fields.
     prefill:
       fieldList.length > 0 && selectionParameter === undefined ? { hosts, fieldList } : undefined,
-    plainHttpHosts,
+    plainHttpHosts: [...new Set(requirements.flatMap(item => item.plainHttpHosts ?? []))],
   };
 }
 

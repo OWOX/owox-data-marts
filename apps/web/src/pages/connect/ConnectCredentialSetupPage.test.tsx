@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -177,6 +177,9 @@ beforeEach(() => {
         },
       };
     }
+    if (url === '/connectors/custom/connector-1/versions/1') {
+      return { data: { version: 1, status: 'published', manifest: { name: 'active-manifest' } } };
+    }
     if (url === '/connectors/custom/connector-1/versions/2') {
       return { data: { version: 2, status: 'draft', manifest: { name: 'draft-manifest' } } };
     }
@@ -327,11 +330,7 @@ describe('ConnectCredentialSetupPage', () => {
   });
 
   it('says so and opens an empty form when it cannot read the connector', async () => {
-    const answer = mocks.get.getMockImplementation()!;
-    mocks.get.mockImplementation(async (url: string, config?: unknown) => {
-      if (url === '/connectors/custom/connector-1') throw new Error('Forbidden');
-      return answer(url, config);
-    });
+    failConnectorRead();
     openCustomConnectorSetup();
 
     expect(
@@ -420,18 +419,70 @@ describe('ConnectCredentialSetupPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  it('updates a Credential without a notice when it cannot read the connector', async () => {
+  function failConnectorRead() {
     const answer = mocks.get.getMockImplementation()!;
     mocks.get.mockImplementation(async (url: string, config?: unknown) => {
       if (url === '/connectors/custom/connector-1') throw new Error('Forbidden');
       return answer(url, config);
     });
+  }
+
+  // For example a Business User, who cannot read a connector.
+  it('says that it could not check for HTTP when it updates a Credential', async () => {
+    failConnectorRead();
     openCustomConnectorUpdate();
 
-    expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument();
-    expect(mocks.get).toHaveBeenCalledWith('/connectors/custom/connector-1', expect.anything());
+    expect(
+      await screen.findByText('Could not check whether the connector sends the keys over HTTP.')
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Could not read the hosts/)).not.toBeInTheDocument();
   });
+
+  it.each(['active-manifest', 'draft-manifest'])(
+    'warns when only the %s of the connector uses plain HTTP',
+    async httpManifest => {
+      const answer = mocks.post.getMockImplementation()!;
+      mocks.post.mockImplementation(
+        async (url: string, body?: { credentialId?: string; manifest?: { name: string } }) => {
+          const response = (await answer(url, body)) as { data: Record<string, unknown> };
+          return body?.manifest?.name === httpManifest
+            ? { data: { ...response.data, plainHttpHosts: ['tracker.example.com'] } }
+            : response;
+        }
+      );
+      openCustomConnectorUpdate();
+
+      expect(await screen.findByText(/tracker\.example\.com over HTTP/)).toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    ['create', openCustomConnectorSetup],
+    ['update', openCustomConnectorUpdate],
+  ])(
+    'keeps the typed input of a %s when the network returns after a failed read',
+    async (_mode, open) => {
+      failConnectorRead();
+      open();
+      const name = await screen.findByPlaceholderText('Enter Credential name');
+      fireEvent.change(name, { target: { value: 'Typed name' } });
+
+      // From here each read stays open, as on a slow network.
+      mocks.get.mockImplementation(() => new Promise(() => undefined));
+      mocks.get.mockClear();
+      act(() => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      await waitFor(() => {
+        expect(mocks.get).toHaveBeenCalledWith('/credential-setup/setup-1', expect.anything());
+      });
+
+      // The same element: a form that opened again would be empty.
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Typed name');
+    }
+  );
 
   it.each([
     ['uses HTTPS only', { plainHttpHosts: [] }],

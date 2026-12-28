@@ -86,7 +86,7 @@ export const testConnectorSchema = connectorTargetSchema
       .min(1)
       .optional()
       .describe(
-        'Select a saved custom connector Credential that you can use. It supplies the keys. Its hosts and fields must fit the manifest. Omit its fields from configuration. Omit this ID only if the API needs no keys. To save keys, call start_credential_setup.'
+        'Select a saved custom connector Credential that you can use. It supplies the keys. Its hosts and fields must fit the manifest. Omit its fields from configuration. Omit this ID only if the API needs no keys. To save keys, call start_credential_setup with connector_id.'
       ),
     max_rows: z.number().int().min(1).max(1000).optional(),
     max_pages: z.number().int().min(1).max(50).optional(),

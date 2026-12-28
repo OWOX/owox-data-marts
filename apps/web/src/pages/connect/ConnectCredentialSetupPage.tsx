@@ -167,9 +167,11 @@ function CredentialSetupContent({ setupId }: { setupId: string }) {
           <CancelSetup flow={flow} />
         </div>
       )}
-      {flow.customConnectorPrefillFailed && (
+      {flow.customConnectorReadFailed && (
         <p role='status' className='text-muted-foreground mb-4 text-sm'>
-          Could not read the hosts and key fields of the connector. Enter them below.
+          {setup.mode === 'update'
+            ? 'Could not check whether the connector sends the keys over HTTP.'
+            : 'Could not read the hosts and key fields of the connector. Enter them below.'}
         </p>
       )}
       {flow.actionError && !replacingSecret && !flow.verificationError && (

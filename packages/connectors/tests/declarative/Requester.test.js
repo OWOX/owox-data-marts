@@ -4,7 +4,7 @@ import { Requester } from '../../src/Core/Declarative/Requester.js';
 import { Authenticator } from '../../src/Core/Declarative/Authenticator.js';
 import { SsrfGuard } from '../../src/Core/Declarative/SsrfGuard.js';
 import { TemplateEngine } from '../../src/Core/Declarative/TemplateEngine.js';
-import { opaque } from '../../src/Core/Declarative/opaqueValue.js';
+import { opaque, unwrapOpaque } from '../../src/Core/Declarative/opaqueValue.js';
 
 const engine = new TemplateEngine();
 
@@ -115,7 +115,7 @@ describe('Requester', () => {
     ['https://api.example.com/v1/', '', 'https://api.example.com/v1/'],
     ['https://api.example.com/v1', '/items', 'https://api.example.com/v1/items'],
   ]) {
-    it(`joins the base URL ${baseUrl} and the path into ${expected}`, async () => {
+    it(`joins the base URL ${baseUrl} and the path "${unwrapOpaque(path)}" into ${expected}`, async () => {
       const captured = {};
       const requester = new Requester({
         baseUrl,
