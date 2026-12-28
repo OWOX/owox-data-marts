@@ -6,7 +6,7 @@ import type {
   DatabaseOperationResult,
   DatabaseUser,
 } from '../types/index.js';
-import type { DatabaseStore } from './DatabaseStore.js';
+import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
 import { logger } from '../logger.js';
 
 type SqliteRunResult = { changes?: number };
@@ -175,6 +175,13 @@ export class SqliteDatabaseStore implements DatabaseStore {
       .run(userId, exceptSessionToken);
   }
 
+  async revokeUnverifiedUserSessions(): Promise<void> {
+    await this.connect();
+    this.getDb()
+      .prepare('DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE emailVerified = 0)')
+      .run();
+  }
+
   async updateUserName(userId: string, name: string): Promise<void> {
     await this.connect();
     const stmt = this.getDb().prepare('UPDATE user SET name = ? WHERE id = ?');
@@ -280,9 +287,9 @@ export class SqliteDatabaseStore implements DatabaseStore {
 
   async getUserRole(orgId: string, userId: string): Promise<string | null> {
     await this.connect();
-    const row = this.getDb()
-      .prepare('SELECT role FROM member WHERE userId = ? AND organizationId = ?')
-      .get(userId, orgId) as { role: string } | undefined;
+    const row = this.getDb().prepare(USER_ROLE_SQL).get(userId, orgId) as
+      | { role: string }
+      | undefined;
     return row?.role ?? null;
   }
 

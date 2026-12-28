@@ -72,15 +72,10 @@ export class BetterAuthProvider
   ) {
     // Initialize core services
     const cryptoService = new CryptoService(this.auth);
-    const magicLinkService = new MagicLinkService(this.auth, cryptoService);
+    const magicLinkService = new MagicLinkService(this.auth);
 
     // Initialize UserManagementService first
-    this.userManagementService = new UserManagementService(
-      this.auth,
-      magicLinkService,
-      cryptoService,
-      this.store
-    );
+    this.userManagementService = new UserManagementService(this.auth, magicLinkService, this.store);
 
     // Initialize all other business logic services
     this.authenticationService = new AuthenticationService(this.auth, cryptoService);
@@ -89,7 +84,6 @@ export class BetterAuthProvider
     this.pageService = new PageService(
       this.authenticationService,
       this.userManagementService,
-      cryptoService,
       config
     );
     this.middlewareService = new MiddlewareService(
@@ -201,9 +195,10 @@ export class BetterAuthProvider
     const { runMigrations } = await getMigrations(this.auth.options);
     await runMigrations();
     await this.store.ensureVerificationIdLength();
+    await this.store.revokeUnverifiedUserSessions();
 
     if (this.config.primaryAdminEmail) {
-      await this.initializePrimaryAdmin(this.config.primaryAdminEmail);
+      await this.initializePrimaryAdmin(this.config.primaryAdminEmail.toLowerCase());
     }
   }
 
@@ -214,12 +209,6 @@ export class BetterAuthProvider
       if (!existingUser) {
         logger.warn(`Primary admin not found. Creating admin user with email: ${email}`);
         const result = await this.userManagementService.addUserViaMagicLink(email);
-
-        const user = await this.store.getUserByEmail(email);
-        if (user) {
-          await this.userManagementService.ensureUserInDefaultOrganization(user.id, 'admin');
-        }
-
         logger.warn(`Primary admin created. Magic link: ${result.magicLink}`, { email });
         return;
       }
@@ -228,10 +217,11 @@ export class BetterAuthProvider
       await this.userManagementService.ensureUserInDefaultOrganization(existingUser.id, 'admin');
 
       const hasPassword = await this.store.userHasPassword(existingUser.id);
+      const role = await this.userManagementService.getUserRole(existingUser.id);
 
-      if (!hasPassword) {
+      if (!hasPassword || !role) {
         logger.warn(
-          `Primary admin exists but has no password. Generating new magic link with email: ${email}`
+          `Primary admin exists but has no password or did not open a magic link. Generating new magic link with email: ${email}`
         );
         const result = await this.userManagementService.addUserViaMagicLink(email);
         logger.warn(
@@ -511,7 +501,8 @@ export class BetterAuthProvider
       ...payload,
       email: user.email,
       fullName: user.name || user.email,
-      roles: currentRole ? [currentRole] : undefined,
+      // A token without a role can belong to a session from before the person opened the link.
+      roles: payload.roles?.length && currentRole ? [currentRole] : undefined,
       projectTitle: this.getProjectTitle(payload.projectId),
     };
   }

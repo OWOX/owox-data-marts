@@ -146,20 +146,20 @@ export class TemplateService {
                 </div>
               </div>
               <div class="ml-4">
-                <div class="text-sm font-medium text-foreground">${user.name || 'No name'}</div>
-                <div class="text-sm text-muted-foreground">${user.email}</div>
+                <div class="text-sm font-medium text-foreground">${this.escapeHtml(user.name || 'No name')}</div>
+                <div class="text-sm text-muted-foreground">${this.escapeHtml(user.email)}</div>
               </div>
             </div>
           </td>
           <td class="px-6 py-4 whitespace-nowrap">
             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${roleBadgeClasses}">
-              ${getRoleDisplayName(user.role)}
+              ${this.escapeHtml(getRoleDisplayName(user.role))}
             </span>
           </td>
           <td class="px-6 py-4 whitespace-nowrap text-sm text-foreground">${formattedCreatedAt}</td>
           <td class="px-6 py-4 whitespace-nowrap text-sm text-foreground">${formattedUpdatedAt}</td>
           <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-            <a href="/auth/user/${user.id}" class="text-primary hover:text-primary/80 font-medium transition-colors">View</a>
+            <a href="/auth/user/${this.escapeHtml(user.id)}" class="text-primary hover:text-primary/80 font-medium transition-colors">View</a>
           </td>
         </tr>
       `;
@@ -170,8 +170,8 @@ export class TemplateService {
       .replace('{{TOTAL_USERS}}', totalUsers.toString())
       .replace('{{ACTIVE_USERS}}', activeUsers.toString())
       .replace('{{ADMIN_USERS}}', adminUsers.toString())
-      .replace('{{USERS_ROWS}}', userRows)
-      .replace('{{CURRENT_USER_EMAIL}}', currentUserEmail);
+      .replace('{{USERS_ROWS}}', () => userRows)
+      .replace('{{CURRENT_USER_EMAIL}}', () => this.escapeHtml(currentUserEmail));
   }
 
   public static renderUserDetails(
@@ -221,12 +221,14 @@ export class TemplateService {
       : 'bg-muted text-muted-foreground';
 
     return template
-      .replace(/{{USER_ID}}/g, user.id)
-      .replace(/{{USER_NAME}}/g, user.name || 'No name set')
-      .replace(/{{USER_EMAIL}}/g, user.email)
-      .replace(/{{USER_ROLE}}/g, getRoleDisplayName(user.role))
+      .replace(/{{USER_ID}}/g, () => this.escapeHtml(user.id))
+      .replace(/{{USER_NAME}}/g, () => this.escapeHtml(user.name || 'No name set'))
+      .replace(/{{USER_EMAIL}}/g, () => this.escapeHtml(user.email))
+      .replace(/{{USER_ROLE}}/g, () => this.escapeHtml(getRoleDisplayName(user.role)))
       .replace(/{{ROLE_BADGE_CLASSES}}/g, roleBadgeClasses)
-      .replace('{{ORGANIZATION_ID}}', user.organizationId || 'Default Organization')
+      .replace('{{ORGANIZATION_ID}}', () =>
+        this.escapeHtml(user.organizationId || 'Default Organization')
+      )
       .replace('{{CREATED_AT}}', this.formatDate(user.createdAt))
       .replace('{{UPDATED_AT}}', user.updatedAt ? this.formatDate(user.updatedAt) : 'Never')
       .replace('{{DELETE_BUTTON_STYLE}}', deleteButtonHtml)
@@ -250,6 +252,17 @@ export class TemplateService {
       .join('');
 
     return template.replace('{{ROLE_OPTIONS}}', roleOptions);
+  }
+
+  private static escapeHtml(value: string): string {
+    // `{` is in the list so that a value with {{NAME}} does not take the next template placeholder.
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/{/g, '&#123;');
   }
 
   private static formatDate(dateString: string): string {

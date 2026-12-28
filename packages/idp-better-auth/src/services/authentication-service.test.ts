@@ -616,11 +616,11 @@ describe('AuthenticationService', () => {
       const auth = createAuthMock();
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await service.signIn('test@example.com', 'password123', 'http', 'localhost:3000');
+      await service.signIn('test@example.com', 'password123');
 
       expect(auth.handler).toHaveBeenCalled();
       const request = auth.handler.mock.calls[0]![0] as globalThis.Request;
-      expect(request.url).toBe('http://localhost:3000/auth/better-auth/sign-in/email');
+      expect(request.url).toBe('http://localhost/auth/better-auth/sign-in/email');
       expect(request.method).toBe('POST');
     });
 
@@ -629,9 +629,7 @@ describe('AuthenticationService', () => {
       auth.handler.mockRejectedValue(new Error('Network error'));
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await expect(
-        service.signIn('test@example.com', 'pass', 'http', 'localhost:3000')
-      ).rejects.toThrow('Sign-in failed');
+      await expect(service.signIn('test@example.com', 'pass')).rejects.toThrow('Sign-in failed');
     });
   });
 

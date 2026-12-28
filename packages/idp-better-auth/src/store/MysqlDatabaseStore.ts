@@ -7,7 +7,7 @@ import type {
   AdminUserView,
   Role,
 } from '../types/index.js';
-import type { DatabaseStore } from './DatabaseStore.js';
+import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
 
 type MysqlExecResult = { affectedRows?: number };
 type MysqlPool = {
@@ -204,6 +204,13 @@ export class MysqlDatabaseStore implements DatabaseStore {
     ]);
   }
 
+  async revokeUnverifiedUserSessions(): Promise<void> {
+    const pool = await this.getPool();
+    await pool.execute(
+      'DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE emailVerified = 0)'
+    );
+  }
+
   async updateUserName(userId: string, name: string): Promise<void> {
     const pool = await this.getPool();
     const [res] = (await pool.execute('UPDATE user SET name = ? WHERE id = ?', [name, userId])) as [
@@ -304,10 +311,10 @@ export class MysqlDatabaseStore implements DatabaseStore {
 
   async getUserRole(orgId: string, userId: string): Promise<string | null> {
     const pool = await this.getPool();
-    const [rows] = (await pool.execute(
-      'SELECT role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1',
-      [userId, orgId]
-    )) as [Array<Record<string, unknown>>, unknown];
+    const [rows] = (await pool.execute(USER_ROLE_SQL, [userId, orgId])) as [
+      Array<Record<string, unknown>>,
+      unknown,
+    ];
     const list = rows as Array<Record<string, unknown>>;
     if (list.length === 0) return null;
     const first = list[0] as Record<string, unknown>;

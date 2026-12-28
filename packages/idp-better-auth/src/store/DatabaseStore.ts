@@ -1,6 +1,12 @@
 import type { AdminUserDetailsView, AdminUserView, Role } from '../types/index.js';
 import { DatabaseOperationResult, DatabaseUser } from '../types/index.js';
 
+export const USER_ROLE_SQL = `
+  SELECT m.role FROM member m
+  JOIN user u ON u.id = m.userId
+  WHERE m.userId = ? AND m.organizationId = ? AND u.emailVerified = 1
+  LIMIT 1`;
+
 export interface DatabaseStore {
   // Generic health/maintenance
   isHealthy(): Promise<boolean>;
@@ -28,6 +34,8 @@ export interface DatabaseStore {
    * acting session must stay valid while all other sessions are invalidated.
    */
   revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void>;
+  /** An unverified account cannot sign in, but it can have a session from before version 0.50.0. */
+  revokeUnverifiedUserSessions(): Promise<void>;
 
   /**
    * Pre-provision a user record for a pending invitation. If a user with the
@@ -52,6 +60,7 @@ export interface DatabaseStore {
     role: Role
   ): Promise<void>;
   addUserToOrganization(orgId: string, userId: string, role: Role): Promise<void>;
+  /** The saved role works only after the user opened a magic link (`emailVerified`); null before. */
   getUserRole(orgId: string, userId: string): Promise<string | null>;
 
   // Admin views
