@@ -80,7 +80,7 @@ export async function createBetterAuthConfig(
         ).lastToken = token;
       },
       expiresIn: config.magicLinkTtl,
-      disableSignUp: false,
+      disableSignUp: true,
     })
   );
 
@@ -129,7 +129,8 @@ export async function createBetterAuthConfig(
     secret: config.secret,
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: false,
+      disableSignUp: true,
+      requireEmailVerification: true,
     },
     hooks: {
       // Security: the Better Auth `/change-password` endpoint is exposed through

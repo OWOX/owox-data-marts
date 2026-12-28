@@ -1,10 +1,8 @@
 import { createHash } from 'crypto';
 import { createBetterAuthConfig } from '../auth/auth-config.js';
 import { MagicLinkService } from './magic-link-service.js';
-import { CryptoService } from './crypto-service.js';
 import { Payload, AddUserCommandResponse } from '@owox/idp-protocol';
 import type { Role } from '../types/index.js';
-import type { Request as ExpressRequest } from 'express';
 import type { DatabaseStore } from '../store/DatabaseStore.js';
 import { logger } from '../logger.js';
 
@@ -28,13 +26,12 @@ export class UserManagementService {
   constructor(
     private readonly auth: Awaited<ReturnType<typeof createBetterAuthConfig>>,
     private readonly magicLinkService: MagicLinkService,
-    private readonly cryptoService: CryptoService | undefined,
     private readonly store: DatabaseStore
   ) {}
 
   async addUserViaMagicLink(username: string): Promise<AddUserCommandResponse> {
     try {
-      const magicLink = await this.magicLinkService.generateMagicLink(username);
+      const { magicLink } = await this.inviteAndCreateStub(username, 'admin');
 
       return {
         username,
@@ -49,10 +46,10 @@ export class UserManagementService {
   }
 
   /**
-   * Pre-provision an invitation: upsert a stub user, ensure organization
-   * membership with the target role, and generate a magic link so the invitee
-   * can sign in. Returns the userId so the caller can attach authorization
-   * scope (contexts / role scope) immediately, before first sign-in.
+   * Pre-provision an invitation: generate a magic link, upsert a stub user,
+   * then ensure membership with the role. Returns the userId so the caller can
+   * attach contexts / role scope before first sign-in. An existing user's role
+   * changes at once. A new user gets access after they open the link.
    *
    * Idempotent w.r.t. user creation: re-invites reuse the existing user row
    * and just rotate the magic-link token.
@@ -62,9 +59,12 @@ export class UserManagementService {
     role: Role
   ): Promise<{ userId: string; magicLink: string }> {
     try {
-      const { userId } = await this.store.createUserStub(email);
+      // Better Auth finds users by the lower-case email, but SQLite compares emails exactly.
+      const normalizedEmail = email.toLowerCase();
+      // The link comes first because Better Auth validates the email there.
+      const magicLink = await this.magicLinkService.generateMagicLink(normalizedEmail);
+      const { userId } = await this.store.createUserStub(normalizedEmail);
       await this.ensureUserInDefaultOrganization(userId, role);
-      const magicLink = await this.magicLinkService.generateMagicLink(email, role);
       return { userId, magicLink };
     } catch (error) {
       logger.error('Error pre-provisioning invitation', { email, role }, error as Error);
@@ -102,28 +102,6 @@ export class UserManagementService {
       throw new Error(
         `Failed to remove user: ${error instanceof Error ? error.message : 'Unknown error'}`
       );
-    }
-  }
-
-  async addMemberToOrganization(req: ExpressRequest, role: Role): Promise<void> {
-    const session = await this.auth.api.getSession({
-      headers: req.headers as unknown as Headers,
-    });
-
-    if (!session) {
-      throw new Error('No session found');
-    }
-
-    const defaultOrg = {
-      id: UserManagementService.DEFAULT_ORGANIZATION_ID,
-      name: UserManagementService.DEFAULT_ORGANIZATION_NAME,
-      slug: UserManagementService.DEFAULT_ORGANIZATION_SLUG,
-    } as const;
-
-    if (!(await this.store.defaultOrganizationExists(defaultOrg.slug))) {
-      await this.store.createDefaultOrganizationForUser(defaultOrg, session.user.id, role);
-    } else {
-      await this.store.addUserToOrganization(defaultOrg.id, session.user.id, role);
     }
   }
 
@@ -170,20 +148,6 @@ export class UserManagementService {
     } catch (error) {
       logger.error('Error getting user details', { userId }, error as Error);
       throw new Error('Failed to get user details');
-    }
-  }
-
-  async generateMagicLinkForUser(email: string, role: Role): Promise<string> {
-    try {
-      if (!this.cryptoService) {
-        throw new Error('CryptoService not available for magic link generation');
-      }
-
-      const magicLink = await this.magicLinkService.generateMagicLink(email, role);
-      return magicLink;
-    } catch (error) {
-      logger.error('Error generating magic link for user', { email, role }, error as Error);
-      throw new Error('Failed to generate magic link');
     }
   }
 
@@ -278,13 +242,12 @@ export class UserManagementService {
         throw new Error('Only administrators can reset user passwords');
       }
 
-      const user = await this.store.getUserById(userId);
+      const user = await this.store.getUserDetails(userId);
       if (!user) {
         throw new Error(`User ${userId} not found`);
       }
 
-      const userRole = await this.getUserRole(userId);
-      if (!userRole || !this.isValidRole(userRole)) {
+      if (!user.organizationId || !this.isValidRole(user.role)) {
         throw new Error(`User ${userId} has invalid or missing role`);
       }
 
@@ -299,14 +262,14 @@ export class UserManagementService {
       // Generate the magic link before clearing the password so a failure here
       // can't leave the user password-less and without a way back in — clearing
       // the credential is kept as the last destructive step.
-      const magicLink = await this.magicLinkService.generateMagicLink(user.email, userRole as Role);
+      const { magicLink } = await this.inviteAndCreateStub(user.email, user.role);
 
       await this.store.clearUserPassword(userId);
 
       logger.info('Password reset initiated', {
         userEmail: user.email,
         userId,
-        userRole,
+        userRole: user.role,
         adminUserId,
       });
 

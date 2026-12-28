@@ -7,8 +7,7 @@ import {
 import { AuthenticationService, safeRedirectPath } from './authentication-service.js';
 import { TemplateService } from './template-service.js';
 import { UserManagementService } from './user-management-service.js';
-import { CryptoService } from './crypto-service.js';
-import { BetterAuthConfig, Role } from '../types/index.js';
+import { BetterAuthConfig } from '../types/index.js';
 import { logger } from '../logger.js';
 
 type ValidationResult = { success: true; userId: string } | { success: false; error: string };
@@ -17,7 +16,6 @@ export class PageService {
   constructor(
     private readonly authenticationService: AuthenticationService,
     private readonly userManagementService: UserManagementService,
-    private readonly cryptoService: CryptoService,
     private readonly config: BetterAuthConfig
   ) {}
 
@@ -121,42 +119,14 @@ export class PageService {
 
       const session = await this.authenticationService.getSession(req);
 
-      const encryptedRole = this.getEncryptedMagicLinkRole(req);
-
-      if (!session || !session.user || !encryptedRole) {
+      if (!session || !session.user) {
         res.redirect('/auth/sign-in?error=Invalid magic link');
         return;
       }
 
-      let role: string;
-      try {
-        role = await this.cryptoService.decrypt(encryptedRole);
-      } catch (error) {
-        logger.error('Failed to decrypt role', {}, error as Error);
-        res.redirect('/auth/sign-in?error=Invalid magic link');
-        return;
-      }
-
-      if (this.userManagementService) {
-        try {
-          if (session?.user?.id) {
-            if (!session.user.name && session.user.email) {
-              const generatedName = this.generateNameFromEmail(session.user.email);
-              await this.userManagementService.updateUserName(session.user.id, generatedName);
-            }
-
-            await this.userManagementService.addMemberToOrganization(req, role as Role);
-          }
-        } catch (error) {
-          logger.error(
-            'Failed to ensure user in organization after magic link success',
-            {},
-            error as Error
-          );
-          throw new Error(
-            `Failed to ensure user in organization after magic link success: ${error instanceof Error ? error.message : 'Unknown error'}`
-          );
-        }
+      if (!session.user.name && session.user.email) {
+        const generatedName = this.generateNameFromEmail(session.user.email);
+        await this.userManagementService.updateUserName(session.user.id, generatedName);
       }
 
       res.redirect('/auth/setup-password');
@@ -166,20 +136,11 @@ export class PageService {
     }
   }
 
-  private getEncryptedMagicLinkRole(req: ExpressRequest): string {
-    if (typeof req.params?.role === 'string' && req.params.role) {
-      return req.params.role;
-    }
-    if (typeof req.query.role === 'string' && req.query.role) {
-      return req.query.role;
-    }
-    return '';
-  }
-
   registerRoutes(express: Express): void {
     try {
       express.get('/auth/setup-password', this.setupPasswordPage.bind(this));
       express.post('/auth/set-password', this.setPassword.bind(this));
+      // Links created before the role was saved with the invitation have this path segment.
       express.get('/auth/magic-link-success/:role', this.magicLinkSuccess.bind(this));
       express.get('/auth/magic-link-success', this.magicLinkSuccess.bind(this));
 
@@ -336,10 +297,12 @@ export class PageService {
         return;
       }
 
-      const magicLink = await this.userManagementService.generateMagicLinkForUser(
-        email,
-        role as Role
-      );
+      if (email.toLowerCase() === session.user.email.toLowerCase()) {
+        res.status(400).json({ error: 'You cannot invite yourself' });
+        return;
+      }
+
+      const { magicLink } = await this.userManagementService.inviteAndCreateStub(email, role);
 
       res.json({
         success: true,
@@ -421,10 +384,12 @@ export class PageService {
         return;
       }
 
-      const magicLink = await this.userManagementService.generateMagicLinkForUser(
-        email,
-        role as Role
-      );
+      if (email.toLowerCase() === session.user.email.toLowerCase()) {
+        res.status(400).json({ error: 'You cannot invite yourself' });
+        return;
+      }
+
+      const { magicLink } = await this.userManagementService.inviteAndCreateStub(email, role);
 
       res.json({
         success: true,

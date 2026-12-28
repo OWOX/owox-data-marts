@@ -150,6 +150,9 @@ function createStoreMock(): jest.Mocked<DatabaseStore> {
     ensureVerificationIdLength: jest
       .fn<DatabaseStore['ensureVerificationIdLength']>()
       .mockResolvedValue(undefined),
+    revokeUnverifiedUserSessions: jest
+      .fn<DatabaseStore['revokeUnverifiedUserSessions']>()
+      .mockResolvedValue(undefined),
     getUsers: jest.fn<DatabaseStore['getUsers']>().mockResolvedValue([]),
     getUserById: jest.fn<DatabaseStore['getUserById']>().mockResolvedValue(null),
     getUserByEmail: jest.fn<DatabaseStore['getUserByEmail']>().mockResolvedValue(null),
@@ -274,26 +277,18 @@ describe('BetterAuthProvider', () => {
   });
 
   describe('initializePrimaryAdmin', () => {
-    it('should create new user and add to org when user does not exist', async () => {
-      const createdUser: DatabaseUser = {
-        id: 'new-user-id',
-        email: 'admin@example.com',
-        name: 'Admin',
-      };
-      store.getUserByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(createdUser);
-
-      const provider = await createProvider('admin@example.com');
+    it('should invite the admin by the lower-case email when user does not exist', async () => {
+      const provider = await createProvider('Admin@Example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.addUserViaMagicLink.mockResolvedValue({
         username: 'admin@example.com',
         magicLink: 'http://localhost/magic-link?token=abc',
       });
-      userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
 
       await provider.initialize();
 
+      expect(store.getUserByEmail).toHaveBeenCalledWith('admin@example.com');
       expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('admin@example.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).toHaveBeenCalledWith('new-user-id', 'admin');
     });
 
     it('should ensure org membership for existing user with password', async () => {
@@ -308,6 +303,7 @@ describe('BetterAuthProvider', () => {
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
+      userMgmt.getUserRole.mockResolvedValue('admin');
 
       await provider.initialize();
 
@@ -379,41 +375,6 @@ describe('BetterAuthProvider', () => {
       await expect(provider.initialize()).rejects.toThrow('Org creation failed');
     });
 
-    it('should still add to org when new user created but name lookup returns user', async () => {
-      store.getUserByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({ id: 'brand-new', email: 'new@test.com' });
-
-      const provider = await createProvider('new@test.com');
-      const userMgmt = getUserManagementServiceFromProvider(provider);
-      userMgmt.addUserViaMagicLink.mockResolvedValue({
-        username: 'new@test.com',
-        magicLink: 'http://localhost/magic?t=1',
-      });
-      userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
-
-      await provider.initialize();
-
-      expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('new@test.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).toHaveBeenCalledWith('brand-new', 'admin');
-    });
-
-    it('should skip org setup for new user when second lookup returns null', async () => {
-      store.getUserByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-
-      const provider = await createProvider('ghost@test.com');
-      const userMgmt = getUserManagementServiceFromProvider(provider);
-      userMgmt.addUserViaMagicLink.mockResolvedValue({
-        username: 'ghost@test.com',
-        magicLink: 'http://localhost/magic?t=1',
-      });
-
-      await provider.initialize();
-
-      expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('ghost@test.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).not.toHaveBeenCalled();
-    });
-
     it('should call ensureUserInDefaultOrganization BEFORE checking password for existing user', async () => {
       const existingUser = { id: 'user-1', email: 'admin@example.com', name: 'Admin' };
       store.getUserByEmail.mockResolvedValue(existingUser);
@@ -426,6 +387,7 @@ describe('BetterAuthProvider', () => {
       userMgmt.ensureUserInDefaultOrganization.mockImplementation(async () => {
         callOrder.push('ensureOrg');
       });
+      userMgmt.getUserRole.mockResolvedValue('admin');
       store.userHasPassword.mockImplementation(async () => {
         callOrder.push('checkPassword');
         return true;
@@ -444,6 +406,7 @@ describe('BetterAuthProvider', () => {
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
+      userMgmt.getUserRole.mockResolvedValue('admin');
 
       await provider.initialize();
 

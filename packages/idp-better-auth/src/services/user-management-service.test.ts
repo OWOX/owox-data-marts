@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { DatabaseStore } from '../store/DatabaseStore.js';
 import type { MagicLinkService } from './magic-link-service.js';
-import type { CryptoService } from './crypto-service.js';
 import type { AdminUserView } from '../types/index.js';
 
 const { UserManagementService } = await import('./user-management-service.js');
@@ -9,7 +8,6 @@ const { UserManagementService } = await import('./user-management-service.js');
 describe('UserManagementService — listUsers (direct DB read)', () => {
   let store: jest.Mocked<DatabaseStore>;
   let magicLinkService: jest.Mocked<MagicLinkService>;
-  let cryptoService: jest.Mocked<CryptoService>;
 
   beforeEach(() => {
     store = {
@@ -17,7 +15,6 @@ describe('UserManagementService — listUsers (direct DB read)', () => {
       getUsers: jest.fn<DatabaseStore['getUsers']>(),
     } as unknown as jest.Mocked<DatabaseStore>;
     magicLinkService = {} as unknown as jest.Mocked<MagicLinkService>;
-    cryptoService = {} as unknown as jest.Mocked<CryptoService>;
   });
 
   function build(
@@ -27,7 +24,7 @@ describe('UserManagementService — listUsers (direct DB read)', () => {
       options: { baseURL: 'http://localhost:3000' },
       handler: jest.fn<() => Promise<globalThis.Response>>().mockResolvedValue(handlerResponse),
     } as unknown as Parameters<typeof UserManagementService>[0];
-    return new UserManagementService(auth, magicLinkService, cryptoService, store);
+    return new UserManagementService(auth, magicLinkService, store);
   }
 
   it('maps DB member role onto the Payload.roles array', async () => {
@@ -66,7 +63,6 @@ describe('UserManagementService — listUsers (direct DB read)', () => {
 describe('UserManagementService — inviteAndCreateStub', () => {
   let store: jest.Mocked<DatabaseStore>;
   let magicLinkService: jest.Mocked<MagicLinkService>;
-  let cryptoService: jest.Mocked<CryptoService>;
 
   beforeEach(() => {
     store = {
@@ -79,7 +75,6 @@ describe('UserManagementService — inviteAndCreateStub', () => {
     magicLinkService = {
       generateMagicLink: jest.fn<MagicLinkService['generateMagicLink']>(),
     } as unknown as jest.Mocked<MagicLinkService>;
-    cryptoService = {} as unknown as jest.Mocked<CryptoService>;
   });
 
   function build() {
@@ -87,7 +82,7 @@ describe('UserManagementService — inviteAndCreateStub', () => {
       options: { baseURL: 'http://localhost:3000' },
       handler: jest.fn(),
     } as unknown as Parameters<typeof UserManagementService>[0];
-    return new UserManagementService(auth, magicLinkService, cryptoService, store);
+    return new UserManagementService(auth, magicLinkService, store);
   }
 
   it('new user: stubs, ensures organization membership, and returns link + id', async () => {
@@ -97,7 +92,7 @@ describe('UserManagementService — inviteAndCreateStub', () => {
     magicLinkService.generateMagicLink.mockResolvedValue('https://app/magic/tok');
 
     const service = build();
-    const result = await service.inviteAndCreateStub('new@x.io', 'editor');
+    const result = await service.inviteAndCreateStub('New@x.io', 'editor');
 
     expect(store.createUserStub).toHaveBeenCalledWith('new@x.io');
     expect(store.addUserToOrganization).toHaveBeenCalledWith(
@@ -105,7 +100,7 @@ describe('UserManagementService — inviteAndCreateStub', () => {
       'new-id',
       'editor'
     );
-    expect(magicLinkService.generateMagicLink).toHaveBeenCalledWith('new@x.io', 'editor');
+    expect(magicLinkService.generateMagicLink).toHaveBeenCalledWith('new@x.io');
     expect(result).toEqual({ userId: 'new-id', magicLink: 'https://app/magic/tok' });
   });
 
@@ -127,6 +122,16 @@ describe('UserManagementService — inviteAndCreateStub', () => {
     );
   });
 
+  it('creates no user when the magic link fails', async () => {
+    magicLinkService.generateMagicLink.mockRejectedValue(new Error('invalid email'));
+
+    const service = build();
+    await expect(service.inviteAndCreateStub('bad', 'viewer')).rejects.toThrow(/invalid email/);
+
+    expect(store.createUserStub).not.toHaveBeenCalled();
+    expect(store.addUserToOrganization).not.toHaveBeenCalled();
+  });
+
   it('wraps unexpected errors with a stable message', async () => {
     store.createUserStub.mockRejectedValue(new Error('unique constraint'));
 
@@ -140,7 +145,6 @@ describe('UserManagementService — inviteAndCreateStub', () => {
 describe('UserManagementService — resetUserPassword (session revocation)', () => {
   let store: jest.Mocked<DatabaseStore>;
   let magicLinkService: jest.Mocked<MagicLinkService>;
-  let cryptoService: jest.Mocked<CryptoService>;
 
   const ADMIN_ID = 'admin-1';
   const TARGET_ID = 'target-1';
@@ -149,7 +153,10 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
   beforeEach(() => {
     store = {
       getUserRole: jest.fn<DatabaseStore['getUserRole']>(),
-      getUserById: jest.fn<DatabaseStore['getUserById']>(),
+      getUserDetails: jest.fn<DatabaseStore['getUserDetails']>(),
+      createUserStub: jest.fn<DatabaseStore['createUserStub']>(),
+      defaultOrganizationExists: jest.fn<DatabaseStore['defaultOrganizationExists']>(),
+      addUserToOrganization: jest.fn<DatabaseStore['addUserToOrganization']>(),
       revokeUserSessions: jest.fn<DatabaseStore['revokeUserSessions']>(),
       revokeOtherUserSessions: jest.fn<DatabaseStore['revokeOtherUserSessions']>(),
       clearUserPassword: jest.fn<DatabaseStore['clearUserPassword']>(),
@@ -157,9 +164,16 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
     magicLinkService = {
       generateMagicLink: jest.fn<MagicLinkService['generateMagicLink']>(),
     } as unknown as jest.Mocked<MagicLinkService>;
-    cryptoService = {} as unknown as jest.Mocked<CryptoService>;
 
-    store.getUserById.mockResolvedValue({ id: TARGET_ID, email: 'target@x.io' } as never);
+    store.getUserRole.mockResolvedValue('admin');
+    store.getUserDetails.mockResolvedValue({
+      id: TARGET_ID,
+      email: 'target@x.io',
+      role: 'editor',
+      organizationId: 'org-1',
+    } as never);
+    store.createUserStub.mockResolvedValue({ userId: TARGET_ID, created: false });
+    store.defaultOrganizationExists.mockResolvedValue(true);
     magicLinkService.generateMagicLink.mockResolvedValue('https://app/magic/tok');
   });
 
@@ -168,15 +182,10 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
       options: { baseURL: 'http://localhost:3000' },
       handler: jest.fn(),
     } as unknown as Parameters<typeof UserManagementService>[0];
-    return new UserManagementService(auth, magicLinkService, cryptoService, store);
+    return new UserManagementService(auth, magicLinkService, store);
   }
 
   it('admin resetting ANOTHER user revokes ALL of that user’s sessions', async () => {
-    // store.getUserRole is called as (orgId, userId) — branch on the userId arg.
-    store.getUserRole.mockImplementation(async (_orgId, userId) =>
-      userId === ADMIN_ID ? 'admin' : 'editor'
-    );
-
     const service = build();
     await service.resetUserPassword(TARGET_ID, ADMIN_ID, CURRENT_TOKEN);
 
@@ -186,8 +195,6 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
   });
 
   it('self-reset revokes OTHER sessions while preserving the current session', async () => {
-    store.getUserRole.mockResolvedValue('admin');
-
     const service = build();
     await service.resetUserPassword(ADMIN_ID, ADMIN_ID, CURRENT_TOKEN);
 
@@ -196,13 +203,24 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
   });
 
   it('self-reset without a known current session falls back to revoking all sessions', async () => {
-    store.getUserRole.mockResolvedValue('admin');
-
     const service = build();
     await service.resetUserPassword(ADMIN_ID, ADMIN_ID);
 
     expect(store.revokeUserSessions).toHaveBeenCalledWith(ADMIN_ID);
     expect(store.revokeOtherUserSessions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is not a member', { role: 'viewer', organizationId: null }],
+    ['has an unknown role', { role: 'owner', organizationId: 'org-1' }],
+  ])('rejects when the target user %s', async (_case, saved) => {
+    store.getUserDetails.mockResolvedValue({ id: TARGET_ID, email: 'a@x.io', ...saved } as never);
+
+    const service = build();
+    await expect(service.resetUserPassword(TARGET_ID, ADMIN_ID)).rejects.toThrow(
+      /has invalid or missing role/
+    );
+    expect(store.revokeUserSessions).not.toHaveBeenCalled();
   });
 
   it('rejects when the acting user is not an admin', async () => {

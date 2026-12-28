@@ -47,6 +47,7 @@ jobs:
           - name: 'Overall test @owox/idp-better-auth'
             command: 'npm run test -w @owox/idp-better-auth'
             build: 'npm run build:dep -w @owox/idp-better-auth'
+            sqlite: true
             timeout: 10
           - name: 'Overall test @owox/idp-owox-better-auth'
             command: 'npm run test -w @owox/idp-owox-better-auth'
