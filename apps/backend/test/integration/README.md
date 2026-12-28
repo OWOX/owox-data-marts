@@ -10,7 +10,7 @@ integration/
 ├── setup-env.ts                                       # Loads root .env.tests via dotenv (Jest setupFiles)
 ├── bigquery.integration.ts                            # Google BigQuery: 6 tests (access, dry run, schema)
 ├── athena.integration.ts                              # AWS Athena: 6 tests (access, dry run, schema)
-├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast, filters on a calculated field AND calculated fields of a joined Data Mart, on all 5 storages: 230 tests (46 per storage)
+├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast, filters on a calculated field AND calculated fields of a joined Data Mart, on all 5 storages: 260 tests (52 per storage)
 ├── google-sheets.integration.ts                       # Google Sheets: 4 tests (metadata CRUD) - [NOT WORKING, DO NOT ENABLE ON CI]
 └── google-sheets-column-preservation.integration.ts   # Google Sheets diff-based writer: 8 tests (DoD A/B/C: imported-rectangle isolation, column-order preservation, fill-down)
 ```
@@ -28,17 +28,17 @@ npm run test:integration -w @owox/backend
 ```
 
 Counts below are for the four suites documented in this README (16 tests) plus
-`row-level-calculated-field-real` (230 tests, 46 per storage) — 246 in total.
+`row-level-calculated-field-real` (260 tests, 52 per storage) — 276 in total.
 
-- **Without credentials:** All 246 tests skip. The process can still exit 1, from a `snowflake-sdk`
+- **Without credentials:** All 276 tests skip. The process can still exit 1, from a `snowflake-sdk`
   error after the Jest environment is torn down.
-- **With BigQuery only:** 6 BQ + 43 calculated-field pass, 197 skip
-- **With Athena only:** 6 Athena + 46 calculated-field pass, 194 skip
-- **With Google Sheets only:** 4 GS pass, 242 skip [Warning: These tests are currently not in working condition]
+- **With BigQuery only:** 6 BQ + 49 calculated-field pass, 221 skip
+- **With Athena only:** 6 Athena + 52 calculated-field pass, 218 skip
+- **With Google Sheets only:** 4 GS pass, 272 skip [Warning: These tests are currently not in working condition]
 - **With all credentials:** The calculated-field suite was measured on all five storages on
-  2026-12-18 ([run 50290512431](https://github.com/OWOX/owox-data-marts/actions/runs/50290512431)):
-  227 pass, 3 skip, 0 fail. Athena, Redshift, Snowflake and Databricks pass 46/46. BigQuery passes
-  43 and skips 3 declared-type tests on purpose: there the save makes the field a STRING, so the
+  2026-12-28 ([run 52293430162](https://github.com/OWOX/owox-data-marts/actions/runs/52293430162)):
+  257 pass, 3 skip, 0 fail. Athena, Redshift, Snowflake and Databricks pass 52/52. BigQuery passes
+  49 and skips 3 declared-type tests on purpose: there the save makes the field a STRING, so the
   declared DATE or TIMESTAMP type never reaches the query. Test 24 (§6.1) was red on Snowflake between 2026-08-24 and the
   ruling that followed it; it now asserts the refusal that ruling produced, and reaches no warehouse
   at all. See the "Test 24 asserts a refusal, and why" note below.
@@ -271,7 +271,7 @@ Loaded by Jest via `setupFiles` in `jest-integration.json`. Runs before any test
 - **Pre-cleanup:** Always `DROP TABLE IF EXISTS` before creating — handles leftover state from crashed/interrupted test runs
 - **Manual dependency wiring:** Same as BigQuery — `AthenaApiAdapterFactory`, `S3ApiAdapterFactory`, `AthenaQueryBuilder`, `AthenaDataMartSchemaProvider` instantiated directly
 
-### `row-level-calculated-field-real.integration.ts` — 230 tests (46 per storage)
+### `row-level-calculated-field-real.integration.ts` — 260 tests (52 per storage)
 
 Live proof of the Calculated Field slices (#6732, Slices 1, 2, 3, "a formula referencing another
 formula", "date bucketing + the declared-type cast" and item 15, "filters on a Calculated Field") on
@@ -283,9 +283,10 @@ being a grouping key; tests 14-17 cover a formula whose references are themselve
 tests 18-24 cover **bucketing a row-level formula by date** and the **cast that imposes the declared
 type** on an arithmetic aggregation; tests 25-36 cover **filtering by a Calculated Field** — the
 clause it lands in, the metric sleeve it has to reach, and the TYPE the comparison runs under;
-tests 37-46 cover the **calculated fields of a joined Data Mart** — a joined row-level field under
+tests 37-52 cover the **calculated fields of a joined Data Mart** — a joined row-level field under
 Any True / All True, a joined metric per main row and in Totals, a formula that reads a joined
-metric, and the metric filter on one.
+metric, the metric filter on one, A's COUNT over a joined field one and two joins deep, a QUARTER
+bucket and a post-join filter on a joined field, and Totals of A's formula over a joined metric.
 
 **Setup (`beforeAll`, 600s):** one shared `createTestApp()` for the whole file (calling it twice in a
 worker process conflicts on the TypeORM DataSource singleton). Per storage: pre-drop, create and seed
@@ -311,8 +312,10 @@ own. The **seventh** reads slice 3b's table again but joins an EIGHTH mart over 
 whose `ctr` field is a FORMULA — the quiet shape of D12, kept off the shared `orders` mart so that
 nothing tests 6-17 assert can move.
 
-**Tests 37-46 have a `beforeAll` of their own** (600s), in a nested `describe`. It provisions four
-more marts: orgs (C), users (B), contacts (A), and a second contacts mart over the same table. It
+**Tests 37-52 have a `beforeAll` of their own** (600s), in a nested `describe`. It provisions six
+more marts: orgs (C), users (B), contacts (A), and three more contacts marts over the same table.
+Two of them carry only A's COUNT formulas, one mart per joined text column, because Redshift
+refuses two `LISTAGG` orders in one query. It
 relates users to orgs on `user_id` (`targetAlias: 'org'`) and each contacts mart to users on
 `contact_id` (`targetAlias: 'app_user'` — `user` is a reserved word on Redshift). Then
 `PUT /api/data-marts/:id/blended-fields-config` sets the Join Settings dedup of the joined
