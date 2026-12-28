@@ -37,9 +37,9 @@ export function buildSourceLabelIndex(
  * Keyed by name rather than by path, unlike the labels above: every own field shares the empty
  * path, so the name is the only thing telling one from the next. That is also why joined entries
  * are skipped rather than merely ignored later — a joined name is DOTTED, so `orders.amount` from
- * a joined source would answer for an own struct field spelled the same way. No producer emits a
- * joined entry carrying `calculated` today (`buildJoinedReferenceIndex` skips them outright);
- * this is what keeps that from becoming a wrong answer if one ever does.
+ * a joined source would answer for an own struct field spelled the same way. A joined entry
+ * carries `calculated` too (`buildJoinedReferenceIndex`); this is what keeps its level from
+ * answering for an own field.
  */
 export function buildCalculatedFieldIndex(
   index: readonly ReferenceableField[]

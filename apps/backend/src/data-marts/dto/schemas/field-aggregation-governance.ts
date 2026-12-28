@@ -11,8 +11,9 @@ export interface FieldGovernance {
 /**
  * Aggregation functions that do NOT reduce to a meaningful single grand total: `ANY_VALUE`
  * returns one arbitrary row's value and `STRING_AGG` concatenates the whole column. Totals
- * summaries omit them. The same pair is mapped to a DIMENSION by the Looker Studio aggregation
- * mapper for the same reason — keep the two lists aligned when adding a new non-summarizable fn.
+ * summaries omit them. `BOOL_OR` and `BOOL_AND` are summarizable, so they are not listed. The
+ * Looker Studio aggregation mapper also maps `BOOL_OR` and `BOOL_AND` to a DIMENSION, because
+ * Looker Studio has no boolean metric — keep that mapper in mind when adding a new function.
  */
 export const NON_SUMMARIZABLE_AGGREGATIONS: ReadonlySet<ReportAggregateFunction> = new Set([
   'ANY_VALUE',
@@ -36,7 +37,7 @@ const SUPPORTED_BY_CATEGORY: Record<FieldTypeCategory, ReportAggregateFunction[]
   string: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
   date: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
   time: ['MIN', 'MAX', 'ANY_VALUE', 'COUNT', 'COUNT_DISTINCT', 'STRING_AGG'],
-  boolean: ['COUNT', 'COUNT_DISTINCT', 'ANY_VALUE'],
+  boolean: ['COUNT', 'COUNT_DISTINCT', 'ANY_VALUE', 'BOOL_OR', 'BOOL_AND'],
   // `other` = non-groupable, non-text-castable types (JSON, geography, array, struct,
   // super, variant). COUNT_DISTINCT / STRING_AGG fail at run time on these (and the
   // validator type-floor rejects them), so they are NOT offered — only COUNT and ANY_VALUE.

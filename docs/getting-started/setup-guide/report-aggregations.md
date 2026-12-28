@@ -47,7 +47,7 @@ The supported menu and on-by-default subset per type:
 | Numeric                                   | `SUM`, `AVG`, `MIN`, `MAX`                           | percentiles (`P25`/`P50`/`P75`/`P95`), `ANY_VALUE`   |
 | Date / time                               | `MIN`, `MAX`                                         | `COUNT`, `COUNT_DISTINCT`, `STRING_AGG`, `ANY_VALUE` |
 | Text                                      | `COUNT`, `COUNT_DISTINCT`, `STRING_AGG`, `ANY_VALUE` | `MIN`, `MAX`                                         |
-| Boolean                                   | `COUNT`, `COUNT_DISTINCT`                            | `ANY_VALUE`                                          |
+| Boolean                                   | `COUNT`, `COUNT_DISTINCT`                            | `ANY_VALUE`, `BOOL_OR`, `BOOL_AND`                   |
 | Other (JSON, geography, array, struct, …) | `COUNT`                                              | `ANY_VALUE`                                          |
 
 Note that `COUNT` / `COUNT_DISTINCT` are not offered for numeric fields, and `SUM` / `AVG` / percentiles are not offered for non-numeric fields. A report can only request a function the field allows.
@@ -74,6 +74,8 @@ The **Output label** is the function's display name in the UI; the **Column toke
 | `COUNT`                       | Count                                                        | `COUNT`                          | integer       | Number of rows in the group.                               |
 | `COUNT_DISTINCT`              | Count Unique                                                 | `COUNTUNIQUE`                    | integer       | Number of unique values (e.g., distinct sessions).         |
 | `STRING_AGG`                  | Combined                                                     | `STRINGAGG`                      | string        | Concatenate text values into one comma-separated list.     |
+| `BOOL_OR`                     | Any True                                                     | `ANYTRUE`                        | boolean       | `TRUE` when any value in the group is `TRUE`.              |
+| `BOOL_AND`                    | All True                                                     | `ALLTRUE`                        | boolean       | `TRUE` when all values in the group are `TRUE`.            |
 | `ANY_VALUE`                   | Sample                                                       | `ANYVALUE`                       | original type | A single representative value (cheaper than `STRING_AGG`). |
 | `P25` / `P50` / `P75` / `P95` | 25th Percentile / Median / 75th Percentile / 95th Percentile | `P25` / `MEDIAN` / `P75` / `P95` | float         | Distribution percentiles of a numeric metric.              |
 

@@ -32,6 +32,7 @@ import type { BlendableSchemaService } from '../services/blendable-schema.servic
 import type { DataMartRelationshipService } from '../services/data-mart-relationship.service';
 import type { SummarizeMcpDataCatalogService } from '../use-cases/summarize-mcp-data-catalog.service';
 import { McpDataMartsFacadeImpl } from './mcp-data-marts.facade.impl';
+import { AvailableSourceDto, BlendedFieldDto } from '../dto/domain/blendable-schema.dto';
 
 describe('McpDataMartsFacadeImpl', () => {
   const createListDataMartsService = (items: DataMartListItemDto[]) =>
@@ -715,7 +716,7 @@ describe('McpDataMartsFacadeImpl', () => {
     expect(relationshipService.findByIds).toHaveBeenCalledWith(['rel_1']);
   });
 
-  it("omits a joined Data Mart's calculated field, which no report surface accepts", async () => {
+  it('lists an available joined calculated field with its level and omits an unavailable one', async () => {
     const dataMartService = createDataMartService({
       id: 'dm_1',
       title: 'blended_events',
@@ -735,8 +736,6 @@ describe('McpDataMartsFacadeImpl', () => {
           postJoinAggregations: ['SUM'],
         },
         {
-          // The joined mart's own formula — refused on every report surface, so an agent that
-          // copied this name would spend a whole query_data_mart round trip being told no.
           name: 'orders__roas',
           type: 'FLOAT',
           description: 'Return on ad spend',
@@ -744,7 +743,40 @@ describe('McpDataMartsFacadeImpl', () => {
           aliasPath: 'orders',
           isHidden: false,
           isCalculated: true,
-          postJoinAggregations: ['SUM'],
+          calculated: { level: 'metric', rollupAggregations: [] },
+          postJoinAggregations: [],
+        },
+        {
+          name: 'orders__margin',
+          type: 'FLOAT',
+          description: '',
+          sourceDataMartTitle: 'Orders',
+          aliasPath: 'orders',
+          isHidden: false,
+          isCalculated: true,
+          calculated: { level: 'column' },
+        },
+        {
+          // A reason makes it unavailable: an agent copying its name would only get a 400.
+          name: 'orders__broken',
+          type: 'FLOAT',
+          description: '',
+          sourceDataMartTitle: 'Orders',
+          aliasPath: 'orders',
+          isHidden: false,
+          isCalculated: true,
+          calculated: { level: 'metric' },
+          unavailableReason: 'It reads a Unique Count.',
+        },
+        {
+          // No level and no reason: still unavailable.
+          name: 'orders__levelless',
+          type: 'FLOAT',
+          description: '',
+          sourceDataMartTitle: 'Orders',
+          aliasPath: 'orders',
+          isHidden: false,
+          isCalculated: true,
         },
         {
           // No `isCalculated` key at all: an ordinary field, and it must survive the filter.
@@ -779,11 +811,19 @@ describe('McpDataMartsFacadeImpl', () => {
 
     expect(result.joinedFields.map(field => field.name)).toEqual([
       'orders__amount',
+      'orders__roas',
+      'orders__margin',
       'orders__status',
+    ]);
+    expect(result.joinedFields.map(field => field.calculated)).toEqual([
+      undefined,
+      { level: 'metric', rollupAggregations: [] },
+      { level: 'column' },
+      undefined,
     ]);
   });
 
-  it('keeps an omitted joined calculated field reserving its Unique Count name', async () => {
+  it('keeps an unavailable joined calculated field reserving its Unique Count name', async () => {
     const dataMartService = createDataMartService({
       id: 'dm_1',
       title: 'blended_events',
@@ -793,9 +833,7 @@ describe('McpDataMartsFacadeImpl', () => {
     const blendableSchemaService = createBlendableSchemaService(
       [
         {
-          // A formula literally called `unique_count` on the `orders` source: omitted from the
-          // published list, but the blendable schema still holds the name, so the validator would
-          // refuse a query naming it — advertising the pseudo-field here is a guaranteed failure.
+          // An unavailable formula called `unique_count`: omitted, but it still owns the name.
           name: 'orders__unique_count',
           type: 'FLOAT',
           description: '',
@@ -803,6 +841,8 @@ describe('McpDataMartsFacadeImpl', () => {
           aliasPath: 'orders',
           isHidden: false,
           isCalculated: true,
+          calculated: { level: 'column' },
+          unavailableReason: 'It reads a Unique Count.',
         },
       ],
       [
@@ -1064,14 +1104,15 @@ describe('McpDataMartsFacadeImpl', () => {
       dataMartId: 'dm_1',
       query: 'order',
     };
-    const field = (name: string, extra: Record<string, unknown> = {}) => ({
-      name,
-      alias: '',
-      type: 'STRING',
-      isHidden: false,
-      isCalculated: false,
-      ...extra,
-    });
+    const field = (name: string, extra: Partial<BlendedFieldDto> = {}) =>
+      Object.assign(new BlendedFieldDto(), {
+        name,
+        alias: '',
+        type: 'STRING',
+        isHidden: false,
+        isCalculated: false,
+        ...extra,
+      });
     const searchFacade = (status = DataMartStatus.PUBLISHED) => {
       const blendableSchemaService = {
         searchJoinPaths: jest.fn().mockResolvedValue({
@@ -1147,14 +1188,15 @@ describe('McpDataMartsFacadeImpl', () => {
       });
     });
 
-    it('drops a hit that matched only hidden or calculated fields', async () => {
+    it('drops a hit that matched only hidden or unavailable fields, and gives a calculated field its level', async () => {
       const { facade, blendableSchemaService } = searchFacade();
-      const source = (aliasPath: string, title: string) => ({
-        aliasPath,
-        title,
-        isIncluded: true,
-        isAccessibleForReporting: true,
-      });
+      const source = (aliasPath: string, title: string) =>
+        Object.assign(new AvailableSourceDto(), {
+          aliasPath,
+          title,
+          isIncluded: true,
+          isAccessibleForReporting: true,
+        });
       blendableSchemaService.searchJoinPaths.mockResolvedValue({
         hits: [
           {
@@ -1166,6 +1208,20 @@ describe('McpDataMartsFacadeImpl', () => {
             fields: [field('margins__order_margin', { isCalculated: true })],
           },
           {
+            source: source('totals', 'Totals'),
+            fields: [
+              field('totals__order_total', {
+                isCalculated: true,
+                calculated: { level: 'metric', rollupAggregations: [] },
+              }),
+              field('totals__order_bad', {
+                isCalculated: true,
+                calculated: { level: 'metric' },
+                unavailableReason: 'It reads a Unique Count.',
+              }),
+            ],
+          },
+          {
             source: source('refs', 'Order refs'),
             fields: [field('refs__order', { isHidden: true })],
           },
@@ -1175,7 +1231,21 @@ describe('McpDataMartsFacadeImpl', () => {
 
       const result = await facade.searchJoinedFields(request);
 
-      expect(result.hits).toEqual([{ path: 'refs', title: 'Order refs', fields: [] }]);
+      expect(result.hits).toEqual([
+        {
+          path: 'totals',
+          title: 'Totals',
+          fields: [
+            {
+              name: 'totals__order_total',
+              alias: '',
+              type: 'STRING',
+              calculated: { level: 'metric', rollupAggregations: [] },
+            },
+          ],
+        },
+        { path: 'refs', title: 'Order refs', fields: [] },
+      ]);
     });
 
     it('does not search a draft Data Mart', async () => {

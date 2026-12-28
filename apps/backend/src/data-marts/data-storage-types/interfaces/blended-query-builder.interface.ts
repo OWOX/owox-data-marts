@@ -34,6 +34,14 @@ export interface ResolvedRelationshipChain {
    * `collectPrimaryKeyRowIdentity`.
    */
   targetPrimaryKeyFields?: string[];
+  /**
+   * The joined Data Mart's row-level calculated fields this query reads, as plans relative to
+   * that Data Mart. `<cteName>_raw` computes each one as a column of its own name, so every later
+   * CTE reads it like a physical column.
+   */
+  calculatedColumns?: CalculatedFieldPlan[];
+  /** Physical columns those formulas read, hidden ones included; `_raw` must project them. */
+  rawColumns?: string[];
 }
 
 /**

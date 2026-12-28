@@ -10,12 +10,35 @@ import {
   REPORT_AGGREGATE_FUNCTIONS,
   ReportAggregateFunction,
 } from '../schemas/aggregate-function.schema';
+import {
+  CALCULATED_FIELD_LEVELS,
+  CalculatedFieldLevel,
+} from '../../calculated-fields/formula-level';
 
 export const MAIN_GRAIN_MULTIPLICATION_VALUES = ['none', 'multiplies', 'unknown'] as const;
 export type MainGrainMultiplication = (typeof MAIN_GRAIN_MULTIPLICATION_VALUES)[number];
 
 export const MAIN_GRAIN_COLLAPSE_VALUES = ['none', 'collapses'] as const;
 export type MainGrainCollapse = (typeof MAIN_GRAIN_COLLAPSE_VALUES)[number];
+
+export class BlendedCalculatedFieldDto {
+  @ApiProperty({
+    enum: CALCULATED_FIELD_LEVELS,
+    description:
+      '`column` — a row-level formula. A report reads it like a real joined column. `metric` — ' +
+      "an aggregate-level formula. A report reads it like the main Data Mart's calculated metric, " +
+      'with no report-level aggregation.',
+  })
+  level: CalculatedFieldLevel;
+
+  @ApiPropertyOptional({
+    enum: REPORT_AGGREGATE_FUNCTIONS,
+    isArray: true,
+    description:
+      'Present on a `metric`, always empty: its values for separate groups cannot be combined.',
+  })
+  rollupAggregations?: ReportAggregateFunction[];
+}
 
 export class BlendedFieldDto {
   @ApiProperty({
@@ -76,16 +99,24 @@ export class BlendedFieldDto {
 
   @ApiProperty({
     description:
-      'Whether this field is a CALCULATED field of the joined Data Mart — a formula, with no ' +
-      'column behind it in the warehouse. It is still listed, because a client that only saw it ' +
-      'disappear could not explain why: both consumers of this payload need to tell "not there" ' +
-      'apart from "there, but not usable from here". A formula on the main Data Mart cannot ' +
-      'reference one: a formula may read another formula of its OWN Data Mart, but not one of a ' +
-      'joined Data Mart, because this payload carries no formula to substitute and the joined ' +
-      'source would not be access-checked. It cannot be selected as an ordinary report column ' +
-      'either — the blended path projects a real source column for each.',
+      'Whether this field is a CALCULATED field of the joined Data Mart: a formula, with no ' +
+      'column behind it in the warehouse. `calculated.level` gives its level. A client must treat ' +
+      'a calculated field with no `calculated.level` as remove-only.',
   })
   isCalculated: boolean;
+
+  @ApiPropertyOptional({
+    type: BlendedCalculatedFieldDto,
+    description: 'The level of a calculated field. Present exactly when `isCalculated` is true.',
+  })
+  calculated?: BlendedCalculatedFieldDto;
+
+  @ApiPropertyOptional({
+    description:
+      'Why a report on the main Data Mart cannot use this calculated field. Present only when it ' +
+      'cannot. The server refuses the field with the same text.',
+  })
+  unavailableReason?: string;
 
   @ApiProperty({
     enum: AGGREGATE_FUNCTIONS,

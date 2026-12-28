@@ -7,8 +7,16 @@ import type { CalculatedFieldPlan } from '../data-storage-types/utils/sql-clause
 import type { ReportAggregateFunction } from '../dto/schemas/aggregate-function.schema';
 import { liveFormulaReferences } from './formula-live-reference';
 import type { FormulaReference } from './formula-reference';
-import { isAggregateLevel, type CalculatedFieldLevel } from './formula-level';
-import { isUniversalAggregateFunction } from './formula-function-dialect';
+import {
+  isAggregateLevel,
+  isUnavailableJoinedField,
+  type CalculatedFieldLevel,
+} from './formula-level';
+import { analyzeFormula, type ReferenceState } from './formula-analyzer';
+import {
+  isUniversalAggregateFunction,
+  type FormulaFunctionDialect,
+} from './formula-function-dialect';
 import {
   classifyFormulaRollup,
   rollupAggregationsOfClass,
@@ -75,8 +83,8 @@ function substitutableFieldsByName(
 
 /**
  * A formula's OWN-Data-Mart live references — none when it cannot be parsed, the same degradation
- * every other reader of a stored formula makes. A joined one is excluded because a joined Data
- * Mart's calculated field stays refused and is never substituted.
+ * every other reader of a stored formula makes. A joined one is excluded: its fields are not in
+ * this schema, so the level that it gives comes from the save, which records it.
  */
 function ownLiveReferences(formula: string): FormulaReference[] {
   try {
@@ -462,15 +470,15 @@ export function brokenReferencesOf(
  * a refusal a caller must NAME — an unreadable field reported as merely unknown sends the analyst
  * looking for something that is right there.
  *
+ * - `ok` — a real column, or a row-level calculated field: both read as a joined column.
+ * - `metric` — an aggregate-level calculated field: it reads as an own calculated metric.
+ * - `unavailable` — a calculated field that a report cannot use: it has an `unavailableReason`, or
+ *   no level.
  * - `hidden` — taken off the reporting menu in its own Data Mart.
- * - `calculated` — a formula of the JOINED Data Mart. Refused permanently, unlike a formula of the
- *   metric's own mart: `BlendedFieldDto` publishes only `isCalculated`, so neither the formula nor
- *   its level crosses that wire, and access checks read the READING formula's own text, so a source
- *   reachable only through the joined formula would be joined unchecked.
  * - `ambiguous` — it and another visible field of this join tree fold to one unified blended name,
  *   which `buildBlendedFieldIndex` refuses to resolve at report time.
  */
-export type JoinedFieldState = 'ok' | 'hidden' | 'calculated' | 'ambiguous';
+export type JoinedFieldState = 'ok' | 'metric' | 'unavailable' | 'hidden' | 'ambiguous';
 
 /** One joined source of the tree: whether this user may read it, and the state of each of its fields. */
 export interface JoinedReferenceSource {
@@ -481,6 +489,8 @@ export interface JoinedReferenceSource {
   isAccessible: boolean;
   /** The source's ORIGINAL field names → what a formula may do with each. */
   fields: ReadonlyMap<string, JoinedFieldState>;
+  /** The `unavailableReason` of each `unavailable` field that has one. */
+  reasons: ReadonlyMap<string, string>;
 }
 
 /**
@@ -507,19 +517,32 @@ export function buildJoinedReferenceIndex(schema: {
     originalFieldName: string;
     isHidden: boolean;
     isCalculated?: boolean;
+    calculated?: { level: CalculatedFieldLevel };
+    unavailableReason?: string;
   }[];
 }): JoinedReferenceIndex {
   const ambiguousNames = collectAmbiguousBlendedFieldNames(schema.blendedFields);
-  const index = new Map<string, { isAccessible: boolean; fields: Map<string, JoinedFieldState> }>(
+  const index = new Map<
+    string,
+    { isAccessible: boolean; fields: Map<string, JoinedFieldState>; reasons: Map<string, string> }
+  >(
     schema.availableSources.map(source => [
       source.aliasPath,
-      { isAccessible: source.isAccessibleForReporting !== false, fields: new Map() },
+      {
+        isAccessible: source.isAccessibleForReporting !== false,
+        fields: new Map(),
+        reasons: new Map(),
+      },
     ])
   );
   for (const field of schema.blendedFields) {
-    index
-      .get(field.aliasPath)
-      ?.fields.set(field.originalFieldName, joinedFieldState(field, ambiguousNames));
+    const source = index.get(field.aliasPath);
+    if (!source) continue;
+    const state = joinedFieldState(field, ambiguousNames);
+    source.fields.set(field.originalFieldName, state);
+    if (state === 'unavailable' && field.unavailableReason) {
+      source.reasons.set(field.originalFieldName, field.unavailableReason);
+    }
   }
   return index;
 }
@@ -530,17 +553,26 @@ function joinedFieldState(
     originalFieldName: string;
     isHidden: boolean;
     isCalculated?: boolean;
+    calculated?: { level: CalculatedFieldLevel };
+    unavailableReason?: string;
   },
   ambiguousNames: ReadonlySet<string>
 ): JoinedFieldState {
-  // Calculated first: it is the most specific thing true about the field, and it is the one a
-  // hidden calculated field would otherwise be reported as merely hidden.
-  if (field.isCalculated) return 'calculated';
+  // Unavailable first: showing a hidden field again would not make it usable.
+  if (isUnavailableJoinedField(field)) return 'unavailable';
   if (field.isHidden) return 'hidden';
-  return ambiguousNames.has(buildBlendedFieldUnifiedName(field.aliasPath, field.originalFieldName))
-    ? 'ambiguous'
-    : 'ok';
+  if (ambiguousNames.has(buildBlendedFieldUnifiedName(field.aliasPath, field.originalFieldName))) {
+    return 'ambiguous';
+  }
+  return field.calculated?.level === 'metric' ? 'metric' : 'ok';
 }
+
+/** The save-time rules on where a reference may stand for its level. */
+const POSITION_RULES = new Set([
+  'FORMULA_LEVEL_MIXING',
+  'FORMULA_AGGREGATE_ON_AGGREGATE',
+  'FORMULA_JOINED_REFERENCE_ROW_LEVEL',
+]);
 
 /**
  * Joined references of a calculated field that no longer resolve against the Data Mart's JOIN TREE
@@ -548,30 +580,57 @@ function joinedFieldState(
  * fields. Reported as `path.field`, the same label save-time validation names.
  *
  * Broken means the alias names no source, the source is no longer readable by this user, or the
- * field is gone / hidden / calculated / ambiguous — the same states save time refuses. A joined
- * `unique_count` is broken too: the measure exists but no slice can render it.
+ * field is gone / unavailable / hidden / ambiguous — the same states save time refuses. A joined
+ * `unique_count` is broken too: the measure exists but no slice can render it. So is a field whose
+ * level no longer allows where it stands, by the analyzer's own rule.
  *
  * Only LIVE references count. An unparseable formula returns nothing here — `brokenReferencesOf`
  * already reports the field itself.
  */
 export function brokenJoinedReferencesOf(
   field: CalculatedSchemaField,
-  index: JoinedReferenceIndex
+  index: JoinedReferenceIndex,
+  schemaFields: readonly DataMartSchemaField[],
+  dialect: FormulaFunctionDialect
 ): string[] {
-  let references;
-  try {
-    references = liveFormulaReferences(field.calculated.formula);
-  } catch {
-    return [];
-  }
-
   const broken: string[] = [];
-  for (const ref of references) {
-    if (ref.path === '') continue;
-    const source = index.get(ref.path);
-    if (source?.isAccessible && source.fields.get(ref.field) === 'ok') continue;
-    const label = `${ref.path}.${ref.field}`;
+  const add = (label: string) => {
     if (!broken.includes(label)) broken.push(label);
+  };
+  const own = new Map(calculatedFieldsOf(schemaFields).map(f => [f.name, f]));
+  const knownField = (path: string, name: string): ReferenceState => {
+    if (path) return index.get(path)?.fields.get(name) === 'metric' ? 'calculated-metric' : 'ok';
+    const dependency = own.get(name);
+    return dependency && isAggregateLevel(calculatedFieldLevelOf(dependency, schemaFields))
+      ? 'calculated-metric'
+      : 'ok';
+  };
+  // The run inlines an own dependency that reads joined data, so its joined references count too.
+  const formulas = [
+    field.calculated.formula,
+    ...(calculatedDependencyPlans(field, schemaFields) ?? []).map(plan => plan.formula),
+  ];
+  for (const formula of formulas) {
+    let references;
+    try {
+      references = liveFormulaReferences(formula);
+    } catch {
+      continue;
+    }
+    const joined = references.filter(ref => ref.path).map(ref => `${ref.path}.${ref.field}`);
+    if (joined.length === 0) continue;
+    for (const ref of references) {
+      if (ref.path === '') continue;
+      const source = index.get(ref.path);
+      const state = source?.isAccessible ? source.fields.get(ref.field) : undefined;
+      if (state === 'ok' || state === 'metric') continue;
+      add(`${ref.path}.${ref.field}`);
+    }
+    // The joined Data Mart can change a field's level after the save, so the save-time position rule runs again.
+    const { errors } = analyzeFormula({ fieldName: field.name, formula, dialect, knownField });
+    for (const { code, subject } of errors) {
+      if (subject && POSITION_RULES.has(code) && joined.includes(subject)) add(subject);
+    }
   }
   return broken;
 }
@@ -583,14 +642,9 @@ export interface JoinedCalculatedFieldRefusal {
 }
 
 /**
- * The joined Data Mart calculated fields a report REFERENCES — one refusal per distinct field, in
- * first-reference order — on ANY surface: projection, filter, sort, aggregation or date bucket.
- *
- * Refused for the same reason a formula may not read one: `BlendedFieldDto` publishes
- * `isCalculated` and nothing else, so the joined mart's formula never crosses that wire. Left
- * alone, the blended path projects the field's `originalFieldName` from the joined mart's PHYSICAL
- * table — usually an unrecognised name, and a silently wrong number where that table happens to
- * carry a column of that name.
+ * The unavailable joined Data Mart calculated fields a report REFERENCES — one refusal per distinct
+ * field, in first-reference order — on ANY surface. The message is the field's own reason. A usable
+ * joined calculated field is not refused here: the engine serves it at its level.
  *
  * `ownColumnNames` are the MAIN Data Mart's own field paths: a native column may legitimately own
  * the name a unified blended name folds to, and refusing it would take a column the report is
@@ -600,21 +654,23 @@ export function joinedCalculatedFieldRefusals(
   blendedFields: readonly {
     name: string;
     isCalculated?: boolean;
+    calculated?: { level: CalculatedFieldLevel };
+    unavailableReason?: string;
     sourceDataMartTitle?: string;
   }[],
   referencedColumns: Iterable<string>,
   ownColumnNames: ReadonlySet<string>
 ): JoinedCalculatedFieldRefusal[] {
-  const calculated = new Map(
-    blendedFields.filter(field => field.isCalculated === true).map(field => [field.name, field])
+  const unavailable = new Map(
+    blendedFields.filter(isUnavailableJoinedField).map(field => [field.name, field])
   );
-  if (calculated.size === 0) return [];
+  if (unavailable.size === 0) return [];
 
   const refusals: JoinedCalculatedFieldRefusal[] = [];
   const seen = new Set<string>();
   for (const column of referencedColumns) {
     if (seen.has(column) || ownColumnNames.has(column)) continue;
-    const field = calculated.get(column);
+    const field = unavailable.get(column);
     if (!field) continue;
     seen.add(column);
     const owner = field.sourceDataMartTitle
@@ -623,9 +679,8 @@ export function joinedCalculatedFieldRefusals(
     refusals.push({
       column,
       message:
-        `\`${column}\` is a calculated field of ${owner}: its formula belongs to that Data Mart ` +
-        'and is not available here, so this report can only read that Data Mart’s real columns. ' +
-        'Remove it from the report, or add the same calculation to this Data Mart.',
+        field.unavailableReason ??
+        `\`${column}\` is a calculated field of ${owner} that this report cannot use.`,
     });
   }
   return refusals;

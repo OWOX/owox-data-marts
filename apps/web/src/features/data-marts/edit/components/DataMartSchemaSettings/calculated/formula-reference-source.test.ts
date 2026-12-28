@@ -75,8 +75,7 @@ describe('buildCalculatedFieldIndex', () => {
     expect([...buildCalculatedFieldIndex([OWN])]).toEqual([]);
   });
 
-  it('holds nothing for a JOINED entry, even one that arrives carrying a level', () => {
-    // No producer emits that today — `buildJoinedReferenceIndex` skips calculated fields outright.
+  it('holds nothing for a JOINED entry, which carries its own level', () => {
     // The guard is what keeps it that way: this map is keyed by NAME, and a joined entry's
     // name is dotted, so `orders.amount` would answer for an own struct field of the same name.
     const joinedCalculated: ReferenceableField = {

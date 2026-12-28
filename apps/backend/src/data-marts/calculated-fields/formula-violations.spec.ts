@@ -161,6 +161,15 @@ describe('FormulaViolations', () => {
     expect(built.aggregateOnAggregate.message).not.toContain('calculated field');
   });
 
+  // The picker shows the same reason, so the editor must not reword it.
+  it('gives the reason of an unavailable joined calculated field as its message', () => {
+    const reason = '`orders.amount` reads `orders.items`, a join path that this report cannot use.';
+    const violation = FormulaViolations.calculatedReference('ctr', REF, reason);
+
+    expect(violation).toMatchObject({ code: 'FORMULA_CALCULATED_REFERENCE', subject: REF });
+    expect(violation.message).toBe(reason);
+  });
+
   // Same verdict, same code, deliberately different sentences: a loop of one field is a typo and the
   // analyst needs the token to delete, while a longer loop is only findable at all if the message
   // spells the chain out — the fields on it are in OTHER formulas the analyst is not looking at.

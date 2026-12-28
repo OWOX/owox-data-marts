@@ -283,3 +283,13 @@ describe('SnowflakeClauseRenderer — percentile and STRING_AGG aggregations', (
     });
   });
 });
+
+describe('snowflake BOOL_OR / BOOL_AND', () => {
+  const render = (fn: 'BOOL_OR' | 'BOOL_AND') =>
+    new SnowflakeClauseRenderer().renderAggregateExpression(fn, '"flag"');
+
+  it('spells BOOL_OR and BOOL_AND for this storage', () => {
+    expect(render('BOOL_OR')).toBe('BOOLOR_AGG("flag")');
+    expect(render('BOOL_AND')).toBe('BOOLAND_AGG("flag")');
+  });
+});

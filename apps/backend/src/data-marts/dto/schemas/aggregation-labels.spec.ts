@@ -1,4 +1,5 @@
 import {
+  REPORT_AGGREGATE_FUNCTION_TOKENS,
   UNIQUE_COUNT_LABEL,
   aggregatedColumnAlias,
   aggregatedColumnLabel,
@@ -40,6 +41,10 @@ describe('aggregation-labels', () => {
     expect(aggregateFunctionLabel('SUM')).toBe('Sum');
     expect(aggregateFunctionLabel('ANY_VALUE')).toBe('Sample');
     expect(aggregateFunctionLabel('P25')).toBe('25th Percentile');
+    expect(aggregateFunctionLabel('BOOL_OR')).toBe('Any True');
+    expect(aggregateFunctionLabel('BOOL_AND')).toBe('All True');
+    expect(REPORT_AGGREGATE_FUNCTION_TOKENS.BOOL_OR).toBe('ANYTRUE');
+    expect(REPORT_AGGREGATE_FUNCTION_TOKENS.BOOL_AND).toBe('ALLTRUE');
   });
 
   it('UNIQUE_COUNT_LABEL is "Unique Count"', () => {

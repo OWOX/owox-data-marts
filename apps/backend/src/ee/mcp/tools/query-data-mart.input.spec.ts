@@ -272,6 +272,18 @@ describe('mapMcpAggregations', () => {
     ]);
   });
 
+  it('accepts BOOL_OR and BOOL_AND', () => {
+    expect(
+      mapMcpAggregations([
+        { field: 'is_paid', function: 'BOOL_OR' },
+        { field: 'is_shipped', function: 'BOOL_AND' },
+      ])
+    ).toEqual([
+      { column: 'is_paid', function: 'BOOL_OR' },
+      { column: 'is_shipped', function: 'BOOL_AND' },
+    ]);
+  });
+
   it('rejects an unknown function', () => {
     expect(() => mapMcpAggregations([{ field: 'x', function: 'BOGUS' }])).toThrow();
   });

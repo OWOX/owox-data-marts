@@ -1133,11 +1133,10 @@ describe('ReportColumnPicker unresolved columns', () => {
     expect(screen.queryByText('Disconnected columns')).not.toBeInTheDocument();
   });
 
-  // A JOINED Data Mart's calculated field is refused on every report surface — the backend answers
-  // JOINED_CALCULATED_FIELD_UNSUPPORTED. The Slices picker offered one anyway, and because
-  // `knownSliceKeys` counted it as a known field the resulting rule never showed as disconnected
-  // either: a healthy-looking slice that Save could not accept and the panel would not explain.
-  it('flags a pre-join slice on a joined calculated field as disconnected', () => {
+  // A slice filters the joined rows before the join. A joined row field has a value there, so its
+  // slice resolves. A joined metric has none, and an unavailable field is refused by name: the
+  // backend answers JOINED_CALCULATED_FIELD_UNSUPPORTED for both, so both show as disconnected.
+  it('flags a pre-join slice on a joined metric or an unavailable field as disconnected', () => {
     const schema = buildSchema({
       blendedFields: [
         buildBlendedField({
@@ -1145,7 +1144,21 @@ describe('ReportColumnPicker unresolved columns', () => {
           originalFieldName: 'margin',
           type: 'FLOAT',
           isCalculated: true,
-        } as never),
+          calculated: { level: 'metric' },
+        }),
+        buildBlendedField({
+          name: 'b__legacy',
+          originalFieldName: 'legacy',
+          type: 'FLOAT',
+          isCalculated: true,
+        }),
+        buildBlendedField({
+          name: 'b__margin_row',
+          originalFieldName: 'margin_row',
+          type: 'FLOAT',
+          isCalculated: true,
+          calculated: { level: 'column' },
+        }),
         buildBlendedField({ name: 'b__visible_field', originalFieldName: 'visible_field' }),
       ],
       availableSources: [buildAvailableSource()],
@@ -1168,6 +1181,8 @@ describe('ReportColumnPicker unresolved columns', () => {
         outputConfig={{
           filterConfig: [
             { column: 'b__margin', operator: 'eq', value: 'x', placement: 'pre-join' },
+            { column: 'b__legacy', operator: 'eq', value: 'x', placement: 'pre-join' },
+            { column: 'b__margin_row', operator: 'eq', value: 'x', placement: 'pre-join' },
             { column: 'b__visible_field', operator: 'eq', value: 'y', placement: 'pre-join' },
           ],
           sortConfig: [],
@@ -1184,8 +1199,10 @@ describe('ReportColumnPicker unresolved columns', () => {
     const block = screen.getByText('Disconnected columns').closest('div[class*="border"]');
     expect(block).not.toBeNull();
     expect(within(block as HTMLElement).getByText('b__margin')).toBeInTheDocument();
-    // The ordinary joined field beside it still resolves, so the exclusion is the calculated one
-    // and not the whole joined source.
+    expect(within(block as HTMLElement).getByText('b__legacy')).toBeInTheDocument();
+    // The joined row field and the ordinary joined field still resolve, so the exclusion is the
+    // metric and the unavailable field, not the whole joined source.
+    expect(within(block as HTMLElement).queryByText('b__margin_row')).not.toBeInTheDocument();
     expect(within(block as HTMLElement).queryByText('b__visible_field')).not.toBeInTheDocument();
   });
 
@@ -5010,16 +5027,17 @@ describe('ReportColumnPicker calculated fields', () => {
 });
 
 // ---------------------------------------------------------------------------
-// A JOINED Data Mart's calculated field. `BlendedFieldDto.isCalculated` is a required member of the
-// payload and its own description says the field "cannot be selected as an ordinary report column
-// either" — and since then the backend refuses it on EVERY report surface it can be named on
-// (projection, filter, sort, aggregation, date bucket). The picker hardcoded both calculated flags
-// to false for this branch, so it read as an ordinary column and offering it was offering a
-// guaranteed refusal on the report's first run.
+// A JOINED Data Mart's calculated field. The server sends its level in `calculated.level`:
 //
-// Unlike the MCP schema, which simply omits it, this picker must still render an ALREADY-SAVED
-// selection: nothing else prunes `columnConfig`, so a row that disappeared would leave a report
-// stuck with a column it cannot clear.
+//   'column' — a joined row field. It reads like a real joined column: selectable, filterable,
+//              sliceable, aggregatable per its post-join set, bucketable — but refused the bucket
+//              TIME ZONE, as this Data Mart's own formulas are.
+//   'metric' — a joined metric. It reads like this Data Mart's own metric: selectable and
+//              filterable, with no Σ, no bucket and no slice.
+//
+// A field with `unavailableReason`, or with `isCalculated` and no level (an old server), is
+// remove-only: the server refuses it on every surface, and the row says why in the server's words.
+// It still renders an ALREADY-SAVED selection: nothing else prunes `columnConfig`.
 // ---------------------------------------------------------------------------
 describe('a joined Data Mart’s calculated field', () => {
   beforeEach(() => {
@@ -5039,13 +5057,50 @@ describe('a joined Data Mart’s calculated field', () => {
     onOutputConfigChange: () => undefined,
   };
 
+  const UNAVAILABLE_REASON = 'The formula of `roas_c` reads `c`, which this report does not join.';
+
   const joinedCalculatedSchema = () =>
     buildSchema({
       blendedFields: [
         buildBlendedField({ name: 'b__amount', originalFieldName: 'amount', type: 'FLOAT' }),
         buildBlendedField({
+          name: 'b__created',
+          originalFieldName: 'created',
+          type: 'TIMESTAMP',
+        }),
+        buildBlendedField({
+          name: 'b__activated_at',
+          originalFieldName: 'activated_at',
+          type: 'TIMESTAMP',
+          isCalculated: true,
+          calculated: { level: 'column' },
+          postJoinAggregations: ['MIN', 'MAX'],
+        }),
+        buildBlendedField({
           name: 'b__roas',
           originalFieldName: 'roas',
+          type: 'FLOAT',
+          isCalculated: true,
+          calculated: { level: 'metric' },
+        }),
+        buildBlendedField({
+          name: 'b__last_seen',
+          originalFieldName: 'last_seen',
+          type: 'DATE',
+          isCalculated: true,
+          calculated: { level: 'metric' },
+        }),
+        buildBlendedField({
+          name: 'b__roas_c',
+          originalFieldName: 'roas_c',
+          type: 'FLOAT',
+          isCalculated: true,
+          calculated: { level: 'metric' },
+          unavailableReason: UNAVAILABLE_REASON,
+        }),
+        buildBlendedField({
+          name: 'b__legacy',
+          originalFieldName: 'legacy',
           type: 'FLOAT',
           isCalculated: true,
         }),
@@ -5060,42 +5115,72 @@ describe('a joined Data Mart’s calculated field', () => {
     return screen.getByText(name).closest<HTMLElement>('[data-slot="blended-field-row"]')!;
   };
 
-  it('cannot be ticked into a report, while its ordinary neighbour can', () => {
+  const openListPicker = (name: RegExp) => {
+    const trigger = screen
+      .getAllByRole('button', { name })
+      .find(b => b.getAttribute('aria-haspopup') === 'listbox');
+    fireEvent.click(trigger!);
+  };
+
+  const SELECTED = [
+    'b__amount',
+    'b__created',
+    'b__activated_at',
+    'b__roas',
+    'b__last_seen',
+    'b__roas_c',
+    'b__legacy',
+  ];
+
+  it.each(['activated_at', 'roas'])('lets the analyst tick %s into a report', name => {
     const { onChange } = renderPicker(joinedCalculatedSchema(), [], withOutputControls);
 
-    const checkbox = within(rowFor('roas')).getByRole('checkbox');
-    // `aria-disabled`, not `disabled` — the same reasoning `UniqueCountRow` and a broken native
-    // metric's row use: `disabled` drops the control out of the tab order and takes the
-    // explanation with it.
+    const checkbox = within(rowFor(name)).getByRole('checkbox');
+    expect(checkbox).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenCalledWith([`b__${name}`]);
+  });
+
+  it.each(['roas_c', 'legacy'])('cannot tick the unavailable %s into a report', name => {
+    const { onChange } = renderPicker(joinedCalculatedSchema(), [], withOutputControls);
+
+    const checkbox = within(rowFor(name)).getByRole('checkbox');
+    // `aria-disabled`, not `disabled`: `disabled` drops the control out of the tab order and
+    // takes the explanation with it.
     expect(checkbox).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(checkbox);
     expect(onChange).not.toHaveBeenCalled();
-
-    fireEvent.click(within(rowFor('amount')).getByRole('checkbox'));
-    expect(onChange).toHaveBeenCalledWith(['b__amount']);
   });
 
-  it('says why, naming the Data Mart the formula belongs to', async () => {
+  it('says why an unavailable field is refused, in the server’s words', async () => {
     renderPicker(joinedCalculatedSchema(), [], withOutputControls);
 
-    const trigger = within(rowFor('roas')).getByRole('button', { name: 'roas' });
+    const trigger = within(rowFor('roas_c')).getByRole('button', { name: 'roas_c' });
     fireEvent.pointerMove(trigger, { pointerType: 'mouse' });
 
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveTextContent('calculated field of Joined DM');
-    expect(tooltip).toHaveTextContent(/real columns/);
+    expect(tooltip).toHaveTextContent(UNAVAILABLE_REASON);
   });
 
-  // The job the MCP schema does not have. A report saved before this refusal existed still carries
-  // the column, and un-ticking it is the analyst's only way out.
-  it('renders an already-saved selection, checked and clearable', () => {
+  // An old server sends `isCalculated` with no level and no reason.
+  it('names the Data Mart when the server gives no reason', async () => {
+    renderPicker(joinedCalculatedSchema(), [], withOutputControls);
+
+    const trigger = within(rowFor('legacy')).getByRole('button', { name: 'legacy' });
+    fireEvent.pointerMove(trigger, { pointerType: 'mouse' });
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('This report cannot use this calculated field of Joined DM.');
+  });
+
+  it('renders an already-saved unavailable selection, checked and clearable', () => {
     const { onChange } = renderPicker(
       joinedCalculatedSchema(),
-      ['b__amount', 'b__roas'],
+      ['b__amount', 'b__roas_c'],
       withOutputControls
     );
 
-    const checkbox = within(rowFor('roas')).getByRole('checkbox');
+    const checkbox = within(rowFor('roas_c')).getByRole('checkbox');
     expect(checkbox).toBeChecked();
     expect(checkbox).not.toHaveAttribute('aria-disabled');
 
@@ -5103,58 +5188,101 @@ describe('a joined Data Mart’s calculated field', () => {
     expect(onChange).toHaveBeenCalledWith(['b__amount']);
   });
 
-  it('is left out of Select all, which would otherwise sweep it in', () => {
+  it('leaves only the unavailable fields out of Select all', () => {
     const { onChange } = renderPicker(joinedCalculatedSchema(), [], withOutputControls);
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Select all/i }));
 
-    expect(onChange).toHaveBeenCalled();
-    expect(onChange.mock.calls.at(-1)?.[0]).not.toContain('b__roas');
+    const selected = onChange.mock.calls.at(-1)?.[0] as string[];
+    expect(selected).toEqual(expect.arrayContaining(['b__activated_at', 'b__roas']));
+    expect(selected).not.toContain('b__roas_c');
+    expect(selected).not.toContain('b__legacy');
   });
 
-  it('is kept out of the Output settings “Add filter” picker', async () => {
-    renderPicker(joinedCalculatedSchema(), ['b__amount', 'b__roas'], withOutputControls);
+  it('offers both levels in the “Add filter” picker, and no unavailable field', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
 
     fireEvent.click(screen.getByRole('button', { name: 'Output controls' }));
-    const trigger = screen
-      .getAllByRole('button', { name: /Add filter/ })
-      .find(b => b.getAttribute('aria-haspopup') === 'listbox');
-    fireEvent.click(trigger!);
+    openListPicker(/Add filter/);
 
     const listbox = await screen.findByRole('listbox');
-    expect(within(listbox).getByText('amount')).toBeInTheDocument();
-    expect(within(listbox).queryByText('roas')).not.toBeInTheDocument();
+    expect(within(listbox).getByText('activated_at')).toBeInTheDocument();
+    expect(within(listbox).getByText('roas')).toBeInTheDocument();
+    expect(within(listbox).queryByText('roas_c')).not.toBeInTheDocument();
+    expect(within(listbox).queryByText('legacy')).not.toBeInTheDocument();
   });
 
-  // The row's own control, which the picker-list assertion above cannot see. An
-  // OWN-mart calculated field DOES get this icon, so nothing about "calculated" suppresses it any
-  // more — only the remove-only path a joined formula takes, for the reason the hint gives.
-  it('offers no filter control on the row, while its ordinary neighbour does', () => {
-    renderPicker(joinedCalculatedSchema(), ['b__amount', 'b__roas'], withOutputControls);
+  it('offers both levels in the “Add sort by” picker, and no unavailable field', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Output controls' }));
+    openListPicker(/Add sort by/);
+
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('activated_at')).toBeInTheDocument();
+    expect(within(listbox).getByText('roas')).toBeInTheDocument();
+    expect(within(listbox).queryByText('roas_c')).not.toBeInTheDocument();
+    expect(within(listbox).queryByText('legacy')).not.toBeInTheDocument();
+  });
+
+  // A slice filters the joined rows before the join: a row field has a value there, a metric has
+  // none.
+  it('offers a joined row field in the “Add slice” picker, and no metric', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Output controls' }));
+    openListPicker(/Add slice/);
+
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('activated_at')).toBeInTheDocument();
+    expect(within(listbox).queryByText('roas')).not.toBeInTheDocument();
+    expect(within(listbox).queryByText('roas_c')).not.toBeInTheDocument();
+    expect(within(listbox).queryByText('legacy')).not.toBeInTheDocument();
+  });
+
+  it('offers the row’s Slice tab on a joined row field', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
+
+    fireEvent.click(within(rowFor('activated_at')).getByRole('button', { name: 'Add filter' }));
+
+    expect(await screen.findByRole('button', { name: 'Slice' })).toBeInTheDocument();
+  });
+
+  it('offers a joined metric’s row a filter and no Slice tab', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
+
+    fireEvent.click(within(rowFor('roas')).getByRole('button', { name: 'Add filter' }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Slice' })).not.toBeInTheDocument();
+  });
+
+  it('offers no filter control on an unavailable row', () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
 
     expect(
-      within(rowFor('amount')).getByRole('button', { name: 'Add filter' })
-    ).toBeInTheDocument();
+      within(rowFor('roas_c')).queryByRole('button', { name: /filter/i })
+    ).not.toBeInTheDocument();
     expect(
-      within(rowFor('roas')).queryByRole('button', { name: /filter/i })
+      within(rowFor('legacy')).queryByRole('button', { name: /filter/i })
     ).not.toBeInTheDocument();
   });
 
-  // Remove-only, not invisible: a rule saved before the refusal existed is the analyst's to clear,
-  // and nothing else prunes `filterConfig` for them.
-  it('keeps an already-saved filter rule on it removable', () => {
+  // Remove-only, not invisible: a saved rule is the analyst's to clear, and nothing else prunes
+  // `filterConfig` for them.
+  it('keeps an already-saved filter rule on an unavailable field removable', () => {
     const onOutputConfigChange = vi.fn();
-    renderPicker(joinedCalculatedSchema(), ['b__amount', 'b__roas'], {
+    renderPicker(joinedCalculatedSchema(), ['b__amount', 'b__roas_c'], {
       ...withOutputControls,
       outputConfig: {
         ...withOutputControls.outputConfig,
-        filterConfig: [{ column: 'b__roas', operator: 'gt', value: 1 }],
+        filterConfig: [{ column: 'b__roas_c', operator: 'gt', value: 1 }],
       } as OutputConfig,
       onOutputConfigChange,
     });
 
     fireEvent.click(
-      within(rowFor('roas')).getByRole('button', { name: 'Manage filters and slices' })
+      within(rowFor('roas_c')).getByRole('button', { name: 'Manage filters and slices' })
     );
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }));
 
@@ -5162,25 +5290,148 @@ describe('a joined Data Mart’s calculated field', () => {
     expect(config.filterConfig).toEqual([]);
   });
 
-  it('offers no aggregation, even on a saved selection of a numeric one', () => {
-    renderPicker(joinedCalculatedSchema(), ['b__amount', 'b__roas'], withOutputControls);
+  it('gives a joined row field the Σ menu of its post-join set', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
+
+    fireEvent.click(
+      within(rowFor('activated_at')).getByRole('button', { name: 'Add aggregation' })
+    );
+
+    expect(await screen.findByRole('checkbox', { name: 'MIN' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'MAX' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Group by bucket')).toBeInTheDocument();
+  });
+
+  // The server refuses a time zone on a bucket of a joined row field.
+  const withMonthBuckets = {
+    ...withOutputControls,
+    outputConfig: {
+      ...withOutputControls.outputConfig,
+      dateTruncConfig: [
+        { column: 'b__activated_at', unit: 'MONTH' },
+        { column: 'b__created', unit: 'MONTH' },
+      ],
+    } as OutputConfig,
+  };
+
+  it('buckets a joined row field with no time zone', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withMonthBuckets);
+
+    fireEvent.click(
+      within(rowFor('activated_at')).getByRole('button', { name: 'Manage aggregations' })
+    );
+
+    expect(await screen.findByLabelText('Group by bucket')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument();
+  });
+
+  // The contrast that keeps the case above honest.
+  it('still offers a time zone on a real joined TIMESTAMP column', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withMonthBuckets);
+
+    fireEvent.click(within(rowFor('created')).getByRole('button', { name: 'Manage aggregations' }));
+
+    expect(await screen.findByLabelText('Time zone')).toBeInTheDocument();
+  });
+
+  it('gives a joined metric no Σ and no bucket, as this Data Mart’s own metric', async () => {
+    renderPicker(joinedCalculatedSchema(), SELECTED, withOutputControls);
 
     // Sanity contrast: the ordinary FLOAT beside it, from the same source, does get one.
     expect(
       within(rowFor('amount')).getByRole('button', { name: /aggregation/i })
     ).toBeInTheDocument();
+    for (const name of ['roas', 'last_seen', 'roas_c', 'legacy']) {
+      expect(
+        within(rowFor(name)).queryByRole('button', { name: /aggregation/i })
+      ).not.toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aggregations' }));
+    openListPicker(/Add aggregation/);
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('activated_at')).toBeInTheDocument();
+    expect(within(listbox).queryByText('roas')).not.toBeInTheDocument();
+    // DATE-typed, so only the level keeps the bucket away.
+    expect(within(listbox).queryByText('last_seen')).not.toBeInTheDocument();
+  });
+
+  // A selected joined metric groups the query, as a selected own metric does, so a sort may then
+  // name only a printed column. A joined row field does not group it.
+  it.each([
+    ['b__roas', true],
+    ['b__activated_at', false],
+  ])('with %s selected, flags a sort on an unprinted column: %s', (selected, flagged) => {
+    renderPicker(joinedCalculatedSchema(), ['b__amount', selected], {
+      ...withOutputControls,
+      outputConfig: {
+        ...withOutputControls.outputConfig,
+        sortConfig: [{ column: 'b__created', direction: 'asc' }],
+      } as OutputConfig,
+    });
+
+    expect(Boolean(screen.queryByLabelText('Output controls with unresolved columns'))).toBe(
+      flagged
+    );
+  });
+
+  // A native column may own the name a joined metric folds to, and the native column wins.
+  it('does not read a native column as a joined metric of the same name', () => {
+    renderPicker(
+      buildSchema({
+        nativeFields: [
+          { name: 'native_one', type: 'STRING' },
+          { name: 'orders__total', type: 'FLOAT' },
+        ] as unknown[],
+        blendedFields: [
+          buildBlendedField({
+            name: 'orders__total',
+            originalFieldName: 'total',
+            type: 'FLOAT',
+            aliasPath: 'orders',
+            targetAlias: 'orders',
+            isCalculated: true,
+            calculated: { level: 'metric' },
+          }),
+        ],
+        availableSources: [buildAvailableSource({ aliasPath: 'orders' })],
+      }),
+      ['native_one'],
+      {
+        ...withOutputControls,
+        outputConfig: {
+          ...withOutputControls.outputConfig,
+          sortConfig: [{ column: 'orders__total', direction: 'asc' }],
+        } as OutputConfig,
+      }
+    );
+
     expect(
-      within(rowFor('roas')).queryByRole('button', { name: /aggregation/i })
+      screen.queryByLabelText('Output controls with unresolved columns')
     ).not.toBeInTheDocument();
   });
 
-  it('leaves an ordinary joined field untouched', () => {
-    const { onChange } = renderPicker(joinedCalculatedSchema(), [], withOutputControls);
+  // The server leaves such a report alone: the filter already groups it.
+  it('writes no automatic aggregation into a report filtered on a joined metric', () => {
+    const onOutputConfigChange = vi.fn();
+    renderPicker(
+      { ...joinedCalculatedSchema(), nativeFields: [{ name: 'sessions', type: 'INTEGER' }] },
+      ['sessions'],
+      {
+        ...withOutputControls,
+        collapsesOnDelivery: true,
+        outputConfig: {
+          ...withOutputControls.outputConfig,
+          filterConfig: [{ column: 'b__roas', operator: 'gt', value: 1 }],
+        } as OutputConfig,
+        onOutputConfigChange,
+      }
+    );
 
-    const checkbox = within(rowFor('amount')).getByRole('checkbox');
-    expect(checkbox).not.toHaveAttribute('aria-disabled');
-    fireEvent.click(checkbox);
-    expect(onChange).toHaveBeenCalledWith(['b__amount']);
+    expect(onOutputConfigChange).not.toHaveBeenCalledWith(
+      expect.objectContaining({ aggregationConfig: [{ column: 'sessions', function: 'SUM' }] }),
+      expect.anything()
+    );
   });
 
   // A payload cached before `isCalculated` existed carries none at all — that must read as an

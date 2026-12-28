@@ -12,7 +12,7 @@ const fieldSettings = z.strictObject({
   ),
   isHidden: field.isHidden.describe('Set to true to hide this field in the report column picker.'),
   aggregateFunction: field.aggregateFunction.describe(
-    'Dedup function that combines values for each join key before the join.'
+    'Dedup function that combines values for each join key before the join. BOOL_OR and BOOL_AND: BOOLEAN only.'
   ),
   postJoinAggregations: field.postJoinAggregations.describe(
     'Functions that reports can use after the join. An empty list disables all of them. Omit to use the type defaults.'

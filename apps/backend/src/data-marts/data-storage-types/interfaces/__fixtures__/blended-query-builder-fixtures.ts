@@ -8,6 +8,7 @@ import { createColumnQualifier } from '../../blending/blended-sql-dialect';
 import { buildBlendedFieldIndex } from '../../../services/blended-field-index';
 import { DataMartRelationship } from '../../../entities/data-mart-relationship.entity';
 import { BlendedQueryContext, ResolvedRelationshipChain } from '../blended-query-builder.interface';
+import type { RoutedFilterRule } from '../../../dto/domain/filter-clause';
 
 export function makeRelationship(
   overrides: Partial<DataMartRelationship> = {}
@@ -139,6 +140,11 @@ const buildContext = createBuildContext('main_table');
  * Collapses indentation/newlines so multi-line CTE SQL can be asserted against with simple
  * substring checks, independent of the builder's exact line-wrapping.
  */
+// A rule literal with `clause` fails the context's plain `FilterRule[]` excess-property check.
+export function routedRules(rules: RoutedFilterRule[]): RoutedFilterRule[] {
+  return rules;
+}
+
 export function normalizeSql(sql: string): string {
   return sql.replace(/\s+/g, ' ').trim();
 }

@@ -10,6 +10,7 @@ import {
   readsJoinedDataMart,
   withEffectiveCalculatedFields,
 } from '../calculated-fields/calculated-field.utils';
+import { isUnavailableJoinedField } from '../calculated-fields/formula-level';
 import {
   FORMULA_FUNCTION_DIALECT_RESOLVER,
   FormulaFunctionDialect,
@@ -168,8 +169,9 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       { query: request.query, cursor: request.cursor }
     );
     const sourceMatches = joinPathSearchMatcher(request.query).source;
-    const isVisible = (field: BlendedFieldDto) => !field.isHidden && !field.isCalculated;
-    // The details menu gate, and no hit found only through hidden or calculated fields.
+    const isVisible = (field: BlendedFieldDto) =>
+      !field.isHidden && !isUnavailableJoinedField(field);
+    // The details menu gate, and no hit found only through hidden or unavailable fields.
     return {
       hits: hits
         .filter(
@@ -181,7 +183,12 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
         .map(({ source, fields }) => ({
           path: source.aliasPath,
           title: source.title,
-          fields: fields.filter(isVisible).map(({ name, alias, type }) => ({ name, alias, type })),
+          fields: fields.filter(isVisible).map(({ name, alias, type, calculated }) => ({
+            name,
+            alias,
+            type,
+            ...(calculated?.level ? { calculated } : {}),
+          })),
         })),
       nextCursor,
     };
@@ -266,18 +273,9 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
         f => !f.isHidden && accessiblePaths.has(f.aliasPath)
       );
 
-      // A joined Data Mart's CALCULATED field is OMITTED rather than published as unusable.
-      // The own-mart path publishes an aggregate-level formula and clamps its
-      // allowedAggregations to [] because that field is still selectable by name — only
-      // aggregating it is refused. This one is refused on every surface a query can name it on
-      // (projection, filter, sort, aggregation, date bucket), so a clamp would leave a name whose
-      // every use is a paid round trip to a 400; the own-mart path drops such a field instead
-      // (`filterAvailableFields`). The REST `BlendedFieldDto` still carries it under
-      // `isCalculated` for the report picker, which must explain an ALREADY-SAVED selection — MCP
-      // holds no saved selection to explain, and its contract tells the agent to copy every
-      // published name verbatim into query_data_mart.
+      // An unavailable joined calculated field is omitted: copying its name would only earn a 400.
       const blendedFields = visibleBlendedFields
-        .filter(f => !f.isCalculated)
+        .filter(f => !isUnavailableJoinedField(f))
         .map(f => ({
           name: f.name,
           displayName: formatBlendedFieldDisplayName(f),
@@ -294,6 +292,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
           // nullish). Dropping it would make consumers fall back to type defaults
           // and advertise aggregations every query would then reject.
           ...(f.postJoinAggregations ? { allowedAggregations: f.postJoinAggregations } : {}),
+          ...(f.calculated?.level ? { calculated: f.calculated } : {}),
         }));
 
       // Only 'available' sources get a pseudo-field: a source missing a usable primary key has
@@ -303,7 +302,7 @@ export class McpDataMartsFacadeImpl implements McpDataMartsFacade {
       const uniqueCountFields: McpJoinedFieldDto[] = [];
       // `orders__unique_count` is byte-identical to the unified name of a real flat field called
       // `unique_count` on the `orders` source (and to a native column of that literal name).
-      // Read off the pre-omission list: a joined calculated field of that name is not published,
+      // Read off the pre-omission list: an unavailable joined field of that name is not published,
       // but the blendable schema still holds it, so a query naming it is refused there — the
       // pseudo-field must not claim a name the validator would answer with a 400.
       const realFieldNames = new Set([

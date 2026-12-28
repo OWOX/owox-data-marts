@@ -16,9 +16,22 @@ import {
   brokenJoinedReferencesOf,
   brokenReferencesOf,
   buildJoinedReferenceIndex,
+  calculatedDependencyPlans,
   calculatedFieldsOf,
+  isCalculatedField,
+  type JoinedReferenceIndex,
   withEffectiveCalculatedFields,
 } from '../calculated-fields/calculated-field.utils';
+import {
+  expandJoinedCalculatedField,
+  type JoinedFormulaTree,
+} from '../calculated-fields/joined-formula-expansion';
+import {
+  FORMULA_FUNCTION_DIALECT_RESOLVER,
+  type FormulaFunctionDialect,
+} from '../calculated-fields/formula-function-dialect';
+import { TypeResolver } from '../../common/resolver/type-resolver';
+import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import {
   collectHiddenForReportingPaths,
   declaredPrimaryKeyFields,
@@ -105,18 +118,22 @@ function decodeJoinPathCursor(cursor: string): JoinPathCursor {
   throw new BusinessViolationException('Invalid join path search cursor', { cursor });
 }
 
+function liveJoinedReferences(formula: string) {
+  try {
+    return liveFormulaReferences(formula).filter(ref => ref.path !== '');
+  } catch {
+    return [];
+  }
+}
+
 // The main Data Mart's formulas join the paths they read, so the scope must hold those fields.
 function withMainFormulaReferences(
   scope: BlendableSchemaScope,
   mainSchemaFields: readonly DataMartSchemaField[]
 ): BlendableSchemaScope {
-  const references = calculatedFieldsOf(mainSchemaFields).flatMap(field => {
-    try {
-      return liveFormulaReferences(field.calculated.formula).filter(ref => ref.path !== '');
-    } catch {
-      return [];
-    }
-  });
+  const references = calculatedFieldsOf(mainSchemaFields).flatMap(field =>
+    liveJoinedReferences(field.calculated.formula)
+  );
   // The path too: a reference to a missing field of an existing join must still find its source.
   return {
     columnNames: [
@@ -127,12 +144,85 @@ function withMainFormulaReferences(
   };
 }
 
+/** Each Data Mart of the graph by id, with its raw fields: hidden ones included. */
+function rawFieldsByDataMart(graph: JoinGraph): Map<string, readonly DataMartSchemaField[]> {
+  const fields = new Map<string, readonly DataMartSchemaField[]>();
+  for (const relationships of graph.relationshipsBySource.values()) {
+    for (const { targetDataMart } of relationships) {
+      if (targetDataMart) fields.set(targetDataMart.id, targetDataMart.schema?.fields ?? []);
+    }
+  }
+  return fields;
+}
+
+/** The scope plus every path its joined calculated fields read, at any depth, and its hops. */
+function withJoinedFormulaReferences(
+  graph: JoinGraph,
+  root: HopState,
+  scope: BlendableSchemaScope
+): { scope: BlendableSchemaScope; hops: Hop[] } {
+  const fieldsOf = rawFieldsByDataMart(graph);
+  // With no calculated field in the graph there is nothing to pull, so no walk and no hops.
+  if (![...fieldsOf.values()].some(fields => fields.some(isCalculatedField))) {
+    return { scope, hops: [] };
+  }
+  const names = new Set(scope.columnNames);
+  const paths = new Set(scope.aliasPaths);
+  // Each new path is below a resolved one, so the depth of the tree bounds the loop.
+  for (;;) {
+    const scoped = { columnNames: [...names], aliasPaths: [...paths] };
+    const hops = resolveScope(graph, root, scoped).map(({ hop }) => hop);
+    const seen = names.size + paths.size;
+    for (const hop of hops) {
+      const fields = fieldsOf.get(hop.source.dataMartId) ?? [];
+      const { aliasPath } = hop.source;
+      for (const field of calculatedFieldsOf(fields)) {
+        if (!names.has(buildBlendedFieldUnifiedName(aliasPath, field.name))) continue;
+        const formulas = [
+          field.calculated.formula,
+          ...(calculatedDependencyPlans(field, fields) ?? []).map(plan => plan.formula),
+        ];
+        for (const ref of formulas.flatMap(liveJoinedReferences)) {
+          const path = `${aliasPath}.${ref.path}`;
+          names.add(buildBlendedFieldUnifiedName(path, ref.field));
+          paths.add(path);
+        }
+      }
+    }
+    if (names.size + paths.size === seen) return { scope: scoped, hops };
+  }
+}
+
+/** Sets `unavailableReason` on each joined calculated field that the tree cannot expand. */
+function setUnavailableReasons(fields: readonly BlendedFieldDto[], tree: JoinedFormulaTree): void {
+  // Reads only its own path: same verdict on each accessible path of that length (the size guard).
+  const sameOnEveryPath = new Set<string>();
+  for (const field of fields) {
+    if (!field.calculated) continue;
+    const key = `${field.sourceDataMartId}\0${field.originalFieldName}\0${field.aliasPath.length}`;
+    const accessible = tree.index.get(field.aliasPath)?.isAccessible === true;
+    if (accessible && sameOnEveryPath.has(key)) continue;
+    const expansion = expandJoinedCalculatedField(field.aliasPath, field.originalFieldName, tree);
+    if (expansion.kind === 'unavailable') {
+      field.unavailableReason = expansion.reason;
+    } else if (
+      expansion.kind === 'column' ||
+      (expansion.expanded.readsPaths.length === 1 &&
+        expansion.expanded.readsPaths[0] === field.aliasPath)
+    ) {
+      sameOnEveryPath.add(key);
+    }
+  }
+}
+
 @Injectable()
 export class BlendableSchemaService {
   constructor(
     private readonly relationshipService: DataMartRelationshipService,
     private readonly dataMartService: DataMartService,
     private readonly accessDecisionService: AccessDecisionService,
+    @Inject(FORMULA_FUNCTION_DIALECT_RESOLVER)
+    private readonly formulaDialects: TypeResolver<DataStorageType, FormulaFunctionDialect>,
     @Optional() @Inject(JOIN_PATH_LIMIT) private readonly joinPathLimit: number = MAX_JOIN_PATHS
   ) {}
 
@@ -204,6 +294,7 @@ export class BlendableSchemaService {
     } else if (options.scope && options.scopeInFullMode) {
       scope = withMainFormulaReferences(options.scope, mainFormulaFields);
     }
+    if (scope) scope = withJoinedFormulaReferences(graph, root, scope).scope;
 
     const {
       result: blendedFields,
@@ -225,15 +316,27 @@ export class BlendableSchemaService {
 
     // Draft fields may be returned for relationship editing, but formulas remain report-safe: the
     // report builder cannot route through a draft target, so neither may this health verdict.
-    const joinedReferenceIndex = buildJoinedReferenceIndex({
-      availableSources: issueSources,
-      blendedFields: issueFields,
-    });
+    const issueIndexOf = () =>
+      buildJoinedReferenceIndex({ availableSources: issueSources, blendedFields: issueFields });
+    let joinedReferenceIndex = issueIndexOf();
+    // From the published walk for the same reason: a draft target never makes a field available.
+    if (blendedFields.some(field => field.calculated)) {
+      const tree = await this.formulaTreeOf(graph, issueSources, joinedReferenceIndex);
+      setUnavailableReasons(blendedFields, tree);
+      if (issueFields !== blendedFields) setUnavailableReasons(issueFields, tree);
+      // The tree's index has no reasons yet, and the issues must read them.
+      joinedReferenceIndex = issueIndexOf();
+    }
+    const ownCalculated = calculatedFieldsOf(rawSchemaFields);
+    // Resolved only when there is a formula to check, as the report path does.
+    const dialect = ownCalculated.length
+      ? await this.formulaDialects.resolve(graph.storageType)
+      : undefined;
 
     // The formula-scoped walk above only feeds the issues; the client gets the first level.
     const rootLevel =
       lazy && rootLevelOnly
-        ? await this.levelOf(graph, joinPathChildren(graph, root, '')!, projectId, accessor)
+        ? await this.levelOf(graph, root, joinPathChildren(graph, root, '')!, projectId, accessor)
         : undefined;
 
     const schema: BlendableSchemaDto = {
@@ -254,17 +357,14 @@ export class BlendableSchemaService {
       // renamed out from under the formula, the field gone or hidden — and it fails the same way:
       // nothing resolves the path, so the metric renders `main.<field>`. Both halves ride one
       // channel because the picker asks one question ("is this metric usable?").
-      calculatedFieldIssues: calculatedFieldsOf(rawSchemaFields).reduce<CalculatedFieldIssueDto[]>(
-        (issues, field) => {
-          const missing = [
-            ...brokenReferencesOf(field, rawSchemaFields),
-            ...brokenJoinedReferencesOf(field, joinedReferenceIndex),
-          ];
-          if (missing.length > 0) issues.push({ field: field.name, missing });
-          return issues;
-        },
-        []
-      ),
+      calculatedFieldIssues: ownCalculated.reduce<CalculatedFieldIssueDto[]>((issues, field) => {
+        const missing = [
+          ...brokenReferencesOf(field, rawSchemaFields),
+          ...brokenJoinedReferencesOf(field, joinedReferenceIndex, rawSchemaFields, dialect!),
+        ];
+        if (missing.length > 0) issues.push({ field: field.name, missing });
+        return issues;
+      }, []),
       // RAW again, and for the same reason turned inside out: every other list here has already
       // dropped these, which is what makes a report that still selects one look like a report on a
       // column the schema lost. It is not — someone hid it, and saying so is the difference
@@ -308,11 +408,12 @@ export class BlendableSchemaService {
       }
     }
 
-    return this.levelOf(graph, level, projectId, accessor);
+    return this.levelOf(graph, root, level, projectId, accessor);
   }
 
   private async levelOf(
     graph: JoinGraph,
+    root: HopState,
     level: { chain: Hop[]; children: Hop[] },
     projectId: string,
     accessor: BlendableSchemaAccessor
@@ -326,6 +427,14 @@ export class BlendableSchemaService {
     );
     dto.blendedFields = level.children.flatMap(hop => hop.fields);
     dto.hiddenFieldNames = level.children.flatMap(hop => hop.hiddenNames);
+    await this.setLazyUnavailableReasons(
+      graph,
+      root,
+      dto.blendedFields,
+      [...level.chain, ...level.children].map(hop => hop.source),
+      projectId,
+      accessor
+    );
     return dto;
   }
 
@@ -362,6 +471,15 @@ export class BlendableSchemaService {
       accessor
     );
 
+    await this.setLazyUnavailableReasons(
+      graph,
+      root,
+      page.matches.flatMap(match => match.fields),
+      page.matches.flatMap(match => match.chain.map(hop => hop.source)),
+      projectId,
+      accessor
+    );
+
     const dto = new JoinPathSearchDto();
     dto.hits = page.matches.map((match, i) => {
       const hit = new JoinPathSearchHitDto();
@@ -371,6 +489,67 @@ export class BlendableSchemaService {
     });
     dto.nextCursor = page.next && Buffer.from(JSON.stringify(page.next)).toString('base64url');
     return dto;
+  }
+
+  /** The tree that joined formulas expand against, from an access-applied schema of `dataMartId`. */
+  async joinedFormulaTree(
+    dataMartId: string,
+    projectId: string,
+    schema: Pick<BlendableSchemaDto, 'availableSources' | 'blendedFields'>
+  ): Promise<JoinedFormulaTree> {
+    const { graph } = await this.loadJoinGraph(dataMartId, projectId, false);
+    return this.formulaTreeOf(graph, schema.availableSources, buildJoinedReferenceIndex(schema));
+  }
+
+  private async formulaTreeOf(
+    graph: JoinGraph,
+    availableSources: readonly AvailableSourceDto[],
+    index: JoinedReferenceIndex
+  ): Promise<JoinedFormulaTree> {
+    const fieldsOf = rawFieldsByDataMart(graph);
+    const dialect = await this.formulaDialects.resolve(graph.storageType);
+    return {
+      index,
+      rawFieldsByPath: new Map(
+        availableSources.map(source => [source.aliasPath, fieldsOf.get(source.dataMartId) ?? []])
+      ),
+      isAggregateFunction: name => dialect.isAggregateFunction(name),
+      storageType: graph.storageType,
+    };
+  }
+
+  /** A level or a search page lacks the paths below it, so the tree comes from a published walk of them. */
+  private async setLazyUnavailableReasons(
+    graph: JoinGraph,
+    root: HopState,
+    fields: readonly BlendedFieldDto[],
+    /** Sources whose access the caller has already applied. */
+    known: readonly AvailableSourceDto[],
+    projectId: string,
+    accessor: BlendableSchemaAccessor
+  ): Promise<void> {
+    const calculated = fields.filter(field => field.calculated);
+    if (calculated.length === 0) return;
+    const { hops } = withJoinedFormulaReferences({ ...graph, includeDraftTargets: false }, root, {
+      columnNames: calculated.map(field => field.name),
+      aliasPaths: [],
+    });
+    const availableSources = hops.map(hop => hop.source);
+    const access = new Map(
+      known.map(source => [source.aliasPath, source.isAccessibleForReporting])
+    );
+    if (availableSources.every(source => access.get(source.aliasPath) !== undefined)) {
+      for (const source of availableSources) {
+        source.isAccessibleForReporting = access.get(source.aliasPath)!;
+      }
+    } else {
+      await this.applyReportingAccess(availableSources, projectId, accessor);
+    }
+    const index = buildJoinedReferenceIndex({
+      availableSources,
+      blendedFields: hops.flatMap(hop => hop.fields),
+    });
+    setUnavailableReasons(calculated, await this.formulaTreeOf(graph, availableSources, index));
   }
 
   private async loadJoinGraph(

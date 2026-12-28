@@ -106,10 +106,9 @@ describe('HttpDataColumnResolver', () => {
     });
   });
 
-  // Decision 10 holds across the join too. A joined Data Mart's calculated field cannot be
-  // projected at all (the blended path refuses it by name), so sweeping it into "**" turns an
-  // unchanged NDJSON integration into a 400 the day someone adds a formula to a DIFFERENT Data
-  // Mart — the exact promise the feature makes about wildcard requests.
+  // Decision 10 holds across the join too. A wildcard skips a joined Data Mart's calculated field,
+  // so an unchanged NDJSON integration keeps its columns when someone adds a formula to a
+  // DIFFERENT Data Mart. An explicit name works.
   describe('a joined Data Mart calculated field — named selection across the join', () => {
     const withJoinedCalculated: ReportingColumns = {
       native: ['date'],
@@ -126,7 +125,7 @@ describe('HttpDataColumnResolver', () => {
       ]);
     });
 
-    it('still reaches the request when named explicitly, so the refusal can name it', () => {
+    it('still reaches the request when named explicitly', () => {
       const selector: ColumnSelector = { mode: 'explicit', explicit: ['orders__margin'] };
       expect(resolver.resolve(selector, withJoinedCalculated)).toEqual(['orders__margin']);
     });

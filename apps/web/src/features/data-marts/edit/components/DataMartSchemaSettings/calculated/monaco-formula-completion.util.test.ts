@@ -186,6 +186,27 @@ describe('registerFormulaCompletionProvider: field rows', () => {
     });
   });
 
+  it('labels a joined calculated metric like an own one', () => {
+    const [item] = ownCompletionsFor({
+      fields: [
+        referenceable({
+          name: 'orders.roas',
+          path: 'orders',
+          field: 'roas',
+          type: 'FLOAT',
+          sourceLabel: 'Orders',
+          calculated: { level: 'metric' },
+        }),
+      ],
+    });
+
+    expect(item.label).toEqual({
+      label: 'orders.roas',
+      detail: '\u00A0FLOAT',
+      description: 'Orders · aggregated formula',
+    });
+  });
+
   it('says a row-level calculated field is row-level, not aggregated', () => {
     const [item] = ownCompletionsFor({
       fields: [

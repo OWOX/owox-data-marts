@@ -25,6 +25,8 @@ describe('REPORT_AGGREGATE_FUNCTION_LABELS (web mirror — drift guard)', () => 
       COUNT_DISTINCT: 'Count Unique',
       STRING_AGG: 'Combined',
       ANY_VALUE: 'Sample',
+      BOOL_OR: 'Any True',
+      BOOL_AND: 'All True',
       P25: '25th Percentile',
       P50: 'Median',
       P75: '75th Percentile',

@@ -96,7 +96,7 @@ To also drop source rows with no match, add a **filter** on the same column (`is
 
 Use slices to limit what you pull from a joined Data Mart. Example: fetch only records where `status = Active` from a CRM Data Mart. The source rows stay intact regardless.
 
-Use filters to drop rows from the final result, regardless of join order — almost any column, the exception being an aggregated value computed from a joined Data Mart, which is refused by name.
+Use filters to drop rows from the final result, regardless of join order — almost any column, including the aggregated calculated fields of a joined Data Mart. A metric filter on a report-level aggregation rule of a joined column is refused by name, except for `COUNT` and `ANY_VALUE`.
 
 ### Add a slice
 

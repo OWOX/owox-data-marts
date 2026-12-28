@@ -48,7 +48,9 @@ export type AutoCollapsePlan =
 export function resolveAutoCollapse(
   nativeFields: readonly NativeField[],
   columnConfig: string[] | null,
-  outputConfig: OutputConfig | undefined
+  outputConfig: OutputConfig | undefined,
+  // A filter on a joined metric groups the read, and the native schema cannot tell.
+  joinedMetricNames?: ReadonlySet<string>
 ): AutoCollapsePlan {
   if (!columnConfig?.length) return { kind: 'none', reason: 'no-explicit-projection' };
 
@@ -62,7 +64,8 @@ export function resolveAutoCollapse(
     (outputConfig?.uniqueCountConfig.length ?? 0) > 0 ||
     (outputConfig?.filterConfig ?? []).some(rule => {
       const field = byName.get(rule.column);
-      return !!field?.calculated && !isRowLevelCalculatedField(field.calculated);
+      if (!field) return joinedMetricNames?.has(rule.column) === true;
+      return !!field.calculated && !isRowLevelCalculatedField(field.calculated);
     })
   ) {
     return { kind: 'none', reason: 'analyst-aggregated' };

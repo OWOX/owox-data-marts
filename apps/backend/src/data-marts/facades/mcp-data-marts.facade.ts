@@ -66,7 +66,12 @@ export interface McpSearchJoinedFieldsResponse {
   hits: Array<{
     path: string;
     title: string;
-    fields: Array<{ name: string; alias: string; type: string }>;
+    fields: Array<{
+      name: string;
+      alias: string;
+      type: string;
+      calculated?: { level: string; rollupAggregations?: string[] };
+    }>;
   }>;
   nextCursor: string | null;
 }
@@ -98,6 +103,8 @@ export interface McpJoinedFieldDto {
    */
   sliceType?: string;
   allowedAggregations?: string[];
+  /** Present on an available joined calculated field. */
+  calculated?: { level: string; rollupAggregations?: string[] };
 }
 
 /**

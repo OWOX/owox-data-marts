@@ -114,6 +114,13 @@ describe('HttpDataController OpenAPI', () => {
     });
   });
 
+  it('names the BOOL_OR and BOOL_AND column tokens in the operation description', () => {
+    const description = operationFor('http-data/data-marts').description;
+
+    expect(description).toContain('ANYTRUE');
+    expect(description).toContain('ALLTRUE');
+  });
+
   it('publishes includeTotalRowCount as an optional true/false query parameter', () => {
     const parameter = queryParam('includeTotalRowCount');
 

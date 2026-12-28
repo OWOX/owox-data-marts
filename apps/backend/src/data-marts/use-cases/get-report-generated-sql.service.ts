@@ -98,15 +98,21 @@ export class GetReportGeneratedSqlService {
     // `?.` because `DataDestination` is soft-deletable: a row the relation can no longer load
     // leaves this undefined, and an unknown destination must not be treated as one we deliver to.
     const destinationType = report.dataDestination?.type;
-    const { report: effectiveReport } =
+    const accessor = { userId: command.userId, roles: command.roles };
+    const joinedMetrics =
       destinationType === undefined || !collapsesOnDelivery(destinationType)
-        ? { report }
-        : applyAutoCollapse(report);
+        ? undefined
+        : await this.reportSqlComposerService.joinedMetricNamesFor(report, accessor);
+    const { report: effectiveReport } = joinedMetrics
+      ? applyAutoCollapse(report, joinedMetrics.names)
+      : { report };
 
-    const { sql } = await this.reportSqlComposerService.composeStatic(effectiveReport, {
-      userId: command.userId,
-      roles: command.roles,
-    });
+    const { sql } = await this.reportSqlComposerService.composeStatic(
+      effectiveReport,
+      accessor,
+      undefined,
+      joinedMetrics?.blendableSchema
+    );
     return { sql, canModifySource };
   }
 }

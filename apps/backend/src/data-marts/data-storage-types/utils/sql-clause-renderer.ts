@@ -42,10 +42,15 @@ import {
   renderFormulaWithReplacements,
 } from '../../calculated-fields/formula-reference';
 import type { FormulaOwnerAnalysis } from '../../calculated-fields/formula-owner-plan';
+import type { FormulaOrigin } from '../../calculated-fields/joined-formula-expansion';
 import { isLiveReference } from '../../calculated-fields/formula-live-reference';
 import { isAggregateLevel, type CalculatedFieldLevel } from '../../calculated-fields/formula-level';
 import { isCalculatedGroupingKey } from '../../calculated-fields/calculated-plan-grain';
-import { scanSql, type SqlToken } from '../../calculated-fields/sql-token-scanner';
+import {
+  closingAnyLineComment,
+  scanSql,
+  type SqlToken,
+} from '../../calculated-fields/sql-token-scanner';
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
 
 // Array order MUST match placeholder order in the SQL: positional dialects
@@ -166,6 +171,8 @@ export interface CalculatedFieldPlan {
    * naming a joined source rather than qualifying that name against `main`.
    */
   formulaOwnership?: FormulaOwnerAnalysis;
+  /** Ranges a joined Data Mart wrote; a call's origin is the innermost range that holds it, else A. */
+  formulaOrigins?: FormulaOrigin[];
   /**
    * The analyst's display label and description. Neither reaches the SQL, but this plan is the only
    * header source a calculated field has: without them a metric aliased "CTR, %" is the one column
@@ -910,10 +917,7 @@ export abstract class SqlClauseRenderer {
    * A dependency is expanded PARENTHESISED: a formula body is arbitrary user SQL, so `x / a + b`
    * is valid and a different number from `x / (a + b)`.
    *
-   * A dependency is expanded with NEITHER the caller's joined-reference resolver NOR its
-   * replacement spans, so a joined reference inside one is refused rather than routed. That is
-   * ACCESS CONTROL: routing and `assertAllRequestedSourcesAccessible` both read the SELECTED
-   * metric's text, so a source reachable only through a dependency would be joined unchecked.
+   * A dependency gets no joined resolver: its joined reads are inlined and access-checked earlier.
    */
   private expandCalculatedFormula(
     metric: CalculatedFieldPlan,
@@ -951,7 +955,8 @@ export abstract class SqlClauseRenderer {
       return isLiveReference(tokens, ref) ? candidate : undefined;
     };
 
-    return this.closingAnyLineComment(
+    // The one step every whole formula takes, so the GROUP BY key and the sleeve stay identical.
+    return closingAnyLineComment(
       guard.charge(
         metric.outputName,
         guard.expand(metric.outputName, () =>
@@ -972,26 +977,6 @@ export abstract class SqlClauseRenderer {
         )
       )
     );
-  }
-
-  /**
-   * A rendered formula with a newline appended when it ENDS INSIDE a `--` comment, so that whatever
-   * is written after it is SQL rather than more of that comment.
-   *
-   * `SUM(x) -- note AS "a", SUM(y) AS "b"` reaches the warehouse as `SELECT SUM(x) SUM(y) AS "b"`.
-   *
-   * Applied at the one render step every WHOLE formula goes through, so the outer GROUP BY key and
-   * the metric sleeve's projection of the same dimension stay byte-identical; applying it per call
-   * site would break that.
-   *
-   * `--` only: no newline closes an unterminated block comment, and that SQL is already invalid.
-   */
-  private closingAnyLineComment(sql: string): string {
-    const tokens = scanSql(sql);
-    const last = tokens[tokens.length - 1];
-    const endsInLineComment =
-      last?.kind === 'comment' && last.end === sql.length && last.value.startsWith('--');
-    return endsInLineComment ? `${sql}\n` : sql;
   }
 
   /**
@@ -1095,9 +1080,8 @@ export abstract class SqlClauseRenderer {
             throw new BusinessViolationException(
               `The calculated field '${selected.outputName}' cannot be computed: it reads ` +
                 `'${metric.outputName}', whose own formula reads '${label}' from a joined Data ` +
-                `Mart. A referenced calculated field is substituted into the formula that reads ` +
-                `it, so that source is never joined for it — no report can keep it. Remove the ` +
-                `joined reference from '${metric.outputName}', or read '${label}' directly in ` +
+                `Mart, and this query does not join that source for it. Remove the joined ` +
+                `reference from '${metric.outputName}', or read '${label}' directly in ` +
                 `'${selected.outputName}'`,
               {
                 calculatedField: selected.outputName,
@@ -1183,6 +1167,14 @@ export abstract class SqlClauseRenderer {
     return `ANY_VALUE(${columnRef})`;
   }
 
+  protected renderBoolOr(columnRef: string): string {
+    return `bool_or(${columnRef})`;
+  }
+
+  protected renderBoolAnd(columnRef: string): string {
+    return `bool_and(${columnRef})`;
+  }
+
   renderAggregateExpression(fn: ReportAggregateFunction, columnRef: string): string {
     switch (fn) {
       case 'COUNT_DISTINCT':
@@ -1199,6 +1191,10 @@ export abstract class SqlClauseRenderer {
         return this.renderPercentile(95, columnRef);
       case 'ANY_VALUE':
         return this.renderAnyValue(columnRef);
+      case 'BOOL_OR':
+        return this.renderBoolOr(columnRef);
+      case 'BOOL_AND':
+        return this.renderBoolAnd(columnRef);
       case 'SUM':
       case 'MIN':
       case 'MAX':

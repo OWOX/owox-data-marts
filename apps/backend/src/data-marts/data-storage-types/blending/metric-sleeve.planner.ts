@@ -3,6 +3,7 @@ import type {
   FormulaAggregateCall,
   FormulaOwnerPlan,
 } from '../../calculated-fields/formula-owner-plan';
+import type { FormulaOrigin } from '../../calculated-fields/joined-formula-expansion';
 import { readSetQuantifier } from '../../calculated-fields/set-quantifier';
 import { scanSql, type SqlToken } from '../../calculated-fields/sql-token-scanner';
 import {
@@ -11,7 +12,7 @@ import {
 } from '../../dto/schemas/aggregate-function.schema';
 import { AggregationRule } from '../../dto/schemas/aggregation-config.schema';
 import { aggregationFunctionsForColumn } from '../../dto/schemas/aggregation-labels';
-import { tryAliasPathToCteName } from '../../dto/schemas/filter-config.schema';
+import { aliasPathToCteName, tryAliasPathToCteName } from '../../dto/schemas/filter-config.schema';
 import { isWhereFilterRule } from '../../dto/domain/filter-clause';
 import {
   BlendedFieldEntry,
@@ -77,9 +78,9 @@ export function collectValueSleeveOwners(
   // metric column, so it is resolvable with no field index at all — and returning early without it
   // would emit a sleeve reading a surrogate its own `<alias>_raw` never projected.
   for (const plan of formulaSleeves) {
-    const chain = chainByCte.get(plan.ownerCteName);
+    const chain = chainByCte.get(plan.identityCteName);
     if (!chain) continue; // buildFormulaSleeveCte reports this mismatch, naming the calculation
-    owners.set(plan.ownerCteName, valueSleeveIdentityFor(chain));
+    owners.set(plan.identityCteName, valueSleeveIdentityFor(chain));
   }
   const fieldIndex = context.fieldIndex;
   if (!fieldIndex) return owners;
@@ -194,6 +195,10 @@ export interface FormulaSleevePlan {
   aliasPath: string;
   /** That source's chain CTE name — the sleeve reads `<ownerCteName>_raw`. */
   ownerCteName: string;
+  /** The chain whose rows the sleeve counts once each: the owner, or the call's origin for a COUNT below it. */
+  identityCteName: string;
+  /** A joined Data Mart wrote the call, so it reads raw rows and Join Settings dedup does not apply. */
+  readsRawRows: boolean;
   /** Intended CTE name, BEFORE `disambiguateSleeveCteNames` resolves it against the full set. */
   baseCteName: string;
   /** Output alias of the single pull this sleeve feeds. */
@@ -218,14 +223,32 @@ export interface FormulaSleevePlan {
  * Exported because the emitter's routing guard must accept THAT shape and nothing else. A looser
  * "joined reference inside some aggregate" also accepts a joined `SUM` whose sleeve went missing
  * between planning and emission, which renders the fan-out-inflated number the sleeve prevents.
+ * A COUNT that a joined Data Mart wrote is not this shape: it counts that Data Mart's rows.
  */
 export function isJoinedCallLeftInPlace(
   tokens: readonly SqlToken[],
-  call: FormulaAggregateCall
+  call: FormulaAggregateCall,
+  origins?: readonly FormulaOrigin[]
 ): boolean {
   return (
-    call.owner.kind === 'joined' && call.fn === 'COUNT' && !readSetQuantifier(tokens, call).distinct
+    call.owner.kind === 'joined' &&
+    call.fn === 'COUNT' &&
+    !readSetQuantifier(tokens, call).distinct &&
+    callOrigin(call, origins) === ''
   );
+}
+
+/** The alias path of the Data Mart that wrote the call: the innermost origin range holding it, else A (''). */
+function callOrigin(call: FormulaAggregateCall, origins: readonly FormulaOrigin[] = []): string {
+  let innermost: FormulaOrigin | undefined;
+  for (const origin of origins) {
+    if (call.start < origin.start || call.start >= origin.end) continue;
+    // Origins come outer first, so an equal length goes to the later, inner range.
+    if (!innermost || origin.end - origin.start <= innermost.end - innermost.start) {
+      innermost = origin;
+    }
+  }
+  return innermost?.path ?? '';
 }
 
 /**
@@ -270,7 +293,10 @@ export function formulaSleevePullAlias(metricOutputName: string, callIndex: numb
  * Argument SEPARATION is ANSI and identical on every warehouse, so counting it here keeps this
  * module dialect-free — it recognises no function's signature, only that a second argument exists.
  */
-function hasSeveralArguments(tokens: readonly SqlToken[], call: FormulaAggregateCall): boolean {
+export function hasSeveralArguments(
+  tokens: readonly SqlToken[],
+  call: FormulaAggregateCall
+): boolean {
   let depth = 0;
   for (const token of tokens) {
     if (token.kind !== 'punct') continue;
@@ -298,10 +324,15 @@ function hasSeveralArguments(tokens: readonly SqlToken[], call: FormulaAggregate
  * throw a bare `Error` whose 500 carries no body.
  */
 export function planFormulaSleeves(
-  metrics: ReadonlyArray<{ outputName: string; formula: string; ownerPlan: FormulaOwnerPlan }>
+  metrics: ReadonlyArray<{
+    outputName: string;
+    formula: string;
+    ownerPlan: FormulaOwnerPlan;
+    origins?: readonly FormulaOrigin[];
+  }>
 ): FormulaSleevePlan[] {
   const plans: FormulaSleevePlan[] = [];
-  for (const { outputName, formula, ownerPlan } of metrics) {
+  for (const { outputName, formula, ownerPlan, origins } of metrics) {
     // Derived from the calls the loop below actually reads, not from `hasJoinedCall`: a guard must
     // not be skipped because a summary flag and the calls it summarises disagree.
     const needsArgumentScan = ownerPlan.calls.some(c => c.owner.kind === 'joined');
@@ -309,6 +340,7 @@ export function planFormulaSleeves(
     ownerPlan.calls.forEach((call, callIndex) => {
       if (call.owner.kind !== 'joined') return;
       const { aliasPath } = call.owner;
+      const origin = callOrigin(call, origins);
       const ownerCteName = tryAliasPathToCteName(aliasPath);
       if (!ownerCteName) {
         throw new BusinessViolationException(
@@ -347,14 +379,30 @@ export function planFormulaSleeves(
       // formula COUNT gets no sleeve and renders in place over the dedup CTE, matching
       // `SLEEVE_ROUTING`'s own `COUNT: null`. `COUNT(DISTINCT …)` is a different question and keeps
       // its sleeve. An analyst who wants to count the joined rows has `COUNT(DISTINCT <key>)` and
-      // the joined source's Unique Count.
-      if (isJoinedCallLeftInPlace(tokens, call)) return;
+      // the joined source's Unique Count. This holds for A's own text only (see the origin below).
+      if (isJoinedCallLeftInPlace(tokens, call, origins)) return;
+      let identityCteName = ownerCteName;
+      if (origin !== '' && aliasPath !== origin) {
+        if (!aliasPath.startsWith(`${origin}.`)) {
+          throw new Error(
+            `planFormulaSleeves: calculated field '${outputName}' reads '${aliasPath}' in text ` +
+              `that '${origin}' wrote — a joined formula reads only its own Data Mart and the ` +
+              `Data Marts it joins`
+          );
+        }
+        // B's COUNT over C counts B's rows that have a C match, as B's own report does.
+        if (call.fn === 'COUNT' && !quantifier.distinct) {
+          identityCteName = aliasPathToCteName(origin);
+        }
+      }
       plans.push({
         metricOutputName: outputName,
         callIndex,
         call,
         aliasPath,
         ownerCteName,
+        identityCteName,
+        readsRawRows: origin !== '',
         baseCteName: formulaSleeveCteName(outputName, callIndex),
         pullAlias: formulaSleevePullAlias(outputName, callIndex),
         distinct: quantifier.distinct,
@@ -449,6 +497,23 @@ export function sleeveJoinColumns(filterOpts: SleeveFilterOptions): string[] {
   return [...sleeveFilterColumns(filterOpts), ...(filterOpts.keptGroups?.dimensions ?? [])];
 }
 
+/** The CTE name of the chain at a join alias path. */
+export function chainCteNameOf(aliasPath: string): string {
+  return aliasPath.split('.').join('_');
+}
+
+/**
+ * Every name the WITH clause of a blended query can hold besides its sleeves: `main`, the
+ * kept-groups CTE, and each chain's own CTE plus its `_raw`/`_joined` variants.
+ */
+export function blendedCteNames(chainCteNames: readonly string[]): string[] {
+  return [
+    'main',
+    KEPT_GROUPS_CTE,
+    ...chainCteNames.flatMap(name => [name, `${name}_raw`, `${name}_joined`]),
+  ];
+}
+
 /**
  * Deterministically disambiguates intended sleeve CTE base names so no two collide in one WITH
  * clause: the first occurrence keeps the name, later duplicates get the smallest `_<n>` suffix.
@@ -463,16 +528,11 @@ export function sleeveJoinColumns(filterOpts: SleeveFilterOptions): string[] {
  */
 export function disambiguateSleeveCteNames(
   baseNames: ReadonlyArray<string>,
-  chains: ReadonlyArray<ResolvedRelationshipChain>
+  chains: ReadonlyArray<ResolvedRelationshipChain>,
+  /** Names another sleeve set in the same WITH clause already took. */
+  reservedNames: ReadonlyArray<string> = []
 ): string[] {
-  // Seeded with every name the WITH clause can already hold: `main`, the kept-groups CTE, and
-  // each chain's own CTE plus its `_raw`/`_joined` variants.
-  const used = new Set<string>(['main', KEPT_GROUPS_CTE]);
-  for (const c of chains) {
-    used.add(c.cteName);
-    used.add(`${c.cteName}_raw`);
-    used.add(`${c.cteName}_joined`);
-  }
+  const used = new Set<string>([...blendedCteNames(chains.map(c => c.cteName)), ...reservedNames]);
   // Names are kept within the tightest warehouse identifier limit, and the disambiguating suffix
   // is appended to a base already cut to leave room for it. Redshift TRUNCATES an over-long
   // identifier rather than rejecting it, and the suffix sits at the END — so two long sleeve

@@ -71,6 +71,14 @@ export class BigQueryClauseRenderer extends SqlClauseRenderer {
     return `APPROX_QUANTILES(${columnRef}, 100)[OFFSET(${p})]`;
   }
 
+  protected override renderBoolOr(columnRef: string): string {
+    return `LOGICAL_OR(${columnRef})`;
+  }
+
+  protected override renderBoolAnd(columnRef: string): string {
+    return `LOGICAL_AND(${columnRef})`;
+  }
+
   // CAST to STRING so STRING_AGG is valid on a non-string column (e.g. a DATE).
   protected override renderStringAgg(columnRef: string): string {
     return `STRING_AGG(CAST(${columnRef} AS STRING), ', ')`;

@@ -31,6 +31,14 @@ describe('LookerStudioAggregationMapperService', () => {
     });
   });
 
+  describe('BOOL_OR / BOOL_AND', () => {
+    it.each(['BOOL_OR', 'BOOL_AND'] as const)('%s -> DIMENSION, as ANY_VALUE', fn => {
+      const result = service.mapAggregateFunctionToLookerType(fn, FieldDataType.BOOLEAN);
+      expect(result.conceptType).toBe(FieldConceptType.DIMENSION);
+      expect(result.defaultAggregationType).toBeUndefined();
+    });
+  });
+
   describe('SUM', () => {
     it('NUMBER -> METRIC + SUM + reagg=true', () => {
       const result = service.mapAggregateFunctionToLookerType('SUM', FieldDataType.NUMBER);

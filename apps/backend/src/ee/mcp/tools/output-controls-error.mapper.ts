@@ -37,9 +37,7 @@ const AGG_NOT_ALLOWED_CODES = new Set([
  * its code UNSPLIT: an entry no branch claims is subtracted from the informative fallback by
  * RECOGNIZED_CODES, so a lone one makes this function return null and the agent gets a bare 400.
  *
- * The last member is the odd one and belongs here all the same: JOINED_CALCULATED_FIELD_UNSUPPORTED
- * carries no `level` at all, because it is a boundary about WHOSE formula it is rather than about
- * what the formula does — refused identically at both levels.
+ * The last member carries no `level`: it means an unavailable joined field, or a slice on a joined metric.
  */
 const CALCULATED_FIELD_CODES = [
   'AGGREGATION_ON_CALCULATED_FIELD',
@@ -69,7 +67,6 @@ const RECOGNIZED_CODES = new Set([
   'HAVING_FILTER_NOT_AGGREGATED',
   'HAVING_FILTER_INVALID_PLACEMENT',
   'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED',
-  'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED',
   'INVALID_OPERATOR_FOR_TYPE',
   ...NOT_SELECTED_CODES,
   ...AGG_NOT_ALLOWED_CODES,
@@ -90,6 +87,8 @@ interface ValidatorErrorEntry {
    * wire because that is what makes the narrowing visible to a client reading the raw 400.
    */
   level?: CalculatedFieldLevel;
+  /** 'pre-join' on JOINED_CALCULATED_FIELD_UNSUPPORTED: a slice named a joined metric. */
+  placement?: string;
   function?: string;
   type?: string;
   operator?: string;
@@ -227,22 +226,29 @@ export function translateOutputControlsError(
     });
   }
 
-  // A JOINED Data Mart's Calculated Field, refused on every surface that can name one.
-  // The schema tool OMITS it from `joined_fields` (it is unusable on all of them), so the name
-  // reached this request from somewhere the published list is not — a guess, or a schema fetched
-  // before that omission landed. The fallback's closing "call get_data_mart_details_by_id if you
-  // need the field types" is still the wrong advice: it reads as a lookup failure rather than as a
-  // boundary, and the validator's message is the only text saying which Data Mart owns the formula
-  // and that only its real columns are readable from here, so it is carried through verbatim.
+  // One code, two repairs: an unavailable joined field, or a slice on a listed joined metric.
   const joinedCalculatedFields =
     errors?.filter(e => e.code === 'JOINED_CALCULATED_FIELD_UNSUPPORTED') ?? [];
   if (joinedCalculatedFields.length > 0) {
+    const sliced = joinedCalculatedFields.filter(e => e.placement === 'pre-join');
+    const unavailable = joinedCalculatedFields.filter(e => e.placement !== 'pre-join');
     const detail = [
       ...new Set(joinedCalculatedFields.map(e => e.message ?? e.column).filter(Boolean)),
     ].join(' ');
+    const repairs: string[] = [];
+    if (unavailable.length > 0) {
+      repairs.push(
+        `Remove ${namesOf(unavailable)} from "fields" and from every filter, slice, sort, aggregation and date_buckets entry that names it. The schema does not list it in joined_fields. Pick a replacement from joined_fields.`
+      );
+    }
+    if (sliced.length > 0) {
+      repairs.push(
+        `Move the ${namesOf(sliced)} condition from "slices" to "filters". A filter applies to the aggregated value.`
+      );
+    }
     sections.push({
       code: 'joined_calculated_field_unsupported',
-      message: `${detail} Remove ${namesOf(joinedCalculatedFields) || 'it'} from "fields", and from any filters, slices, sort, aggregations or date_buckets naming it, then retry — a joined Data Mart's real columns are all available, so select one of those instead. This field is not in the schema's joined_fields at all — that list holds exactly the joined names this Data Mart accepts, so take the replacement from it.`,
+      message: `${detail} ${repairs.join(' ')} Then retry.`,
     });
   }
 
@@ -411,16 +417,8 @@ export function translateOutputControlsError(
   // combination is rejected rather than filtered on a stale value. This fires on reports that
   // ran fine before, and for an agent this text is the only recovery signal — name the rule and
   // both ways out.
-  //
-  // ONE section for BOTH codes. The sibling is a Calculated Field whose FORMULA
-  // aggregates a joined source — the same sleeve, the same reason — and it carries no `function`
-  // to name. An agent that hit both would otherwise be handed two explanations of one rule.
   const sleeveHaving =
-    errors?.filter(
-      e =>
-        e.code === 'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED' ||
-        e.code === 'HAVING_ON_BLENDED_SLEEVE_CALCULATED_FIELD_NOT_SUPPORTED'
-    ) ?? [];
+    errors?.filter(e => e.code === 'HAVING_ON_BLENDED_SLEEVE_METRIC_NOT_SUPPORTED') ?? [];
   if (sleeveHaving.length > 0) {
     const rules = sleeveHaving
       .map(e => (e.function && e.column ? `${e.function}(${e.column})` : e.column))
@@ -428,7 +426,7 @@ export function translateOutputControlsError(
       .join(', ');
     sections.push({
       code: 'having_on_joined_metric_not_supported',
-      message: `A metric (HAVING) constraint${rules ? ` on ${rules}` : ''} targets a metric of a JOINED Data Mart — a joined COUNT DISTINCT, SUM or AVG, or a Calculated Field whose formula aggregates a joined source — which is computed at the report's own grain and cannot be filtered on yet. Filter on a column of the main Data Mart, or on a different metric, instead. If this constraint is stored on the report, pass filters: [] to clear it together with the row filters, then re-apply the ones you want.`,
+      message: `A metric (HAVING) constraint${rules ? ` on ${rules}` : ''} targets a metric of a JOINED Data Mart — a joined COUNT DISTINCT, SUM or AVG — which is computed at the report's own grain and cannot be filtered on yet. Filter on a column of the main Data Mart, or on a different metric, instead. If this constraint is stored on the report, pass filters: [] to clear it together with the row filters, then re-apply the ones you want.`,
     });
   }
 

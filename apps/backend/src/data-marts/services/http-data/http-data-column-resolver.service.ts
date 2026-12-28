@@ -20,8 +20,7 @@ export class HttpDataColumnResolver {
   private select(selector: ColumnSelector, columns: ReportingColumns): string[] {
     switch (selector.mode) {
       // A wildcard resolves through `implicitAllNative`/`implicitAllBlended`, not `native`/
-      // `blended`: a calculated field is composed only when asked for by name, on either side of the join — an EXPLICIT name still reaches this method
-      // verbatim, in `selector.explicit` below.
+      // `blended`: a wildcard skips calculated fields on both sides of the join; an explicit name works.
       case 'allBlendable':
         return [...columns.implicitAllNative, ...columns.implicitAllBlended];
       case 'allNative':

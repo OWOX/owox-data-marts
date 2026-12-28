@@ -99,6 +99,14 @@ export class SnowflakeClauseRenderer extends SqlClauseRenderer {
     return `PERCENTILE_CONT(${p / 100}) WITHIN GROUP (ORDER BY ${columnRef})`;
   }
 
+  protected override renderBoolOr(columnRef: string): string {
+    return `BOOLOR_AGG(${columnRef})`;
+  }
+
+  protected override renderBoolAnd(columnRef: string): string {
+    return `BOOLAND_AGG(${columnRef})`;
+  }
+
   // CAST to VARCHAR so LISTAGG is valid on a non-string column (e.g. a DATE).
   protected override renderStringAgg(columnRef: string): string {
     return `LISTAGG(CAST(${columnRef} AS VARCHAR), ', ')`;

@@ -278,16 +278,15 @@ export const FormulaViolations = {
     subject: ref,
     message: `\`${ref}\` ${state === 'missing' ? 'no longer exists in the Data Mart' : 'cannot be resolved'}.`,
   }),
-  // JOINED only: a formula may read another calculated field of its OWN Data
-  // Mart, and the sentence has to say which one is refused — told merely "a formula cannot
-  // reference another one", an analyst has no reason to try the thing that now works.
-  calculatedReference: (field: string, ref: string): FormulaViolation => ({
+  // The blendable schema's reason as is, so the editor and the column picker say the same thing.
+  calculatedReference: (field: string, ref: string, reason?: string): FormulaViolation => ({
     code: 'FORMULA_CALCULATED_REFERENCE',
     field,
     subject: ref,
     message:
-      `\`${ref}\` is a calculated field of a joined Data Mart. A formula can only reference a ` +
-      `calculated field of its own Data Mart.`,
+      reason ??
+      `\`${ref}\` is a calculated field of a joined Data Mart, and its level is not known. ` +
+        'A formula cannot read it.',
   }),
   // A loop of ONE field. Its own constructor rather than a chain of length one because the analyst's
   // situation is different: everything they need is in the formula in front of them, and "`a` → `a`"
@@ -436,11 +435,11 @@ export const FormulaViolations = {
         `the save.`,
   }),
   // Scoped to the ONE joined call the blending engine leaves in the outer SELECT: a non-DISTINCT
-  // joined COUNT, rendered over the dedup CTE exactly where the report metric
-  // `COUNT(<joined column>)` is (`metric-sleeve.planner.ts`, `isJoinedCallLeftInPlace`). It
-  // therefore counts MAIN rows, and a key matching several of them inflates it. Every other joined
-  // aggregate gets its own `SELECT DISTINCT` sleeve and is already set-based, which is why nothing
-  // here speaks about SUM or AVG.
+  // joined COUNT that the formula itself writes, rendered over the dedup CTE exactly where the
+  // report metric `COUNT(<joined column>)` is (`metric-sleeve.planner.ts`,
+  // `isJoinedCallLeftInPlace`). It therefore counts MAIN rows, and a key matching several of them
+  // inflates it. Every other joined aggregate gets its own `SELECT DISTINCT` sleeve and is already
+  // set-based, which is why nothing here speaks about SUM or AVG.
   //
   // `ref` and `key` are absent when the reader may not see them — see `UNNAMED_JOINED_SOURCE`.
   joinedMeasureMultiplied: (
