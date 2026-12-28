@@ -17,6 +17,16 @@ import { applyDataMartVisibilityFilter } from '../utils/apply-data-mart-visibili
 import { DataMartSearchIndexInvalidationService } from './data-mart-search-index-invalidation.service';
 import { DataMartSchemaInheritanceService } from './data-mart-schema-inheritance.service';
 
+// The Data Marts list and the canvas sort ids only and restore the order here: MySQL fails with
+// "Out of sort memory" when a sorted row carries a large JSON column.
+function inPageOrder(pageIds: string[], dataMarts: DataMart[]): DataMart[] {
+  const dataMartsById = new Map(dataMarts.map(dataMart => [dataMart.id, dataMart]));
+  return pageIds.flatMap(id => {
+    const dataMart = dataMartsById.get(id);
+    return dataMart ? [dataMart] : [];
+  });
+}
+
 @Injectable()
 export class DataMartService {
   private readonly logger = new Logger(DataMartService.name);
@@ -91,6 +101,56 @@ export class DataMartService {
 
     const qb = this.dataMartRepository
       .createQueryBuilder(DM_ALIAS)
+      .where('dm.projectId = :projectId', { projectId })
+      .andWhere('dm.deletedAt IS NULL');
+
+    if (options?.status) {
+      qb.andWhere('dm.status = :status', { status: options.status });
+    }
+
+    if (options?.storageId) {
+      qb.andWhere('dm.storage = :storageId', { storageId: options.storageId });
+    }
+
+    if (options?.contextIds?.length) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM data_mart_contexts filteredContext WHERE filteredContext.data_mart_id = dm.id AND filteredContext.context_id IN (:...filterContextIds))',
+        { filterContextIds: options.contextIds }
+      );
+    }
+    this.applyNonAdminVisibilityGate(qb, projectId, options);
+
+    if (options?.ownerFilter === OwnerFilter.HAS_OWNERS) {
+      qb.andWhere(
+        `(EXISTS (SELECT 1 FROM data_mart_technical_owners t WHERE t.data_mart_id = dm.id)
+          OR EXISTS (SELECT 1 FROM data_mart_business_owners b WHERE b.data_mart_id = dm.id))`
+      );
+    } else if (options?.ownerFilter === OwnerFilter.NO_OWNERS) {
+      qb.andWhere(
+        `NOT EXISTS (SELECT 1 FROM data_mart_technical_owners t WHERE t.data_mart_id = dm.id)
+         AND NOT EXISTS (SELECT 1 FROM data_mart_business_owners b WHERE b.data_mart_id = dm.id)`
+      );
+    }
+
+    const [total, page] = await Promise.all([
+      qb.clone().getCount(),
+      qb
+        .clone()
+        .select('dm.id', 'id')
+        .orderBy('dm.createdAt', 'DESC')
+        .addOrderBy('dm.id', 'ASC')
+        .limit(options?.limit)
+        .offset(options?.offset || undefined)
+        .getRawMany<{ id: string }>(),
+    ]);
+    const pageIds = page.map(({ id }) => id);
+    // MySQL rejects `IN ()`.
+    if (pageIds.length === 0) {
+      return { items: [], total };
+    }
+
+    const { raw, entities } = await this.dataMartRepository
+      .createQueryBuilder(DM_ALIAS)
       .leftJoin('dm.storage', 'storage')
       .leftJoinAndSelect('dm.businessOwners', 'businessOwners')
       .leftJoinAndSelect('dm.technicalOwners', 'technicalOwners')
@@ -124,47 +184,8 @@ export class DataMartService {
         RAW_DEFINITION_COL
       )
       .setParameter('connectorDefinitionType', DataMartDefinitionType.CONNECTOR)
-      .where('dm.projectId = :projectId', { projectId })
-      .andWhere('dm.deletedAt IS NULL');
-
-    if (options?.status) {
-      qb.andWhere('dm.status = :status', { status: options.status });
-    }
-
-    if (options?.storageId) {
-      qb.andWhere('dm.storage = :storageId', { storageId: options.storageId });
-    }
-
-    if (options?.contextIds?.length) {
-      qb.andWhere(
-        'EXISTS (SELECT 1 FROM data_mart_contexts filteredContext WHERE filteredContext.data_mart_id = dm.id AND filteredContext.context_id IN (:...filterContextIds))',
-        { filterContextIds: options.contextIds }
-      );
-    }
-    this.applyNonAdminVisibilityGate(qb, projectId, options);
-
-    if (options?.ownerFilter === OwnerFilter.HAS_OWNERS) {
-      qb.andWhere(
-        `(EXISTS (SELECT 1 FROM data_mart_technical_owners t WHERE t.data_mart_id = dm.id)
-          OR EXISTS (SELECT 1 FROM data_mart_business_owners b WHERE b.data_mart_id = dm.id))`
-      );
-    } else if (options?.ownerFilter === OwnerFilter.NO_OWNERS) {
-      qb.andWhere(
-        `NOT EXISTS (SELECT 1 FROM data_mart_technical_owners t WHERE t.data_mart_id = dm.id)
-         AND NOT EXISTS (SELECT 1 FROM data_mart_business_owners b WHERE b.data_mart_id = dm.id)`
-      );
-    }
-
-    qb.orderBy('dm.createdAt', 'DESC')
-      .addOrderBy('dm.id', 'ASC')
-      .take(options?.limit)
-      .skip(options?.offset);
-
-    const countQb = qb.clone().take(undefined).skip(undefined);
-    const [total, { raw, entities }] = await Promise.all([
-      countQb.getCount(),
-      qb.getRawAndEntities(),
-    ]);
+      .where('dm.id IN (:...pageIds)', { pageIds })
+      .getRawAndEntities();
     // raw has one row per JOIN combination (multiple rows per entity when owners/contexts exist),
     // so index-based matching is wrong. Build a map keyed by data mart ID instead.
     const rawDefinitionById = new Map<string, unknown>();
@@ -196,7 +217,7 @@ export class DataMartService {
       }
       return item;
     });
-    return { items, total };
+    return { items: inPageOrder(pageIds, items), total };
   }
 
   private applyNonAdminVisibilityGate(
@@ -240,7 +261,25 @@ export class DataMartService {
       offset?: number;
     }
   ): Promise<{ items: DataMart[]; total: number }> {
-    const qb = this.buildCanvasVisibleDataMartsQuery(projectId, storageId, options)
+    const qb = this.buildCanvasVisibleDataMartsQuery(projectId, storageId, options);
+    const [total, page] = await Promise.all([
+      qb.clone().getCount(),
+      qb
+        .clone()
+        .select('dm.id', 'id')
+        .orderBy('dm.title', 'ASC')
+        .addOrderBy('dm.id', 'ASC')
+        .limit(options?.limit)
+        .offset(options?.offset || undefined)
+        .getRawMany<{ id: string }>(),
+    ]);
+    const pageIds = page.map(({ id }) => id);
+    if (pageIds.length === 0) {
+      return { items: [], total };
+    }
+
+    const dataMarts = await this.dataMartRepository
+      .createQueryBuilder('dm')
       .select([
         'dm.id',
         'dm.title',
@@ -250,15 +289,10 @@ export class DataMartService {
         'dm.schema',
         'dm.dataLastUpdated',
       ])
-      .orderBy('dm.title', 'ASC')
-      .addOrderBy('dm.id', 'ASC')
-      .take(options?.limit)
-      .skip(options?.offset);
+      .where('dm.id IN (:...pageIds)', { pageIds })
+      .getMany();
 
-    const countQb = qb.clone().take(undefined).skip(undefined);
-    const [total, items] = await Promise.all([countQb.getCount(), qb.getMany()]);
-
-    return { items, total };
+    return { items: inPageOrder(pageIds, dataMarts), total };
   }
 
   async findVisibleIdsByProjectIdAndStorageId(
