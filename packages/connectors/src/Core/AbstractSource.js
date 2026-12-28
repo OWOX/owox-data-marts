@@ -260,7 +260,7 @@ export class AbstractSource {
    * Wraps native fetch with retry logic. Returns native Response object.
    *
    * Redirect handling is chosen by whether a `validate` callback is supplied:
-   * - WITH `validate` (declarative egress): redirects are followed MANUALLY
+   * - WITH `validate` (declarative egress, Sources with a configurable host): redirects are followed MANUALLY
    *   (redirect:'manual', hop-capped at MAX_REDIRECT_HOPS) so each `Location` is
    *   re-validated via `await validate(nextUrl)` before the hop is taken. This is
    *   the SSRF egress boundary — a server cannot 30x us onto an internal host past

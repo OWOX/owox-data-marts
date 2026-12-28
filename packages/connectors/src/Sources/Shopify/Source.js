@@ -372,7 +372,7 @@ export class ShopifySource extends AbstractSource {
         // The access token must not leave the store's origin.
         if (!AbstractSource._sameOrigin(url, nextUrl)) {
           throw new Error(
-            'Shopify redirected the request to another address. Check the Shop Domain.'
+            `Shopify redirected the request to ${new URL(nextUrl).origin}. Check the Shop Domain.`
           );
         }
       }

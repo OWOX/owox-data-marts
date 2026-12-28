@@ -157,7 +157,6 @@ describe('orders order-level scalar and MoneyBag additions', () => {
 const STORE_URL = 'https://example-store.myshopify.com/admin/api/2026-07/graphql.json';
 const BAD_DOMAIN =
   'Shop Domain must be the myshopify.com address of your store, for example example-store.myshopify.com';
-const BAD_REDIRECT = 'Shopify redirected the request to another address. Check the Shop Domain.';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -246,16 +245,19 @@ describe('redirects', () => {
   });
 
   it.each([
-    'http://10.0.0.1/',
-    'https://example.org/',
-    'http://example-store.myshopify.com/',
-    'https://example-store.myshopify.com:8443/',
-    'https://other-store.myshopify.com/',
-  ])('refuses a redirect to %s', async location => {
-    globalThis.fetch = vi.fn(async () => redirect(302, location));
+    'http://10.0.0.1',
+    'https://example.org',
+    'http://example-store.myshopify.com',
+    'https://example-store.myshopify.com:8443',
+    'https://renamed-store.myshopify.com',
+  ])('refuses a redirect to %s and names only its origin', async origin => {
+    globalThis.fetch = vi.fn(async () => redirect(301, `${origin}/path?key=value`));
     await expect(
       buildSource('example-store.myshopify.com')._graphqlRequest('{ shop { name } }')
-    ).rejects.toHaveProperty('message', BAD_REDIRECT);
+    ).rejects.toHaveProperty(
+      'message',
+      `Shopify redirected the request to ${origin}. Check the Shop Domain.`
+    );
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 });

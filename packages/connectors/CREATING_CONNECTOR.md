@@ -207,7 +207,11 @@ Configuration parameters are declared in the Source constructor as `this.paramet
 ## 5. Utility Classes
 
 The framework provides several utility classes for common operations. HTTP requests go through
-the source's own `urlFetchWithRetry(url, options)`, which returns a native `Response`.
+the source's own `urlFetchWithRetry(url, options, validate)`, which returns a native `Response`.
+
+If a configuration parameter sets the host of a request, check the host before the request and
+pass `validate(nextUrl)`. It must throw for a redirect that the source must not follow. See
+`src/Sources/Shopify/Source.js`.
 
 ### DateUtils
 
