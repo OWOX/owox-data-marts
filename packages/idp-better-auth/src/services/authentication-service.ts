@@ -151,7 +151,10 @@ export class AuthenticationService {
       // The browser sets this header itself, so a wrong base URL behind a proxy cannot block sign-in.
       const site = req.headers['sec-fetch-site'];
       if (site === 'cross-site' || site === 'same-site') {
-        logger.warn('Refused a sign-in form request from another website');
+        logger.warn('Refused a sign-in form request from another website', {
+          site,
+          origin: req.headers.origin,
+        });
         return res.redirect(signInErrorPath(failedMessage, req.body?.redirect));
       }
 
