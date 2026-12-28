@@ -325,6 +325,7 @@ describe('BetterAuthProvider', () => {
 
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
+      userMgmt.getUserRole.mockResolvedValue('admin');
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
       userMgmt.addUserViaMagicLink.mockResolvedValue({
         username: 'admin@example.com',

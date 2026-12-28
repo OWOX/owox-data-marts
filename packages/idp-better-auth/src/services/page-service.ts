@@ -113,7 +113,9 @@ export class PageService {
   async magicLinkSuccess(req: ExpressRequest, res: ExpressResponse): Promise<void> {
     try {
       if (req.query.error) {
-        res.redirect(`/auth/sign-in?error=Magic link verification failed: ${req.query.error}`);
+        res.redirect(
+          '/auth/sign-in?error=This magic link no longer works. Ask an admin for a new one.'
+        );
         return;
       }
 

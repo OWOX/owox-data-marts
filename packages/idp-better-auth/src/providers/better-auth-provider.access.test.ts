@@ -461,7 +461,9 @@ describeSqlite('BetterAuthProvider access', () => {
       await provider.removeMember('0', userId!, 'admin-id');
       const user = client(base);
 
-      expect((await openLink(user, magicLink!)).location).toMatch(/^\/auth\/sign-in\?error=/);
+      expect(decodeURI((await openLink(user, magicLink!)).location!)).toBe(
+        '/auth/sign-in?error=This magic link no longer works. Ask an admin for a new one.'
+      );
 
       expect((await user('/auth/access-token', {})).status).toBe(401);
       expect(db.prepare('SELECT * FROM user').all()).toEqual([]);
