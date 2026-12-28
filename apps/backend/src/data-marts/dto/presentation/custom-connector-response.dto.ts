@@ -251,6 +251,12 @@ export class CustomConnectorCredentialRequirementResponseApiDto {
   hosts: string[];
 
   @ApiProperty({
+    type: [String],
+    description: 'The hosts that the connector calls over plain HTTP, without encryption.',
+  })
+  plainHttpHosts: string[];
+
+  @ApiProperty({
     type: [CustomConnectorRequirementFieldResponseApiDto],
     description:
       'The key parameters of the selection, generated ones aside; empty until a selective branch is picked.',

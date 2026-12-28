@@ -14,10 +14,13 @@ import type {
   FittingCredentialsQuery,
 } from '../../../../../../connector-builder/shared/api/types';
 import { CredentialsLoadError } from '../../../../../../connector-builder/shared/components/CredentialsLoadError';
+import { PlainHttpNotice } from '../../../../../../connector-builder/shared/components/PlainHttpNotice';
+import { plainHttpKeysText } from '../../../../../../connector-builder/shared/model/apiScheme';
 import { useTestCredentials } from '../../../../../../connector-builder/shared/model/hooks/useTestCredentials';
 
 const FIELD_ID = 'connectorCredential';
 const REASON_ID = `${FIELD_ID}-reason`;
+const PLAIN_HTTP_ID = `${FIELD_ID}-plain-http`;
 const DELETED = "This Data Mart's Credential was deleted. Select another Credential.";
 const UNAVAILABLE =
   "This Data Mart's Credential belongs to a connector that is no longer installed. Select another Credential.";
@@ -120,6 +123,13 @@ export function ConnectorCredentialField({
     );
   };
 
+  const plainHttpHosts = ready?.requirement.plainHttpHosts?.length
+    ? ready.requirement.plainHttpHosts
+    : undefined;
+  const describedBy = [plainHttpHosts && PLAIN_HTTP_ID, reason && REASON_ID]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <AppWizardStepItem>
       <AppWizardStepLabel
@@ -143,7 +153,7 @@ export function ConnectorCredentialField({
             value={value}
             // A deleted or unavailable Credential is not a restricted one: the field offers a new pick and the line below says why.
             summary={deleted || unavailable ? null : summary}
-            aria-describedby={reason ? REASON_ID : undefined}
+            aria-describedby={describedBy || undefined}
             allowedCredentialIds={ready?.ids}
             customConnectorPrefill={
               ready
@@ -166,6 +176,9 @@ export function ConnectorCredentialField({
             }}
           />
         </ConnectPickedSpreadsheetContext.Provider>
+      )}
+      {plainHttpHosts && (
+        <PlainHttpNotice id={PLAIN_HTTP_ID}>{plainHttpKeysText(plainHttpHosts)}</PlainHttpNotice>
       )}
       {onOldKey && (
         <p className='text-muted-foreground text-sm'>

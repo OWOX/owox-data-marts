@@ -55,6 +55,13 @@ describe('Declarative connector through the built bundle', () => {
     );
   });
 
+  // A copy of undici inside dist/ would miss its security updates, and a stripped import would
+  // fail every request of a custom connector.
+  it('the bundled SsrfGuard checks the address through the installed undici', async () => {
+    const dispatcher = await new owox.Core.SsrfGuard([]).dispatcher();
+    assert.strictEqual(dispatcher.constructor, requireCjs('undici').Agent);
+  });
+
   // Transformer reads the slice of each record through sliceOf for every declarative node; a
   // binding lost in the bundle would fail every custom connector, not only partition nodes.
   it('writes the slice of each list request into its rows through the bundle', async () => {

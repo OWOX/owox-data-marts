@@ -24,6 +24,7 @@ export interface CustomConnectorKeyModel {
   keyParameters: string[];
   keyParameterBranches: Record<string, string[]> | null;
   keyParameterMisuse: KeyParameterMisuse[];
+  plainHttpHosts: string[];
   parameters: Record<
     string,
     {
@@ -40,6 +41,8 @@ export interface CustomConnectorKeyModel {
 /** What a new Credential must hold to fit a manifest, without values. */
 export interface CustomConnectorCredentialRequirement {
   readonly hosts: string[];
+  /** The hosts called without encryption; the web app warns about them, and they do not decide fit. */
+  readonly plainHttpHosts: string[];
   /** The selection's key parameters, generated ones aside; empty until a selective branch is picked. */
   readonly fieldList: (CustomConnectorFieldSpec & { readonly required: boolean })[];
   /** Every key parameter of every branch: a configuration never holds a value for one. */
@@ -105,6 +108,7 @@ export function customConnectorCredentialRequirement(
   const selectionParameter = model.authentication?.selectionParameter;
   return {
     hosts: [...model.allowedHosts],
+    plainHttpHosts: [...model.plainHttpHosts],
     fieldList: (selectedKeyParameters(model, selection) ?? [])
       // A run writes the generated refresh token; nobody enters it.
       .filter(key => key !== Core.GENERATED_REFRESH_TOKEN_CONFIG_FIELD)

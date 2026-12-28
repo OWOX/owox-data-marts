@@ -93,7 +93,7 @@ export class Requester {
     if (specUrl) {
       // RequestPath: an absolute next-page URL from the paginator. Bypasses
       // baseUrl+path but is re-validated by the SAME SsrfGuard below (host
-      // allowlist + https + private-IP), so it cannot pivot off-host.
+      // allowlist + scheme + private-IP), so it cannot pivot off-host.
       urlObj = new URL(specUrl);
     } else {
       // An opaque path is a literal the upstream (or a prior render) already
@@ -122,6 +122,8 @@ export class Requester {
     }
     const finalUrl = urlObj.toString();
 
+    // The API chose this address, so it must not move the connector's keys to plain HTTP.
+    if (specUrl) this.ssrfGuard.assertNotDowngraded(finalUrl, this.baseUrl);
     await this.ssrfGuard.assertAllowed(finalUrl);
 
     const options = { method, headers: req.headers };
@@ -148,7 +150,7 @@ export class Requester {
     try {
       // Thread the SAME allowlist guard as a per-hop validator so a redirect
       // cannot pivot the request off the manifest-allowed host (SSRF).
-      const validate = nextUrl => this.ssrfGuard.assertAllowed(nextUrl);
+      const validate = (nextUrl, fromUrl) => this.ssrfGuard.assertRedirect(nextUrl, fromUrl);
       response = await this.httpClient.urlFetchWithRetry(finalUrl, options, validate);
     } catch (error) {
       if (error._declAction === 'IGNORE') {

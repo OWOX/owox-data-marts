@@ -20,6 +20,8 @@ import {
 import { cn } from '@owox/ui/lib/utils';
 import { ConsumerCredentialField } from '../../../credentials';
 import { CredentialsLoadError } from '../../shared/components/CredentialsLoadError';
+import { PlainHttpNotice } from '../../shared/components/PlainHttpNotice';
+import { plainHttpKeysText } from '../../shared/model/apiScheme';
 import type { TestCredentials } from '../../shared/model/hooks/useTestCredentials';
 import type { ManifestParameter } from '../../shared/model/manifest.types';
 import { asText, firstNonEmpty } from '../../shared/model/asText';
@@ -53,6 +55,10 @@ export function TestCredentialField({
   credential: Omit<TestCredentialControl, 'mode' | 'onModeChange'>;
 }) {
   const ready = credential.state.status === 'ready' ? credential.state : null;
+  const plainHttpHosts = ready?.requirement.plainHttpHosts?.length
+    ? ready.requirement.plainHttpHosts
+    : undefined;
+  const plainHttpId = `${id}-plain-http`;
   return (
     <div className='flex flex-col gap-1.5' data-testid='testCredential'>
       <label htmlFor={id} className='text-foreground text-sm font-medium'>
@@ -72,6 +78,7 @@ export function TestCredentialField({
           isNew={false}
           value={credential.value}
           summary={null}
+          aria-describedby={plainHttpHosts ? plainHttpId : undefined}
           allowedCredentialIds={ready.ids}
           customConnectorPrefill={{
             hosts: ready.requirement.hosts,
@@ -82,6 +89,9 @@ export function TestCredentialField({
         />
       ) : (
         <span className='text-muted-foreground text-sm'>Loading…</span>
+      )}
+      {plainHttpHosts && (
+        <PlainHttpNotice id={plainHttpId}>{plainHttpKeysText(plainHttpHosts)}</PlainHttpNotice>
       )}
       {ready?.requirement.misuse?.length ? (
         <p className='text-destructive text-sm'>{ready.requirement.misuse.join('; ')}</p>

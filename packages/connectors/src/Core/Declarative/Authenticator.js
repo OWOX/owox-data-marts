@@ -162,8 +162,8 @@ export class Authenticator {
    * parses the JSON body. Callers own the pre-check, body encoding, expiry and
    * caching.
    *
-   * The validator is the manifest ALLOWLIST (`assertAllowed`), not the weaker
-   * public-https check used for dynamic download URLs. This request carries the
+   * The validator is the manifest ALLOWLIST (`assertRedirect`), not the weaker
+   * public-address check used for dynamic download URLs. This request carries the
    * client secret in its body and a 307 replays method AND body verbatim to
    * whatever `Location` names, so "any public host" is not an acceptable hop
    * target — only a host the manifest itself declared. The token endpoint's own
@@ -172,7 +172,9 @@ export class Authenticator {
    * `selective` branch), so a same-host redirect still works.
    */
   async _postToken(url, options, httpClient) {
-    const validate = this.ssrfGuard ? nextUrl => this.ssrfGuard.assertAllowed(nextUrl) : undefined;
+    const validate = this.ssrfGuard
+      ? (nextUrl, fromUrl) => this.ssrfGuard.assertRedirect(nextUrl, fromUrl)
+      : undefined;
     const response = await httpClient.urlFetchWithRetry(url, options, validate);
     return response.json();
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import { Button } from '@owox/ui/components/button';
 import { Input } from '@owox/ui/components/input';
@@ -6,6 +6,8 @@ import { Textarea } from '@owox/ui/components/textarea';
 import { GitCompare } from 'lucide-react';
 import { RawBase64Icon } from '../../../../shared/icons';
 import { CustomConnectorIcon } from '../../../connectors/shared/components/CustomConnectorIcon';
+import { PlainHttpNotice } from '../../shared/components/PlainHttpNotice';
+import { apiSchemeOf } from '../../shared/model/apiScheme';
 import { LOGO_ACCEPT, readLogoFile } from '../../shared/model/logoFile';
 import {
   CollapsibleCard,
@@ -51,6 +53,8 @@ export function GeneralEditor() {
   //
   // The fields beside it are display-only and DO save: saveDraft syncs them onto the row.
   const nameLocked = state.id !== null;
+  const plainHttpId = useId();
+  const plainHttp = apiSchemeOf(manifest.baseUrl) === 'http';
   return (
     <div className='flex flex-col gap-4 px-6 py-[18px]' data-testid='general-editor'>
       <CollapsibleCard collapsible name='connector-general'>
@@ -93,19 +97,29 @@ export function GeneralEditor() {
                 placeholder='My Custom API'
               />
             </label>
-            <label className='flex flex-col'>
-              <InfoLabel hint='Root address every request starts from. Each node’s path is appended to it, so omit the trailing slash, e.g. https://api.example.com.'>
-                Base URL
-              </InfoLabel>
-              <Input
-                value={manifest.baseUrl}
-                onChange={e => {
-                  setPath(['baseUrl'], e.target.value);
-                }}
-                placeholder='https://api.example.com'
-                className='font-mono'
-              />
-            </label>
+            {/* Inside the label the warning would become a part of the input's name. */}
+            <div className='flex flex-col gap-2'>
+              <label className='flex flex-col'>
+                <InfoLabel hint='Root address every request starts from. Each node’s path is appended to it, so omit the trailing slash, e.g. https://api.example.com.'>
+                  Base URL
+                </InfoLabel>
+                <Input
+                  value={manifest.baseUrl}
+                  onChange={e => {
+                    setPath(['baseUrl'], e.target.value);
+                  }}
+                  placeholder='https://api.example.com'
+                  className='font-mono'
+                  aria-describedby={plainHttp ? plainHttpId : undefined}
+                />
+              </label>
+              {plainHttp && (
+                <PlainHttpNotice id={plainHttpId}>
+                  Requests to this address are not encrypted: others on the network can read the
+                  keys and the data. Use https:// if the API supports it.
+                </PlainHttpNotice>
+              )}
+            </div>
             <label className='flex flex-col'>
               <InfoLabel hint='Link to the source API’s official documentation. Shown only as a reference while editing — it does not affect how data is fetched.'>
                 Docs URL

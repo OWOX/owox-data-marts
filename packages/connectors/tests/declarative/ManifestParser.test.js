@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { ManifestParser } from '../../src/Core/Declarative/ManifestParser.js';
+import { SsrfGuard } from '../../src/Core/Declarative/SsrfGuard.js';
 
 const valid = {
   version: '1.0',
@@ -318,6 +319,73 @@ describe('ManifestParser', () => {
     const model = new ManifestParser().parse(JSON.stringify(m));
     assert.ok(model.allowedHosts.includes('api.example.com'));
     assert.ok(model.allowedHosts.includes('auth.example.org'));
+  });
+
+  describe('plainHttpHosts', () => {
+    const parse = over => new ManifestParser().parse(JSON.stringify({ ...valid, ...over }));
+    const inject = { into: 'header', name: 'Authorization', format: 'Bearer {{ auth.token }}' };
+    const exchangeAt = url => ({
+      type: 'tokenExchange',
+      exchange: { url, body: {}, tokenPath: ['token'] },
+      inject,
+    });
+    const oauthAt = tokenUrl => ({
+      type: 'oauth2',
+      grantType: 'client_credentials',
+      tokenUrl,
+      clientId: 'id',
+      clientSecret: 'secret',
+      inject,
+    });
+
+    it('reports the hosts that the manifest writes with http://', () => {
+      const httpBase = parse({
+        baseUrl: 'http://tracker.example.com',
+        authentication: oauthAt('https://auth.example.com/token'),
+      });
+      assert.deepStrictEqual(httpBase.plainHttpHosts, ['tracker.example.com']);
+      assert.deepStrictEqual(httpBase.allowedHosts, ['tracker.example.com', 'auth.example.com']);
+
+      for (const authentication of [
+        oauthAt('http://auth.example.com/token'),
+        exchangeAt('http://auth.example.com/token'),
+      ]) {
+        const { plainHttpHosts } = parse({ authentication });
+        assert.deepStrictEqual(plainHttpHosts, ['auth.example.com'], authentication.type);
+      }
+    });
+
+    it('reports the token and exchange hosts of each selective branch', () => {
+      const branches = (exchangeUrl, tokenUrl) => ({
+        authentication: {
+          type: 'selective',
+          selectionParameter: 'AuthMethod',
+          authenticators: { key: exchangeAt(exchangeUrl), oauth: oauthAt(tokenUrl) },
+        },
+      });
+      assert.deepStrictEqual(
+        parse(branches('http://key.example.com/t', 'https://oauth.example.com/t')).plainHttpHosts,
+        ['key.example.com']
+      );
+      assert.deepStrictEqual(
+        parse(branches('https://key.example.com/t', 'http://oauth.example.com/t')).plainHttpHosts,
+        ['oauth.example.com']
+      );
+    });
+
+    it('reports no plain HTTP host for a manifest that writes only https://', () => {
+      const model = parse({ authentication: oauthAt('https://auth.example.com/token') });
+      assert.deepStrictEqual(model.plainHttpHosts, []);
+    });
+
+    it('gives the guard a host in capitals with a trailing dot', async () => {
+      const model = parse({ baseUrl: 'http://Tracker.Example.COM./' });
+      const guard = new SsrfGuard(model.allowedHosts, {
+        plainHttpHosts: model.plainHttpHosts,
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      });
+      await assert.doesNotReject(() => guard.assertAllowed('http://tracker.example.com/x'));
+    });
   });
 
   it('accepts tokenExchange auth and async retriever', () => {

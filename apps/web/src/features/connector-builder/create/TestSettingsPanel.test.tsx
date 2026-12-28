@@ -10,6 +10,7 @@ vi.mock('../../credentials', () => ({
     field.props = props;
     return (
       <button
+        aria-describedby={props['aria-describedby'] as string | undefined}
         onClick={() => {
           (props.onChange as (id: string) => void)('c1');
         }}
@@ -226,6 +227,41 @@ describe('TestSettingsPanel', () => {
     it('says why no Credential fits a manifest that misuses a key parameter', () => {
       setup({ credential: control({ mode: 'credential', state: misusing }), runBlocked: true });
       expect(screen.getByText(misuse)).toBeInTheDocument();
+    });
+
+    const plainHttp = (plainHttpHosts?: string[]) =>
+      control({
+        mode: 'credential',
+        state: {
+          status: 'ready',
+          ids: ['c1'],
+          refusals: {},
+          requirement: { ...requirement, plainHttpHosts },
+        },
+      });
+
+    it('warns that the keys go to a host over plain HTTP, and still runs the test', () => {
+      setup({ credential: plainHttp(['tracker.example.com']) });
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      );
+      expect(screen.getByTestId('run-test-settings')).toBeEnabled();
+    });
+
+    it('reads the plain HTTP warning out with the Credential field', () => {
+      setup({ credential: plainHttp(['tracker.example.com']) });
+      expect(screen.getByRole('button', { name: 'Credential field' })).toHaveAccessibleDescription(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      );
+    });
+
+    it.each([
+      ['no host uses plain HTTP', []],
+      ['an older server does not say', undefined],
+    ])('does not warn about plain HTTP when %s', (_case, hosts) => {
+      setup({ credential: plainHttp(hosts) });
+      expect(screen.getByText('Credential field')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
     it('keeps the misuse out of Enter values, where typed keys are not restricted', () => {

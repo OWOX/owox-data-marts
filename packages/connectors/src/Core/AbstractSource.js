@@ -265,7 +265,7 @@ export class AbstractSource {
    * Redirect handling is chosen by whether a `validate` callback is supplied:
    * - WITH `validate` (declarative egress, Sources with a configurable host): redirects are followed MANUALLY
    *   (redirect:'manual', hop-capped at MAX_REDIRECT_HOPS) so each `Location` is
-   *   re-validated via `await validate(nextUrl)` before the hop is taken. This is
+   *   re-validated via `await validate(nextUrl, currentUrl)` before the hop is taken. This is
    *   the SSRF egress boundary — a server cannot 30x us onto an internal host past
    *   the initial allowlist check.
    * - WITHOUT `validate` (Sources with hardcoded provider URLs): redirects are
@@ -275,10 +275,11 @@ export class AbstractSource {
    *
    * @param {string} url
    * @param {object} [options] - fetch options; `redirect` is set per the rule above.
-   * @param {(nextUrl: string) => (void | Promise<void>)} [validate]
-   *   Per-hop SSRF validator (Requester passes SsrfGuard.assertAllowed; async
-   *   download + token exchange pass SsrfGuard.assertPublicHttps). When omitted,
-   *   redirects use undici's default transparent follow.
+   * @param {(nextUrl: string, fromUrl: string) => (void | Promise<void>)} [validate]
+   *   Per-hop SSRF validator; `fromUrl` is the address that redirected (Requester +
+   *   token requests pass SsrfGuard.assertRedirect; async download passes
+   *   SsrfGuard.assertNotDowngraded, then SsrfGuard.assertPublicHttps). When
+   *   omitted, redirects use undici's default transparent follow.
    */
   async urlFetchWithRetry(url, options = {}, validate) {
     return this._urlFetchWithRetry(url, options, validate, false);
@@ -304,7 +305,7 @@ export class AbstractSource {
    *
    * @param {string} url
    * @param {object} [options] - fetch options; `redirect` is set per the rule above.
-   * @param {(nextUrl: string) => (void | Promise<void>)} [validate] - per-hop SSRF validator.
+   * @param {(nextUrl: string, fromUrl: string) => (void | Promise<void>)} [validate] - per-hop SSRF validator.
    * @returns {Promise<*>} the parsed JSON body
    */
   async urlFetchJsonWithRetry(url, options = {}, validate) {
@@ -373,7 +374,7 @@ export class AbstractSource {
             // decision, not a transient error — mark it so the retry path below
             // rethrows it immediately instead of retrying/mangling the message.
             try {
-              await validate(nextUrl);
+              await validate(nextUrl, currentUrl);
             } catch (e) {
               throw Object.assign(e instanceof Error ? e : new Error(String(e)), {
                 _redirectControl: true,

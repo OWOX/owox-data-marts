@@ -15,7 +15,8 @@ const stubDns = async host => {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return [{ address: host, family: 4 }];
   return [{ address: '93.184.216.34', family: 4 }];
 };
-const guardFor = hosts => new SsrfGuard(hosts, { lookup: stubDns });
+const guardFor = (hosts, plainHttpHosts) =>
+  new SsrfGuard(hosts, { plainHttpHosts, lookup: stubDns });
 
 function fakeClient(captured) {
   return {
@@ -615,8 +616,72 @@ describe('Requester', () => {
       'Requester must thread a validate callback'
     );
     // The validator enforces the manifest allowlist on a redirect Location:
-    await assert.doesNotReject(() => capturedValidate('https://api.example.com/v2/next'));
-    await assert.rejects(() => capturedValidate('https://evil.com/next'), /not allowed/);
+    const from = 'https://api.example.com/x';
+    await assert.doesNotReject(() => capturedValidate('https://api.example.com/v2/next', from));
+    await assert.rejects(() => capturedValidate('https://evil.com/next', from), /not allowed/);
+  });
+
+  const requesterAt = (baseUrl, httpClient) =>
+    new Requester({
+      baseUrl,
+      httpClient,
+      auth: new Authenticator(null, engine),
+      ssrfGuard: guardFor(['tracker.example.com'], ['tracker.example.com']),
+      templateEngine: engine,
+    });
+  const nextPage = url => ({ method: 'GET', url: opaque(url) });
+
+  it('follows a next-page link that uses https on a plain HTTP host', async () => {
+    const captured = {};
+    await requesterAt('http://tracker.example.com', fakeClient(captured)).send(
+      nextPage('https://tracker.example.com/x?page=2'),
+      baseScope
+    );
+    assert.strictEqual(captured.url, 'https://tracker.example.com/x?page=2');
+  });
+
+  it('follows an http next-page link of an http connector on the same host', async () => {
+    const captured = {};
+    await requesterAt('http://tracker.example.com', fakeClient(captured)).send(
+      nextPage('http://tracker.example.com/x?page=2'),
+      baseScope
+    );
+    assert.strictEqual(captured.url, 'http://tracker.example.com/x?page=2');
+  });
+
+  it('refuses a next-page link that moves an https connector to http', async () => {
+    const captured = {};
+    await assert.rejects(
+      () =>
+        requesterAt('https://tracker.example.com', fakeClient(captured)).send(
+          nextPage('http://tracker.example.com/x?page=2'),
+          baseScope
+        ),
+      {
+        message:
+          'The API at https://tracker.example.com gave the address http://tracker.example.com. ' +
+          'A connector that uses HTTPS does not send requests over HTTP.',
+      }
+    );
+    assert.strictEqual(captured.url, undefined);
+  });
+
+  it('tells the redirect validator which address redirected', async () => {
+    let validate;
+    const httpClient = {
+      async urlFetchWithRetry(url, options, hopValidator) {
+        validate = hopValidator;
+        return { json: async () => ({}) };
+      },
+    };
+    await requesterAt('http://tracker.example.com', httpClient).send(
+      { method: 'GET', path: '/x' },
+      baseScope
+    );
+    await assert.rejects(
+      () => validate('https://tracker.example.com/x', 'http://tracker.example.com/x'),
+      /^Error: The API redirects /
+    );
   });
 
   it('awaits rateLimiter.acquire() before sending the request', async () => {

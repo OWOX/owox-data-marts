@@ -151,6 +151,7 @@ describe('Connector builder analytics', () => {
         connectorId: 'def-1',
         connectorName: 'MyApi',
         apiHost: '*.example.com',
+        apiScheme: 'https',
         nodesCount: 1,
         version: 1,
       }),

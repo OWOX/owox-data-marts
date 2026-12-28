@@ -1,5 +1,7 @@
 import assert from 'node:assert';
-import { describe, it, test } from 'node:test';
+import http from 'node:http';
+import net from 'node:net';
+import { describe, it, test, before, after, beforeEach } from 'node:test';
 import { SsrfGuard } from '../../src/Core/Declarative/SsrfGuard.js';
 
 // A stub resolver that maps a host to fixed addresses, so tests never hit real
@@ -15,6 +17,15 @@ function stubLookup(map) {
     return addrs;
   };
 }
+
+// A developer's shell can hold the switch, which turns off what these tests check.
+const shellLocalEgress = process.env.OW_ALLOW_LOCAL_EGRESS;
+before(() => {
+  delete process.env.OW_ALLOW_LOCAL_EGRESS;
+});
+after(() => {
+  if (shellLocalEgress !== undefined) process.env.OW_ALLOW_LOCAL_EGRESS = shellLocalEgress;
+});
 
 describe('SsrfGuard', () => {
   // A resolver that echoes literal IPs back (matches dns.lookup on a literal IP)
@@ -39,7 +50,10 @@ describe('SsrfGuard', () => {
   });
 
   it('rejects non-https schemes', async () => {
-    await assert.rejects(() => guard.assertAllowed('http://api.example.com/x'), /must use https/);
+    await assert.rejects(
+      () => guard.assertAllowed('http://api.example.com/x'),
+      /must use https:\/\//
+    );
   });
 
   it('rejects literal private/loopback/link-local IPs even if "allowlisted"', async () => {
@@ -80,7 +94,10 @@ describe('SsrfGuard', () => {
     await assert.doesNotReject(() =>
       g.assertPublicHttps('https://cdn.report-storage.example/r.json')
     );
-    await assert.rejects(() => g.assertPublicHttps('http://cdn.example/r.json'), /must use https/);
+    await assert.rejects(
+      () => g.assertPublicHttps('http://cdn.example/r.json'),
+      /must use https:\/\//
+    );
     await assert.rejects(() => g.assertPublicHttps('https://169.254.169.254/r'), /blocked IP/);
     await assert.rejects(() => g.assertPublicHttps('https://[::1]/r'), /blocked IP/);
   });
@@ -169,12 +186,49 @@ describe('SsrfGuard', () => {
     assert.strictEqual(SsrfGuard.isBlockedIp('224.0.0.1'), true); // 224.0.0.0/4 multicast
     assert.strictEqual(SsrfGuard.isBlockedIp('239.255.255.255'), true);
     assert.strictEqual(SsrfGuard.isBlockedIp('255.255.255.255'), true); // limited broadcast
+    assert.strictEqual(SsrfGuard.isBlockedIp('240.0.0.1'), true); // 240.0.0.0/4 reserved
     // Neighbours that must stay reachable.
     assert.strictEqual(SsrfGuard.isBlockedIp('198.17.255.255'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('198.20.0.1'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('192.0.1.1'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('223.255.255.255'), false);
-    assert.strictEqual(SsrfGuard.isBlockedIp('240.0.0.1'), false);
+  });
+
+  it('blocks the reserved range, the default GKE Service range and the Azure platform address', () => {
+    for (const ip of [
+      '240.0.0.1',
+      '250.1.2.3',
+      '255.255.255.255',
+      '34.118.224.1',
+      '34.118.239.255',
+      '168.63.129.16',
+    ])
+      assert.strictEqual(SsrfGuard.isBlockedIp(ip), true, ip);
+    for (const ip of ['34.118.223.255', '34.118.240.0', '223.255.255.255', '168.63.129.15'])
+      assert.strictEqual(SsrfGuard.isBlockedIp(ip), false, ip);
+  });
+
+  it('isBlockedIp permits only IPv6 global unicast, without 6to4 and Teredo', () => {
+    const blocked = [
+      '::1',
+      '::',
+      'fe80::1',
+      'febf::1',
+      'fc00::1',
+      'fd00::1',
+      'fec0::1', // site-local
+      'ff02::1', // multicast
+      '::ffff:8.8.8.8',
+      '64:ff9b::7f00:1',
+      '64:ff9b:1::1', // NAT64 for a local network
+      '2002:a00:1::1', // 6to4, embeds 10.0.0.1
+      '2001::1', // Teredo
+      '2001:0:1::1',
+    ];
+    const permitted = ['2606:4700:4700::1111', '2a00:1450:4001:81b::200e', '2001:4860:4860::8888'];
+    for (const ip of [...blocked, ...permitted])
+      for (const form of [ip, `[${ip}]`])
+        assert.strictEqual(SsrfGuard.isBlockedIp(form), blocked.includes(ip), form);
   });
 
   it('isBlockedIp blocks the NAT64 well-known prefix 64:ff9b::/96', () => {
@@ -296,6 +350,316 @@ describe('SsrfGuard', () => {
     const nodata = new SsrfGuard(['gone.example.com'], { lookup: throwingLookup('ENODATA') });
     await assert.doesNotReject(() => nodata.assertAllowed('https://gone.example.com/x'));
   });
+});
+
+describe('SsrfGuard and plain HTTP', () => {
+  const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  const guard = new SsrfGuard(['tracker.example.com', '203.0.113.7', 'api.example.com'], {
+    plainHttpHosts: ['tracker.example.com', '203.0.113.7'],
+    lookup: publicLookup,
+  });
+  const cannotSend = address =>
+    `Cannot send a request to ${address}: the address must use https://, unless the connector's manifest writes it with http://.`;
+  const refusedWith = message => ({ message, isRefusal: true });
+
+  it('allows http for a host that the manifest writes with http://', async () => {
+    for (const url of [
+      'http://tracker.example.com/x',
+      'http://203.0.113.7:8080/x',
+      'HTTP://Tracker.Example.COM./x',
+    ])
+      await assert.doesNotReject(() => guard.assertAllowed(url), url);
+  });
+
+  it('still allows https for that host', async () => {
+    await assert.doesNotReject(() => guard.assertAllowed('https://tracker.example.com/x'));
+  });
+
+  it('refuses http for any other host of the manifest', async () => {
+    await assert.rejects(
+      () => guard.assertAllowed('http://api.example.com:81/x?key=1'),
+      refusedWith(cannotSend('http://api.example.com:81'))
+    );
+  });
+
+  it('refuses every scheme other than http and https', async () => {
+    for (const [url, address] of [
+      ['ftp://user:key@tracker.example.com/x', 'ftp://tracker.example.com'],
+      ['file:///etc/passwd', 'file://'],
+      ['data:text/plain,x', 'data://'],
+    ]) {
+      const refused = refusedWith(cannotSend(address));
+      await assert.rejects(() => guard.assertAllowed(url), refused);
+      await assert.rejects(() => guard.assertPublicHttps(url), refused);
+    }
+  });
+
+  it('refuses http to a host outside the manifest', async () => {
+    await assert.rejects(
+      () => guard.assertAllowed('http://evil.example/x'),
+      refusedWith(cannotSend('http://evil.example'))
+    );
+  });
+
+  // A built-in connector resolves short links through the guard, and it has no manifest.
+  it('does not name the manifest when the guard has no plain HTTP host', async () => {
+    const httpsOnly = new SsrfGuard(['api.example.com'], { lookup: publicLookup });
+    const refused = refusedWith(
+      'Cannot send a request to http://api.example.com: the address must use https://.'
+    );
+    await assert.rejects(() => httpsOnly.assertAllowed('http://api.example.com/x'), refused);
+    await assert.rejects(() => httpsOnly.assertPublicHttps('http://api.example.com/x'), refused);
+  });
+
+  it('refuses http to a blocked address of a plain HTTP host', async () => {
+    const hosts = ['tracker.example.com', '169.254.169.254'];
+    const rebound = new SsrfGuard(hosts, {
+      plainHttpHosts: hosts,
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await assert.rejects(
+      () => rebound.assertAllowed('http://tracker.example.com/x'),
+      /resolves to blocked address/
+    );
+    await assert.rejects(
+      () => rebound.assertAllowed('http://169.254.169.254/latest/meta-data'),
+      /blocked IP/
+    );
+    await assert.rejects(
+      () => rebound.assertPublicHttps('http://169.254.169.254/latest/meta-data'),
+      /blocked IP/
+    );
+  });
+
+  it('assertPublicHttps allows http only for a plain HTTP host', async () => {
+    await assert.doesNotReject(() => guard.assertPublicHttps('http://tracker.example.com/r.json'));
+    await assert.rejects(
+      () => guard.assertPublicHttps('http://cdn.example/r.json'),
+      refusedWith(cannotSend('http://cdn.example'))
+    );
+  });
+
+  it('assertRedirect stops a hop from http to https on the same host', async () => {
+    await assert.rejects(
+      () =>
+        guard.assertRedirect(
+          'https://tracker.example.com/a?key=1',
+          'http://tracker.example.com:8080/a?key=1'
+        ),
+      refusedWith(
+        'The API redirects http://tracker.example.com:8080 to https://tracker.example.com. ' +
+          'Change the address in the connector to https://tracker.example.com.'
+      )
+    );
+    await assert.rejects(
+      () => guard.assertRedirect('https://tracker.example.com./a', 'http://tracker.example.com/a'),
+      /^Error: The API redirects /
+    );
+  });
+
+  it('assertRedirect refuses a hop from https to http, also to a plain HTTP host', async () => {
+    await assert.rejects(
+      () =>
+        guard.assertRedirect(
+          'http://tracker.example.com:8080/a?key=1',
+          'https://api.example.com:8443/a?key=1'
+        ),
+      refusedWith(
+        'The API at https://api.example.com:8443 gave the address http://tracker.example.com:8080. ' +
+          'A connector that uses HTTPS does not send requests over HTTP.'
+      )
+    );
+  });
+
+  // An address that an API returns arrives as it is, and the URL parser drops these characters.
+  it('assertNotDowngraded sees http behind the characters that a URL parser drops', () => {
+    for (const url of [' http://tracker.example.com/a', 'ht\ntp://tracker.example.com/a'])
+      assert.throws(
+        () => guard.assertNotDowngraded(url, 'https://tracker.example.com/a'),
+        /gave the address http:\/\/tracker\.example\.com\./
+      );
+  });
+
+  it('assertNotDowngraded refuses http when it cannot tell what gave the address', () => {
+    for (const from of [undefined, 'not a url'])
+      assert.throws(
+        () => guard.assertNotDowngraded('http://tracker.example.com/a', from),
+        /invalid URL/
+      );
+  });
+
+  it('assertRedirect accepts http to http, https to https, and http to https on another allowed host', async () => {
+    for (const [next, from] of [
+      ['http://203.0.113.7/b', 'http://tracker.example.com/a'],
+      ['https://api.example.com/b', 'https://tracker.example.com/a'],
+      ['https://api.example.com/b', 'http://tracker.example.com/a'],
+    ])
+      await assert.doesNotReject(() => guard.assertRedirect(next, from), `${from} to ${next}`);
+  });
+
+  it('assertRedirect checks the next address as assertAllowed does', async () => {
+    await assert.rejects(
+      () => guard.assertRedirect('https://evil.example/b', 'https://api.example.com/a'),
+      /host "evil\.example" is not allowed/
+    );
+    await assert.rejects(
+      () => guard.assertRedirect('http://api.example.com/b', 'http://tracker.example.com/a'),
+      refusedWith(cannotSend('http://api.example.com'))
+    );
+  });
+
+  it('assertRedirect refuses an allowed address when it does not get the previous one', async () => {
+    for (const next of ['http://tracker.example.com/a', 'https://tracker.example.com/a'])
+      await assert.rejects(() => guard.assertRedirect(next), /invalid URL/);
+  });
+});
+
+// `fetch` resolves the host again after assertAllowed, so only a check inside its own lookup
+// sees the address that the socket gets.
+describe('SsrfGuard when the connection opens', () => {
+  const PUBLIC = { address: '93.184.216.34', family: 4 };
+  const LOOPBACK = { address: '127.0.0.1', family: 4 };
+  let server;
+  let port;
+  let requests;
+
+  before(async () => {
+    server = http.createServer((req, res) => {
+      requests += 1;
+      res.end(req.headers.host);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    port = server.address().port;
+  });
+  after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  beforeEach(() => {
+    requests = 0;
+  });
+
+  const guardWith = lookup => new SsrfGuard(['rebind.test'], { lookup });
+  const fetchThrough = async guard =>
+    fetch(`http://rebind.test:${port}/`, { dispatcher: await guard.dispatcher() });
+
+  it('refuses at connect time a host that resolved public during the check', async () => {
+    const answers = [[PUBLIC], [LOOPBACK]];
+    const guard = guardWith(async () => answers.shift());
+    await guard.assertAllowed('https://rebind.test/x');
+    await assert.rejects(
+      () => fetchThrough(guard),
+      err =>
+        err.cause.isRefusal === true &&
+        /rebind\.test" resolves to blocked address "127\.0\.0\.1"/.test(err.cause.message)
+    );
+    assert.strictEqual(requests, 0);
+  });
+
+  it('refuses at connect time when only one of the addresses is blocked', async () => {
+    const guard = guardWith(async () => [PUBLIC, { address: '10.0.0.5', family: 4 }]);
+    await assert.rejects(
+      () => fetchThrough(guard),
+      err => /resolves to blocked address "10\.0\.0\.5"/.test(err.cause.message)
+    );
+    assert.strictEqual(requests, 0);
+  });
+
+  it('refuses at connect time a host that did not exist during the check', async () => {
+    let calls = 0;
+    const guard = guardWith(async () => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error('no such host'), { code: 'ENOTFOUND' });
+      return [LOOPBACK];
+    });
+    await guard.assertAllowed('https://rebind.test/x');
+    await assert.rejects(
+      () => fetchThrough(guard),
+      err => /resolves to blocked address "127\.0\.0\.1"/.test(err.cause.message)
+    );
+    assert.strictEqual(requests, 0);
+  });
+
+  it('connects to the address that it checked', async t => {
+    // The local server is on a blocked address, so the block list is off for this request.
+    const checked = t.mock.method(SsrfGuard, 'isBlockedIp', () => false);
+    const response = await fetchThrough(guardWith(async () => [LOOPBACK]));
+    assert.strictEqual(await response.text(), `rebind.test:${port}`);
+    assert.deepStrictEqual(
+      checked.mock.calls.map(call => call.arguments),
+      [['127.0.0.1']]
+    );
+    assert.strictEqual(requests, 1);
+  });
+
+  // Without ADDRCONFIG a host with IPv4 only gets IPv6 answers, and Node then gives the IPv4
+  // attempt 250 ms.
+  it('gives the resolver the options that Node passes', async t => {
+    t.mock.method(SsrfGuard, 'isBlockedIp', () => false);
+    let seen;
+    const response = await fetchThrough(
+      guardWith(async (host, options) => {
+        seen = options;
+        return [LOOPBACK];
+      })
+    );
+    await response.text();
+    assert.strictEqual(typeof seen?.hints, 'number');
+  });
+
+  it('asks the system resolver with those options, for all addresses', async () => {
+    const { lookup } = new SsrfGuard([]);
+    for (const family of [4, 6]) {
+      // A machine can have no IPv6 record for localhost.
+      const addresses = await lookup('localhost', { family, all: false }).catch(() => []);
+      assert.ok(Array.isArray(addresses));
+      assert.ok(
+        addresses.every(address => address.family === family),
+        `family ${family}: ${JSON.stringify(addresses)}`
+      );
+    }
+  });
+
+  it('serves a lookup that asks for one address', async t => {
+    t.mock.method(SsrfGuard, 'isBlockedIp', () => false);
+    const autoSelectFamily = net.getDefaultAutoSelectFamily();
+    net.setDefaultAutoSelectFamily(false);
+    try {
+      const response = await fetchThrough(guardWith(async () => [LOOPBACK]));
+      assert.strictEqual(await response.text(), `rebind.test:${port}`);
+    } finally {
+      net.setDefaultAutoSelectFamily(autoSelectFamily);
+    }
+  });
+
+  it('passes a resolver error to the request', async () => {
+    const guard = guardWith(async () => {
+      throw Object.assign(new Error('temporary'), { code: 'EAI_AGAIN' });
+    });
+    await assert.rejects(
+      () => fetchThrough(guard),
+      err => err.cause.code === 'EAI_AGAIN' && err.cause.isRefusal === undefined
+    );
+    assert.strictEqual(requests, 0);
+  });
+
+  // node:net throws outside the request on an empty list, and the request then never ends.
+  it('fails the request when the resolver gives no address', { timeout: 5000 }, async () => {
+    await assert.rejects(
+      () => fetchThrough(guardWith(async () => [])),
+      err => /host "rebind\.test" has no address/.test(err.cause.message)
+    );
+  });
+
+  it('gives no dispatcher when local egress is allowed outside production', () =>
+    withEnvRestore(async () => {
+      process.env.OW_ALLOW_LOCAL_EGRESS = '1';
+      delete process.env.NODE_ENV;
+      const guard = guardWith(async () => [LOOPBACK]);
+      assert.strictEqual(await guard.dispatcher(), undefined);
+      process.env.NODE_ENV = 'production';
+      assert.ok(await guard.dispatcher(), 'production ignores the switch');
+    }));
 });
 
 // --- OW_ALLOW_LOCAL_EGRESS gate ---

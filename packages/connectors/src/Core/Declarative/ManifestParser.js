@@ -1013,7 +1013,7 @@ export class ManifestParser {
       }
     }
 
-    const allowedHosts = this._collectHosts(raw);
+    const { allowedHosts, plainHttpHosts } = this._collectHosts(raw);
 
     this._validateOptionsFrom(parameters, authoring);
 
@@ -1216,6 +1216,7 @@ export class ManifestParser {
       ...raw,
       parameters,
       allowedHosts,
+      plainHttpHosts,
       autoSecretAuthParameters,
       undeclaredAuthParameters,
       unprotectedRequestParameters,
@@ -1771,6 +1772,7 @@ export class ManifestParser {
     return false;
   }
 
+  /** The hosts of the manifest's own addresses, and those of them that it writes with http://. */
   _collectHosts(raw) {
     const urls = [raw.baseUrl];
     if (raw.authentication?.exchange?.url) urls.push(raw.authentication.exchange.url);
@@ -1783,13 +1785,16 @@ export class ManifestParser {
     }
 
     const hosts = new Set();
+    const plainHttpHosts = new Set();
     for (const u of urls) {
       try {
-        hosts.add(new URL(u).hostname);
+        const { hostname, protocol } = new URL(u);
+        hosts.add(hostname);
+        if (protocol === 'http:') plainHttpHosts.add(hostname);
       } catch {
         throw new Error(`ManifestParser: invalid URL "${u}"`);
       }
     }
-    return [...hosts];
+    return { allowedHosts: [...hosts], plainHttpHosts: [...plainHttpHosts] };
   }
 }

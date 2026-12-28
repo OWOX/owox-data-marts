@@ -10,7 +10,8 @@ const stubDns = async host => {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return [{ address: host, family: 4 }];
   return [{ address: '93.184.216.34', family: 4 }];
 };
-const guardFor = hosts => new SsrfGuard(hosts, { lookup: stubDns });
+const guardFor = (hosts, plainHttpHosts) =>
+  new SsrfGuard(hosts, { plainHttpHosts, lookup: stubDns });
 
 describe('AsyncRetriever', () => {
   it('submits, polls until READY, downloads, and extracts', async () => {
@@ -230,5 +231,74 @@ describe('AsyncRetriever — a status that is not a string', () => {
     });
 
     await assert.rejects(() => retriever.run({ parameters: {} }), /job failed \(status "3"\)/);
+  });
+});
+
+describe('AsyncRetriever — the scheme of the download', () => {
+  /** Runs a job whose API is at `baseUrl` and whose download answers with `redirect`, if any. */
+  const download = async ({ baseUrl, resultUrl, redirect }) => {
+    const requested = [];
+    const retriever = pollingRetriever({
+      poll: { readyValue: 'READY' },
+      statuses: [{ status: 'READY', url: resultUrl }],
+    });
+    retriever.requester.baseUrl = baseUrl;
+    retriever.ssrfGuard = guardFor([], ['tracker.example.com']);
+    retriever.httpClient = {
+      async urlFetchWithRetry(url, options, validate) {
+        requested.push(url);
+        if (redirect) {
+          await validate(redirect, url);
+          requested.push(redirect);
+        }
+        return { json: async () => ({ rows: [{ a: 1 }] }) };
+      },
+    };
+    const error = await retriever.run({ parameters: {} }).then(
+      () => null,
+      e => e
+    );
+    return { requested, message: error?.message };
+  };
+
+  it('follows a download redirect from http to https', async () => {
+    const resultUrl = 'http://tracker.example.com/r.json';
+    const redirect = 'https://tracker.example.com/r.json';
+    assert.deepStrictEqual(
+      await download({ baseUrl: 'http://tracker.example.com', resultUrl, redirect }),
+      { requested: [resultUrl, redirect], message: undefined }
+    );
+  });
+
+  it('refuses an http download link from an https API', async () => {
+    assert.deepStrictEqual(
+      await download({
+        baseUrl: 'https://api.example.com',
+        resultUrl: 'http://tracker.example.com/r.json?sig=1',
+      }),
+      {
+        requested: [],
+        message:
+          'The API at https://api.example.com gave the address http://tracker.example.com. ' +
+          'A connector that uses HTTPS does not send requests over HTTP.',
+      }
+    );
+  });
+
+  it('refuses a download redirect from https to http', async () => {
+    const resultUrl = 'https://cdn.example/r.json?sig=1';
+    assert.deepStrictEqual(
+      await download({
+        baseUrl: 'http://tracker.example.com',
+        resultUrl,
+        redirect: 'http://tracker.example.com/r.json?sig=1',
+      }),
+      {
+        requested: [resultUrl],
+        message:
+          'The API at https://cdn.example gave the address http://tracker.example.com. ' +
+          'A connector that uses HTTPS does not send requests over HTTP.',
+      }
+    );
   });
 });

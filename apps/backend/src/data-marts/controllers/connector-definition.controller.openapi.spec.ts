@@ -431,7 +431,13 @@ describe('ConnectorDefinitionController OpenAPI', () => {
     const requirementSchema = resolveRef(
       '#/components/schemas/CustomConnectorCredentialRequirementResponseApiDto'
     );
-    expect(requirementSchema.required).toEqual(['hosts', 'fieldList', 'keyParameters', 'misuse']);
+    expect(requirementSchema.required).toEqual([
+      'hosts',
+      'plainHttpHosts',
+      'fieldList',
+      'keyParameters',
+      'misuse',
+    ]);
   });
 
   it('publishes the specification and fields payloads through the shared connector schemas', () => {

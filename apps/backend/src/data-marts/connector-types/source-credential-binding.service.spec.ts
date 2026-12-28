@@ -496,6 +496,7 @@ describe('SourceCredentialBindingService', () => {
       keyParameters: ['ApiKey'],
       keyParameterBranches: null,
       keyParameterMisuse: [],
+      plainHttpHosts: [],
       parameters: { ApiKey: { isRequired: true } },
     });
     const check = (

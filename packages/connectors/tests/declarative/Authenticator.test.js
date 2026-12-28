@@ -12,7 +12,8 @@ const stubDns = async host => {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return [{ address: host, family: 4 }];
   return [{ address: '93.184.216.34', family: 4 }];
 };
-const guardFor = hosts => new SsrfGuard(hosts, { lookup: stubDns });
+const guardFor = (hosts, plainHttpHosts) =>
+  new SsrfGuard(hosts, { plainHttpHosts, lookup: stubDns });
 
 describe('Authenticator', () => {
   it('injects an apiKey into the query', () => {
@@ -222,12 +223,82 @@ describe('Authenticator', () => {
       'function',
       'Authenticator must thread a validate callback'
     );
-    await assert.rejects(() => capturedValidate('https://169.254.169.254/r'), /blocked IP/);
+    const from = 'https://auth.example.com/token';
+    await assert.rejects(() => capturedValidate('https://169.254.169.254/r', from), /blocked IP/);
     // The token request carries the client secret in its BODY, and a 307 replays
     // method + body verbatim. A public host that the manifest never declared is
     // therefore not an acceptable hop target, however "public" it is.
-    await assert.doesNotReject(() => capturedValidate('https://auth.example.com/token/v2'));
-    await assert.rejects(() => capturedValidate('https://evil.example.com/collect'), /not allowed/);
+    await assert.doesNotReject(() => capturedValidate('https://auth.example.com/token/v2', from));
+    await assert.rejects(
+      () => capturedValidate('https://evil.example.com/collect', from),
+      /not allowed/
+    );
+  });
+
+  describe('at an http address', () => {
+    const exchangeWith = (httpClient, scope = {}) =>
+      new Authenticator(
+        {
+          type: 'tokenExchange',
+          exchange: { url: 'http://auth.example.com/token', body: {}, tokenPath: ['token'] },
+          inject: { into: 'header', name: 'Authorization', format: 'Bearer {{ auth.token }}' },
+        },
+        engine,
+        guardFor(['auth.example.com'], ['auth.example.com'])
+      ).prepare(scope, httpClient);
+
+    it('exchanges a token at an http address that the manifest writes', async () => {
+      const scope = {};
+      let requested;
+      await exchangeWith(
+        {
+          async urlFetchWithRetry(url) {
+            requested = url;
+            return { json: async () => ({ token: 'T' }) };
+          },
+        },
+        scope
+      );
+      assert.strictEqual(requested, 'http://auth.example.com/token');
+      assert.strictEqual(scope.auth.token, 'T');
+    });
+
+    it('requests an oauth2 token at an http address that the manifest writes', async () => {
+      const auth = new Authenticator(
+        {
+          type: 'oauth2',
+          grantType: 'client_credentials',
+          tokenUrl: 'http://auth.example.com/token',
+          clientId: 'id',
+          clientSecret: 'secret',
+          inject: { into: 'header', name: 'Authorization', format: 'Bearer {{ auth.token }}' },
+        },
+        engine,
+        guardFor(['auth.example.com'], ['auth.example.com'])
+      );
+      const scope = {};
+      let requested;
+      await auth.prepare(scope, {
+        async urlFetchWithRetry(url) {
+          requested = url;
+          return { json: async () => ({ access_token: 'T' }) };
+        },
+      });
+      assert.strictEqual(requested, 'http://auth.example.com/token');
+      assert.strictEqual(scope.auth.token, 'T');
+    });
+
+    it('refuses a token redirect from http to https with the reason', async () => {
+      const httpClient = {
+        urlFetchWithRetry: (url, options, validate) =>
+          validate('https://auth.example.com/token', url),
+      };
+      await assert.rejects(() => exchangeWith(httpClient), {
+        message:
+          'The API redirects http://auth.example.com to https://auth.example.com. ' +
+          'Change the address in the connector to https://auth.example.com.',
+      });
+    });
   });
 
   it('basic auth sets an Authorization: Basic header from username and password', () => {
@@ -385,8 +456,12 @@ describe('Authenticator oauth2', () => {
     );
 
     assert.strictEqual(typeof capturedValidate, 'function');
-    await assert.doesNotReject(() => capturedValidate('https://oauth.example.com/token/v2'));
-    await assert.rejects(() => capturedValidate('https://evil.example.com/collect'), /not allowed/);
+    const from = 'https://oauth.example.com/token';
+    await assert.doesNotReject(() => capturedValidate('https://oauth.example.com/token/v2', from));
+    await assert.rejects(
+      () => capturedValidate('https://evil.example.com/collect', from),
+      /not allowed/
+    );
   });
 
   it('posts a form-urlencoded refresh_token grant and injects the access token', async () => {
