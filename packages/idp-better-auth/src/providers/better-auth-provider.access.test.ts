@@ -240,6 +240,44 @@ describeSqlite('BetterAuthProvider access', () => {
     });
   });
 
+  describe('sign-in form', () => {
+    async function submitForm(site?: string) {
+      const { base } = await start();
+      await addAccount({ email: 'boss@test.io', name: 'Boss', role: 'admin', verified: true });
+      return fetch(`${base}/auth/api/sign-in/`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          ...(site ? { 'Sec-Fetch-Site': site } : {}),
+        },
+        body: new URLSearchParams({
+          email: 'boss@test.io',
+          password: PASSWORD,
+          redirect: '/oauth/authorize?a=1',
+        }),
+      });
+    }
+
+    it.each(['cross-site', 'same-site'])('refuses a %s request', async site => {
+      const res = await submitForm(site);
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(
+        '/auth/sign-in?error=Sign%20in%20failed.%20Please%20try%20again.&redirect=%2Foauth%2Fauthorize%3Fa%3D1'
+      );
+      expect(res.headers.getSetCookie()).toEqual([]);
+    });
+
+    it.each(['same-origin', undefined])('signs in a request with source %p', async site => {
+      const res = await submitForm(site);
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('/oauth/authorize?a=1');
+      expect(res.headers.getSetCookie().join()).toContain('refreshToken=');
+    });
+  });
+
   describe('admin pages', () => {
     it.each(['/auth/dashboard', '/auth/user/any-id'])(
       '%s is closed for an account without a role',

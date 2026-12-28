@@ -325,6 +325,46 @@ describe('AuthenticationService', () => {
   });
 
   describe('signInMiddleware', () => {
+    it.each(['cross-site', 'same-site'])('should refuse a %s request', async site => {
+      const auth = createAuthMock();
+      const service = new AuthenticationService(auth as never, cryptoService);
+      const req = createMockRequest(
+        {},
+        {
+          headers: { 'sec-fetch-site': site },
+          body: { redirect: 'https://other.example/' },
+        }
+      );
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      expect(auth.handler).not.toHaveBeenCalled();
+      expect(res.set).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        '/auth/sign-in?error=Sign%20in%20failed.%20Please%20try%20again.'
+      );
+    });
+
+    it.each(['same-origin', 'none', undefined])(
+      'should accept a request with source %p',
+      async site => {
+        const service = new AuthenticationService(createAuthMock() as never, cryptoService);
+        const req = createMockRequest(
+          {},
+          {
+            headers: site ? { 'sec-fetch-site': site } : {},
+            body: { email: 'test@example.com', password: 'pass123' },
+          }
+        );
+        const { res } = createMockResponse();
+
+        await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+        expect(res.redirect).toHaveBeenCalledWith('/');
+      }
+    );
+
     it('should redirect to / on successful login', async () => {
       const responseHeaders = new Headers();
       responseHeaders.set('set-cookie', 'refreshToken=abc');
@@ -530,6 +570,19 @@ describe('AuthenticationService', () => {
 
       expect(res.redirect).toHaveBeenCalledWith('/dashboard');
     });
+
+    it.each([['https://other.example/'], ['//other.example'], [['/a', '/b']]])(
+      'should go to sign-in when redirect is %p',
+      async redirect => {
+        const service = new AuthenticationService(createAuthMock() as never, cryptoService);
+        const req = createMockRequest({ refreshToken: 'some-token' }, { query: { redirect } });
+        const { res } = createMockResponse();
+
+        await service.signOutMiddleware(req, res, jest.fn<NextFunction>());
+
+        expect(res.redirect).toHaveBeenCalledWith('/auth/sign-in');
+      }
+    );
 
     it('should return 500 when signOut fails', async () => {
       const auth = createAuthMock();
