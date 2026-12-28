@@ -100,9 +100,8 @@ their entries and do not write for them. The release video is not added to
 them either. The app's What's New card reads
 `www.owox.com/product/changelog/releases.json`, which owox.com publishes with
 its changelog page, and takes the video and its chapters from there. App
-versions 0.46 and earlier read `docs.owox.com/docs/releases.json`, which the
-documentation build fills from `apps/owox/CHANGELOG.md`, and announce no
-release newer than themselves.
+versions 0.46 and earlier ask for `docs.owox.com/docs/releases.json`, which
+redirects to that feed, and announce no release newer than themselves.
 
 ## Contributor Workflow
 
