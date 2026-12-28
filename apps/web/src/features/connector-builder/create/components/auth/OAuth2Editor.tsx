@@ -8,6 +8,7 @@ import {
 } from '@owox/ui/components/select';
 import { useBuilder } from '../../../shared/model/hooks/useBuilder';
 import type { BuilderAuthentication } from '../../../shared/model/manifest.types';
+import { ApiUrlField } from '../ApiUrlField';
 import { InfoLabel } from '../fields';
 
 export function OAuth2Editor({
@@ -22,17 +23,15 @@ export function OAuth2Editor({
 
   return (
     <div className='flex flex-col gap-3.5' data-testid='oauth2-editor'>
-      <label className='flex flex-col'>
-        <InfoLabel hint='OAuth2 token endpoint that issues the access token.'>Token URL</InfoLabel>
-        <Input
-          value={auth?.tokenUrl ?? ''}
-          onChange={e => {
-            setPath([...basePath, 'tokenUrl'], e.target.value);
-          }}
-          placeholder='https://oauth2.googleapis.com/token'
-          className='font-mono'
-        />
-      </label>
+      <ApiUrlField
+        label='Token URL'
+        hint='OAuth2 token endpoint that issues the access token.'
+        value={auth?.tokenUrl ?? ''}
+        onChange={value => {
+          setPath([...basePath, 'tokenUrl'], value);
+        }}
+        placeholder='https://oauth2.googleapis.com/token'
+      />
 
       <label className='flex flex-col'>
         <InfoLabel hint='refresh_token uses a stored refresh token; client_credentials authenticates the app itself.'>

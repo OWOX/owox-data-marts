@@ -137,6 +137,29 @@ describe('Builder Authentication flow', () => {
     expect(auth.ttlSeconds).toBe(120);
   });
 
+  const openAuthentication = (type: string) => {
+    render(<ConnectorBuilderPage />);
+    fireEvent.click(screen.getByText('Authentication'));
+    fireEvent.click(screen.getByRole('button', { name: type }));
+  };
+  const tokenUrlInput = () => screen.getByRole('textbox', { name: 'Token URL' });
+
+  it.each(['Token Exchange', 'OAuth2'])(
+    'warns under a %s Token URL that uses plain HTTP, and not under an HTTPS one',
+    type => {
+      openAuthentication(type);
+
+      fireEvent.change(tokenUrlInput(), { target: { value: 'http://auth.example.com/token' } });
+      expect(tokenUrlInput()).toHaveAccessibleDescription(
+        /^Requests to this address are not encrypted/
+      );
+
+      fireEvent.change(tokenUrlInput(), { target: { value: 'https://auth.example.com/token' } });
+      expect(tokenUrlInput()).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText(/not encrypted/)).not.toBeInTheDocument();
+    }
+  );
+
   it('configures apiKey auth and edits the inject name, saved in the manifest', async () => {
     render(<ConnectorBuilderPage />);
     fireEvent.change(screen.getByPlaceholderText('MyCustomApi'), { target: { value: 'MyApi' } });

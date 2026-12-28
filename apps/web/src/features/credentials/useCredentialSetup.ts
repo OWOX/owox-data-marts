@@ -19,7 +19,10 @@ import {
   useGoogleOAuthSettings,
 } from './useCredentials';
 
-/** `connectorId` names the custom connector whose hosts and key fields a new Credential takes. */
+/**
+ * `connectorId` names the custom connector that the Credential is for: a new Credential takes its
+ * hosts and key fields, and both modes warn when it sends the keys over plain HTTP.
+ */
 export function useCredentialSetup(setupId: string, connectorId: string | null = null) {
   const projectId = useProjectId();
   const { user } = useAuth();
@@ -74,12 +77,7 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
   const prefillQuery = useQuery({
     queryKey: ['credential-setup-prefill', projectId, setupId, connectorId],
     queryFn: () => readCustomConnector(connectorId ?? ''),
-    enabled: Boolean(
-      connectorId &&
-      needsForm &&
-      setup.mode === 'create' &&
-      definition?.auth?.type === 'custom-connector'
-    ),
+    enabled: Boolean(connectorId && needsForm && definition?.auth?.type === 'custom-connector'),
     retry: false,
     staleTime: Infinity,
   });
@@ -242,7 +240,8 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       prefillQuery.isLoading,
     customConnectorPrefill: prefillQuery.data?.prefill,
     plainHttpHosts: prefillQuery.data?.plainHttpHosts ?? [],
-    customConnectorPrefillFailed: prefillQuery.isError,
+    // A saved Credential keeps its own hosts and key fields, so an update misses no prefill.
+    customConnectorPrefillFailed: prefillQuery.isError && setup?.mode === 'create',
     // A temporary background error must not remove the form and its unsaved secrets.
     loadError:
       (query.isLoadingError ? query.error : null) ??

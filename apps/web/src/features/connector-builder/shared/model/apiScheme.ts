@@ -1,10 +1,10 @@
-/** The scheme of a Base URL; null when it is no valid URL or has another scheme. */
-export function apiSchemeOf(baseUrl: unknown): 'http' | 'https' | null {
+/** The scheme of a manifest address; null when it is no valid URL or has another scheme. */
+export function apiSchemeOf(address: unknown): 'http' | 'https' | null {
   // Typed as text in the manifest, but Import JSON and Code mode let any JSON through.
-  if (typeof baseUrl !== 'string') return null;
+  if (typeof address !== 'string') return null;
   try {
     // Parsed as the server parses it, so an address that the server reads as HTTP is HTTP here.
-    const { protocol } = new URL(baseUrl);
+    const { protocol } = new URL(address);
     return protocol === 'http:' ? 'http' : protocol === 'https:' ? 'https' : null;
   } catch {
     return null;

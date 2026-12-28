@@ -278,7 +278,7 @@ describe('ConnectCredentialSetupPage', () => {
     }
   );
 
-  function openCustomConnectorSetup() {
+  function openCustomConnectorSetup(beforeOpen?: () => void) {
     definitions = [
       {
         ...definition,
@@ -288,6 +288,7 @@ describe('ConnectCredentialSetupPage', () => {
       },
     ];
     setups.set('setup-1', pendingSetup({ definitionId: 'custom-connector' }));
+    beforeOpen?.();
     renderPage('/ui/project-1/connect/credentials/setup-1?connector=connector-1');
   }
 
@@ -384,6 +385,52 @@ describe('ConnectCredentialSetupPage', () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  function openCustomConnectorUpdate() {
+    openCustomConnectorSetup(() => {
+      savedCredential = {
+        ...credential,
+        definition: definitions[0],
+        publicMetadata: {
+          hosts: ['tracker.example.com'],
+          fieldList: [{ key: 'ApiKey', label: 'API key', secret: true }],
+          fields: {},
+        },
+      };
+      setups.set('setup-1', pendingSetup({ mode: 'update', credentialId: 'credential-1' }));
+    });
+  }
+
+  it('warns that the keys go over plain HTTP when it updates a Credential', async () => {
+    answerRequirement({ plainHttpHosts: ['tracker.example.com'] });
+    openCustomConnectorUpdate();
+
+    expect(
+      await screen.findByText(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      )
+    ).toBeInTheDocument();
+    // The saved Credential keeps its own hosts and key fields.
+    expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument();
+    // An update can be saved only after a change.
+    fireEvent.change(screen.getByPlaceholderText('Enter Credential name'), {
+      target: { value: 'Renamed key' },
+    });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('updates a Credential without a notice when it cannot read the connector', async () => {
+    const answer = mocks.get.getMockImplementation()!;
+    mocks.get.mockImplementation(async (url: string, config?: unknown) => {
+      if (url === '/connectors/custom/connector-1') throw new Error('Forbidden');
+      return answer(url, config);
+    });
+    openCustomConnectorUpdate();
+
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(mocks.get).toHaveBeenCalledWith('/connectors/custom/connector-1', expect.anything());
+    expect(screen.queryByText(/Could not read the hosts/)).not.toBeInTheDocument();
   });
 
   it.each([
