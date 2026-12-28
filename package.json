@@ -136,6 +136,8 @@
     "sharp": "^0.35.0",
     "css-what": "^8.1.0",
     "domutils": "$domutils",
-    "parse5": "^8.1.1"
+    "cheerio": {
+      "parse5": "^8.1.1"
+    }
   }
 }

@@ -244,6 +244,20 @@ for (const name of toPack) {
   tarballs.set(name, file);
 }
 
+// The image installs without the root lockfile, so the root overrides that patch
+// what cheerio pulls in have to be repeated here. domutils comes as a tarball
+// because it is a local package.
+const { overrides: rootOverrides } = readManifest(path.join(ROOT, 'package.json'));
+const domutilsDir = path.join(ROOT, 'tools', 'domutils-compat');
+const domutilsFile = `domutils-compat-${readManifest(path.join(domutilsDir, 'package.json')).version}.tgz`;
+execFileSync(NPM, ['pack', domutilsDir, '--pack-destination', outputDir], {
+  cwd: ROOT,
+  stdio: 'inherit',
+});
+if (!fs.existsSync(path.join(outputDir, domutilsFile))) {
+  throw new Error(`npm pack produced no ${domutilsFile} for domutils-compat`);
+}
+
 // The image installs this as an ordinary project. Installing the tarballs
 // globally instead gives each one its own tree, which stops npm deduplicating
 // between them and cost ~240 MB when it was tried; one project root hoists the
@@ -254,11 +268,16 @@ const imageManifest = {
   name: 'owox-image',
   private: true,
   dependencies: { [ENTRY_PACKAGE]: `file:./packages/${tarballs.get(ENTRY_PACKAGE)}` },
-  overrides: Object.fromEntries(
-    [...tarballs]
-      .filter(([name]) => name !== ENTRY_PACKAGE)
-      .map(([name, file]) => [name, `file:./packages/${file}`])
-  ),
+  overrides: {
+    ...Object.fromEntries(
+      [...tarballs]
+        .filter(([name]) => name !== ENTRY_PACKAGE)
+        .map(([name, file]) => [name, `file:./packages/${file}`])
+    ),
+    'css-what': rootOverrides['css-what'],
+    cheerio: rootOverrides.cheerio,
+    domutils: `file:./packages/${domutilsFile}`,
+  },
 };
 
 fs.writeFileSync(
