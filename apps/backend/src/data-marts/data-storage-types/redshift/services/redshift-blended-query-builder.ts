@@ -17,8 +17,9 @@ export class RedshiftBlendedQueryBuilder extends AbstractBlendedQueryBuilder {
     return this.renderer;
   }
 
-  protected buildStringAgg(fieldName: string): string {
-    return `LISTAGG(CAST(${fieldName} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${fieldName})`;
+  // Redshift allows one WITHIN GROUP order per SELECT; rows tied on the tuple tie on this field.
+  protected buildStringAgg(fieldName: string, orderBy: readonly string[]): string {
+    return `LISTAGG(CAST(${fieldName} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${orderBy.join(', ')})`;
   }
 
   // Redshift's window ORDER BY requires an actual column identifier — it explicitly

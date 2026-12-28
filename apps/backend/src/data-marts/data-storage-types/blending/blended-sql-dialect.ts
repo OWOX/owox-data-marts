@@ -23,7 +23,12 @@ import { ColumnRefResolver, SqlClauseRenderer } from '../utils/sql-clause-render
 export interface BlendedSqlDialect {
   quoteIdentifier(name: string): string;
   quoteFieldRef(ref: string): string;
-  buildAggregation(aggregateFunction: ReportAggregateFunction, fieldName: string): string;
+  /** `stringAggOrderBy`: every STRING_AGG argument of the same SELECT, for Redshift's one order. */
+  buildAggregation(
+    aggregateFunction: ReportAggregateFunction,
+    fieldName: string,
+    stringAggOrderBy?: readonly string[]
+  ): string;
   buildArrayJsonRollup(fieldName: string, isJsonFragment: boolean): string;
   buildRowSurrogate(partitionByRefs: readonly string[]): string;
   clauseRenderer(): SqlClauseRenderer | null;

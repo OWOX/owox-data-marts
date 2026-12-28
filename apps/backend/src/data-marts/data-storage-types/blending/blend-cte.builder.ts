@@ -435,30 +435,36 @@ export class BlendCteBuilder {
 
     const groupByKeys = [...parentJoinKeys];
 
-    const aggregatedParts = blendedFields.map(field => {
-      const fieldRef = this.dialect.quoteFieldRef(field.targetFieldName);
-      const aggregated = isArrayFieldType(field.targetFieldType)
-        ? this.dialect.buildArrayJsonRollup(fieldRef, false)
-        : this.dialect.buildAggregation(
-            preJoinAggregateFunctionFor(field.aggregateFunction, field.targetFieldType),
-            fieldRef
-          );
-      return `${aggregated} AS ${this.dialect.quoteIdentifier(field.outputAlias)}`;
-    });
-
-    const passthroughParts = passthroughFields.map(pt => {
-      const reAggFunc = reAggregateFunctionFor(pt.aggregateFunction);
-      const fieldRef = this.dialect.quoteIdentifier(pt.outputAlias);
-      const aggregated = isArrayFieldType(pt.targetFieldType)
-        ? this.dialect.buildArrayJsonRollup(fieldRef, true)
-        : this.dialect.buildAggregation(reAggFunc, fieldRef);
-      return `${aggregated} AS ${this.dialect.quoteIdentifier(pt.outputAlias)}`;
+    const rollUps = [
+      ...blendedFields.map(field => ({
+        ref: this.dialect.quoteFieldRef(field.targetFieldName),
+        fn: preJoinAggregateFunctionFor(field.aggregateFunction, field.targetFieldType),
+        isArray: isArrayFieldType(field.targetFieldType),
+        isJsonFragment: false,
+        alias: field.outputAlias,
+      })),
+      ...passthroughFields.map(pt => ({
+        ref: this.dialect.quoteIdentifier(pt.outputAlias),
+        fn: reAggregateFunctionFor(pt.aggregateFunction),
+        isArray: isArrayFieldType(pt.targetFieldType),
+        isJsonFragment: true,
+        alias: pt.outputAlias,
+      })),
+    ];
+    // Arrays keep their own order: only Redshift reads this list, and Redshift has no ARRAY type.
+    const stringAggOrderBy = [
+      ...new Set(rollUps.filter(r => !r.isArray && r.fn === 'STRING_AGG').map(r => r.ref)),
+    ];
+    const rollUpParts = rollUps.map(r => {
+      const aggregated = r.isArray
+        ? this.dialect.buildArrayJsonRollup(r.ref, r.isJsonFragment)
+        : this.dialect.buildAggregation(r.fn, r.ref, stringAggOrderBy);
+      return `${aggregated} AS ${this.dialect.quoteIdentifier(r.alias)}`;
     });
 
     const selectItems = [
       ...groupByKeys,
-      ...aggregatedParts,
-      ...passthroughParts,
+      ...rollUpParts,
       ...(presenceAlias ? [`1 AS ${this.dialect.quoteIdentifier(presenceAlias)}`] : []),
     ];
 
