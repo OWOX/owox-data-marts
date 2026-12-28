@@ -1483,6 +1483,28 @@ const ACTIVATION_PCT = 'activation_pct';
 const ACTIVATION_PCT_FORMULA = `{{ref path="${APP_USER_ALIAS}" field="${ACTIVATION_RATE}"}} * 100`;
 const USER_SHARE = 'user_share';
 const USER_SHARE_FORMULA = `AVG(CASE WHEN {{ref path="${APP_USER_ALIAS}" field="activated_at"}} IS NOT NULL THEN 1.0 ELSE 0.0 END)`;
+/** A's COUNTs over a joined column, one and two joins deep, plain and wrapped in COALESCE. */
+const USER_REF = `{{ref path="${APP_USER_ALIAS}" field="user_id"}}`;
+const ORG_REF = `{{ref path="${APP_USER_ALIAS}.${ORG_ALIAS}" field="org_id"}}`;
+const USERS_FILLED = 'users_filled';
+const USERS_PLAIN = 'users_plain';
+const ORGS_FILLED = 'orgs_filled';
+const ORGS_PLAIN = 'orgs_plain';
+// ponytail: one Data Mart per joined text column, because Redshift refuses two LISTAGG orders in
+// one query. Put them on one Data Mart when the Redshift roll-up uses one order.
+const USER_COUNT_FORMULAS: Record<string, string> = {
+  [USERS_FILLED]: `COUNT(COALESCE(${USER_REF}, 'none'))`,
+  [USERS_PLAIN]: `COUNT(${USER_REF})`,
+};
+const ORG_COUNT_FORMULAS: Record<string, string> = {
+  [ORGS_FILLED]: `COUNT(COALESCE(${ORG_REF}, 'none'))`,
+  [ORGS_PLAIN]: `COUNT(${ORG_REF})`,
+};
+/** A's metric over B's row-level calculated field, as the Join Settings dedup collapses it. */
+const ACTIVATED_CONTACTS = 'activated_contacts';
+const ACTIVATED_CONTACTS_FORMULA = `AVG(CASE WHEN {{ref path="${APP_USER_ALIAS}" field="${IS_ACTIVATED}"}} THEN 1.0 ELSE 0.0 END)`;
+/** C's own metric, selected on A two joins deep. */
+const JOINED_ORG_COUNT = `${APP_USER_ALIAS}_${ORG_ALIAS}__${ORG_COUNT}`;
 
 const JOINED_IS_ACTIVATED = joinedUserField(IS_ACTIVATED);
 const JOINED_USER_ID = joinedUserField('user_id');
@@ -1522,6 +1544,19 @@ const USER_SHARE_EU_WITHOUT_GUARD = 0.5;
 /** u1 is the one User with an Org, and it has two. c2 has no User and c3's User has no Org. */
 const WITH_ORG_BY_CONTACT: Record<string, number> = { c1: 1, c2: 0, c3: 0 };
 const ORGS_SEEN_BY_CONTACT: Record<string, number> = { c1: 2, c2: 0, c3: 0 };
+
+/** COALESCE gives c2 (no User) a value; the guard must still not count it. */
+const USERS_COUNTED_BY_CONTACT: Record<string, number> = { c1: 1, c2: 0, c3: 1 };
+/** Two joins deep: c3's User has no Org, and the roll-up of no Org is NULL, so c3 is not counted. */
+const ORGS_COUNTED_BY_CONTACT: Record<string, number> = { c1: 1, c2: 0, c3: 0 };
+/**
+ * `is_activated` per contact under each dedup, averaged per region. c2 has no User and stays out:
+ * without the guard, Any True EU reads (1 + 0) / 2 = 0.5.
+ */
+const ACTIVATED_CONTACTS_ANY_TRUE: Record<string, number> = { EU: 1, US: 1 };
+const ACTIVATED_CONTACTS_ALL_TRUE: Record<string, number> = { EU: 0, US: 1 };
+/** A's `activation_rate * 100` in Totals: 2 of 3 Users. The mean of the per-contact values is 75. */
+const ACTIVATION_PCT_TOTAL = ACTIVATION_RATE_TOTAL * 100;
 
 /** `is_admin` per contact on the Users Data Mart: u1 true + u2 false, then u3 false. */
 const IS_ADMIN_BY_CONTACT: Record<string, { anyTrue: boolean; allTrue: boolean }> = {
@@ -4586,6 +4621,9 @@ function registerSuite(storage: StorageCase): void {
       /** A second Data Mart over the same contacts table, with All True as that dedup. */
       let contactsAllTrueDataMartId: string;
       let usersDataMartId: string;
+      /** Contacts again, with A's COUNTs over B's `user_id` and over C's `org_id`. */
+      let userCountsDataMartId: string;
+      let orgCountsDataMartId: string;
 
       async function relate(
         sourceId: string,
@@ -4749,8 +4787,18 @@ function registerSuite(storage: StorageCase): void {
               type: storage.floatType,
               calculated: { formula: USER_SHARE_FORMULA },
             },
+            {
+              ...contactId,
+              name: ACTIVATED_CONTACTS,
+              type: storage.floatType,
+              calculated: { formula: ACTIVATED_CONTACTS_FORMULA },
+            },
           ],
-          { [ACTIVATION_PCT]: 'metric', [USER_SHARE]: 'metric' }
+          {
+            [ACTIVATION_PCT]: 'metric',
+            [USER_SHARE]: 'metric',
+            [ACTIVATED_CONTACTS]: 'metric',
+          }
         );
 
         const allTrue = await provisionMart(
@@ -4761,6 +4809,50 @@ function registerSuite(storage: StorageCase): void {
         contactsAllTrueDataMartId = allTrue.id;
         await relate(allTrue.id, users.id, APP_USER_ALIAS, CONTACT_ID);
         await setIsActivatedDedup(allTrue.id, 'BOOL_AND');
+        const allTrueContactId = allTrue.schema.fields.find(f => f.name === CONTACT_ID)!;
+        await saveFields(
+          allTrue.id,
+          allTrue.schema,
+          [
+            ...allTrue.schema.fields,
+            {
+              ...allTrueContactId,
+              name: ACTIVATED_CONTACTS,
+              type: storage.floatType,
+              calculated: { formula: ACTIVATED_CONTACTS_FORMULA },
+            },
+          ],
+          { [ACTIVATED_CONTACTS]: 'metric' }
+        );
+
+        const countsMart = async (title: string, formulas: Record<string, string>) => {
+          const mart = await provisionMart(storageId, title, contactsTable);
+          await relate(mart.id, users.id, APP_USER_ALIAS, CONTACT_ID);
+          const key = mart.schema.fields.find(f => f.name === CONTACT_ID)!;
+          await saveFields(
+            mart.id,
+            mart.schema,
+            [
+              ...mart.schema.fields,
+              ...Object.entries(formulas).map(([name, formula]) => ({
+                ...key,
+                name,
+                type: storage.integerType,
+                calculated: { formula },
+              })),
+            ],
+            Object.fromEntries(Object.keys(formulas).map(name => [name, 'metric' as const]))
+          );
+          return mart.id;
+        };
+        userCountsDataMartId = await countsMart(
+          'joined-calculated-user-counts-mart',
+          USER_COUNT_FORMULAS
+        );
+        orgCountsDataMartId = await countsMart(
+          'joined-calculated-org-counts-mart',
+          ORG_COUNT_FORMULAS
+        );
       }, 600000);
 
       it('collapses the joined row field per contact with Any True and All True', async () => {
@@ -4960,6 +5052,95 @@ function registerSuite(storage: StorageCase): void {
             allTrue: booleanOf(row[IS_ADMIN_ALL_TRUE]),
           }).toEqual(expected);
         }
+      }, 300000);
+
+      it("does not count a contact with no joined row in A's COUNT, one and two joins deep", async () => {
+        for (const [dataMartId, formulas, expected] of [
+          [userCountsDataMartId, USER_COUNT_FORMULAS, USERS_COUNTED_BY_CONTACT],
+          [orgCountsDataMartId, ORG_COUNT_FORMULAS, ORGS_COUNTED_BY_CONTACT],
+        ] as const) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(dataMartId, { columnConfig: [CONTACT_ID, ...Object.keys(formulas)] })
+          );
+          // Plain and wrapped in COALESCE alike: c2 has no User, and c3's User has no Org.
+          for (const name of Object.keys(formulas)) expectPerContact(rows, name, expected);
+        }
+      }, 300000);
+
+      it("reads B's row-level field in A's metric as the Join Settings dedup collapses it", async () => {
+        for (const [label, dataMartId, expected] of [
+          ['Any True', contactsDataMartId, ACTIVATED_CONTACTS_ANY_TRUE],
+          ['All True', contactsAllTrueDataMartId, ACTIVATED_CONTACTS_ALL_TRUE],
+        ] as const) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(dataMartId, { columnConfig: [REGION, ACTIVATED_CONTACTS] })
+          );
+          expect(rows).toHaveLength(Object.keys(expected).length);
+          const byRegion = byKey(rows, REGION);
+          for (const [region, share] of Object.entries(expected)) {
+            expectMetricValue(
+              `${label} ${region}`,
+              byRegion.get(region)?.[ACTIVATED_CONTACTS],
+              share
+            );
+          }
+        }
+      }, 300000);
+
+      it('computes a joined metric per QUARTER of a main date', async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, {
+            columnConfig: [CREATED_AT, JOINED_ACTIVATION_RATE],
+            dateTruncConfig: [{ column: CREATED_AT, unit: 'QUARTER' }],
+          })
+        );
+
+        // All three contacts are in 2026 Q1, so the one bucket reads all three Users: 2 of 3.
+        expect(rows).toHaveLength(1);
+        // One decimal, as in Totals: Athena's decimal division can keep only one.
+        expect(Number(rows[0][JOINED_ACTIVATION_RATE])).toBeCloseTo(ACTIVATION_RATE_TOTAL, 1);
+      }, 300000);
+
+      it('drops the contacts a post-join filter on the joined row field rejects', async () => {
+        for (const [dataMartId, kept] of [
+          [contactsDataMartId, ['c1', 'c3']],
+          [contactsAllTrueDataMartId, ['c3']],
+        ] as const) {
+          const rows = await readReportRows(
+            storage.storageType,
+            await reportOn(dataMartId, {
+              columnConfig: [CONTACT_ID, JOINED_IS_ACTIVATED],
+              filterConfig: [
+                { column: JOINED_IS_ACTIVATED, operator: 'is_true', placement: 'post-join' },
+              ],
+            })
+          );
+          // Unlike the slice, this filters A's rows: c2's NULL and c1's All True false drop out.
+          expect(rows.map(row => String(row[CONTACT_ID])).sort()).toEqual(kept);
+        }
+      }, 300000);
+
+      it("selects C's metric on A two joins deep, 0 where no Org is linked", async () => {
+        const rows = await readReportRows(
+          storage.storageType,
+          await reportOn(contactsDataMartId, { columnConfig: [CONTACT_ID, JOINED_ORG_COUNT] })
+        );
+
+        expectPerContact(rows, JOINED_ORG_COUNT, ORGS_SEEN_BY_CONTACT);
+      }, 300000);
+
+      it("totals A's formula over a joined metric over all Users", async () => {
+        const totals = await readTotals(
+          storage.storageType,
+          await reportOn(contactsDataMartId, { columnConfig: [CONTACT_ID, ACTIVATION_PCT] })
+        );
+
+        expect(totals).not.toBeNull();
+        // Within 5, for Athena's one-decimal division (70); the per-contact mean, 75, fails.
+        expect(Number(totals![ACTIVATION_PCT])).toBeCloseTo(ACTIVATION_PCT_TOTAL, -1);
       }, 300000);
     });
   });
