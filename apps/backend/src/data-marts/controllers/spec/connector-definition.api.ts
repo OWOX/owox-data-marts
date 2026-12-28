@@ -261,7 +261,7 @@ export function PublishCustomConnectorSpec() {
       description:
         'Marks the latest draft published and activates it in the same change. The response ' +
         'carries `warnings`: problems the publish did not refuse the manifest for, such as ' +
-        'credential handling or an accounts split, and the only notice the author gets of ' +
+        'credential handling, plain HTTP or an accounts split, and often the only notice the author gets of ' +
         'them. Editor access is ' +
         'required, and an editor also needs edit access to every Data Mart that follows the ' +
         'active version: those run the published version next, with their credentials.',
