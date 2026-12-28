@@ -111,6 +111,7 @@ import { TypeResolver } from 'src/common/resolver/type-resolver';
  *
  * And, on a report whose joined source rolls up TEXT:
  *  25. Two text fields of one joined source and a deeper text field, rolled up in one query.
+ *  26. A joined text field as a dimension, next to a COUNT over another text field of that source.
  *
  * THE FIXTURE IS THE PROOF. Rows 1 and 2 carry DIFFERENT `part_a`/`part_b` values that produce the
  * SAME `session_key`, so "group by the expression" and "group by the columns the expression
@@ -487,6 +488,15 @@ const TEXT_ROLL_UPS_BY_CUSTOMER: Record<
   c3: { channel: 'organic, paid', partA: 'p, p', country: 'UK, UK, US, UK, UK, US' },
   c4: { channel: 'organic', partA: 'm', country: 'UK' },
 };
+
+// `events` is the filter table, joined to the same `orders` mart on `customer_id`. c3 has the rows
+// (g1, x) and (g2, r), so a `ka` list sorted by `grp` reads `x, r` instead of `r, x`.
+const EVENTS_ALIAS = 'events';
+const EVENTS_GRP = `${EVENTS_ALIAS}__grp`;
+const EVENTS_KA = `${EVENTS_ALIAS}__ka`;
+const EVENTS_GRP_COUNT = `${EVENTS_GRP} | COUNT`;
+// Per customer from FILTER_SEED_ROWS; with one order row per customer, each group counts 1.
+const KA_ROLL_UPS = ['p, p', 'p, pq', 'pq, x', 'r, x'];
 
 // ---------------------------------------------------------------------------
 // A formula referencing another formula — every number below computed by hand
@@ -3217,9 +3227,15 @@ function registerSuite(storage: StorageCase): void {
         'text-roll-up-visits-mart',
         storage.aggFullyQualifiedName()
       );
+      const events = await provisionMart(
+        storageId,
+        'text-roll-up-events-mart',
+        storage.filterFullyQualifiedName()
+      );
       for (const [sourceId, targetDataMartId, targetAlias] of [
         [textRollUp.id, sessions.id, SESSIONS_ALIAS],
         [sessions.id, visits.id, VISITS_ALIAS],
+        [textRollUp.id, events.id, EVENTS_ALIAS],
       ]) {
         const res = await agent
           .post(`/api/data-marts/${sourceId}/relationships`)
@@ -3584,6 +3600,24 @@ function registerSuite(storage: StorageCase): void {
         )
       ).toEqual(TEXT_ROLL_UPS_BY_CUSTOMER);
       expect(rows).toHaveLength(Object.keys(TEXT_ROLL_UPS_BY_CUSTOMER).length);
+    }, 180000);
+
+    // A rolled-up text is a GROUP BY key, so a list sorted by another field splits equal sets.
+    it('groups by a joined text field while it counts another field of the same source', async () => {
+      const report: ReportLikeReadPlan = {
+        dataMart: await dataMartService.getByIdAndProjectId(
+          textRollUpDataMartId,
+          NULL_IDP_PROJECT_ID
+        ),
+        columnConfig: [EVENTS_KA, EVENTS_GRP],
+        aggregationConfig: [{ column: EVENTS_GRP, function: 'COUNT' }],
+      };
+
+      const rows = await readReportRows(storage.storageType, report);
+
+      expect(
+        rows.map(row => [String(row[EVENTS_KA]), Number(row[EVENTS_GRP_COUNT])]).sort()
+      ).toEqual(KA_ROLL_UPS.map(ka => [ka, 1]));
     }, 180000);
 
     it('restricts joined Totals to the groups the report shows (blended)', async () => {
