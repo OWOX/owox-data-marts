@@ -361,11 +361,22 @@ export class ShopifySource extends AbstractSource {
     const url = this._buildGraphqlUrl();
     this.context.log(LOG_LEVEL.INFO, `[Shopify] Query: ${query}`);
 
-    const response = await this.urlFetchWithRetry(url, {
-      method: 'POST',
-      headers: this._buildHeaders(),
-      body: JSON.stringify({ query }),
-    });
+    const response = await this.urlFetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: this._buildHeaders(),
+        body: JSON.stringify({ query }),
+      },
+      nextUrl => {
+        // The access token must not leave the store's origin.
+        if (!AbstractSource._sameOrigin(url, nextUrl)) {
+          throw new Error(
+            'Shopify redirected the request to another address. Check the Shop Domain.'
+          );
+        }
+      }
+    );
 
     const result = await response.json();
     if (result.errors?.length) {
@@ -377,8 +388,15 @@ export class ShopifySource extends AbstractSource {
 
   _buildGraphqlUrl() {
     const domain = String(this.context.getParameter('ShopDomain')?.value)
-      .replace(/^https?:\/\//, '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
       .replace(/\/$/, '');
+    // Only a Shopify host may receive the access token.
+    if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(domain)) {
+      throw new Error(
+        'Shop Domain must be the myshopify.com address of your store, for example example-store.myshopify.com'
+      );
+    }
     return `https://${domain}/admin/api/2026-07/graphql.json`;
   }
 

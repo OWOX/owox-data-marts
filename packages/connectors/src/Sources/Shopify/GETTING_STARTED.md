@@ -21,7 +21,7 @@ Before proceeding, please make sure that:
 2. Сhoose Shopify.
 3. Fill in the required fields:
     - **Admin API Access Token** – paste the token you generated during the [CREDENTIALS](CREDENTIALS.md) step.
-    - **Shop Domain** – you can find it in **[Shopify Admin page](https://admin.shopify.com)**. For example, `owox-support.myshopify.com`.
+    - **Shop Domain** – you can find it in **[Shopify Admin page](https://admin.shopify.com)**. For example, `owox-support.myshopify.com`. Use the `myshopify.com` address. The connector does not accept a custom domain, such as `www.example.com`.
     - Leave the other fields as default and proceed to the next step.
 
 ![Shopify Data Mart Data Setup screen showing the Input Source section. A dropdown menu is open with options for definition type: SQL, Table, View, Pattern, and Connector. Connector is highlighted, indicating selection for data import from source to storage. The emotional tone is neutral and instructional.](res/shopify_inputsource.png)
