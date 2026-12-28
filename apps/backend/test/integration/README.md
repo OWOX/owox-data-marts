@@ -10,7 +10,7 @@ integration/
 ├── setup-env.ts                                       # Loads root .env.tests via dotenv (Jest setupFiles)
 ├── bigquery.integration.ts                            # Google BigQuery: 6 tests (access, dry run, schema)
 ├── athena.integration.ts                              # AWS Athena: 6 tests (access, dry run, schema)
-├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast, filters on a calculated field AND calculated fields of a joined Data Mart, on all 5 storages: 260 tests (52 per storage)
+├── row-level-calculated-field-real.integration.ts     # Calculated Fields (#6732) — flat, joined, report-aggregated, formula-referencing-formula, date bucketing + the declared-type cast, filters on a calculated field AND calculated fields of a joined Data Mart, on all 5 storages: 270 tests (54 per storage)
 ├── google-sheets.integration.ts                       # Google Sheets: 4 tests (metadata CRUD) - [NOT WORKING, DO NOT ENABLE ON CI]
 └── google-sheets-column-preservation.integration.ts   # Google Sheets diff-based writer: 8 tests (DoD A/B/C: imported-rectangle isolation, column-order preservation, fill-down)
 ```
@@ -28,13 +28,13 @@ npm run test:integration -w @owox/backend
 ```
 
 Counts below are for the four suites documented in this README (16 tests) plus
-`row-level-calculated-field-real` (260 tests, 52 per storage) — 276 in total.
+`row-level-calculated-field-real` (270 tests, 54 per storage) — 286 in total.
 
-- **Without credentials:** All 276 tests skip. The process can still exit 1, from a `snowflake-sdk`
+- **Without credentials:** All 286 tests skip. The process can still exit 1, from a `snowflake-sdk`
   error after the Jest environment is torn down.
-- **With BigQuery only:** 6 BQ + 49 calculated-field pass, 221 skip
-- **With Athena only:** 6 Athena + 52 calculated-field pass, 218 skip
-- **With Google Sheets only:** 4 GS pass, 272 skip [Warning: These tests are currently not in working condition]
+- **With BigQuery only:** 6 BQ + 51 calculated-field pass, 229 skip
+- **With Athena only:** 6 Athena + 54 calculated-field pass, 226 skip
+- **With Google Sheets only:** 4 GS pass, 282 skip [Warning: These tests are currently not in working condition]
 - **With all credentials:** The calculated-field suite was measured on all five storages on
   2026-12-28 ([run 52293430162](https://github.com/OWOX/owox-data-marts/actions/runs/52293430162)):
   257 pass, 3 skip, 0 fail. Athena, Redshift, Snowflake and Databricks pass 52/52. BigQuery passes
@@ -271,7 +271,7 @@ Loaded by Jest via `setupFiles` in `jest-integration.json`. Runs before any test
 - **Pre-cleanup:** Always `DROP TABLE IF EXISTS` before creating — handles leftover state from crashed/interrupted test runs
 - **Manual dependency wiring:** Same as BigQuery — `AthenaApiAdapterFactory`, `S3ApiAdapterFactory`, `AthenaQueryBuilder`, `AthenaDataMartSchemaProvider` instantiated directly
 
-### `row-level-calculated-field-real.integration.ts` — 260 tests (52 per storage)
+### `row-level-calculated-field-real.integration.ts` — 270 tests (54 per storage)
 
 Live proof of the Calculated Field slices (#6732, Slices 1, 2, 3, "a formula referencing another
 formula", "date bucketing + the declared-type cast" and item 15, "filters on a Calculated Field") on
@@ -287,6 +287,9 @@ tests 37-52 cover the **calculated fields of a joined Data Mart** — a joined r
 Any True / All True, a joined metric per main row and in Totals, a formula that reads a joined
 metric, the metric filter on one, A's COUNT over a joined field one and two joins deep, a QUARTER
 bucket and a post-join filter on a joined field, and Totals of A's formula over a joined metric.
+Two more tests read **text roll-ups of joined Data Marts**: two text fields of one joined Data Mart
+and a deeper one in one query, and a report grouped by one joined text field with a COUNT of another
+text field of the same Data Mart.
 
 **Setup (`beforeAll`, 600s):** one shared `createTestApp()` for the whole file (calling it twice in a
 worker process conflicts on the TypeORM DataSource singleton). Per storage: pre-drop, create and seed
@@ -311,6 +314,10 @@ The **fifth** mart belongs to slice 3b and reads its nine-row table with ten cal
 own. The **seventh** reads slice 3b's table again but joins an EIGHTH mart over the `orders` TABLE
 whose `ctr` field is a FORMULA — the quiet shape of D12, kept off the shared `orders` mart so that
 nothing tests 6-17 assert can move.
+
+Four more marts serve the two text roll-up tests. A mart over `orders` joins `sessions` (the
+five-row table) and `events` (item 15's table) on `customer_id`, and `sessions` joins `visits`
+(Slice 3's table) on `customer_id`.
 
 **Tests 37-52 have a `beforeAll` of their own** (600s), in a nested `describe`. It provisions six
 more marts: orgs (C), users (B), contacts (A), and three more contacts marts over the same table.
