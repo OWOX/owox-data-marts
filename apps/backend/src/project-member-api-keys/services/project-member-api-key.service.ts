@@ -74,15 +74,7 @@ export class ProjectMemberApiKeyService {
     apiKeyId: string,
     name: string
   ): Promise<ProjectMemberApiKeyMetadata | null> {
-    const apiKey = await this.projectMemberApiKeyRepository.findOne({
-      where: { projectId, userId, apiKeyId },
-    });
-    if (!apiKey) {
-      return null;
-    }
-
-    apiKey.name = name;
-    return this.mapper.toMetadata(await this.projectMemberApiKeyRepository.save(apiKey));
+    return this.updateOwned({ projectId, userId, apiKeyId }, { name });
   }
 
   async revoke(
@@ -91,15 +83,7 @@ export class ProjectMemberApiKeyService {
     apiKeyId: string,
     revokedAt = new Date()
   ): Promise<ProjectMemberApiKeyMetadata | null> {
-    const apiKey = await this.projectMemberApiKeyRepository.findOne({
-      where: { projectId, userId, apiKeyId },
-    });
-    if (!apiKey) {
-      return null;
-    }
-
-    apiKey.revokedAt = revokedAt;
-    return this.mapper.toMetadata(await this.projectMemberApiKeyRepository.save(apiKey));
+    return this.updateOwned({ projectId, userId, apiKeyId }, { revokedAt });
   }
 
   async verifyCredential(
@@ -127,21 +111,34 @@ export class ProjectMemberApiKeyService {
     if (!isSecretValid) {
       return null;
     }
+    if (!apiKey.keyHashParams.secretSha256) {
+      const secretSha256 = this.cryptoService.sha256(apiKeyId, apiKeySecret);
+      await this.projectMemberApiKeyRepository.update(
+        { apiKeyId },
+        { keyHashParams: { ...apiKey.keyHashParams, secretSha256 } }
+      );
+    }
 
     return this.mapper.toIssuingParameters(apiKey);
   }
 
-  async markAuthenticated(
-    apiKeyId: string,
-    authenticatedAt: Date
-  ): Promise<ProjectMemberApiKey | null> {
-    const apiKey = await this.findByApiKeyId(apiKeyId);
-    if (!apiKey) {
-      return null;
-    }
+  /** Returns false when the key was revoked after its secret was checked. */
+  async markAuthenticated(apiKeyId: string, authenticatedAt: Date): Promise<boolean> {
+    const { affected } = await this.projectMemberApiKeyRepository.update(
+      { apiKeyId, revokedAt: IsNull() },
+      { lastAuthenticatedAt: authenticatedAt }
+    );
+    return !!affected;
+  }
 
-    apiKey.lastAuthenticatedAt = authenticatedAt;
-    return this.projectMemberApiKeyRepository.save(apiKey);
+  /** Writes only the changed columns: a save of the full row can undo a revocation made meanwhile. */
+  private async updateOwned(
+    key: Pick<ProjectMemberApiKey, 'projectId' | 'userId' | 'apiKeyId'>,
+    changes: Partial<Pick<ProjectMemberApiKey, 'name' | 'revokedAt'>>
+  ): Promise<ProjectMemberApiKeyMetadata | null> {
+    await this.projectMemberApiKeyRepository.update(key, changes);
+    const apiKey = await this.projectMemberApiKeyRepository.findOne({ where: key });
+    return apiKey && this.mapper.toMetadata(apiKey);
   }
 
   private async findByApiKeyId(apiKeyId: string): Promise<ProjectMemberApiKey | null> {

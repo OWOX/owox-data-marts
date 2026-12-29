@@ -7,6 +7,7 @@ export * from './utils/fetchWithBackoff.js';
 export * from './utils/castError.js';
 export * from './utils/isReadonlyQuery.js';
 export * from './utils/runWithConcurrency.js';
+export * from './utils/semaphore.js';
 export * from './utils/zodSchemaParser.js';
 export * from './utils/extractJsonFromText.js';
 export * from './utils/trimString.js';

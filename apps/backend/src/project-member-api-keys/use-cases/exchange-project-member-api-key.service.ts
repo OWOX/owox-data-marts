@@ -33,7 +33,9 @@ export class ExchangeProjectMemberApiKeyService {
         false
       );
 
-    await this.projectMemberApiKeyService.markAuthenticated(apiKey.apiKeyId, new Date());
+    if (!(await this.projectMemberApiKeyService.markAuthenticated(apiKey.apiKeyId, new Date()))) {
+      throw this.invalidCredentials();
+    }
 
     return {
       accessToken: tokenResult.accessToken,

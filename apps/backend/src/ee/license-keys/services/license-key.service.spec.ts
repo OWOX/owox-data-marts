@@ -22,7 +22,11 @@ function buildService() {
     findOne: jest.fn(async ({ where }: { where: Partial<LicenseKey> }) => {
       const record = stored.get(where.licenseKeyId as string);
       if (!record) return null;
-      return where.projectId && record.projectId !== where.projectId ? null : record;
+      return where.projectId && record.projectId !== where.projectId ? null : { ...record };
+    }),
+    update: jest.fn(async (where: Partial<LicenseKey>, changes: Partial<LicenseKey>) => {
+      const record = stored.get(where.licenseKeyId as string);
+      if (record && record.projectId === where.projectId) Object.assign(record, changes);
     }),
   } as unknown as jest.Mocked<Repository<LicenseKey>>;
 
@@ -105,6 +109,50 @@ describe('LicenseKeyService', () => {
     await expect(
       service.rename('other-project', issued.record.licenseKeyId, 'New')
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('keeps a key revoked when the revocation overlaps a rename', async () => {
+    const { service, repository, stored } = buildService();
+    const { record } = await service.create({
+      projectId: 'proj-1',
+      userId: 'user-1',
+      name: 'Old',
+      origin: 'https://customer.test',
+    });
+    repository.findOne.mockImplementationOnce(async () => {
+      const row = { ...stored.get(record.licenseKeyId)! };
+      stored.get(record.licenseKeyId)!.revokedAt = new Date();
+      return row;
+    });
+
+    await service.rename('proj-1', record.licenseKeyId, 'New');
+
+    expect(stored.get(record.licenseKeyId)).toMatchObject({
+      name: 'New',
+      revokedAt: expect.any(Date),
+    });
+  });
+
+  it('keeps a new name when the rename overlaps a revocation', async () => {
+    const { service, repository, stored } = buildService();
+    const { record } = await service.create({
+      projectId: 'proj-1',
+      userId: 'user-1',
+      name: 'Old',
+      origin: 'https://customer.test',
+    });
+    repository.findOne.mockImplementationOnce(async () => {
+      const row = { ...stored.get(record.licenseKeyId)! };
+      stored.get(record.licenseKeyId)!.name = 'New';
+      return row;
+    });
+
+    await service.revoke('proj-1', record.licenseKeyId);
+
+    expect(stored.get(record.licenseKeyId)).toMatchObject({
+      name: 'New',
+      revokedAt: expect.any(Date),
+    });
   });
 
   it('revokes a key and stops resolving it as active', async () => {

@@ -64,6 +64,17 @@ describe('CustomDataSourceLogger', () => {
     );
   });
 
+  it('never prints the parameters of a project_member_api_key query', () => {
+    const { sink, logger: sinkLogger, output } = createSink();
+    const logger = new CustomDataSourceLogger(sinkLogger, 'all');
+    const update = 'UPDATE `project_member_api_key` SET `keyHashParams` = ? WHERE `apiKeyId` = ?';
+
+    logger.logQueryError('ER_LOCK_DEADLOCK', update, ['{"secretSha256":"key hash"}', 'pmk_1']);
+
+    expect(output()).not.toContain('key hash');
+    expect(sink.error).toHaveBeenCalledWith(`[QUERY ERROR] ${update}`, 'ER_LOCK_DEADLOCK');
+  });
+
   it('prints the parameters of a query on another table', () => {
     const { sink, logger: sinkLogger } = createSink();
     const logger = new CustomDataSourceLogger(sinkLogger, ['error']);

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { Semaphore } from '@owox/internal-helpers';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 const ProjectMemberApiKeyHashParamsSchema = z.object({
@@ -9,6 +10,12 @@ const ProjectMemberApiKeyHashParamsSchema = z.object({
   cost: z.number().int().positive(),
   blockSize: z.number().int().positive(),
   parallelization: z.number().int().positive(),
+  /**
+   * A fast hash is enough for a secret of 256 random bits, and a wrong secret then costs nothing.
+   * Keys made before this field get it at their next exchange. The scrypt hash stays for them and
+   * for older versions of the app, which ignore the field.
+   */
+  secretSha256: z.string().optional(),
 });
 
 export type ProjectMemberApiKeyHashParams = z.infer<typeof ProjectMemberApiKeyHashParamsSchema>;
@@ -31,8 +38,16 @@ const CURRENT_HASH_PARAMS: ProjectMemberApiKeyHashParams = {
   parallelization: 1,
 };
 
+/**
+ * scrypt runs in the thread pool of Node, which has 4 threads by default and also serves files, DNS
+ * and other crypto. Two hashes at a time keep the other threads free for them.
+ */
+const MAX_CONCURRENT_HASHES = 2;
+
 @Injectable()
 export class ProjectMemberApiKeyCryptoService {
+  private readonly hashSlots = new Semaphore(MAX_CONCURRENT_HASHES);
+
   generateApiKeyId(): string {
     return `pmk_${randomBytes(16).toString('base64url')}`;
   }
@@ -58,7 +73,10 @@ export class ProjectMemberApiKeyCryptoService {
     }
 
     const keyHashSalt = randomBytes(16).toString('base64url');
-    const keyHashParams = { ...CURRENT_HASH_PARAMS };
+    const keyHashParams = {
+      ...CURRENT_HASH_PARAMS,
+      secretSha256: this.sha256(apiKeyId, apiKeySecret),
+    };
     const keyHash = (
       await this.deriveHash(apiKeyId, apiKeySecret, keyHashSalt, keyHashParams)
     ).toString('base64url');
@@ -80,15 +98,33 @@ export class ProjectMemberApiKeyCryptoService {
       return false;
     }
 
-    const expectedHash = Buffer.from(storedHash.keyHash, 'base64url');
+    if (keyHashParams.secretSha256) {
+      return this.isSameHash(keyHashParams.secretSha256, this.sha256(apiKeyId, apiKeySecret));
+    }
+
     const actualHash = await this.deriveHash(
       apiKeyId,
       apiKeySecret,
       storedHash.keyHashSalt,
       keyHashParams
     );
+    return this.isSameHash(storedHash.keyHash, actualHash.toString('base64url'));
+  }
 
+  sha256(apiKeyId: string, apiKeySecret: string): string {
+    return createHash('sha256')
+      .update(this.canonicalMaterial(apiKeyId, apiKeySecret))
+      .digest('base64url');
+  }
+
+  private isSameHash(expected: string, actual: string): boolean {
+    const expectedHash = Buffer.from(expected, 'base64url');
+    const actualHash = Buffer.from(actual, 'base64url');
     return expectedHash.length === actualHash.length && timingSafeEqual(expectedHash, actualHash);
+  }
+
+  private canonicalMaterial(apiKeyId: string, apiKeySecret: string): string {
+    return `owox_pmkey:${apiKeyId}:${apiKeySecret}`;
   }
 
   private deriveHash(
@@ -97,27 +133,28 @@ export class ProjectMemberApiKeyCryptoService {
     keyHashSalt: string,
     params: ProjectMemberApiKeyHashParams
   ): Promise<Buffer> {
-    const canonicalMaterial = `owox_pmkey:${apiKeyId}:${apiKeySecret}`;
-
-    return new Promise((resolve, reject) => {
-      scrypt(
-        canonicalMaterial,
-        keyHashSalt,
-        params.keyLength,
-        {
-          N: params.cost,
-          r: params.blockSize,
-          p: params.parallelization,
-        },
-        (error, derivedKey) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve(derivedKey);
-        }
-      );
-    });
+    return this.hashSlots.run(
+      () =>
+        new Promise((resolve, reject) => {
+          scrypt(
+            this.canonicalMaterial(apiKeyId, apiKeySecret),
+            keyHashSalt,
+            params.keyLength,
+            {
+              N: params.cost,
+              r: params.blockSize,
+              p: params.parallelization,
+            },
+            (error, derivedKey) => {
+              if (error) {
+                reject(error);
+                return;
+              }
+              resolve(derivedKey);
+            }
+          );
+        })
+    );
   }
 
   private parseHashParams(
