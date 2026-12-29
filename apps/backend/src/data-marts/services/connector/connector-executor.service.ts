@@ -793,6 +793,7 @@ export class ConnectorExecutorService {
       let rotationWrite: Promise<boolean> = Promise.resolve(true);
       let rotationExpected: BoundSourceConfig['expected'] | undefined;
       let rotationLeaseReleased = false;
+      let rotationReported = false;
       // Another run on this Credential may redeem once this run's token is stored or its write lost.
       const releaseRotationLease = async ({ rotationLease }: BoundSourceConfig) => {
         if (!rotationLease || rotationLeaseReleased) return;
@@ -893,6 +894,7 @@ export class ConnectorExecutorService {
               break;
             }
             case ConnectorMessageType.CREDENTIALS_UPDATE:
+              rotationReported = true;
               if (bound) storeRotation(bound, message.credentials);
               else credentialUpdates = { ...(credentialUpdates ?? {}), ...message.credentials };
               break;
@@ -1193,8 +1195,8 @@ export class ConnectorExecutorService {
           }
         }
         if (bound) {
-          // Still leased after a good run: no rotated token came, so this provider keeps its token.
-          if (success && bound.rotationLease && !rotationLeaseReleased) {
+          // No rotated token was reported in a good run, so this provider keeps its token.
+          if (success && bound.rotationLease && !rotationReported) {
             await this.credentialService.markRefreshTokenStatic(
               bound.rotationLease.credentialId,
               bound.rotationLease.leaseId,

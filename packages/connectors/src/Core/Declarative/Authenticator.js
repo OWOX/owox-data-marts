@@ -293,9 +293,11 @@ export class Authenticator {
 
         // The provider rotated the refresh token: reuse it for the rest of this
         // run and report it so the host persists it for the next one.
+        const replaced = String(refreshToken ?? '').trim();
+        const rotated = String(json.refresh_token ?? '').trim();
         // A client_credentials grant has no refresh token to replace.
-        if (refreshToken && json.refresh_token && json.refresh_token !== refreshToken) {
-          this._rotatedRefreshToken = json.refresh_token;
+        if (replaced && rotated && rotated !== replaced) {
+          this._rotatedRefreshToken = rotated;
           // Also file the still-valid access token under the key the NEXT
           // prepare will compute. That one reads the rotated token back out of
           // scope.parameters.GeneratedRefreshToken, so it would key on
@@ -303,13 +305,13 @@ export class Authenticator {
           // rotates on every refresh would defeat the cache entirely and keep
           // re-POSTing. Same credential set, same token: only the name it is
           // filed under changes.
-          this._storeToken(keyFor(json.refresh_token), json.access_token, expiresAt);
+          this._storeToken(keyFor(rotated), json.access_token, expiresAt);
           if (this.onCredentialsUpdate) {
-            // The provider can read a refresh token of the address and not the one of the body.
-            const isInAddress = new URL(c.tokenUrl).searchParams.has('refresh_token');
+            // The provider can read the query of tokenUrl and not the body, so the replaced token
+            // is not known then.
             this.onCredentialsUpdate(
-              { [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: json.refresh_token },
-              isInAddress ? undefined : refreshToken
+              { [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: rotated },
+              new URL(c.tokenUrl).search ? undefined : replaced
             );
           }
         }

@@ -436,16 +436,19 @@ export class DeclarativeSource extends AbstractSource {
           const rotated = credentials?.[GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD];
           if (rotated) this._setGeneratedRefreshToken(rotated);
           if (this._keyParameters.size) {
-            if (!this._credentialValues.has(replaced?.trim())) {
+            if (!this._credentialValues.has(replaced)) {
               if (!this._unsavedTokenLogged) {
                 this._unsavedTokenLogged = true;
                 // INFO: the host counts a WARN as an error of the run.
                 this.context.log(
                   LOG_LEVEL.INFO,
                   'The new refresh token is not saved to the Credential, because it does not ' +
-                    "replace the Credential's own refresh token."
+                    "replace the Credential's own refresh token. Read refreshToken from a " +
+                    'parameter that the Credential fills, and use a tokenUrl without a query.'
                 );
               }
+              // Without the token: the host only learns that the provider gives new ones.
+              this.context.updateCredentials({});
               return;
             }
             this._credentialValues.add(rotated);
