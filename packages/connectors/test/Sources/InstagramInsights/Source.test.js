@@ -3,14 +3,19 @@ import { fileURLToPath } from 'url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadGasClass } from '../../support/loadGasClass.js';
 import * as commonConstants from '../../../src/Constants/CommonConstants.js';
+import { OauthCredentialsDto } from '../../../src/Core/Dto/OauthCredentialsDto.js';
 import { InstagramInsightsSource } from '../../../src/Sources/InstagramInsights/Source.js';
 
 // The bundle supplies the constants, DateUtils and the fields schema to a source as bare globals.
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
 class ConnectorConfigurationException extends Error {}
-Object.assign(globalThis, commonConstants, { ConnectorConfigurationException });
+Object.assign(globalThis, commonConstants, {
+  ConnectorConfigurationException,
+  OauthCredentialsDto,
+});
 loadGasClass(path.join(src, 'Constants/DataTypes.js'));
 loadGasClass(path.join(src, 'Core/Utils/DateUtils.js'));
+loadGasClass(path.join(src, 'Core/Exceptions.js'));
 for (const file of [
   'accountFields.js',
   'accountInsightsFields.js',
@@ -92,6 +97,103 @@ describe('Instagram Insights configuration', () => {
     expect(source.getDateStrategy('account_insights')).toBe('day-by-day');
     expect(source.getDateStrategy('post_insights')).toBe('range');
     expect(source.getDateStrategy('reel_insights')).toBe('range');
+  });
+});
+
+describe('Instagram Insights sign-in', () => {
+  const variables = { AppId: 'app-1', AppSecret: 'app-secret' };
+  const exchange = credentials =>
+    createSource().source.exchangeOauthCredentials(credentials, variables);
+  /** Answers the code exchange, /me and the account list of a sign-in. */
+  const signIn = ({ token = { access_token: 'business-token' }, usernames = ['brand'] } = {}) =>
+    stubFetch(url => {
+      if (url.pathname.endsWith('/oauth/access_token')) return json(token);
+      // Both follow-up requests must carry the token the exchange returned.
+      if (url.searchParams.get('access_token') !== token.access_token) return graphError(190);
+      if (url.pathname.endsWith('/me')) return json({ id: 'system-user-1' });
+      if (url.pathname.endsWith('/me/assigned_instagram_accounts')) {
+        return json({
+          data: usernames.map((username, index) => ({ id: `ig-${index}`, username })),
+        });
+      }
+      return graphError(100);
+    });
+
+  it('offers the sign-in with the app and its login configuration, never the app secret', () => {
+    const { vars, mapping } = createSource().source.parameters.AuthType.oneOf[0].oauthParams;
+
+    expect(createSource().source.parameters.AuthType.oneOf[0].attributes).toEqual(['OAUTH_FLOW']);
+    expect(vars.AppId.key).toBe('OAUTH_INSTAGRAM_INSIGHTS_APP_ID');
+    expect(vars.ConfigId.key).toBe('OAUTH_INSTAGRAM_INSIGHTS_CONFIG_ID');
+    expect(vars.AppSecret.key).toBe('OAUTH_INSTAGRAM_INSIGHTS_APP_SECRET');
+    expect(vars.AppSecret.attributes).not.toContain('UI');
+    expect(mapping.AccessToken.key).toBe('accessToken');
+  });
+
+  it('exchanges the code once, without a redirect address, and names the shared account', async () => {
+    const urls = signIn();
+
+    const result = await exchange({ code: 'one-time-code' });
+
+    const exchanges = urls.filter(url => url.pathname.endsWith('/oauth/access_token'));
+    expect(exchanges).toHaveLength(1);
+    expect(Object.fromEntries(exchanges[0].searchParams)).toEqual({
+      client_id: 'app-1',
+      client_secret: 'app-secret',
+      code: 'one-time-code',
+    });
+    expect(result.secret).toEqual({ accessToken: 'business-token' });
+    expect(result.user).toEqual({ id: 'system-user-1', name: '@brand' });
+    expect(result.expiresIn).toBeNull();
+  });
+
+  it('shortens the name when many accounts are shared and keeps a reported lifetime', async () => {
+    signIn({
+      token: { access_token: 'business-token', expires_in: 5184000 },
+      usernames: ['a', 'b', 'c', 'd'],
+    });
+
+    const result = await exchange({ code: 'one-time-code' });
+
+    expect(result.user.name).toBe('@a, @b, @c and more');
+    expect(result.expiresIn).toBe(5184000);
+  });
+
+  it('names an account that has no username by its ID', async () => {
+    signIn({ usernames: [undefined] });
+
+    expect((await exchange({ code: 'one-time-code' })).user.name).toBe('ig-0');
+  });
+
+  it('refuses a sign-in that shared no Instagram account', async () => {
+    signIn({ usernames: [] });
+
+    await expect(exchange({ code: 'one-time-code' })).rejects.toThrow(
+      /No Instagram account was shared/
+    );
+  });
+
+  it('reports the reason Meta gives and makes no further request', async () => {
+    const urls = stubFetch(() =>
+      graphError(100, { message: 'This authorization code has expired.' })
+    );
+
+    await expect(exchange({ code: 'spent-code' })).rejects.toThrow(
+      'Meta refused the Instagram sign-in: This authorization code has expired.'
+    );
+    expect(urls).toHaveLength(1);
+  });
+
+  it('makes no request when the code is missing, and reports a network failure in fixed words', async () => {
+    const urls = stubFetch(() => json({}));
+    await expect(exchange({})).rejects.toThrow('Missing authorization code');
+    expect(urls).toHaveLength(0);
+
+    globalThis.fetch = async () => {
+      throw new Error('fetch failed');
+    };
+    const failure = await exchange({ code: 'one-time-code' }).catch(error => error);
+    expect(failure.message).toBe('Failed to exchange the Instagram sign-in code');
   });
 });
 

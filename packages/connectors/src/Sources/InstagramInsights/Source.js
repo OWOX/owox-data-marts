@@ -28,6 +28,29 @@ const INSTAGRAM_MISSING_OBJECT_SUBCODE = 33;
 // The media was published before the account became a professional one; it has no insights.
 const INSTAGRAM_BEFORE_PROFESSIONAL_SUBCODE = 2108006;
 
+// How many shared accounts the name of a signed-in Credential lists.
+const INSTAGRAM_CREDENTIAL_NAME_ACCOUNTS = 3;
+const INSTAGRAM_OAUTH_TIMEOUT_MS = 30000;
+
+/**
+ * One Graph API request of the sign-in exchange. Plain fetch on purpose: a sign-in code is
+ * spent by its first use, and the retrying client logs URLs, which here carry the app secret.
+ */
+async function instagramOauthGet(path, params) {
+  const url = new URL(`${INSTAGRAM_GRAPH_URL}/${path}`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const response = await fetch(url, { signal: AbortSignal.timeout(INSTAGRAM_OAUTH_TIMEOUT_MS) });
+  const data = await response.json();
+  if (data.error) {
+    // Meta's own wording goes into the message: it is the only part the person sees, and it
+    // tells a spent code from a wrong app secret.
+    throw new OauthFlowException({
+      message: `Meta refused the Instagram sign-in: ${data.error.message}`,
+    });
+  }
+  return data;
+}
+
 export class InstagramInsightsSource extends AbstractSource {
   constructor(context) {
     super(context);
@@ -43,6 +66,42 @@ export class InstagramInsightsSource extends AbstractSource {
             label: 'OAuth2',
             value: 'oauth2',
             requiredType: 'object',
+            attributes: [CONFIG_ATTRIBUTES.OAUTH_FLOW],
+            oauthParams: {
+              vars: {
+                AppId: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_INSTAGRAM_INSIGHTS_APP_ID',
+                  attributes: [OAUTH_CONSTANTS.UI, OAUTH_CONSTANTS.REQUIRED],
+                },
+                AppSecret: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_INSTAGRAM_INSIGHTS_APP_SECRET',
+                  attributes: [OAUTH_CONSTANTS.SECRET, OAUTH_CONSTANTS.REQUIRED],
+                },
+                // The Facebook Login for Business configuration: it names the permissions and
+                // makes Meta return a system-user token. It replaces the scope list.
+                ConfigId: {
+                  type: 'string',
+                  required: true,
+                  store: 'env',
+                  key: 'OAUTH_INSTAGRAM_INSIGHTS_CONFIG_ID',
+                  attributes: [OAUTH_CONSTANTS.UI, OAUTH_CONSTANTS.REQUIRED],
+                },
+              },
+              mapping: {
+                AccessToken: {
+                  type: 'string',
+                  required: true,
+                  store: 'secret',
+                  key: 'accessToken',
+                },
+              },
+            },
             items: {
               AccessToken: {
                 isRequired: true,
@@ -169,6 +228,66 @@ export class InstagramInsightsSource extends AbstractSource {
       url = page.paging?.next;
     }
     return { options, truncated };
+  }
+
+  /**
+   * Exchanges the code of the Facebook Login for Business dialog for the access token of the
+   * business that signed in, and names the Credential after the Instagram accounts it shared.
+   * @param {{code: string}} credentials
+   * @param {{AppId: string, AppSecret: string}} variables
+   */
+  async exchangeOauthCredentials(credentials, variables) {
+    try {
+      if (!credentials?.code) {
+        throw new OauthFlowException({ message: 'Missing authorization code' });
+      }
+      // The code comes from the JavaScript SDK popup, so the exchange takes no redirect_uri.
+      const token = await instagramOauthGet('oauth/access_token', {
+        client_id: variables.AppId,
+        client_secret: variables.AppSecret,
+        code: credentials.code,
+      });
+      if (!token.access_token) {
+        throw new OauthFlowException({ message: 'Missing access_token in exchange response' });
+      }
+
+      const access = { access_token: token.access_token };
+      const [me, accounts] = await Promise.all([
+        instagramOauthGet('me', { fields: 'id', ...access }),
+        instagramOauthGet('me/assigned_instagram_accounts', {
+          fields: 'id,username',
+          limit: INSTAGRAM_CREDENTIAL_NAME_ACCOUNTS + 1,
+          ...access,
+        }),
+      ]);
+      const shared = accounts.data ?? [];
+      if (shared.length === 0) {
+        throw new OauthFlowException({
+          message:
+            'No Instagram account was shared. Sign in again and select the Instagram accounts to share.',
+        });
+      }
+      const shown = shared
+        .slice(0, INSTAGRAM_CREDENTIAL_NAME_ACCOUNTS)
+        .map(account => (account.username ? `@${account.username}` : String(account.id)));
+      const name = shared.length > shown.length ? `${shown.join(', ')} and more` : shown.join(', ');
+
+      const oauthCredentials = OauthCredentialsDto.builder()
+        .withUser({ id: me.id, name })
+        .withSecret({ accessToken: token.access_token });
+      // ponytail: the token never expires unless the login configuration says so, and then
+      // Meta reports the lifetime here. Nothing renews it: the person signs in again. Renewal
+      // is Meta's system-user token API, which needs business_management; add it if a
+      // deployment has to use an expiring configuration.
+      if (token.expires_in) oauthCredentials.withExpiresIn(token.expires_in);
+      return oauthCredentials.build().toObject();
+    } catch (error) {
+      if (error instanceof OauthFlowException) throw error;
+      throw new OauthFlowException({
+        message: 'Failed to exchange the Instagram sign-in code',
+        payload: error.message,
+      });
+    }
   }
 
   isValidToRetry(error) {
