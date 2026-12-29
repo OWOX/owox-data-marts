@@ -193,17 +193,19 @@ export function DataMartDefinitionSettings({
     reset(getInitialFormValues());
   }, [definitionType, reset, getInitialFormValues, isDirty]);
 
+  const presetType =
+    preset?.definitionType ?? (connectorName ? DataMartDefinitionType.CONNECTOR : undefined);
   useEffect(() => {
-    if (!definitionType && !initialDefinitionType && preset?.definitionType) {
-      setDefinitionType(preset.definitionType);
+    if (!definitionType && !initialDefinitionType && presetType) {
+      setDefinitionType(presetType);
       const initialValues = {
-        definitionType: preset.definitionType,
-        definition: getEmptyDefinitionForUpdate(preset.definitionType),
+        definitionType: presetType,
+        definition: getEmptyDefinitionForUpdate(presetType),
       } as DataMartDefinitionFormData;
 
       reset(initialValues);
     }
-  }, [preset, definitionType, initialDefinitionType, reset, setDefinitionType]);
+  }, [presetType, definitionType, initialDefinitionType, reset, setDefinitionType]);
 
   // Handle validation state changes from SqlValidator
   const handleValidationStateChange = useCallback(

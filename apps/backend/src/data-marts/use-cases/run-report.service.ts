@@ -242,7 +242,14 @@ export class RunReportService {
       // cache fill and every save dry run keep the stored config untouched, because their caller
       // can ask for its own aggregation. Unconditional here: a pull destination never gets a
       // server-side run, so every report reaching this point is one OWOX delivers itself.
-      const { report: effectiveReport, plan: autoCollapsePlan } = applyAutoCollapse(report);
+      const joinedMetrics = await this.blendedReportDataService.joinedMetricNamesFor(
+        report,
+        accessor
+      );
+      const { report: effectiveReport, plan: autoCollapsePlan } = applyAutoCollapse(
+        report,
+        joinedMetrics.names
+      );
 
       // Resolve blending decision up front. When the report has a column
       // config, this produces either a pre-built blended SQL (for cross-DM
@@ -251,7 +258,7 @@ export class RunReportService {
       const blendingDecision = await this.blendedReportDataService.resolveBlendingDecision(
         effectiveReport,
         accessor,
-        undefined,
+        joinedMetrics.blendableSchema,
         undefined,
         // A STORED report executing on a schedule or by hand: no editor is open to fix a sort
         // whose column the schema has since lost, so the decision drops that rule (row order,

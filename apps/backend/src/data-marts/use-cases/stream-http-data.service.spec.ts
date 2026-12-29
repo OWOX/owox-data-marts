@@ -293,6 +293,7 @@ describe('StreamHttpDataService', () => {
 
     blended = {
       resolveBlendingDecision: jest.fn(async () => ({ needsBlending: false })),
+      joinedMetricNamesFor: jest.fn(async () => ({ names: new Set<string>() })),
     } as unknown as jest.Mocked<BlendedReportDataService>;
 
     sqlComposer = {
@@ -2466,7 +2467,8 @@ describe('StreamHttpDataService', () => {
      */
     function collapsibleReportRead(
       destinationType: DataDestinationType,
-      autoAggregationOptOut: string[] | null = null
+      autoAggregationOptOut: string[] | null = null,
+      filterConfig: unknown[] | null = null
     ): void {
       dataMartService.getByIdAndProjectId.mockResolvedValueOnce(
         fakeDataMart({
@@ -2483,7 +2485,7 @@ describe('StreamHttpDataService', () => {
         dataMart: { id: 'dm-1' },
         dataDestination: { type: destinationType },
         columnConfig: ['landing_page', 'sessions'],
-        filterConfig: null,
+        filterConfig,
         sortConfig: null,
         aggregationConfig: null,
         dateTruncConfig: null,
@@ -2593,6 +2595,35 @@ describe('StreamHttpDataService', () => {
       const [readPlan] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
       expect(readPlan).toMatchObject({ aggregationConfig: undefined });
       expect(readPlan).not.toHaveProperty('distinct');
+    });
+
+    it('does not collapse an Excel read filtered on a joined metric, and hands the loaded schema on', async () => {
+      const joinedRule = { column: 'users__activation_rate', operator: 'gt', value: 0.5 };
+      collapsibleReportRead(DataDestinationType.EXCEL, null, [joinedRule]);
+      const blendableSchema = { blendedFields: [] };
+      blended.joinedMetricNamesFor.mockResolvedValueOnce({
+        names: new Set(['users__activation_rate']),
+        blendableSchema: blendableSchema as never,
+      });
+
+      await service.streamReport(fakeReportCommand(), mockResponse());
+
+      const [namesPlan, accessor] = blended.joinedMetricNamesFor.mock.calls[0];
+      expect(namesPlan).toMatchObject({ filterConfig: [joinedRule] });
+      expect(accessor).toEqual({ userId: 'user-1', roles: ['viewer'] });
+      const [readPlan, , precomputed] = blended.resolveBlendingDecision.mock.calls.at(-1)!;
+      // Without the names the filter reads as a WHERE, and `sessions` would be summed.
+      expect(readPlan).toBe(namesPlan);
+      expect(precomputed).toBe(blendableSchema);
+    });
+
+    it('looks up no joined metric names for a read that is not the run', async () => {
+      collapsibleReportRead(DataDestinationType.GOOGLE_SHEETS);
+
+      await service.streamReport(fakeReportCommand(), mockResponse());
+
+      expect(blended.joinedMetricNamesFor).not.toHaveBeenCalled();
+      expect(blended.resolveBlendingDecision.mock.calls.at(-1)![2]).toBeUndefined();
     });
 
     it('records nothing auto-applied for a read that did not collapse', async () => {
@@ -3249,6 +3280,20 @@ describe('deriveStreamPlanContext', () => {
       metadataColumns: ['date'],
       degradesStaleSort: true,
     });
+  });
+
+  it('carries the schema a report read loaded', () => {
+    const blendableSchema = {} as never;
+
+    const context = deriveStreamPlanContext({
+      kind: 'report',
+      readPlan: planReadPlan,
+      reportId: 'report-1',
+      savedColumns: ['date'],
+      blendableSchema,
+    });
+
+    expect(context.blendableSchema).toBe(blendableSchema);
   });
 
   it('names no report for a Data Mart stream', () => {

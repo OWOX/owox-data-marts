@@ -2,9 +2,10 @@ import { Button } from '@owox/ui/components/button';
 import { ChatGPTIcon, ClaudeIcon } from '../../../shared/icons';
 import { cn } from '@owox/ui/lib/utils';
 
-import { CHATGPT_PLUGIN_URL, CLAUDE_DIRECTORY_URL, MCP_SETUP_GUIDE_URL } from '../constants';
 import { type McpPromoAction, type McpPromoEventContext, trackMcpPromoClicked } from '../analytics';
+import { useConnectorLinks } from '../hooks';
 import { setupGuideUrl } from '../prompts';
+import { CustomConnectorHint } from './CustomConnectorHint';
 
 interface ConnectAiAssistantPromoActionsProps {
   ctx: McpPromoEventContext;
@@ -39,10 +40,11 @@ export function ConnectAiAssistantPromoActions({
   utmCampaign,
 }: ConnectAiAssistantPromoActionsProps) {
   const xlJustifyClass = align === 'center' ? 'xl:justify-center' : 'xl:justify-start';
+  const { claudeUrl, chatGptUrl, guideUrl, guideLabel } = useConnectorLinks();
   const mcpSetupGuideUrl =
     utmMedium && utmCampaign
-      ? setupGuideUrl(ctx.placement, { medium: utmMedium, campaign: utmCampaign })
-      : MCP_SETUP_GUIDE_URL;
+      ? setupGuideUrl(ctx.placement, { medium: utmMedium, campaign: utmCampaign }, guideUrl)
+      : guideUrl;
 
   const track = (action: McpPromoAction) => {
     trackMcpPromoClicked({ ...ctx, action });
@@ -58,7 +60,7 @@ export function ConnectAiAssistantPromoActions({
       >
         <Button size='sm' variant='outline' asChild className='xl:min-w-[140px]'>
           <a
-            href={CLAUDE_DIRECTORY_URL}
+            href={claudeUrl}
             target='_blank'
             rel='noopener noreferrer'
             onClick={() => {
@@ -71,7 +73,7 @@ export function ConnectAiAssistantPromoActions({
         </Button>
         <Button size='sm' variant='outline' asChild className='xl:min-w-[140px]'>
           <a
-            href={CHATGPT_PLUGIN_URL}
+            href={chatGptUrl}
             target='_blank'
             rel='noopener noreferrer'
             onClick={() => {
@@ -83,6 +85,10 @@ export function ConnectAiAssistantPromoActions({
           </a>
         </Button>
       </div>
+      <CustomConnectorHint
+        ctx={ctx}
+        className={cn('w-full items-center', align === 'start' && 'xl:items-start')}
+      />
       <div className={cn('flex w-full justify-center', xlJustifyClass)}>
         <a
           href={mcpSetupGuideUrl}
@@ -93,7 +99,7 @@ export function ConnectAiAssistantPromoActions({
           }}
           className='text-muted-foreground hover:text-foreground text-xs underline underline-offset-2'
         >
-          How to set up the MCP connection
+          {guideLabel}
         </a>
       </div>
     </div>

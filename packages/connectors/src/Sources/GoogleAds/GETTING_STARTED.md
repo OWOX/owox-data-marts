@@ -20,10 +20,10 @@ Before proceeding, please make sure that:
 1. Select **Connector** as the input source type.  
 2. Click **Set up connector** and choose **Google Ads**.  
 
-3. Enter your **Customer ID**.
+3. Select the Credential first. **Customer ID** then lists the customers that the Credential can reach, with managers last. Pick one or more clients. To use an ID that is not in the list, type it and choose `Use "<text>"`. An ID can hold dashes.
    > ⚠️ This is the ID of the account from which you want to retrieve data.
 
-4. Enter your **Login Customer ID** if you access the selected customer through a Manager (MCC) account.
+4. Enter your **Login Customer ID** if you access the selected customer through a Manager (MCC) account. When you pick a client of a manager, the form fills this field with that manager. Pick customers of one manager. The connector reads one Login Customer ID.
    > This is the ID of the Manager (MCC) account. Leave it empty when authenticating directly as the same account.
 
 5. Fill in the required fields depending on your chosen authentication type.
@@ -40,7 +40,7 @@ If your OWOX Data Marts instance has OAuth pre-configured by an administrator, t
    - `https://www.googleapis.com/auth/userinfo.email` — to display your connected email
 4. After successful authorization, the Credential is saved and selected in the **Credential** field. To check the connection later, open it on the **Credentials** page: the button shows **"Connected as your-email\@example.com"**.
 5. Fill in the remaining fields:
-   - **Customer ID** – the ID of the **ad account** you want to retrieve data from.
+   - **Customer ID** – the ID of the **ad account** you want to retrieve data from. Pick it from the list after you select the Credential.
    - **Login Customer ID** – only if you access that account through a Manager (MCC) account.
 
 > ℹ️ The Developer Token, Client ID, and Client Secret are managed by your instance administrator via environment variables and do not need to be entered manually.

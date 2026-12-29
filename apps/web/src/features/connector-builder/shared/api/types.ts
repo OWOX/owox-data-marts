@@ -107,3 +107,22 @@ export interface TestConnectorPayload {
   credentialId?: string;
   maxRows?: number;
 }
+
+export interface TestConnectorOptionsPayload {
+  manifest: BuilderManifest;
+  /** The parameter whose options load. */
+  field: string;
+  configuration: Record<string, unknown>;
+  /** Load on this Credential's values; the configuration then holds no key parameter. */
+  credentialId?: string;
+  /** The selective authentication branch, for a configuration that does not name one. */
+  selection?: string;
+}
+
+export interface ConnectorTestOptionsResultDto {
+  options: { value: string; label: string; fills?: Record<string, string> }[];
+  /** The list stopped at its cap and holds only the first values. */
+  truncated: boolean;
+  /** The number of values the list left out. */
+  dropped: number;
+}

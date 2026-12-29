@@ -209,18 +209,26 @@ describe('buildJoinedReferenceIndex', () => {
     expect(index.map(f => f.name)).toEqual(['orders.amount']);
   });
 
-  // NOT the own-Data-Mart rule above, and the asymmetry is the point: the refusal is lifted for
-  // the metric's own mart only. A JOINED formula is still refused — its text never crosses
-  // the wire to be substituted, and routing and the source access check are both decided from THIS
-  // formula's raw text, so a source reachable only through it would be joined unchecked.
-  it('does not offer a CALCULATED field of the joined Data Mart', () => {
+  it('offers an available calculated field of the joined Data Mart, carrying its level', () => {
     const index = buildJoinedReferenceIndex([
       joined(),
-      joined({ originalFieldName: 'ctr', isCalculated: true }),
-      // Calculated wins over hidden — the backend reports the same field as 'calculated' too.
+      joined({ originalFieldName: 'ctr', isCalculated: true, calculated: { level: 'column' } }),
+      joined({ originalFieldName: 'roas', isCalculated: true, calculated: { level: 'metric' } }),
+    ]);
+    expect(index.map(f => [f.name, f.calculated])).toEqual([
+      ['orders.amount', undefined],
+      ['orders.ctr', { level: 'column' }],
+      ['orders.roas', { level: 'metric' }],
+    ]);
+  });
+
+  it('skips an unavailable calculated field: one with a reason, or one with no level', () => {
+    const index = buildJoinedReferenceIndex([
+      joined({ originalFieldName: 'a', isCalculated: true, unavailableReason: 'Depends on x' }),
+      joined({ originalFieldName: 'b', isCalculated: true }),
       joined({ originalFieldName: 'cpa', isCalculated: true, isHidden: true }),
     ]);
-    expect(index.map(f => f.name)).toEqual(['orders.amount']);
+    expect(index).toEqual([]);
   });
 
   // Absent on a blendable-schema response cached before the backend sent the flag.

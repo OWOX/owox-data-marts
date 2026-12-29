@@ -196,6 +196,21 @@ Configuration parameters are declared in the Source constructor as `this.paramet
   the value in the provider; list the parameters the lookup needs in `optionsDependsOn`.
   The lookup runs before the configuration is validated, so it must not rely on defaults
   or on other parameters being present.
+- `CONFIG_ATTRIBUTES.MULTIPLE` — the field takes several picked values, joined with `,`. Use it with
+  `DYNAMIC_OPTIONS` on the field a run splits into accounts. The form shows a value that is not in
+  the list as `Use "<text>"`, so a member can still type a value.
+
+A `DYNAMIC_OPTIONS` parameter can also carry `parse: { strip?, prefix? }`. It tells the form how a run
+reads the value: `strip` lists characters that the run removes (Google Ads removes `-`), and `prefix`
+is the text a run puts in front of the ID (LinkedIn Ads puts `urn:li:sponsoredAccount:`). The form
+uses it to match a saved value with an option. Give each option `value` without the prefix.
+
+`fetchFieldOptions(field, signal)` returns an array, or `{ options, truncated, dropped? }`. Each option is
+`{ value, label, fills?, url? }`. `value` is a string. `fills` is an object that maps another field name
+to a string: when a member picks the option, the form fills that field if it is empty (Google Ads
+fills `LoginCustomerId`, Microsoft Ads fills `CustomerID`). Set `truncated` to `true` when more values
+exist than you return. Stop at 2,000 options. Pass `signal` to every request and call
+`signal?.throwIfAborted()` between requests: the caller aborts the call when its answer is no longer needed.
 
 **Standard Parameters (recommended):**
 
@@ -207,7 +222,14 @@ Configuration parameters are declared in the Source constructor as `this.paramet
 ## 5. Utility Classes
 
 The framework provides several utility classes for common operations. HTTP requests go through
-the source's own `urlFetchWithRetry(url, options)`, which returns a native `Response`.
+the source's own `urlFetchWithRetry(url, options, validate)`, which returns a native `Response`.
+
+If a configuration parameter sets the host of a request, check the host before the request and
+pass `validate(nextUrl)`. It must throw for a redirect that the source must not follow. On a
+redirect to another origin, the only credential headers that are removed are `Authorization`,
+`Proxy-Authorization`, `Cookie` and `Cookie2`. If the token is in any other header, such as
+`X-Shopify-Access-Token`, `validate` must refuse every other origin. See
+`src/Sources/Shopify/Source.js`.
 
 ### DateUtils
 

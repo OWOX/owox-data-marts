@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { CryptoService } from './crypto-service.js';
 import { MagicLinkService } from './magic-link-service.js';
 
 describe('MagicLinkService', () => {
@@ -7,7 +6,7 @@ describe('MagicLinkService', () => {
     delete (global as unknown as { lastMagicLink?: string }).lastMagicLink;
   });
 
-  it('carries the encrypted role in the callback path so Better Auth callback query normalization cannot strip it', async () => {
+  it('creates a link with a callback that has no role', async () => {
     let capturedBody: { callbackURL: string } | undefined;
     const auth = {
       options: { baseURL: 'http://127.0.0.1:3130' },
@@ -19,17 +18,9 @@ describe('MagicLinkService', () => {
         return new Response(null, { status: 200 });
       }),
     } as unknown as ConstructorParameters<typeof MagicLinkService>[0];
-    const cryptoService = {
-      encrypt: jest
-        .fn<CryptoService['encrypt']>()
-        .mockResolvedValue('encrypted.role_segment-token'),
-    } as unknown as CryptoService;
 
-    await new MagicLinkService(auth, cryptoService).generateMagicLink('admin@example.com', 'admin');
+    await new MagicLinkService(auth).generateMagicLink('admin@example.com');
 
-    expect(capturedBody?.callbackURL).toBe(
-      'http://127.0.0.1:3130/auth/magic-link-success/encrypted.role_segment-token'
-    );
-    expect(capturedBody?.callbackURL).not.toContain('?role=');
+    expect(capturedBody?.callbackURL).toBe('http://127.0.0.1:3130/auth/magic-link-success');
   });
 });

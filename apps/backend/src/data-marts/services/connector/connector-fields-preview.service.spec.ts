@@ -1,5 +1,6 @@
 const validateMock = jest.fn();
 const fetchFieldsSchemaMock = jest.fn();
+let sourceContext: unknown;
 
 jest.mock('@owox/connectors', () => {
   // Sources take a context, not a config: parameters are registered on it by the source
@@ -28,7 +29,9 @@ jest.mock('@owox/connectors', () => {
   }
 
   class GoogleSheetsSource {
-    constructor(public readonly context: AbstractContext) {}
+    constructor(public readonly context: AbstractContext) {
+      sourceContext = context;
+    }
 
     fetchFieldsSchema(signal?: AbortSignal) {
       return fetchFieldsSchemaMock(signal);
@@ -52,7 +55,11 @@ import {
 } from '@nestjs/common';
 import { SourceCredentialUnavailableException } from '../../exceptions/source-credential-unavailable.exception';
 import { AuthorizationContext } from '../../../idp';
-import { ConnectorPreviewCredentialsService } from './connector-preview-credentials.service';
+import {
+  ConnectorPreviewCredentialsService,
+  type PreviewCredentialConfig,
+  type PreviewCredentialRequest,
+} from './connector-preview-credentials.service';
 import { ConnectorFieldsPreviewService } from './connector-fields-preview.service';
 
 describe(ConnectorFieldsPreviewService.name, () => {
@@ -66,8 +73,11 @@ describe(ConnectorFieldsPreviewService.name, () => {
     const previewCredentials = {
       inject: jest
         .fn()
-        .mockImplementation((_connectorName: string, config: Record<string, unknown>) =>
-          Promise.resolve(config)
+        .mockImplementation(
+          (
+            request: PreviewCredentialRequest,
+            call: (preview: PreviewCredentialConfig) => Promise<unknown>
+          ) => call({ config: { ...request.config, Token: 'cred' }, onRotated: jest.fn() })
         ),
     } as unknown as ConnectorPreviewCredentialsService;
 
@@ -111,11 +121,18 @@ describe(ConnectorFieldsPreviewService.name, () => {
     );
 
     expect(previewCredentials.inject).toHaveBeenCalledWith(
-      'GoogleSheets',
-      { SpreadsheetId: 'sheet-1' },
-      context,
-      'dm-1'
+      {
+        connectorName: 'GoogleSheets',
+        config: { SpreadsheetId: 'sheet-1' },
+        context,
+        dataMartId: 'dm-1',
+      },
+      expect.any(Function)
     );
+    // The source runs on the configuration inject passes to its call.
+    expect(sourceContext).toMatchObject({
+      data: { source: { config: { SpreadsheetId: 'sheet-1', Token: 'cred' } } },
+    });
     expect(result).toEqual([
       expect.objectContaining({
         name: 'sheet',

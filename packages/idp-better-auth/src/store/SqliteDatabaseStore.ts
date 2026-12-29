@@ -6,7 +6,7 @@ import type {
   DatabaseOperationResult,
   DatabaseUser,
 } from '../types/index.js';
-import type { DatabaseStore } from './DatabaseStore.js';
+import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
 import { logger } from '../logger.js';
 
 type SqliteRunResult = { changes?: number };
@@ -158,36 +158,28 @@ export class SqliteDatabaseStore implements DatabaseStore {
 
   async clearUserPassword(userId: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb()
-        .prepare("DELETE FROM account WHERE userId = ? AND providerId = 'credential'")
-        .run(userId);
-    } catch {
-      // Non-fatal: account might not exist
-    }
+    this.getDb()
+      .prepare("DELETE FROM account WHERE userId = ? AND providerId = 'credential'")
+      .run(userId);
   }
 
   async revokeUserSessions(userId: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb().prepare('DELETE FROM session WHERE userId = ?').run(userId);
-    } catch (error) {
-      // A zero-row delete does not throw, so this catch only fires on a real DB
-      // failure. A silently failed session revoke is a security-relevant event,
-      // so log it rather than swallowing.
-      logger.error('Failed to revoke user sessions', { userId }, error as Error);
-    }
+    this.getDb().prepare('DELETE FROM session WHERE userId = ?').run(userId);
   }
 
   async revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void> {
     await this.connect();
-    try {
-      this.getDb()
-        .prepare('DELETE FROM session WHERE userId = ? AND token != ?')
-        .run(userId, exceptSessionToken);
-    } catch (error) {
-      logger.error('Failed to revoke other user sessions', { userId }, error as Error);
-    }
+    this.getDb()
+      .prepare('DELETE FROM session WHERE userId = ? AND token != ?')
+      .run(userId, exceptSessionToken);
+  }
+
+  async revokeUnverifiedUserSessions(): Promise<void> {
+    await this.connect();
+    this.getDb()
+      .prepare('DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE emailVerified = 0)')
+      .run();
   }
 
   async updateUserName(userId: string, name: string): Promise<void> {
@@ -295,9 +287,9 @@ export class SqliteDatabaseStore implements DatabaseStore {
 
   async getUserRole(orgId: string, userId: string): Promise<string | null> {
     await this.connect();
-    const row = this.getDb()
-      .prepare('SELECT role FROM member WHERE userId = ? AND organizationId = ?')
-      .get(userId, orgId) as { role: string } | undefined;
+    const row = this.getDb().prepare(USER_ROLE_SQL).get(userId, orgId) as
+      | { role: string }
+      | undefined;
     return row?.role ?? null;
   }
 

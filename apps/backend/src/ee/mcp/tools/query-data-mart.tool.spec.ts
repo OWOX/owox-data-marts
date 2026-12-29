@@ -1318,21 +1318,25 @@ describe('QueryDataMartTool', () => {
       [
         'a renderer/sleeve refusal (singular key — the common one)',
         { calculatedField: 'session_key' },
+        "Calculated field 'session_key': SUM(DISTINCT ...) reads the joined source 'orders'. " +
+          'Only COUNT(DISTINCT ...) can be de-duplicated over a joined Data Mart — drop the ' +
+          "DISTINCT, or compute this part on the calculated field's own Data Mart",
       ],
       [
         'a joined Data Mart’s calculated column, reachable with a bare projection',
         { dataMartId: 'dm1', joinedCalculatedColumns: ['session_key'] },
+        '`session_key` mixes its own Data Mart and a joined one in one aggregation.',
       ],
-      ['composeMetricsOnly’s no-userId guard (plural key)', { calculatedFields: ['session_key'] }],
+      [
+        'composeMetricsOnly’s no-userId guard (plural key)',
+        { calculatedFields: ['session_key'] },
+        'The calculated field [session_key] read from a joined Data Mart, which cannot be ' +
+          "validated without the saving user's identity",
+      ],
     ])(
       'maps %s to its own refusal, not the generic fallback',
-      async (_case, errorDetails: Record<string, unknown>) => {
-        const err = new BusinessViolationException(
-          'The calculated field [session_key] is a row-level formula, which is not yet supported ' +
-            'on a report that joins another Data Mart. Remove it from this report, or wrap its ' +
-            'formula in an aggregation',
-          errorDetails
-        );
+      async (_case, errorDetails: Record<string, unknown>, reason: string) => {
+        const err = new BusinessViolationException(reason, errorDetails);
         facade.queryDataMart.mockRejectedValue(err);
 
         const result = await tool.handler(
@@ -1346,7 +1350,8 @@ describe('QueryDataMartTool', () => {
         });
         const msg = (result.structuredContent as { message?: string }).message ?? '';
         // The refusal's own reason survives — it is the only text that says WHY.
-        expect(msg).toContain('row-level formula');
+        expect(msg).toContain(reason.replace(/\.$/, ''));
+        expect(msg).not.toContain('.. Drop');
         // Unnameable = unfixable: the offending field must be named for the agent to act.
         expect(msg).toContain('session_key');
         expect(msg).toContain('do not re-fetch the schema');

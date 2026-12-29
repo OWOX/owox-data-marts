@@ -57,6 +57,8 @@ export interface ValueSleeveGroup {
  */
 export interface FormulaSleeveGroup {
   ownerCteName: string;
+  /** The chain whose raw-row identity keys the inner DISTINCT. Defaults to the owner. */
+  identityCteName?: string;
   dimensions: string[];
   fn: string;
   /**
@@ -203,6 +205,9 @@ export const NO_SLEEVE_FILTERS: SleeveFilterOptions = Object.freeze({
 // does NOT project it at all — see `collectValueSleeveOwnerCtes`. `buildRawCte` guards this
 // name against colliding with a real column reference.
 export const ROW_SURROGATE_ALIAS = '__owox_rid';
+
+// A deeper chain projects 1 under this name up to the root, to mark main rows that have its row.
+export const presenceColumnAlias = (cteName: string): string => `__owox_has_${cteName}`;
 
 // The kept-groups CTE name lives in `../utils/kept-groups.utils` — the flat renderer needs the
 // same constant, and this module is blended-only.

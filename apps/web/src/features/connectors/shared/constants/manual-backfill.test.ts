@@ -3,6 +3,7 @@ import {
   MIN_MANUAL_BACKFILL_START_DATE,
   countBackfillDays,
   countBackfillSegments,
+  isDatedBackfill,
 } from './manual-backfill';
 
 describe('manual-backfill', () => {
@@ -37,5 +38,18 @@ describe('manual-backfill', () => {
     expect(countBackfillDays('2026-07-10', '2026-07-01')).toBe(0);
     expect(countBackfillDays('', '2026-07-01')).toBe(0);
     expect(countBackfillDays(undefined, undefined)).toBe(0);
+  });
+});
+
+describe('isDatedBackfill', () => {
+  const start = { name: 'StartDate', attributes: ['MANUAL_BACKFILL'] };
+  it.each([
+    ['a backfill StartDate on a dated node', [start], true, true],
+    ['a backfill StartDate when the node is unknown', [start], undefined, true],
+    ['a dateless node', [start], false, false],
+    ['no backfill StartDate', [{ name: 'StartDate' }], true, false],
+    ['no specification', null, true, false],
+  ])('%s', (_, specification, fetchedByDate, expected) => {
+    expect(isDatedBackfill(specification, fetchedByDate)).toBe(expected);
   });
 });

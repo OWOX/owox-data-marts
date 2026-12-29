@@ -8,6 +8,11 @@
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
+const MICROSOFT_ADS_ACCOUNT_OPTIONS_MAX = 2000;
+const MICROSOFT_ADS_ACCOUNTS_PAGE_SIZE = 1000;
+const MICROSOFT_ADS_ACCOUNTS_SEARCH_URL =
+  'https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13/Accounts/Search';
+
 export class MicrosoftAdsSource extends AbstractSource {
   constructor(context) {
     super(context);
@@ -200,6 +205,7 @@ export class MicrosoftAdsSource extends AbstractSource {
         description:
           'Use the numeric Account ID from the Microsoft Ads URL aid parameter, for example 123456789. Do not use the alphanumeric account number shown elsewhere, such as A00000A0AA. For multiple accounts, separate IDs with commas.',
         placeholder: '000000000',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       CustomerID: {
         isRequired: true,
@@ -395,6 +401,58 @@ export class MicrosoftAdsSource extends AbstractSource {
         payload: error.message,
       });
     }
+  }
+
+  /**
+   * The accounts the Credential's user can see, for the AccountIDs picker.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string, fills: {CustomerID: string}}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AccountIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    signal?.throwIfAborted();
+    // Rotates the refresh token and reports it through context.updateCredentials, as a run does
+    await this.getAccessToken();
+    const headers = this._apiHeaders();
+    const post = async (url, body) => {
+      signal?.throwIfAborted();
+      const response = await this.urlFetchWithRetry(url, {
+        method: 'POST',
+        signal,
+        headers,
+        body: JSON.stringify(body),
+      });
+      return JSON.parse(await response.text());
+    };
+
+    const { User: user } = await post(MicrosoftAdsHelper.GET_USER_URL, { UserId: null });
+    const accounts = [];
+    for (let index = 0; accounts.length <= MICROSOFT_ADS_ACCOUNT_OPTIONS_MAX; index++) {
+      const { Accounts: page } = await post(MICROSOFT_ADS_ACCOUNTS_SEARCH_URL, {
+        Predicates: [{ Field: 'UserId', Operator: 'Equals', Value: String(user.Id) }],
+        Ordering: null,
+        PageInfo: { Index: index, Size: MICROSOFT_ADS_ACCOUNTS_PAGE_SIZE },
+      });
+      accounts.push(...(page ?? []));
+      if ((page?.length ?? 0) < MICROSOFT_ADS_ACCOUNTS_PAGE_SIZE) break;
+    }
+
+    const isActive = a => a.AccountLifeCycleStatus === 'Active';
+    const options = [...accounts.filter(isActive), ...accounts.filter(a => !isActive(a))].map(a => ({
+      value: String(a.Id),
+      label: `${a.Name} (customer: ${a.ParentCustomerId})${
+        isActive(a) ? '' : ` (${String(a.AccountLifeCycleStatus).toLowerCase()})`
+      }`,
+      fills: { CustomerID: String(a.ParentCustomerId) },
+    }));
+    return options.length > MICROSOFT_ADS_ACCOUNT_OPTIONS_MAX
+      ? { options: options.slice(0, MICROSOFT_ADS_ACCOUNT_OPTIONS_MAX), truncated: true }
+      : { options, truncated: false };
   }
 
   /**

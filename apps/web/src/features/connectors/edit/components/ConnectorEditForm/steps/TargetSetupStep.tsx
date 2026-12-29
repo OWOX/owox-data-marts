@@ -25,10 +25,10 @@ import {
 import { Link } from 'react-router';
 import { useProjectRoute } from '../../../../../../shared/hooks/useProjectRoute';
 import type { ConnectorTargetConflictResponseDto } from '../../../../../data-marts/shared/types/api/response/connector-target-conflict.response.dto';
-import { unquoteIdentifier } from '../../../utils/snowflake-identifier.utils';
 import {
   buildTargetFqn,
   getDefaultTarget,
+  parseTargetFqn,
   validateTarget,
   type TargetErrors,
   type TargetParts,
@@ -115,40 +115,7 @@ export function TargetSetupStep({
     let parts: TargetParts = { datasetName: '', catalogName: '', schemaName: '', tableName: '' };
 
     if (target?.fullyQualifiedName) {
-      // Split by dots, but preserve quoted identifiers
-      const fqnParts = target.fullyQualifiedName.match(/(?:[^."]+|"[^"]*")+/g) ?? [];
-      if (dataStorageType === DataStorageType.SNOWFLAKE && fqnParts.length === 3) {
-        const [dataset, schema, table] = fqnParts;
-        if (dataset && schema && table) {
-          parts = {
-            ...parts,
-            datasetName: dataset,
-            schemaName: unquoteIdentifier(schema),
-            tableName: unquoteIdentifier(table),
-          };
-        }
-      } else if (dataStorageType === DataStorageType.DATABRICKS && fqnParts.length === 3) {
-        const [catalog, schema, table] = fqnParts;
-        if (catalog && schema && table) {
-          parts = { ...parts, catalogName: catalog, schemaName: schema, tableName: table };
-        }
-      } else if (dataStorageType === DataStorageType.AWS_REDSHIFT) {
-        if (fqnParts.length === 2 || fqnParts.length === 3) {
-          const [schema, table] = fqnParts.slice(-2);
-          if (schema && table) {
-            parts = {
-              ...parts,
-              schemaName: unquoteIdentifier(schema),
-              tableName: unquoteIdentifier(table),
-            };
-          }
-        }
-      } else if (fqnParts.length >= 2) {
-        const [dataset, table] = fqnParts;
-        if (dataset && table) {
-          parts = { ...parts, datasetName: dataset, tableName: table };
-        }
-      }
+      parts = parseTargetFqn(target.fullyQualifiedName, dataStorageType) ?? parts;
     } else {
       parts = {
         ...parts,

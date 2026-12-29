@@ -15,3 +15,4 @@ export { StateEvent } from './StateEvent.js';
 export { ControlEvent } from './ControlEvent.js';
 export { SampleEvent } from './SampleEvent.js';
 export { FieldsEvent } from './FieldsEvent.js';
+export { FieldOptionsEvent } from './FieldOptionsEvent.js';

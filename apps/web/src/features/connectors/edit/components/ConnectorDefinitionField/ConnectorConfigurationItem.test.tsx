@@ -90,14 +90,17 @@ describe('ConnectorConfigurationItem', () => {
 
   it('links the Google Sheets sheet name to the tab it imports', async () => {
     const tabUrl = 'https://docs.google.com/spreadsheets/d/abc/edit#gid=42';
-    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue([
-      {
-        value: 'Summary',
-        label: 'Summary',
-        url: 'https://docs.google.com/spreadsheets/d/abc/edit#gid=0',
-      },
-      { value: 'Leads', label: 'Leads', url: tabUrl },
-    ]);
+    vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockResolvedValue({
+      options: [
+        {
+          value: 'Summary',
+          label: 'Summary',
+          url: 'https://docs.google.com/spreadsheets/d/abc/edit#gid=0',
+        },
+        { value: 'Leads', label: 'Leads', url: tabUrl },
+      ],
+      truncated: false,
+    });
     const sheets: ConnectorDefinitionConfig = {
       connector: {
         source: {
@@ -120,8 +123,10 @@ describe('ConnectorConfigurationItem', () => {
 
   it('sends a click made before the tab list loads to the tab, not to the first tab', async () => {
     const tabUrl = 'https://docs.google.com/spreadsheets/d/abc/edit#gid=42';
-    let resolveTabs: (value: { value: string; label: string; url: string }[]) => void = () =>
-      undefined;
+    let resolveTabs: (value: {
+      options: { value: string; label: string; url: string }[];
+      truncated: boolean;
+    }) => void = () => undefined;
     vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions').mockImplementation(
       () =>
         new Promise(resolve => {
@@ -167,7 +172,7 @@ describe('ConnectorConfigurationItem', () => {
     expect(open).toHaveBeenCalledWith('', '_blank');
     expect(opened.opener).toBeNull();
     expect(opened.document.title).toBe('Opening Google Sheets…');
-    resolveTabs([{ value: 'Leads', label: 'Leads', url: tabUrl }]);
+    resolveTabs({ options: [{ value: 'Leads', label: 'Leads', url: tabUrl }], truncated: false });
     await waitFor(() => {
       expect(followed).toEqual([tabUrl]);
     });

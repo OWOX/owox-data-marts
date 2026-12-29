@@ -65,15 +65,7 @@ export interface AggregationDropdownColumn {
   allowedAggregations?: ReportAggregateFunction[];
   /** DM-level post-join allowed aggregation set; present only on joined fields. */
   postJoinAggregations?: ReportAggregateFunction[];
-  /**
-   * True for a column that can never be a report's grouping key — so it is offered no date bucket,
-   * and a stored bucket rule on it renders as an orphan. Two cases, both permanent rules rather
-   * than missing features: an AGGREGATE-level calculated field, whose formula already aggregates
-   * and is therefore not a dimension at all; and a JOINED Data Mart's calculated field, which this
-   * report may not name on any surface, whichever level it is. A ROW-LEVEL formula of the report's
-   * OWN Data Mart is a dimension and buckets like any other column of its declared type.
-   * Gates the bucket alone; the aggregation menu comes from the allowed set as usual.
-   */
+  /** No bucket: an aggregate-level or unavailable formula is not a dimension; a row-level one is. */
   isAggregateLevelCalculated?: boolean;
   /**
    * True for ANY calculated field, at either level, which is offered no bucket TIME ZONE. Separate from the

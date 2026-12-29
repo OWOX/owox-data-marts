@@ -229,6 +229,29 @@ describe('OverviewTab project status', () => {
     expect(clipboard.handleCopy).toHaveBeenCalledWith(mcpServerUrl, 'project-mcp-url');
   });
 
+  it.each([
+    [
+      'https://dm.example.com/mcp',
+      /Add this URL to Claude, ChatGPT, or another MCP client/,
+      'MCP setup guide',
+      'https://docs.owox.com/docs/getting-started/setup-guide/mcp/#self-managed-deployments',
+    ],
+    [
+      'http://localhost:3000/mcp',
+      /Only local clients, such as Claude Code, can use this URL/,
+      'how to set it up',
+      'https://docs.owox.com/docs/getting-started/deployment-guide/mcp-server/',
+    ],
+  ])('explains who can use the self-managed MCP URL %s', (mcpServerUrl, text, link, href) => {
+    currentUser.value = { ...currentUser.value, mcpServerUrl, mcpCustomConnector: true };
+
+    renderOverview();
+
+    expect(screen.getByText(mcpServerUrl)).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', href);
+  });
+
   it.each(['Revenue_2026 → [EU]*, Inc. - (test)!', '→'.repeat(255)])(
     'saves an Analytics-compatible name and reloads the shared project list',
     async title => {

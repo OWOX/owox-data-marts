@@ -121,6 +121,14 @@ jest.unstable_mockModule('../services/middleware-service.js', () => ({
   })),
 }));
 
+jest.unstable_mockModule('../services/mcp-oauth-service.js', () => ({
+  McpOAuthService: jest.fn().mockImplementation(() => ({
+    createAuthorizationCode: jest.fn(),
+    exchangeToken: jest.fn(),
+    verifyAccessToken: jest.fn(),
+  })),
+}));
+
 jest.unstable_mockModule('../services/page-service.js', () => ({
   PageService: jest.fn().mockImplementation(() => ({
     registerRoutes: jest.fn(),
@@ -141,6 +149,9 @@ function createStoreMock(): jest.Mocked<DatabaseStore> {
     getAdapter: jest.fn<DatabaseStore['getAdapter']>().mockResolvedValue({}),
     ensureVerificationIdLength: jest
       .fn<DatabaseStore['ensureVerificationIdLength']>()
+      .mockResolvedValue(undefined),
+    revokeUnverifiedUserSessions: jest
+      .fn<DatabaseStore['revokeUnverifiedUserSessions']>()
       .mockResolvedValue(undefined),
     getUsers: jest.fn<DatabaseStore['getUsers']>().mockResolvedValue([]),
     getUserById: jest.fn<DatabaseStore['getUserById']>().mockResolvedValue(null),
@@ -266,26 +277,18 @@ describe('BetterAuthProvider', () => {
   });
 
   describe('initializePrimaryAdmin', () => {
-    it('should create new user and add to org when user does not exist', async () => {
-      const createdUser: DatabaseUser = {
-        id: 'new-user-id',
-        email: 'admin@example.com',
-        name: 'Admin',
-      };
-      store.getUserByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(createdUser);
-
-      const provider = await createProvider('admin@example.com');
+    it('should invite the admin by the lower-case email when user does not exist', async () => {
+      const provider = await createProvider('Admin@Example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.addUserViaMagicLink.mockResolvedValue({
         username: 'admin@example.com',
         magicLink: 'http://localhost/magic-link?token=abc',
       });
-      userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
 
       await provider.initialize();
 
+      expect(store.getUserByEmail).toHaveBeenCalledWith('admin@example.com');
       expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('admin@example.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).toHaveBeenCalledWith('new-user-id', 'admin');
     });
 
     it('should ensure org membership for existing user with password', async () => {
@@ -300,6 +303,7 @@ describe('BetterAuthProvider', () => {
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
+      userMgmt.getUserRole.mockResolvedValue('admin');
 
       await provider.initialize();
 
@@ -321,6 +325,7 @@ describe('BetterAuthProvider', () => {
 
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
+      userMgmt.getUserRole.mockResolvedValue('admin');
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
       userMgmt.addUserViaMagicLink.mockResolvedValue({
         username: 'admin@example.com',
@@ -371,41 +376,6 @@ describe('BetterAuthProvider', () => {
       await expect(provider.initialize()).rejects.toThrow('Org creation failed');
     });
 
-    it('should still add to org when new user created but name lookup returns user', async () => {
-      store.getUserByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({ id: 'brand-new', email: 'new@test.com' });
-
-      const provider = await createProvider('new@test.com');
-      const userMgmt = getUserManagementServiceFromProvider(provider);
-      userMgmt.addUserViaMagicLink.mockResolvedValue({
-        username: 'new@test.com',
-        magicLink: 'http://localhost/magic?t=1',
-      });
-      userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
-
-      await provider.initialize();
-
-      expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('new@test.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).toHaveBeenCalledWith('brand-new', 'admin');
-    });
-
-    it('should skip org setup for new user when second lookup returns null', async () => {
-      store.getUserByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-
-      const provider = await createProvider('ghost@test.com');
-      const userMgmt = getUserManagementServiceFromProvider(provider);
-      userMgmt.addUserViaMagicLink.mockResolvedValue({
-        username: 'ghost@test.com',
-        magicLink: 'http://localhost/magic?t=1',
-      });
-
-      await provider.initialize();
-
-      expect(userMgmt.addUserViaMagicLink).toHaveBeenCalledWith('ghost@test.com');
-      expect(userMgmt.ensureUserInDefaultOrganization).not.toHaveBeenCalled();
-    });
-
     it('should call ensureUserInDefaultOrganization BEFORE checking password for existing user', async () => {
       const existingUser = { id: 'user-1', email: 'admin@example.com', name: 'Admin' };
       store.getUserByEmail.mockResolvedValue(existingUser);
@@ -418,6 +388,7 @@ describe('BetterAuthProvider', () => {
       userMgmt.ensureUserInDefaultOrganization.mockImplementation(async () => {
         callOrder.push('ensureOrg');
       });
+      userMgmt.getUserRole.mockResolvedValue('admin');
       store.userHasPassword.mockImplementation(async () => {
         callOrder.push('checkPassword');
         return true;
@@ -436,6 +407,7 @@ describe('BetterAuthProvider', () => {
       const provider = await createProvider('admin@example.com');
       const userMgmt = getUserManagementServiceFromProvider(provider);
       userMgmt.ensureUserInDefaultOrganization.mockResolvedValue(undefined);
+      userMgmt.getUserRole.mockResolvedValue('admin');
 
       await provider.initialize();
 
@@ -846,50 +818,48 @@ describe('BetterAuthProvider', () => {
   });
 
   describe('MCP OAuth', () => {
-    it('does not support MCP OAuth token issuing', async () => {
+    it('delegates MCP OAuth to the MCP OAuth service', async () => {
       const provider = await createProvider();
+      const mcpOAuth = (
+        provider as unknown as {
+          mcpOAuthService: Record<
+            'createAuthorizationCode' | 'exchangeToken' | 'verifyAccessToken',
+            jest.Mock
+          >;
+        }
+      ).mcpOAuthService;
+      const request = {
+        clientId: 'client-1',
+        redirectUri: 'https://client.example/callback',
+        resource: 'https://data-marts.example.com/mcp',
+        scopes: ['mcp:read' as const],
+        state: 'state-1',
+        codeChallenge: 'challenge-1',
+        codeChallengeMethod: 'S256' as const,
+      };
+      const member = { userId: 'user-1', projectId: '0', roles: ['viewer' as const] };
+      const exchange = {
+        grantType: 'refresh_token' as const,
+        refreshToken: 'refresh-1',
+        clientId: 'client-1',
+        resource: 'https://data-marts.example.com/mcp',
+      };
 
-      await expect(
-        provider.createMcpOAuthAuthorizationCode(
-          {
-            clientId: 'client-1',
-            redirectUri: 'https://client.example/callback',
-            resource: 'https://mcp.owox.com/mcp',
-            scopes: ['mcp:read'],
-            state: 'state-1',
-            codeChallenge: 'challenge-1',
-            codeChallengeMethod: 'S256',
-          },
-          {
-            userId: 'user-1',
-            projectId: 'project-1',
-            roles: ['viewer'],
-          }
-        )
-      ).rejects.toBeInstanceOf(IdpOperationNotSupportedError);
+      await provider.createMcpOAuthAuthorizationCode(request, member, 'app-token');
+      await provider.exchangeMcpOAuthToken(exchange);
+      await provider.verifyMcpAccessToken('token-1', request.resource, ['mcp:read']);
 
-      await expect(
-        provider.exchangeMcpOAuthToken({
-          grantType: 'authorization_code',
-          code: 'code-1',
-          clientId: 'client-1',
-          redirectUri: 'https://client.example/callback',
-          resource: 'https://mcp.owox.com/mcp',
-          codeVerifier: 'verifier-1',
-        })
-      ).rejects.toBeInstanceOf(IdpOperationNotSupportedError);
-
-      await expect(provider.getMcpOAuthJwks()).rejects.toBeInstanceOf(
-        IdpOperationNotSupportedError
-      );
+      expect(mcpOAuth.createAuthorizationCode).toHaveBeenCalledWith(request, member, 'app-token');
+      expect(mcpOAuth.exchangeToken).toHaveBeenCalledWith(exchange);
+      expect(mcpOAuth.verifyAccessToken).toHaveBeenCalledWith('token-1', request.resource, [
+        'mcp:read',
+      ]);
     });
 
-    it('does not verify MCP access tokens', async () => {
+    it('publishes no JWKS because MCP access tokens are opaque', async () => {
       const provider = await createProvider();
 
-      await expect(
-        provider.verifyMcpAccessToken('token-1', 'https://mcp.owox.com/mcp', ['mcp:read'])
-      ).resolves.toBeNull();
+      await expect(provider.getMcpOAuthJwks()).resolves.toEqual({ keys: [] });
     });
   });
 });

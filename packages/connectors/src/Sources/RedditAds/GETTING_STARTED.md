@@ -22,7 +22,7 @@ Before you begin, please ensure that:
 3. Fill in the required fields:
     - **Credential** – select the Credential you saved by following the [CREDENTIALS](CREDENTIALS.md) tutorial, or click **+ Create new Credential** and click **Continue with Reddit**.
     - **User Agent** – the field has the default value `web:owox-data-marts:1.0`. To replace it, type your own value, for example `web:owox-data-marts:1.0 (by /u/your_reddit_username)`.
-    - **Account ID** – you can find this value on your [Reddit Ads Manager](https://ads.reddit.com/).
+    - **Account ID** – you can find this value on your [Reddit Ads Manager](https://ads.reddit.com/). After you select the Credential, the field lists the ad accounts of your Reddit businesses. Pick one or more, or type an ID and choose `Use "<text>"`.
     - Leave the other fields as default and proceed to the next step.
 
 ![Reddit Ads Input Source](res/reddit_connector.png)

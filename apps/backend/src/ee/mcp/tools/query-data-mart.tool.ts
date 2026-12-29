@@ -588,8 +588,8 @@ Slices or filters (both apply BEFORE the aggregations you request):
     // is by far the most common:
     //   `calculatedField`        — every renderer, sleeve and planner refusal (report-shape
     //                              dependent, so these fire on a schema that saved clean);
-    //   `joinedCalculatedColumns`— `assertNoJoinedCalculatedColumns`, reachable with nothing more
-    //                              than a projection and a limit;
+    //   `joinedCalculatedColumns`— `composeJoinedFormulas`: a joined field, or the main Data Mart's
+    //                              own field whose expansion fails (needs only a projection);
     //   `calculatedFields`       — `composeMetricsOnly`'s no-userId guard.
     // Reading only the last of those made this branch dead at query time.
     if (err instanceof BusinessViolationException) {
@@ -610,7 +610,7 @@ Slices or filters (both apply BEFORE the aggregations you request):
       if (named.length) {
         return toStructuredToolError(
           'calculated_field_not_supported',
-          `${err.message}. Drop ${named.join(', ')} from "fields" and retry to get the rest of the answer — the field name(s) are correct, so do not re-fetch the schema. Changing the formula itself takes a person editing the Data Mart in OWOX.`
+          `${err.message.replace(/\.$/, '')}. Drop ${named.join(', ')} from "fields" and retry to get the rest of the answer — the field name(s) are correct, so do not re-fetch the schema. Changing the formula itself takes a person editing the Data Mart in OWOX.`
         );
       }
     }

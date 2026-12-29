@@ -8,6 +8,17 @@
 import { AbstractSource } from '../../Core/AbstractSource.js';
 
 const FACEBOOK_GRAPH_API_VERSION = 'v26.0';
+const FACEBOOK_ACCOUNT_OPTIONS_MAX = 2000;
+// Graph `account_status` codes of an ad account that is not ACTIVE (1).
+const FACEBOOK_INACTIVE_ACCOUNT_STATUS = {
+  2: 'disabled',
+  3: 'unsettled',
+  7: 'pending review',
+  8: 'pending settlement',
+  9: 'grace period',
+  100: 'pending closure',
+  101: 'closed',
+};
 
 export class FacebookMarketingSource extends AbstractSource {
   constructor(context) {
@@ -99,6 +110,7 @@ export class FacebookMarketingSource extends AbstractSource {
         isRequired: true,
         label: 'Account IDs',
         description: 'Facebook Ad Account IDs to fetch data from',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       StartDate: {
         requiredType: 'date',
@@ -173,6 +185,45 @@ export class FacebookMarketingSource extends AbstractSource {
   // Insights nodes filter by `time_range={since, until}` of a single day — fetch one day per call.
   getDateStrategy(nodeName) {
     return DATE_STRATEGY.DAY_BY_DAY;
+  }
+
+  /**
+   * Lists the ad accounts the Credential can see, active ones first.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AccountIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    const first = new URL(`https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/me/adaccounts`);
+    first.searchParams.set('fields', 'account_id,name,account_status');
+    first.searchParams.set('limit', '200');
+    first.searchParams.set('access_token', this._getAccessToken());
+
+    const active = [];
+    const inactive = [];
+    let truncated = false;
+    for (let url = first.toString(); url && !truncated; ) {
+      signal?.throwIfAborted();
+      const page = await this.urlFetchJsonWithRetry(url, { signal });
+      for (const account of page.data ?? []) {
+        if (active.length + inactive.length >= FACEBOOK_ACCOUNT_OPTIONS_MAX) {
+          truncated = true;
+          break;
+        }
+        const value = String(account.account_id);
+        const name = account.name || value;
+        const status = FACEBOOK_INACTIVE_ACCOUNT_STATUS[account.account_status];
+        if (status) inactive.push({ value, label: `${name} (${status})` });
+        else active.push({ value, label: name });
+      }
+      url = page.paging?.next;
+    }
+    return { options: [...active, ...inactive], truncated };
   }
 
   /**
@@ -254,17 +305,6 @@ export class FacebookMarketingSource extends AbstractSource {
         .withSecret({ accessToken: longLivedData.access_token })
         .withExpiresIn(expiresIn);
 
-      const adAccountsUrl = new URL(`https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/me/adaccounts`);
-      adAccountsUrl.searchParams.set('fields', 'id,name,account_status');
-      adAccountsUrl.searchParams.set('access_token', longLivedData.access_token);
-      const adAccountsResponse = await fetch(adAccountsUrl.toString());
-      const adAccountsData = await adAccountsResponse.json();
-
-      if (adAccountsData.error) {
-        oauthCredentials.withWarnings([adAccountsData.error.message]);
-      } else {
-        oauthCredentials.withAdditional({ adAccounts: adAccountsData });
-      }
       return oauthCredentials.build().toObject();
     } catch (error) {
       if (error instanceof OauthFlowException) {

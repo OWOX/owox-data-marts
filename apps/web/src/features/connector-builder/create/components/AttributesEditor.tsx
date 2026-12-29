@@ -35,6 +35,11 @@ export const AUTHORABLE_ATTRIBUTES = [
     hint: 'Sort this field to the top of the setup form.',
   },
   {
+    value: 'MULTIPLE',
+    label: 'Multiple',
+    hint: 'Let the user pick more than one value from the list.',
+  },
+  {
     value: 'ADVANCED',
     label: 'Advanced',
     hint: 'Group this field under the collapsed "Advanced settings".',

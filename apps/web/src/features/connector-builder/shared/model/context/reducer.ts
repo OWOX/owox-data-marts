@@ -20,6 +20,8 @@ export const initialBuilderState: BuilderState = {
   codeInvalid: false,
   manifestOrigin: 'form',
   manifestRevision: 0,
+  testInputs: { values: {}, keysFrom: 'values', credentialId: null },
+  credentialsRevision: 0,
 };
 
 export function builderReducer(state: BuilderState, action: BuilderAction): BuilderState {
@@ -89,6 +91,10 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
       return { ...state, error: action.payload };
     case BuilderActionType.SET_SAMPLE:
       return { ...state, sample: action.payload };
+    case BuilderActionType.SET_TEST_INPUTS:
+      return { ...state, testInputs: { ...state.testInputs, ...action.payload } };
+    case BuilderActionType.CREDENTIAL_CREATED:
+      return { ...state, credentialsRevision: state.credentialsRevision + 1 };
     // Returning the same object on a no-op is what lets Code mode report validity on every
     // keystroke: React bails out of the render entirely when the reducer returns `state`.
     case BuilderActionType.SET_CODE_INVALID:

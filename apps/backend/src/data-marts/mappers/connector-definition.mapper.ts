@@ -18,6 +18,10 @@ import {
 } from '../dto/domain/list-fitting-custom-connector-credentials.command';
 import type { CustomConnectorCredentialRequirement } from '../connector-types/custom-connector-credential-fit';
 import { TestCustomConnectorCommand } from '../dto/domain/test-custom-connector.command';
+import {
+  TestCustomConnectorOptionsCommand,
+  type CustomConnectorTestOptionsInput,
+} from '../dto/domain/test-custom-connector-options.command';
 import type {
   CreateCustomConnectorInput,
   CustomConnectorMetadataInput,
@@ -42,6 +46,7 @@ import type {
   CustomConnectorVersionStateResponseApiDto,
   PublishCustomConnectorResponseApiDto,
   ActivateCustomConnectorVersionResponseApiDto,
+  ConnectorTestOptionsResponseApiDto,
   ConnectorTestResultResponseApiDto,
   CustomConnectorCredentialRequirementResponseApiDto,
   FittingCustomConnectorCredentialResponseApiDto,
@@ -52,6 +57,7 @@ import {
   ConnectorDefinitionVersionSummary,
   StoppingDataMarts,
 } from '../services/connector/connector-definition.service';
+import type { ConnectorFieldOptionsResult } from '../services/connector/connector-test.service';
 
 // Explicit domain projections keep persistence-only fields and manifests out of metadata reads.
 @Injectable()
@@ -324,6 +330,28 @@ export class ConnectorDefinitionMapper {
 
   toTestApiResponse(dto: CustomConnectorTestResultDto): ConnectorTestResultResponseApiDto {
     return { rows: dto.rows, logs: dto.logs, error: dto.error, sample: dto.sample };
+  }
+
+  toTestOptionsCommand(
+    caller: AuthorizationContext,
+    body: CustomConnectorTestOptionsInput & { credentialId?: string }
+  ): TestCustomConnectorOptionsCommand {
+    return new TestCustomConnectorOptionsCommand(
+      caller.projectId,
+      {
+        manifest: body.manifest,
+        field: body.field,
+        configuration: body.configuration,
+        selection: body.selection,
+      },
+      body.credentialId
+        ? { credentialId: body.credentialId, userId: caller.userId, roles: caller.roles ?? [] }
+        : undefined
+    );
+  }
+
+  toTestOptionsApiResponse(dto: ConnectorFieldOptionsResult): ConnectorTestOptionsResponseApiDto {
+    return { options: dto.options, truncated: dto.truncated, dropped: dto.dropped };
   }
 
   toFittingCredentialsCommand(

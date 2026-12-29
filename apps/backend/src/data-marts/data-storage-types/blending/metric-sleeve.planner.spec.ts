@@ -500,6 +500,13 @@ describe('metric-sleeve planner', () => {
     it('returns an empty list for no sleeves', () => {
       expect(disambiguateSleeveCteNames([], [])).toEqual([]);
     });
+
+    // The restriction's sleeves share the report's WITH clause, so their names are taken.
+    it('never takes a reserved name', () => {
+      expect(
+        disambiguateSleeveCteNames(['sleeve_fx_x_0', 'sleeve_y'], [], ['sleeve_fx_x_0'])
+      ).toEqual(['sleeve_fx_x_0_2', 'sleeve_y']);
+    });
   });
 
   // Redshift TRUNCATES an over-long identifier instead of rejecting it, and the disambiguating
@@ -894,6 +901,100 @@ describe('metric-sleeve planner', () => {
       it('leaves an own-Data-Mart DISTINCT call alone — it renders in place', () => {
         expect(planFormulaSleeves([metric('buyers', { fn: 'SUM', args: 'DISTINCT id' })])).toEqual(
           []
+        );
+      });
+    });
+
+    // A joined Data Mart's formula keeps its own meaning in A's report, so each call is routed by
+    // the Data Mart that wrote it as well as by the one it reads.
+    describe('planFormulaSleeves — call origin', () => {
+      const from = (path: string, m: ReturnType<typeof metric>) => ({
+        ...m,
+        origins: [{ start: 0, end: m.formula.length, path }],
+      });
+      const routing = (plans: ReturnType<typeof planFormulaSleeves>) =>
+        plans.map(p => [p.callIndex, p.ownerCteName, p.identityCteName, p.readsRawRows]);
+
+      it('plans as today when the plan carries no origins', () => {
+        const m = metric('roi', joined('COUNT', 'orders'), joined('SUM', 'orders'));
+
+        expect(planFormulaSleeves([m])).toEqual(planFormulaSleeves([{ ...m, origins: [] }]));
+        expect(routing(planFormulaSleeves([m]))).toEqual([[1, 'orders', 'orders', false]]);
+      });
+
+      it('gives a call that B wrote over B an identity sleeve on raw rows, COUNT included', () => {
+        const plans = planFormulaSleeves([
+          from('user', metric('rate', joined('COUNT', 'user'), joined('SUM', 'user'))),
+        ]);
+
+        expect(routing(plans)).toEqual([
+          [0, 'user', 'user', true],
+          [1, 'user', 'user', true],
+        ]);
+      });
+
+      it('counts the origin rows for a COUNT that B wrote over C', () => {
+        const plans = planFormulaSleeves([
+          from('user', metric('with_org', joined('COUNT', 'user.org'))),
+        ]);
+
+        expect(routing(plans)).toEqual([[0, 'user_org', 'user', true]]);
+      });
+
+      it.each([
+        ['SUM', 'x'],
+        ['COUNT', 'DISTINCT x'],
+      ])('gives %s(%s) that B wrote over C an identity sleeve on C', (fn, args) => {
+        const plans = planFormulaSleeves([
+          from('user', metric('m', { fn, args, path: 'user.org' })),
+        ]);
+
+        expect(routing(plans)).toEqual([[0, 'user_org', 'user_org', true]]);
+      });
+
+      it('takes the innermost origin range that holds the call', () => {
+        const stored = '(COUNT({{ref path="user.org" field="org_id"}}))';
+        const { plan } = buildFormulaOwnerPlan(stored, n => n.toUpperCase() === 'COUNT');
+
+        const plans = planFormulaSleeves([
+          {
+            outputName: 'orgs_seen',
+            formula: stored,
+            ownerPlan: plan,
+            origins: [
+              { start: 0, end: stored.length, path: 'user' },
+              { start: 1, end: stored.length - 1, path: 'user.org' },
+            ],
+          },
+        ]);
+
+        expect(routing(plans)).toEqual([[0, 'user_org', 'user_org', true]]);
+      });
+
+      it('refuses a call whose owner is neither its origin nor below it', () => {
+        expect(() =>
+          planFormulaSleeves([from('user', metric('m', joined('SUM', 'orders')))])
+        ).toThrow(/'m'.*'orders'.*'user'/);
+      });
+
+      it('keys an origin-row sleeve by the origin, whose raw rows it counts', () => {
+        const chain = (targetAlias: string, parentAlias: string) =>
+          makeChain({
+            relationship: makeRelationship({ id: `rel-${targetAlias}`, targetAlias }),
+            targetTableReference: `${targetAlias}_table`,
+            parentAlias,
+            blendedFields: [],
+          });
+        const context = createBuildContext('main_table')(
+          [chain('user', 'main'), chain('org', 'user')],
+          []
+        );
+        const plans = planFormulaSleeves([
+          from('user', metric('with_org', joined('COUNT', 'user.org'))),
+        ]);
+
+        expect(collectValueSleeveOwners([], new Map(), context, plans)).toEqual(
+          new Map([['user', { kind: 'row-surrogate' }]])
         );
       });
     });

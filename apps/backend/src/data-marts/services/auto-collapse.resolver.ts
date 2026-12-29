@@ -60,7 +60,11 @@ type SchemaFieldDescriptor = ReturnType<typeof collectSchemaFieldPathDescriptors
  * Pure and total. Aborts as a whole: a half-collapsed report would let the surviving duplicates
  * multiply whatever was aggregated.
  */
-export function resolveAutoCollapse(report: ReportLike): AutoCollapsePlan {
+export function resolveAutoCollapse(
+  report: ReportLike,
+  // A filter on a joined metric groups the read, and A's schema cannot tell.
+  joinedMetricNames?: ReadonlySet<string>
+): AutoCollapsePlan {
   const columns = report.columnConfig;
   if (!columns?.length) return { kind: 'none', reason: 'no-explicit-projection' };
 
@@ -73,7 +77,7 @@ export function resolveAutoCollapse(report: ReportLike): AutoCollapsePlan {
     (report.aggregationConfig?.length ?? 0) > 0 ||
     (report.dateTruncConfig?.length ?? 0) > 0 ||
     normalizeUniqueCountSources(report.uniqueCountConfig).length > 0 ||
-    filtersIntoHaving(report.filterConfig, schemaFields)
+    filtersIntoHaving(report.filterConfig, schemaFields, joinedMetricNames)
   ) {
     return { kind: 'none', reason: 'analyst-aggregated' };
   }
@@ -244,9 +248,10 @@ function referencedByFilterOrSort(column: string, report: ReportLike): boolean {
 /** Asked of the router the builders use, so the HAVING verdict has one owner. */
 function filtersIntoHaving(
   filterConfig: ReportLike['filterConfig'],
-  schemaFields: readonly DataMartSchemaField[]
+  schemaFields: readonly DataMartSchemaField[],
+  joinedMetricNames: ReadonlySet<string> | undefined
 ): boolean {
-  return routeFilterClauses(filterConfig ?? undefined, schemaFields).some(
+  return routeFilterClauses(filterConfig ?? undefined, schemaFields, joinedMetricNames).some(
     rule => rule.clause === 'having'
   );
 }
@@ -303,9 +308,10 @@ function liftableReference(
 
 /** Returns a clone: the stored entity must never gain an `aggregationConfig` it did not have. */
 export function applyAutoCollapse<T extends ReportLike>(
-  report: T
+  report: T,
+  joinedMetricNames?: ReadonlySet<string>
 ): { report: T; plan: AutoCollapsePlan } {
-  const plan = resolveAutoCollapse(report);
+  const plan = resolveAutoCollapse(report, joinedMetricNames);
   if (plan.kind === 'none') return { report, plan };
   if (plan.kind === 'distinct') return { report: patched(report, { distinct: true }), plan };
   const lifted = withLiftedFormulas(report, plan.liftedFormulas);

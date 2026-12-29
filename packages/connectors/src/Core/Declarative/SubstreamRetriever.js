@@ -28,6 +28,7 @@ export class SubstreamRetriever {
     maxRows = Infinity,
     maxSlices = Infinity,
     context = null,
+    onRecords = null,
   }) {
     this.requester = requester;
     this.partitionRouter = partitionRouter;
@@ -38,6 +39,9 @@ export class SubstreamRetriever {
     this.maxRows = maxRows;
     this.maxSlices = maxSlices;
     this.context = context;
+    this.onRecords = onRecords;
+    // True when the page or slice cap, not the end of the data, ended the last run().
+    this.stoppedAtLimit = false;
   }
 
   async run(scope, options = {}) {
@@ -51,7 +55,9 @@ export class SubstreamRetriever {
       maxRows: Infinity,
       context: this.context,
     });
+    this.stoppedAtLimit = false;
     const parentRecords = await sliceProducer.run(scope);
+    if (sliceProducer.stoppedAtLimit) this.stoppedAtLimit = true;
 
     const keyPath = String(parent.key).split('.');
     const seen = new Set();
@@ -60,6 +66,10 @@ export class SubstreamRetriever {
       const value = getPath(record, keyPath);
       // An empty value gives a slice whose rows have an empty key in transformations.add.
       if (value === undefined || value === null || value === '' || seen.has(value)) continue;
+      if (sliceValues.length >= this.maxSlices) {
+        this.stoppedAtLimit = true;
+        break;
+      }
       if (typeof value === 'object') {
         throw new Error(
           `SubstreamRetriever: partitionRouter.parent.key "${keyPath.join('.')}" names an object in a parent record, not a value. Point it at a string or number field of the record.`
@@ -67,7 +77,6 @@ export class SubstreamRetriever {
       }
       seen.add(value);
       sliceValues.push(value);
-      if (sliceValues.length >= this.maxSlices) break;
     }
 
     const startAt = (await options.onSliceList?.(sliceValues)) ?? 0;
@@ -82,6 +91,8 @@ export class SubstreamRetriever {
         maxPages: this.maxPages,
         maxRows: this.maxRows,
         context: this.context,
+        onLimit: () => (this.stoppedAtLimit = true),
+        onRecords: this.onRecords,
       },
       scope,
       { startAt, onSlice: options.onSlice }

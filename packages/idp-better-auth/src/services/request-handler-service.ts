@@ -9,6 +9,13 @@ import { logger } from '../logger.js';
 
 export class RequestHandlerService {
   private static readonly AUTH_ROUTE_PREFIX = '/auth/better-auth';
+  private static readonly PUBLIC_PATHS: ReadonlySet<string> = new Set([
+    '/auth/better-auth/magic-link/verify',
+    '/auth/better-auth/sign-in/email',
+    '/auth/better-auth/sign-out',
+    '/auth/better-auth/get-session',
+    '/auth/better-auth/change-password',
+  ]);
 
   constructor(private readonly auth: Awaited<ReturnType<typeof createBetterAuthConfig>>) {}
 
@@ -19,7 +26,14 @@ export class RequestHandlerService {
       }
 
       try {
-        const fetchRequest = this.convertExpressToFetchRequest(req);
+        // Better Auth finds the route in this URL, so no part of it comes from the Host header.
+        const url = new URL(`http://localhost${req.originalUrl}`);
+        if (!RequestHandlerService.PUBLIC_PATHS.has(url.pathname)) {
+          res.status(404).json({ error: 'Not found' });
+          return;
+        }
+
+        const fetchRequest = this.convertExpressToFetchRequest(req, url);
         const response = await this.auth.handler(fetchRequest);
 
         response.headers.forEach((value: string, key: string) => {
@@ -36,9 +50,8 @@ export class RequestHandlerService {
     });
   }
 
-  convertExpressToFetchRequest(req: ExpressRequest): Request {
+  convertExpressToFetchRequest(req: ExpressRequest, url: URL): Request {
     try {
-      const url = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const method = req.method;
       const headers = new Headers();
 

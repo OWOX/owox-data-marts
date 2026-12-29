@@ -28,6 +28,8 @@ export function computeEffectiveType(
     case 'MIN':
     case 'MAX':
     case 'ANY_VALUE':
+    case 'BOOL_OR':
+    case 'BOOL_AND':
       return rawType;
     case 'P25':
     case 'P50':

@@ -96,7 +96,7 @@ If you have only one admin and they lose access, you'll need to create a new adm
 5. Copy the magic link from the logs and use it to set up the new admin account
 6. Once logged in as the new admin, you can reset the password for the original admin
 
-> **⚠️ Security Note**: Only users with admin role can reset passwords. This action revokes all active sessions for the target user (except when resetting your own password).
+> **⚠️ Security Note**: Only users with admin role can reset passwords. This action revokes all active sessions for the target user (except when resetting your own password). It also disconnects the AI assistants that the user connected to the [MCP server](../../deployment-guide/mcp-server.md#how-access-works).
 
 ## Managing User Details
 

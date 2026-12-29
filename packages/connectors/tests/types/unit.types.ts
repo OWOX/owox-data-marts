@@ -61,3 +61,9 @@ void keys;
 // @ts-expect-error a request is where a key parameter belongs, not a misuse position
 const wrongPosition: KeyParameterMisuse['position'] = 'request';
 void wrongPosition;
+
+// The optionsFrom positions are misuse positions too.
+const valuePosition: KeyParameterMisuse['position'] = 'value';
+const labelPosition: KeyParameterMisuse['position'] = 'label';
+void valuePosition;
+void labelPosition;

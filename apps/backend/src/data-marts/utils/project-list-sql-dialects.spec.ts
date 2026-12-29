@@ -132,11 +132,11 @@ function buildCanvasDataMartQuery(dataSource: DataSource) {
       roles: ['viewer'],
       roleScope: RoleScope.SELECTED_CONTEXTS,
     })
-    .select(['dm.id', 'dm.title', 'dm.status', 'dm.description', 'dm.schema'])
+    .select('dm.id', 'id')
     .orderBy('dm.title', 'ASC')
     .addOrderBy('dm.id', 'ASC')
-    .take(1_000)
-    .skip(0);
+    .limit(1_000)
+    .offset(0);
 }
 
 describe('project Data Mart list SQL dialects', () => {

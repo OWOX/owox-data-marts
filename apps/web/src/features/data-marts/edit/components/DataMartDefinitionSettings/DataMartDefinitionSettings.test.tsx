@@ -12,6 +12,11 @@ const testState = vi.hoisted(() => ({
   runSchemaActualization: vi.fn(),
   getInputSourceChangeImpact: vi.fn(),
   onSaved: vi.fn(),
+  connectorName: null as string | null,
+}));
+
+vi.mock('../../../shared/utils/useConnectorNameParam.ts', () => ({
+  useConnectorNameParam: () => testState.connectorName,
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -192,6 +197,7 @@ const optionLabels = () =>
 describe('DataMartDefinitionSettings — changing the input source type', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    testState.connectorName = null;
     testState.getInputSourceChangeImpact.mockResolvedValue({
       outboundRelationshipsCount: 0,
       inboundRelationshipsCount: 0,
@@ -576,5 +582,12 @@ describe('DataMartDefinitionSettings — changing the input source type', () => 
     expect(
       await screen.findByText('2 relationships depend on this Data Mart.')
     ).toBeInTheDocument();
+  });
+
+  it('starts a connector Data Mart when a connector card picked the connector', () => {
+    testState.connectorName = 'FacebookMarketing';
+    const { setDefinitionType } = renderSettings(null, null);
+
+    expect(setDefinitionType).toHaveBeenCalledWith(DataMartDefinitionType.CONNECTOR);
   });
 });

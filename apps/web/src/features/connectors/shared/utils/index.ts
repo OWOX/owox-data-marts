@@ -42,7 +42,11 @@ export async function loadCustomConnectors(
   config?: AxiosRequestConfig
 ): Promise<ConnectorListItem[]> {
   const customs: CustomConnectorListItemDto[] = await new ConnectorBuilderApiService().list(config);
-  return customs.map(c => ({
+  return customs.map(toCustomConnectorItem);
+}
+
+export function toCustomConnectorItem(c: CustomConnectorListItemDto): ConnectorListItem {
+  return {
     name: c.name,
     displayName: c.title || c.name,
     description: c.description ?? '',
@@ -51,7 +55,7 @@ export async function loadCustomConnectors(
     isCustom: true,
     id: c.id,
     version: c.activeVersion ?? undefined,
-  }));
+  };
 }
 
 /**

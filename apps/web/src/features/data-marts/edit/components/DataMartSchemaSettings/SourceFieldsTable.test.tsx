@@ -48,6 +48,58 @@ describe('SourceFieldsTable — Dedup column', () => {
   });
 });
 
+// A joined metric is the joined formula over the distinct joined rows of a group: no dedup applies.
+describe('SourceFieldsTable — Dedup of a joined calculated field', () => {
+  it('shows plain text for a metric, and keeps the Select for a row field', () => {
+    render(
+      <SourceFieldsTable
+        fields={[
+          buildBlendedField({
+            originalFieldName: 'roas',
+            type: 'FLOAT',
+            isCalculated: true,
+            calculated: { level: 'metric' },
+          }),
+          buildBlendedField({
+            originalFieldName: 'is_activated',
+            type: 'BOOLEAN',
+            isCalculated: true,
+            calculated: { level: 'column' },
+          }),
+        ]}
+        onFieldOverrideChange={() => {}}
+      />
+    );
+
+    const metricRow = screen.getByText('roas').closest('tr')!;
+    expect(within(metricRow).getByText('Aggregated formula')).toBeInTheDocument();
+    expect(within(metricRow).queryByRole('combobox')).not.toBeInTheDocument();
+    const rowFieldRow = screen.getByText('is_activated').closest('tr')!;
+    expect(within(rowFieldRow).getByRole('combobox')).toBeInTheDocument();
+  });
+});
+
+describe('SourceFieldsTable — Dedup options by source type', () => {
+  it.each([
+    ['BOOLEAN', true],
+    ['STRING', false],
+  ])('%s source offers BOOL_OR / BOOL_AND: %s', async (type, offered) => {
+    render(
+      <SourceFieldsTable
+        fields={[buildBlendedField({ type, aggregateFunction: 'ANY_VALUE' })]}
+        onFieldOverrideChange={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('combobox'));
+    const listbox = await screen.findByRole('listbox');
+    for (const fn of ['BOOL_OR', 'BOOL_AND']) {
+      const item = within(listbox).queryByRole('option', { name: fn });
+      expect(Boolean(item)).toBe(offered);
+    }
+    expect(within(listbox).getByRole('option', { name: 'COUNT' })).toBeInTheDocument();
+  });
+});
+
 describe('SourceFieldsTable — Post-join column', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -519,5 +571,34 @@ describe('SourceFieldsTable — available aggregations follow the dedup EFFECTIV
     });
     const [, payload] = onFieldOverrideChange.mock.calls[0] as [string, Record<string, unknown>];
     expect(payload).not.toHaveProperty('postJoinAggregations');
+  });
+});
+
+describe('SourceFieldsTable — report visibility', () => {
+  it('shows a field as hidden by its crossed eye alone, and hides one in one click', () => {
+    const onFieldOverrideChange = vi.fn();
+    const fields = [
+      buildBlendedField({ originalFieldName: 'shown_field' }),
+      buildBlendedField({ originalFieldName: 'hidden_field', isHidden: true }),
+    ];
+    render(<SourceFieldsTable fields={fields} onFieldOverrideChange={onFieldOverrideChange} />);
+
+    const [, shownRow, hiddenRow] = screen.getAllByRole('row');
+    // No dimming: it faded the row's separator along with its content.
+    expect(hiddenRow.className).toBe(shownRow.className);
+    expect(within(hiddenRow).getByText('hidden_field')).toHaveClass('text-muted-foreground/50');
+    expect(within(shownRow).getByText('shown_field')).not.toHaveClass('text-muted-foreground/50');
+
+    const hiddenEye = within(hiddenRow).getByRole('button', { name: 'Hide from reports' });
+    expect(hiddenEye).toHaveAttribute('aria-pressed', 'true');
+    expect(hiddenEye).not.toHaveClass('opacity-0');
+
+    const shownEye = within(shownRow).getByRole('button', { name: 'Hide from reports' });
+    expect(shownEye).toHaveAttribute('aria-pressed', 'false');
+    expect(shownEye).toHaveClass('opacity-0');
+
+    fireEvent.click(shownEye);
+    expect(onFieldOverrideChange).toHaveBeenCalledWith('shown_field', { isHidden: true });
+    expect(shownEye).toHaveAttribute('aria-pressed', 'true');
   });
 });

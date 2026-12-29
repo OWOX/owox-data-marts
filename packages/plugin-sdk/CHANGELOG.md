@@ -1,5 +1,17 @@
 # @owox/plugin-sdk
 
+## 0.50.0
+
+### Patch Changes 0.50.0
+
+- @owox/api-client@0.50.0
+
+## 0.49.0
+
+### Patch Changes 0.49.0
+
+- @owox/api-client@0.49.0
+
 ## 0.48.0
 
 ### Patch Changes 0.48.0

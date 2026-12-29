@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
 import { AppWizardCollapsible } from '@owox/ui/components/common/wizard';
 import {
   RequiredType,
@@ -24,11 +24,9 @@ interface ConfigurationListRenderProps {
   dynamicOptionsExtras?: DynamicOptionsExtras;
 }
 
-/** The auth fields a Credential fills: its field stands in place of the first one. */
+/** The auth fields a Credential fills: the form shows its field first instead of them. */
 export interface KeyFields {
   names: ReadonlySet<string>;
-  first: string | undefined;
-  field: ReactNode;
   /** A configuration on its old key still shows it, read-only. */
   showOldKey: boolean;
 }
@@ -51,7 +49,6 @@ function renderItems(
     if (!keyFields?.names.has(specification.name)) return item;
     return (
       <Fragment key={specification.name}>
-        {specification.name === keyFields.first && keyFields.field}
         {keyFields.showOldKey && (
           <fieldset disabled className='min-w-0'>
             {item}

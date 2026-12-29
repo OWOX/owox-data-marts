@@ -1,5 +1,97 @@
 # owox
 
+## 0.50.0
+
+### Minor Changes 0.50.0
+
+- 1af19c2: **Connect Claude, ChatGPT and other AI assistants to your own OWOX Data Marts deployment**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 20830e1: **OWOX Cloud billing pages are ready for new subscription types and top-up credits**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 44cba03: **Setting up a connector is easier: pick ad accounts from a list instead of typing IDs**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- cbe6eca: **Getting the first report is easier: one guided setup from a source to its destination**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- de90fd9: **Use a joined Data Mart's calculated fields in reports without copying them into the source**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 7f2f779: **Easier to discuss an AI-built dashboard: link to the exact block and sort any table**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3c31c11: **Editing long Output Schemas takes fewer clicks and saves are harder to miss**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- c835d68: **Safer self-managed deployments: only people you invite get access**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 12c91c3: **Safer Shopify imports: your access token goes only to your Shopify store**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 94e6af9: **The Data Marts list no longer fails when one Data Mart has very long SQL**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes 0.50.0
+
+- @owox/internal-helpers@0.50.0
+- @owox/idp-protocol@0.50.0
+- @owox/idp-better-auth@0.50.0
+- @owox/idp-owox-better-auth@0.50.0
+- @owox/backend@0.50.0
+- @owox/web@0.50.0
+
+## 0.49.0
+
+### Minor Changes 0.49.0
+
+- 489a724: **Reduce Joinable Data Marts graph cards to their titles with two checkboxes**
+- 104e098: **Keep access to your existing account when signing in again with Microsoft**
+- 2a42162: **Email reports opened from an insight page show their owners**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 85571a6: **Setting up a community connector is faster: open it from GitHub ready to publish**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 79265c4: **Reports go out with fresh data: update a Report right after each data load**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 82e3b88: **Forecast revenue and cash needs in AI-built dashboards and export dashboard data to Google Sheets**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 30da8df: **TikTok Ads imports no longer fail on a temporary TikTok server error**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- e21b684: **See at a glance how fresh an AI-built dashboard is and what a refresh costs**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes 0.49.0
+
+- @owox/internal-helpers@0.49.0
+- @owox/idp-protocol@0.49.0
+- @owox/idp-better-auth@0.49.0
+- @owox/idp-owox-better-auth@0.49.0
+- @owox/backend@0.49.0
+- @owox/web@0.49.0
+
 ## 0.48.0
 
 ### Minor Changes 0.48.0

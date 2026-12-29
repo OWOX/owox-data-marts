@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   mcpServerUrl: undefined as string | undefined,
   canEdit: true,
+  quickSetup: false,
   trackEvent: vi.fn(),
 }));
 
@@ -13,7 +14,13 @@ vi.mock('../../../../../idp', () => ({
   useAuth: () => ({ user: { mcpServerUrl: mocks.mcpServerUrl } }),
   useRole: () => ({ canEdit: mocks.canEdit }),
 }));
+vi.mock('../../../../../quick-setup/model/feature-flag', () => ({
+  useQuickSetupEnabled: () => mocks.quickSetup,
+}));
 vi.mock('../../../../../../utils/data-layer', () => ({ trackEvent: mocks.trackEvent }));
+vi.mock('../../../../../quick-setup/components/ConnectorSetupCards', () => ({
+  ConnectorSetupCards: ({ from }: { from: string }) => <div>connector cards from {from}</div>,
+}));
 vi.mock('../../../../../../shared/hooks', () => ({
   useProjectRoute: () => ({ scope: (path: string) => path, projectId: 'project-1' }),
 }));
@@ -45,7 +52,35 @@ describe('EmptyDataMartsState', () => {
   beforeEach(() => {
     mocks.mcpServerUrl = undefined;
     mocks.canEdit = true;
+    mocks.quickSetup = false;
     mocks.trackEvent.mockClear();
+  });
+
+  it('offers every connector as a card instead of a few presets', () => {
+    renderState();
+
+    expect(screen.getByText('connector cards from empty_state')).toBeInTheDocument();
+    for (const name of [
+      'Facebook Ads',
+      'LinkedIn Ads',
+      'TikTok Ads',
+      'Microsoft Ads',
+      'Other connector',
+    ]) {
+      expect(screen.queryByRole('link', { name })).toBeNull();
+    }
+  });
+
+  it('starts the quick setup from a preset only while it is on, and a blank Data Mart by hand', () => {
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    const { unmount } = renderState();
+    expect(href('SQL query')).toBe('/data-marts/create?preset=sql');
+    unmount();
+
+    mocks.quickSetup = true;
+    renderState();
+    expect(href('SQL query')).toBe('/quick-setup?new&preset=sql');
+    expect(href('Blank Data Mart')).toBe('/data-marts/create?preset=blank');
   });
 
   it('shows a separate Set it up with AI block after the left column when MCP is available', () => {

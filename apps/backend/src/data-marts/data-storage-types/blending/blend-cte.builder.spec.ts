@@ -1,8 +1,12 @@
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
+import type { FilterRule } from '../../dto/schemas/filter-config.schema';
+import { DuckDbClauseRenderer } from '../duckdb/services/duckdb-clause-renderer';
+import type { ResolvedRelationshipChain } from '../interfaces/blended-query-builder.interface';
 import {
   makeChain,
   makeRelationship,
 } from '../interfaces/__fixtures__/blended-query-builder-fixtures';
+import type { CalculatedFieldPlan } from '../utils/sql-clause-renderer';
 import { BlendCteBuilder } from './blend-cte.builder';
 import { BlendedSqlDialect, renderLeftJoinOn } from './blended-sql-dialect';
 
@@ -169,6 +173,135 @@ describe('BlendCteBuilder', () => {
 
       expect(sql).toContain('__OWOX_RID');
       expect(sql).not.toContain('ROW_NUMBER()');
+    });
+  });
+
+  describe('computed columns of a joined Data Mart in <path>_raw', () => {
+    // The computed column is spelled by the clause renderer, so this dialect needs a real one.
+    const rendering: BlendedSqlDialect = {
+      ...dialect,
+      clauseRenderer: () => new DuckDbClauseRenderer(),
+    };
+    const isActivated: CalculatedFieldPlan = {
+      outputName: 'is_activated',
+      type: 'BOOLEAN',
+      formula: '{{ref field="activated_at"}} IS NOT NULL',
+      level: 'column',
+    };
+    const userChain = (overrides: Partial<ResolvedRelationshipChain> = {}) =>
+      makeChain({
+        relationship: makeRelationship({
+          id: 'rel-user',
+          targetAlias: 'user',
+          joinConditions: [{ sourceFieldName: 'contact_id', targetFieldName: 'contact_id' }],
+        }),
+        targetTableReference: 'users_table',
+        parentAlias: 'main',
+        blendedFields: [
+          {
+            targetFieldName: 'is_activated',
+            targetFieldType: 'BOOLEAN',
+            outputAlias: 'user__is_activated',
+            aggregateFunction: 'BOOL_OR',
+            isHidden: false,
+          },
+        ],
+        calculatedColumns: [isActivated],
+        rawColumns: ['activated_at'],
+        ...overrides,
+      });
+    const userCtes = (chain: ResolvedRelationshipChain, preJoin: FilterRule[] = []) => {
+      const builder = new BlendCteBuilder(rendering);
+      const [root] = builder.buildTree([chain]);
+      return builder.buildSubtreeCtes(root, { preJoinByCte: new Map([['user', preJoin]]) });
+    };
+
+    it('projects the formula under its name and the columns it reads, never the name itself', () => {
+      const chain = userChain();
+      const builder = new BlendCteBuilder(rendering);
+
+      expect(builder.collectSubsidiaryReferences(chain, [], new Set(['is_activated']))).toEqual([
+        'activated_at',
+        'contact_id',
+      ]);
+      const { ctes } = userCtes(chain);
+      expect(ctes[0]).toBe(
+        '  -- Test Subsidiary\n' +
+          '  -- /ui/proj/data-marts/sub-1/data-setup\n' +
+          '  user_raw AS (\n' +
+          '    SELECT\n' +
+          '      activated_at,\n' +
+          '      contact_id,\n' +
+          '      activated_at IS NOT NULL AS is_activated\n' +
+          '    FROM users_table\n' +
+          '  )'
+      );
+      // Every later CTE reads the computed column by name, as a physical one.
+      expect(ctes[1]).toContain('BOOL_OR(is_activated) AS user__is_activated');
+      expect(ctes[1]).toContain('FROM user_raw');
+    });
+
+    it('compares the formula, not the column name, in a pre-join filter on the computed name', () => {
+      const { ctes } = userCtes(userChain(), [
+        { column: 'is_activated', operator: 'eq', value: true, placement: 'pre-join' },
+      ]);
+
+      expect(ctes[0]).toContain(
+        '      activated_at IS NOT NULL AS is_activated\n' +
+          '    FROM users_table\n' +
+          '    WHERE (activated_at IS NOT NULL) = TRUE\n  )'
+      );
+      // The filtered name is not a physical column, so it is not projected as one.
+      expect(ctes[0]).not.toContain('      is_activated,');
+    });
+
+    // A physical column that B's schema does not list can share the computed name. Under
+    // `SELECT *` DuckDB reads the FIRST of two same-named columns, so the formula goes first.
+    it('puts the formula before * when a nested column forces SELECT *', () => {
+      const { ctes } = userCtes(userChain({ rawColumns: ['activated_at', 'profile.country'] }));
+
+      expect(ctes[0]).toContain(
+        '    SELECT activated_at IS NOT NULL AS is_activated, * FROM users_table\n  )'
+      );
+    });
+
+    it('keeps the SELECT * shape of a chain with no computed columns', () => {
+      const { sql } = new BlendCteBuilder(dialect).buildRawCte(
+        'orders_raw',
+        'orders_table',
+        'Orders',
+        '/ui/proj/data-marts/sub-1/data-setup',
+        ['amount', 'meta.tag'],
+        undefined,
+        undefined,
+        undefined,
+        true,
+        ['order_id']
+      );
+
+      expect(sql).toContain(
+        '    SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id) AS __owox_rid FROM orders_table\n  )'
+      );
+    });
+
+    it('rejects a computed column named like the row surrogate', () => {
+      const build = () =>
+        new BlendCteBuilder(rendering).buildRawCte(
+          'user_raw',
+          'users_table',
+          'Users',
+          '/ui/proj/data-marts/sub-1/data-setup',
+          ['contact_id'],
+          undefined,
+          undefined,
+          undefined,
+          true,
+          ['contact_id'],
+          [{ ...isActivated, outputName: '__owox_rid' }]
+        );
+
+      expect(build).toThrow(BusinessViolationException);
+      expect(build).toThrow(/'__owox_rid' collides with the reserved row-surrogate alias/);
     });
   });
 

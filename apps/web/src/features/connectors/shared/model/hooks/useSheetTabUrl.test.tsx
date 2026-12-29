@@ -27,10 +27,15 @@ const definition = (
 const tabUrl = (spreadsheet: string, gid: number) =>
   `https://docs.google.com/spreadsheets/d/${spreadsheet}/edit#gid=${String(gid)}`;
 
-const tabs = (spreadsheet: string): ConnectorFieldOptionResponseApiDto[] => [
-  { value: 'Summary', label: 'Summary', url: tabUrl(spreadsheet, 0) },
-  { value: 'Leads', label: 'Leads', url: tabUrl(spreadsheet, 42) },
-];
+const tabs = (
+  spreadsheet: string
+): { options: ConnectorFieldOptionResponseApiDto[]; truncated: boolean } => ({
+  options: [
+    { value: 'Summary', label: 'Summary', url: tabUrl(spreadsheet, 0) },
+    { value: 'Leads', label: 'Leads', url: tabUrl(spreadsheet, 42) },
+  ],
+  truncated: false,
+});
 
 // The whole return value, so a test also catches a `waitForUrl` that leaks where none belongs.
 const NO_LINK = { url: undefined, waitForUrl: undefined };
@@ -101,7 +106,7 @@ describe('useSheetTabUrl', () => {
   });
 
   it('never returns a tab of the previous spreadsheet after the spreadsheet changes', async () => {
-    const second = deferred<ConnectorFieldOptionResponseApiDto[]>();
+    const second = deferred<ReturnType<typeof tabs>>();
     vi.spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
       .mockResolvedValueOnce(tabs('first'))
       .mockReturnValueOnce(second.promise);
@@ -126,7 +131,7 @@ describe('useSheetTabUrl', () => {
   });
 
   it('lets a click wait for the tab link while the list loads, joining the request in flight', async () => {
-    const list = deferred<ConnectorFieldOptionResponseApiDto[]>();
+    const list = deferred<ReturnType<typeof tabs>>();
     const previewSpy = vi
       .spyOn(ConnectorApiService.prototype, 'previewConnectorFieldOptions')
       .mockReturnValue(list.promise);

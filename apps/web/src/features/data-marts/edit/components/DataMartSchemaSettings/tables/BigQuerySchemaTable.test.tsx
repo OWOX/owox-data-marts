@@ -455,11 +455,7 @@ describe('BigQuerySchemaTable — a field that the user adds', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand nested fields' }));
 
     const payloadRow = screen.getAllByRole('row')[2];
-    fireEvent.pointerDown(within(payloadRow).getByRole('button', { name: 'Row actions' }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Add nested field' }));
+    fireEvent.click(within(payloadRow).getByRole('button', { name: 'Add nested field' }));
 
     expect(screen.getAllByRole('row')).toHaveLength(1 + 4);
     expect(screen.getByRole('button', { name: 'Field name is required' })).not.toHaveFocus();

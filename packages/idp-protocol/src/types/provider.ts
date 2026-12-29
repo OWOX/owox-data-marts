@@ -158,14 +158,16 @@ export interface IdpProvider {
 
   /**
    * Create an MCP OAuth authorization code for an already authenticated
-   * project-member context.
+   * project-member context. `accessToken` is the user token that authenticated
+   * the request.
    *
    * Implementations that do not support hosted MCP OAuth should throw
    * `IdpOperationNotSupportedError`.
    */
   createMcpOAuthAuthorizationCode(
     request: OAuthAuthorizationRequest,
-    projectMember: McpOAuthProjectMemberContext
+    projectMember: McpOAuthProjectMemberContext,
+    accessToken: string
   ): Promise<OAuthAuthorizationCode>;
 
   /**

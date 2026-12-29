@@ -36,6 +36,8 @@ export async function main() {
         LICENSE_BILLING_PROJECT_ID: process.env.LICENSE_BILLING_PROJECT_ID,
         DUCKDB_STORAGE_ENABLED: String(isDuckDbStorageEnabled(process.env)),
         OWOX_STORAGE_ENABLED: owoxStorageEnabled,
+        QUICK_SETUP_ENABLED: process.env.QUICK_SETUP_ENABLED,
+        QUICK_SETUP_ENABLED_PROJECT_IDS: process.env.QUICK_SETUP_ENABLED_PROJECT_IDS,
       });
     });
     await setupIdp(app);

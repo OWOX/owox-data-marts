@@ -1,6 +1,6 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadGasClass } from '../../support/loadGasClass.js';
 import { ShopifySource } from '../../../src/Sources/Shopify/Source.js';
 
@@ -151,5 +151,113 @@ describe('orders order-level scalar and MoneyBag additions', () => {
       paymentGatewayNames: 'shopify_payments, manual',
       currentTotalPrice: '99.00',
     });
+  });
+});
+
+const STORE_URL = 'https://example-store.myshopify.com/admin/api/2026-07/graphql.json';
+const BAD_DOMAIN =
+  'Shop Domain must be the myshopify.com address of your store, for example example-store.myshopify.com';
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const buildSource = shopDomain => {
+  globalThis.LOG_LEVEL = { INFO: 'info' };
+  const parameters = {
+    ShopDomain: { value: shopDomain },
+    AccessToken: { value: 'token' },
+    InitialRetryDelay: { value: 1 },
+  };
+  return Object.assign(Object.create(proto), {
+    context: { getParameter: name => parameters[name], log: () => {}, emit: () => {} },
+  });
+};
+
+const ok = () => new Response('{"data":{}}');
+const redirect = (status, location) => new Response(null, { status, headers: { location } });
+
+describe('store address', () => {
+  it.each([
+    'example-store.myshopify.com',
+    'https://example-store.myshopify.com/',
+    'http://example-store.myshopify.com',
+    'HTTPS://example-store.myshopify.com',
+    '  example-store.myshopify.com  ',
+  ])('accepts %j', async value => {
+    globalThis.fetch = vi.fn(async () => ok());
+    await buildSource(value)._graphqlRequest('{ shop { name } }');
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([STORE_URL]);
+  });
+
+  it('accepts any letter case', async () => {
+    globalThis.fetch = vi.fn(async () => ok());
+    await expect(
+      buildSource('Example-Store.MyShopify.com')._graphqlRequest('{ shop { name } }')
+    ).resolves.toEqual({ data: {} });
+    expect(new URL(globalThis.fetch.mock.calls[0][0]).href).toBe(STORE_URL);
+  });
+
+  it.each([
+    'www.example.org',
+    '10.0.0.1',
+    'example.org/path?x=',
+    'example.org/#.myshopify.com',
+    'example.org/.myshopify.com',
+    'example-store.myshopify.com@example.org',
+    'example-store.myshopify.com:8443',
+    'example-store.myshopify.com/admin',
+    'example-store.myshopify.com.example.org',
+    'a.example-store.myshopify.com',
+    '-store.myshopify.com',
+    '.myshopify.com',
+    'myshopify.com',
+    'example-store.myshopify.com.',
+    'example-store.myshopify.com\n.example.org',
+    undefined,
+  ])('refuses %j', async value => {
+    globalThis.fetch = vi.fn(async () => ok());
+    await expect(buildSource(value)._graphqlRequest('{ shop { name } }')).rejects.toHaveProperty(
+      'message',
+      BAD_DOMAIN
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('redirects', () => {
+  it('follows a redirect within the store with the same method and body', async () => {
+    const moved = 'https://example-store.myshopify.com/moved';
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(redirect(307, moved))
+      .mockResolvedValueOnce(ok());
+
+    await expect(
+      buildSource('example-store.myshopify.com')._graphqlRequest('{ shop { name } }')
+    ).resolves.toEqual({ data: {} });
+
+    const [url, options] = globalThis.fetch.mock.calls[1];
+    expect(url).toBe(moved);
+    expect(options.method).toBe('POST');
+    expect(options.body).toBe(JSON.stringify({ query: '{ shop { name } }' }));
+  });
+
+  it.each([
+    'http://10.0.0.1',
+    'https://example.org',
+    'http://example-store.myshopify.com',
+    'https://example-store.myshopify.com:8443',
+    'https://renamed-store.myshopify.com',
+  ])('refuses a redirect to %s and names only its origin', async origin => {
+    globalThis.fetch = vi.fn(async () => redirect(301, `${origin}/path?key=value`));
+    await expect(
+      buildSource('example-store.myshopify.com')._graphqlRequest('{ shop { name } }')
+    ).rejects.toHaveProperty(
+      'message',
+      `Shopify redirected the request to ${origin}. Check the Shop Domain.`
+    );
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 });

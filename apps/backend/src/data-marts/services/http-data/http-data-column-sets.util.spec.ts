@@ -126,9 +126,7 @@ describe('visibleBlendedColumnNames', () => {
 
 describe('implicitAllBlendedColumnNames', () => {
   // The blended half of named-selection-only. Without it, an unchanged `columns=**` integration starts
-  // failing the day an analyst adds a formula to a JOINED Data Mart: the field lands in the
-  // wildcard expansion, and the blended path then refuses the projection by name — a 400 on a
-  // request nobody touched.
+  // changing the day an analyst adds a formula to a JOINED Data Mart: a wildcard still skips it.
   it('excludes a calculated field of a joined Data Mart', () => {
     const schema = schemaOf({
       availableSources: [
@@ -146,8 +144,7 @@ describe('implicitAllBlendedColumnNames', () => {
     });
 
     expect(implicitAllBlendedColumnNames(schema)).toEqual(['orders__cost']);
-    // The full visible set still carries it, so an EXPLICIT request for it gets the named
-    // "calculated field of a joined Data Mart" refusal rather than a bare "Unknown column".
+    // The full visible set still carries it, so an EXPLICIT request for it binds.
     expect(visibleBlendedColumnNames(schema)).toEqual(['orders__cost', 'orders__margin']);
   });
 

@@ -13,11 +13,12 @@ function createCryptoServiceMock(): jest.Mocked<CryptoService> {
 }
 
 function createUserManagementServiceMock(): jest.Mocked<
-  Pick<UserManagementService, 'getUserRole'>
+  Pick<UserManagementService, 'getUserRole' | 'getCredentialVersion'>
 > {
   return {
     getUserRole: jest.fn<UserManagementService['getUserRole']>(),
-  } as unknown as jest.Mocked<Pick<UserManagementService, 'getUserRole'>>;
+    getCredentialVersion: jest.fn<UserManagementService['getCredentialVersion']>(),
+  };
 }
 
 function createAuthMock(
@@ -27,7 +28,10 @@ function createAuthMock(
   } | null,
   options?: { secure?: boolean }
 ) {
+  const findSession = jest.fn<() => Promise<typeof sessionData>>();
   return {
+    findSession,
+    $context: Promise.resolve({ internalAdapter: { findSession } }),
     options: {
       advanced: {
         cookies: {
@@ -46,7 +50,7 @@ function createAuthMock(
 
 describe('TokenService', () => {
   let cryptoService: jest.Mocked<CryptoService>;
-  let userManagementService: jest.Mocked<Pick<UserManagementService, 'getUserRole'>>;
+  let userManagementService: ReturnType<typeof createUserManagementServiceMock>;
 
   beforeEach(() => {
     cryptoService = createCryptoServiceMock();
@@ -92,6 +96,19 @@ describe('TokenService', () => {
       await service.introspectToken('Bearer encrypted-token');
 
       expect(cryptoService.decrypt).toHaveBeenCalledWith('encrypted-token');
+    });
+
+    it('should not accept an MCP access token as a session', async () => {
+      cryptoService.decrypt.mockResolvedValue(
+        JSON.stringify({ userId: 'user-1', projectId: '0', authFlow: 'mcp' })
+      );
+      const service = new TokenService(
+        createAuthMock() as never,
+        cryptoService,
+        userManagementService as never
+      );
+
+      await expect(service.introspectToken('mcp-access-token')).resolves.toBeNull();
     });
 
     it('should return null when payload has no userId', async () => {
@@ -516,6 +533,35 @@ describe('TokenService', () => {
   });
 
   describe('refreshToken', () => {
+    it.each([
+      ['carries', 'still exists', 'password-1'],
+      ['omits', 'was deleted by a password change', undefined],
+    ])('%s the credential version when the session %s', async (_verb, _state, expected) => {
+      const sessionData = {
+        user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
+        session: { token: 'session-token-123' },
+      };
+      const auth = createAuthMock(sessionData);
+      auth.findSession.mockResolvedValue(expected ? sessionData : null);
+      userManagementService.getCredentialVersion.mockResolvedValue('password-1');
+      const service = new TokenService(
+        auth as never,
+        cryptoService,
+        userManagementService as never
+      );
+
+      await service.refreshToken('refresh-token-value');
+
+      expect(JSON.parse(cryptoService.encrypt.mock.calls[0]![0])).toMatchObject({
+        userId: 'user-1',
+      });
+      expect(JSON.parse(cryptoService.encrypt.mock.calls[0]![0]).credentialVersion).toBe(expected);
+      expect(auth.findSession).toHaveBeenCalledWith('session-token-123');
+      expect(userManagementService.getCredentialVersion.mock.invocationCallOrder[0]).toBeLessThan(
+        auth.findSession.mock.invocationCallOrder[0]!
+      );
+    });
+
     it('should return encrypted payload with user data and role', async () => {
       const sessionData = {
         user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
@@ -607,30 +653,7 @@ describe('TokenService', () => {
       await expect(service.refreshToken('bad-token')).rejects.toThrow('Token refresh failed');
     });
 
-    it('should use __Secure- prefix for cookie when secure flag is true', async () => {
-      const sessionData = {
-        user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
-        session: { token: 'session-token-123' },
-      };
-      const auth = createAuthMock(sessionData, { secure: true });
-      (userManagementService.getUserRole as jest.Mock).mockResolvedValue('editor');
-      cryptoService.encrypt.mockResolvedValue('encrypted');
-
-      const service = new TokenService(
-        auth as never,
-        cryptoService,
-        userManagementService as never
-      );
-
-      await service.refreshToken('refresh-token-value');
-
-      const cookieHeader = (
-        auth.api.getSession.mock.calls[0] as [{ headers: Headers }]
-      )[0].headers.get('Cookie');
-      expect(cookieHeader).toBe('__Secure-refreshToken=refresh-token-value');
-    });
-
-    it('should not use __Secure- prefix for cookie when secure flag is false', async () => {
+    it('should send the session under both cookie names Better Auth may use', async () => {
       const sessionData = {
         user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
         session: { token: 'session-token-123' },
@@ -650,7 +673,9 @@ describe('TokenService', () => {
       const cookieHeader = (
         auth.api.getSession.mock.calls[0] as [{ headers: Headers }]
       )[0].headers.get('Cookie');
-      expect(cookieHeader).toBe('refreshToken=refresh-token-value');
+      expect(cookieHeader).toBe(
+        '__Secure-refreshToken=refresh-token-value; refreshToken=refresh-token-value'
+      );
     });
 
     it('should encrypt JSON payload, not raw session token', async () => {

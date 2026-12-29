@@ -129,6 +129,33 @@ describe('MiddlewareService', () => {
       });
     });
 
+    it('should add the MCP server URL when the deployment has one', async () => {
+      authService.validateSession.mockResolvedValue({
+        isValid: true,
+        session: {
+          user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
+          session: { id: 's1', userId: 'user-1', token: 'tok', expiresAt: new Date() },
+        },
+      });
+      (userManagementService.getUserRole as jest.Mock).mockResolvedValue('viewer');
+      const withMcp = new MiddlewareService(
+        authService,
+        pageService,
+        userManagementService,
+        'https://data-marts.example.com/mcp'
+      );
+      const res = createMockResponse();
+
+      await withMcp.userApiMiddleware(createMockRequest(), res, jest.fn<NextFunction>());
+
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mcpServerUrl: 'https://data-marts.example.com/mcp',
+          mcpCustomConnector: true,
+        })
+      );
+    });
+
     it('should return 401 when session is invalid', async () => {
       authService.validateSession.mockResolvedValue({
         isValid: false,

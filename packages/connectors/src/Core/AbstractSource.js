@@ -72,6 +72,9 @@ export class AbstractSource {
   constructor(context) {
     if (!context) throw new Error('context is required');
     this.context = context;
+    // A caller with a short deadline, such as a list for the setup form, sets it to get the
+    // short retry budget of a test run without OW_TEST for its whole process.
+    this.shortRetries = false;
     // Subclasses set this.parameters and this.fieldsSchema in their constructor,
     // then call this._registerParameters().
   }
@@ -260,14 +263,15 @@ export class AbstractSource {
    * Wraps native fetch with retry logic. Returns native Response object.
    *
    * Redirect handling is chosen by whether a `validate` callback is supplied:
-   * - WITH `validate` (declarative egress): redirects are followed MANUALLY
+   * - WITH `validate` (declarative egress, Sources with a configurable host): redirects are followed MANUALLY
    *   (redirect:'manual', hop-capped at MAX_REDIRECT_HOPS) so each `Location` is
    *   re-validated via `await validate(nextUrl)` before the hop is taken. This is
    *   the SSRF egress boundary — a server cannot 30x us onto an internal host past
    *   the initial allowlist check.
-   * - WITHOUT `validate` (bundled Sources, hardcoded provider URLs): redirects are
+   * - WITHOUT `validate` (Sources with hardcoded provider URLs): redirects are
    *   delegated to undici's transparent follow (redirect:'follow', ~20 hops +
    *   automatic 303→GET), preserving those Sources' pre-remediation behavior.
+   *   A Source whose host comes from a parameter must pass `validate`.
    *
    * @param {string} url
    * @param {object} [options] - fetch options; `redirect` is set per the rule above.
@@ -329,9 +333,9 @@ export class AbstractSource {
         // Redirect handling depends on whether a per-hop validator was supplied.
         // Declarative egress passes `validate` → follow redirects MANUALLY so each
         // hop is SSRF-re-validated (a server cannot 30x us onto an internal host).
-        // Bundled Sources pass no validator (hardcoded provider URLs, no SSRF
-        // surface) → delegate to undici's transparent follow ('follow': ~20 hops +
-        // automatic 303→GET), preserving their pre-remediation behavior.
+        // Sources with hardcoded provider URLs pass no validator → delegate to
+        // undici's transparent follow ('follow': ~20 hops + automatic 303→GET),
+        // preserving their pre-remediation behavior.
         const redirectMode = validate ? 'manual' : 'follow';
         // Manual-redirect loop. Each iteration issues one request; a 3xx with a
         // Location advances currentUrl (after re-validation) and loops. Under
@@ -345,8 +349,7 @@ export class AbstractSource {
           );
           response = await fetch(currentUrl, { ...currentOptions, redirect: redirectMode });
 
-          // Bundled Sources delegate redirect following to undici — never run our
-          // manual hop loop for them.
+          // Without `validate`, undici follows redirects — never run our manual hop loop.
           if (redirectMode === 'follow') break;
 
           if (!AbstractSource.REDIRECT_STATUSES.has(response.status)) break;
@@ -666,7 +669,7 @@ export class AbstractSource {
     // genuine failure surfaces fast WITH its diagnostic. Real runs keep the budget.
     // `maxRetries` is a TOTAL-attempts count (see below), so "one retry"
     // means 2 total attempts, not 1.
-    if (process.env.OW_TEST) {
+    if (process.env.OW_TEST || this.shortRetries) {
       maxRetries = Math.min(maxRetries, 2);
       initialDelay = Math.min(initialDelay, 500);
     }

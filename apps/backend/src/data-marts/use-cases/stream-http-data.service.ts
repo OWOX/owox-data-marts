@@ -146,6 +146,8 @@ export type ExecuteStreamPlan =
       savedColumns: string[];
       /** Present only when this read collapsed the report — see `asExcelReportRun`. */
       autoApplied?: AutoAppliedOutputConfig;
+      /** Loaded to find the joined metrics a filter names; the read reuses it. */
+      blendableSchema?: BlendableSchemaDto;
     };
 
 // Exhaustiveness guard: if a 3rd ExecuteStreamPlan kind is ever added, the switch in executeStream
@@ -215,7 +217,7 @@ export function deriveStreamPlanContext(plan: ExecuteStreamPlan): StreamPlanCont
         projectsByResolvedHeaders: true,
         degradesStaleSort: true,
         autoApplied: plan.autoApplied,
-        blendableSchema: undefined,
+        blendableSchema: plan.blendableSchema,
       };
     default:
       return assertNever(plan);
@@ -477,7 +479,12 @@ export class StreamHttpDataService {
         // as a run is a read that delivers, and a delivery collapses; deriving it twice would let
         // the two drift. A push destination reads raw here: an HTTP Data caller asking for a
         // Sheets report is a third party, and its contract stays every underlying row.
-        const collapsed = excelReportRun ? applyAutoCollapse(basePlan) : undefined;
+        const joinedMetrics = excelReportRun
+          ? await this.blendedReportDataService.joinedMetricNamesFor(basePlan, accessor)
+          : undefined;
+        const collapsed = joinedMetrics
+          ? applyAutoCollapse(basePlan, joinedMetrics.names)
+          : undefined;
 
         return {
           kind: 'report',
@@ -485,6 +492,7 @@ export class StreamHttpDataService {
           reportId: report.id,
           savedColumns: report.columnConfig ?? [],
           autoApplied: collapsed && autoAppliedOutputConfig(collapsed.plan),
+          blendableSchema: joinedMetrics?.blendableSchema,
         };
       },
     });

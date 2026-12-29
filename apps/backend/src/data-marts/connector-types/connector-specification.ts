@@ -21,6 +21,11 @@ export const ConnectorSpecificationItem = z.object({
    */
   optionsDependsOn: z.array(z.string()).optional(),
   oauthParams: z.record(z.string(), z.unknown()).optional(),
+  /** How to compare a stored value with an option value. Display only, so an odd one is dropped. */
+  parse: z
+    .object({ strip: z.string().optional(), prefix: z.string().optional() })
+    .optional()
+    .catch(undefined),
 });
 
 export const ConnectorSpecificationSchema = ConnectorSpecificationItem.extend({

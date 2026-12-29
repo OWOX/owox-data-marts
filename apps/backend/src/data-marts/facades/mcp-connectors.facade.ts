@@ -22,6 +22,12 @@ export interface McpConnectorPreviewInput {
 export interface McpConnectorFieldOptionDto {
   value: string;
   label: string;
+  fills?: Record<string, string>;
+}
+
+export interface McpConnectorFieldOptionsDto {
+  options: McpConnectorFieldOptionDto[];
+  truncated: boolean;
 }
 
 export interface McpConnectorsFacade {
@@ -34,6 +40,7 @@ export interface McpConnectorsFacade {
   ): Promise<ConnectorFieldsDto[]>;
   previewFieldOptions(
     actor: AuthorizationContext,
-    input: McpConnectorPreviewInput & { field: string }
-  ): Promise<McpConnectorFieldOptionDto[]>;
+    input: McpConnectorPreviewInput & { field: string; search?: string },
+    signal?: AbortSignal
+  ): Promise<McpConnectorFieldOptionsDto>;
 }

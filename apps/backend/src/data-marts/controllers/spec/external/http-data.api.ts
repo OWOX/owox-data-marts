@@ -34,7 +34,8 @@ export function StreamHttpDataSpec() {
         'column becomes `"<column> | <TOKEN>"`, where `<TOKEN>` is an uppercase ' +
         'spreadsheet-style token for the function (most match the function name, but ' +
         '`COUNT_DISTINCT` becomes `COUNTUNIQUE`, `P50` becomes `MEDIAN`, `STRING_AGG` becomes ' +
-        '`STRINGAGG`, `ANY_VALUE` becomes `ANYVALUE`) — and an explicit `column` projection is ' +
+        '`STRINGAGG`, `ANY_VALUE` becomes `ANYVALUE`, ' +
+        '`BOOL_OR` becomes `ANYTRUE`, `BOOL_AND` becomes `ALLTRUE`) — and an explicit `column` projection is ' +
         'required (a wildcard selector ' +
         'would group by every column). With `uniqueCount` each requested source adds a ' +
         '`COUNT(DISTINCT <primary key>)` column, keyed `Unique Count` for the Data Mart itself ' +

@@ -1,4 +1,4 @@
-import { MCP_SETUP_GUIDE_URL } from './constants';
+import { MCP_CUSTOM_CONNECTOR_GUIDE_URL, MCP_SETUP_GUIDE_URL } from './constants';
 import type { McpPromoPlacement } from './analytics';
 
 export type McpPromptPlacement = Extract<
@@ -21,6 +21,8 @@ export type McpPromptPlacement = Extract<
   | 'report_sheet'
   | 'report_sheet_maintain'
   | 'empty_project'
+  | 'quick_setup'
+  | 'quick_setup_done'
 >;
 
 export interface McpPromptIds {
@@ -31,6 +33,8 @@ export interface McpPromptIds {
   contextId?: string;
   connectorId?: string;
   reportId?: string;
+  /** What the user has already chosen, added after the task: IDs and product names only, never text the user typed */
+  intent?: string;
 }
 
 function required(value: string | undefined, name: string, placement: string): string {
@@ -49,6 +53,7 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
     case 'data_mart_header_maintain':
       return `help me maintain Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another Data Mart.`;
     case 'overview_card':
+    case 'quick_setup_done':
       return `answer my questions with Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}.`;
     case 'storage_sheet':
     case 'data_setup_storage_hint':
@@ -77,11 +82,31 @@ function task(placement: McpPromptPlacement, ids: McpPromptIds): string {
       return `help me maintain report ${required(ids.reportId, 'reportId', placement)} of Data Mart ${required(ids.dataMartId, 'dataMartId', placement)} in project ${projectId}. Do not create another report.`;
     case 'empty_project':
       return `help me set up my first Data Mart in project ${projectId}.`;
+    case 'quick_setup':
+      return ids.dataMartId
+        ? `help me finish the setup of Data Mart ${ids.dataMartId} in project ${projectId}. Do not create another Data Mart.`
+        : `help me set up a Data Mart in project ${projectId}.`;
   }
 }
 
+const CONNECTOR = 'Use the OWOX Data Marts connector';
+const CONNECT_HINT = `If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
+
 export function buildMcpPrompt(placement: McpPromptPlacement, ids: McpPromptIds): string {
-  return `Use the OWOX Data Marts connector to ${task(placement, ids)} First check that the connector uses this project. If the connector is not connected, help me connect it with ${MCP_SETUP_GUIDE_URL}`;
+  const intent = ids.intent ? ` ${ids.intent}` : '';
+  return `${CONNECTOR} to ${task(placement, ids)}${intent} First check that the connector uses this project. ${CONNECT_HINT}`;
+}
+
+/** A self-managed deployment is not in the assistants' directories: the prompt names its own MCP URL. */
+export function withCustomConnector(prompt: string, serverUrl: string | null): string {
+  return serverUrl
+    ? prompt
+        .replace(CONNECTOR, `${CONNECTOR} at ${serverUrl}`)
+        .replace(
+          CONNECT_HINT,
+          `If it is not connected, help me add it as a custom connector: ${MCP_CUSTOM_CONNECTOR_GUIDE_URL}`
+        )
+    : prompt;
 }
 
 export function claudeNewChatUrl(prompt: string): string {
@@ -94,9 +119,10 @@ export function chatGptNewChatUrl(prompt: string): string {
 
 export function setupGuideUrl(
   placement: McpPromoPlacement,
-  utm?: { medium: string; campaign: string }
+  utm?: { medium: string; campaign: string },
+  guideUrl = MCP_SETUP_GUIDE_URL
 ): string {
-  const url = new URL(MCP_SETUP_GUIDE_URL);
+  const url = new URL(guideUrl);
   url.searchParams.set('utm_source', 'owox_data_marts');
   url.searchParams.set('utm_medium', utm?.medium ?? placement);
   url.searchParams.set('utm_campaign', utm?.campaign ?? 'mcp_promo');

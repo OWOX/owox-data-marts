@@ -22,6 +22,7 @@ import { GetCustomConnectorTool } from './get-custom-connector.tool';
 import { ListCustomConnectorsTool } from './list-custom-connectors.tool';
 import { PublishCustomConnectorTool } from './publish-custom-connector.tool';
 import { SaveCustomConnectorDraftTool } from './save-custom-connector-draft.tool';
+import { specificationOutputSchema } from './custom-connector.schemas';
 import { TestCustomConnectorTool } from './test-custom-connector.tool';
 import { UpdateCustomConnectorTool } from './update-custom-connector.tool';
 
@@ -67,6 +68,13 @@ const detail = {
   ...metadata,
   versions: [{ ...state, publishedAt: new Date('2026-10-27T00:00:00Z') }],
 };
+
+describe('specification output schema', () => {
+  it('keeps the parse setting of an item', () => {
+    const item = { name: 'Accounts', parse: { strip: 'customers/', prefix: 'x-' } };
+    expect(specificationOutputSchema.specification.parse([item])).toEqual([item]);
+  });
+});
 
 describe('custom connector tools through the MCP SDK', () => {
   let facade: jest.Mocked<McpCustomConnectorsFacade>;

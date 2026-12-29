@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DataStorageType } from '../../../data-storage/shared/model/types/data-storage-type.enum';
-import { buildTargetFqn, getDefaultTarget, validateTarget } from './target-defaults';
+import {
+  buildTargetFqn,
+  getDefaultTarget,
+  getDestinationName,
+  parseTargetFqn,
+  validateTarget,
+} from './target-defaults';
 
 const facebook = {
   connectorDisplayName: 'Facebook Ads',
@@ -178,5 +184,42 @@ describe('validateTarget', () => {
       catalogName: 'This field is required',
       schemaName: 'Use letters, numbers, and underscores; start with a letter',
     });
+  });
+});
+
+describe('getDestinationName', () => {
+  it("takes the node's destination name, else the node name", () => {
+    const fields = [
+      { name: 'ad_insights', destinationName: 'tiktok_ads_ad_insights' },
+      { name: 'raw' },
+    ];
+    expect(getDestinationName(fields, 'ad_insights')).toBe('tiktok_ads_ad_insights');
+    expect(getDestinationName(fields, 'raw')).toBe('raw');
+    expect(getDestinationName(null, 'raw')).toBe('raw');
+  });
+});
+
+describe('parseTargetFqn', () => {
+  const empty = { datasetName: '', catalogName: '', schemaName: '' };
+  it.each([
+    [DataStorageType.GOOGLE_BIGQUERY, 'mkt.fb', { ...empty, datasetName: 'mkt', tableName: 'fb' }],
+    [
+      DataStorageType.SNOWFLAKE,
+      'DB."My Schema"."FB"',
+      { ...empty, datasetName: 'DB', schemaName: 'My Schema', tableName: 'FB' },
+    ],
+    [
+      DataStorageType.DATABRICKS,
+      'prod.mkt.fb',
+      { ...empty, catalogName: 'prod', schemaName: 'mkt', tableName: 'fb' },
+    ],
+    [
+      DataStorageType.AWS_REDSHIFT,
+      'db."mkt"."fb"',
+      { ...empty, schemaName: 'mkt', tableName: 'fb' },
+    ],
+    [DataStorageType.GOOGLE_BIGQUERY, 'fb', null],
+  ])('%s %s', (storageType, fqn, expected) => {
+    expect(parseTargetFqn(fqn, storageType)).toEqual(expected);
   });
 });

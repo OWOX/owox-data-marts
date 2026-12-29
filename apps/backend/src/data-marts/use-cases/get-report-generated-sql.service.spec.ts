@@ -27,6 +27,7 @@ describe('GetReportGeneratedSqlService', () => {
     };
     const reportSqlComposerService = {
       composeStatic: jest.fn().mockResolvedValue({ sql: 'SELECT 1' }),
+      joinedMetricNamesFor: jest.fn().mockResolvedValue({ names: new Set<string>() }),
     };
     const accessDecisionService = {
       canAccess: jest
@@ -65,10 +66,14 @@ describe('GetReportGeneratedSqlService', () => {
       Action.SEE,
       'proj-1'
     );
-    expect(reportSqlComposerService.composeStatic).toHaveBeenCalledWith(report, {
-      userId: 'user-1',
-      roles: ['editor'],
-    });
+    expect(reportSqlComposerService.composeStatic).toHaveBeenCalledWith(
+      report,
+      { userId: 'user-1', roles: ['editor'] },
+      undefined,
+      undefined
+    );
+    // A destination that reads raw rows needs no joined metric names.
+    expect(reportSqlComposerService.joinedMetricNamesFor).not.toHaveBeenCalled();
     expect(result).toEqual({ sql: 'SELECT 1', canModifySource: true });
   });
 
@@ -170,6 +175,33 @@ describe('GetReportGeneratedSqlService', () => {
       );
 
       expect(composedReport(reportSqlComposerService).distinct).toBeUndefined();
+    });
+
+    it('does not collapse on a filtered joined metric, and hands the loaded schema on', async () => {
+      const { service, reportRepository, reportSqlComposerService } = createService();
+      const stored = {
+        ...collapsibleReport(DataDestinationType.GOOGLE_SHEETS),
+        filterConfig: [{ column: 'users__activation_rate', operator: 'gt', value: 0.5 }],
+      };
+      reportRepository.findOne = jest.fn().mockResolvedValue(stored);
+      const blendableSchema = { blendedFields: [] };
+      reportSqlComposerService.joinedMetricNamesFor.mockResolvedValue({
+        names: new Set(['users__activation_rate']),
+        blendableSchema,
+      });
+      const accessor = { userId: 'user-1', roles: ['editor'] };
+
+      await service.run(
+        new GetReportGeneratedSqlCommand('report-1', 'user-1', 'proj-1', ['editor'])
+      );
+
+      expect(reportSqlComposerService.joinedMetricNamesFor).toHaveBeenCalledWith(stored, accessor);
+      expect(reportSqlComposerService.composeStatic).toHaveBeenCalledWith(
+        stored,
+        accessor,
+        undefined,
+        blendableSchema
+      );
     });
 
     it('collapses for EXCEL, where the add-in fetch IS the delivery', async () => {

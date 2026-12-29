@@ -33,6 +33,8 @@ interface FillFromStorageButtonProps {
   onSelect: (fullyQualifiedName: string) => void;
   hasValue?: boolean;
   autoOpen?: boolean;
+  /** Opens the only namespace, and the only group in it, without a click */
+  expandSingle?: boolean;
 }
 
 export function FillFromStorageButton({
@@ -42,6 +44,7 @@ export function FillFromStorageButton({
   onSelect,
   hasValue = false,
   autoOpen = false,
+  expandSingle = false,
 }: FillFromStorageButtonProps) {
   const [open, setOpen] = useState(false);
 
@@ -154,6 +157,7 @@ export function FillFromStorageButton({
                   loadNamespaceResources={loadNamespaceResources}
                   onSelectResource={handleSelect}
                   resourceType={resourceType}
+                  expandSingle={expandSingle}
                 />
               </section>
             )}

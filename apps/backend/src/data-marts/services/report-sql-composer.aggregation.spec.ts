@@ -1058,7 +1058,7 @@ describe('ReportSqlComposerService — aggregations wiring', () => {
 
       // A recording stub in place of the dialect builder: this task decides the CLAUSE and renders
       // nothing new, so the claim is about the options the builder is handed, not about SQL.
-      const makeRecordingComposer = () => {
+      const makeRecordingComposer = (blendedFields: unknown[] = []) => {
         const facade = { buildQuery: jest.fn().mockResolvedValue('SELECT built') };
         const blendedReportDataService = {
           resolveBlendingDecision: jest.fn(async (plan: { columnConfig?: string[] }) => ({
@@ -1075,7 +1075,7 @@ describe('ReportSqlComposerService — aggregations wiring', () => {
           {
             computeBlendableSchema: jest
               .fn()
-              .mockResolvedValue({ nativeFields: [], blendedFields: [] }),
+              .mockResolvedValue({ nativeFields: [], blendedFields }),
           } as never,
           validator as never,
           passThroughSqlReferenceResolver as never
@@ -1111,6 +1111,98 @@ describe('ReportSqlComposerService — aggregations wiring', () => {
         // ...and the rule is NOT left in the Totals plan's WHERE, where it would compare an
         // aggregate in a query that has no GROUP BY at all.
         expect(options.filters ?? []).toEqual([]);
+      });
+
+      const JOINED_METRIC = {
+        name: 'users__activation_rate',
+        type: 'FLOAT',
+        isHidden: false,
+        isCalculated: true,
+        calculated: { level: 'metric' },
+        postJoinAggregations: [],
+      };
+
+      it('routes a filter on a joined metric into a non-empty restriction', async () => {
+        const { service, facade } = makeRecordingComposer([JOINED_METRIC]);
+        const report = buildTotalsReport(
+          {
+            columnConfig: ['country', 'revenue'],
+            filterConfig: [
+              { column: 'country', operator: 'eq', value: 'US' },
+              { column: 'users__activation_rate', operator: 'gt', value: 0.5 },
+            ],
+          } as unknown as Partial<Report>,
+          CLAUSE_FIELDS
+        );
+
+        await service.composeTotals(report, {} as never);
+
+        const options = optionsOf(facade);
+        expect(options.groupRestriction?.having).toEqual([
+          expect.objectContaining({ column: 'users__activation_rate', clause: 'having' }),
+        ]);
+        expect(options.groupRestriction?.dimensions).toEqual(['country', 'revenue']);
+        expect(options.filters).toEqual([
+          expect.objectContaining({ column: 'country', clause: 'where' }),
+        ]);
+      });
+
+      it('keeps a selected joined metric off the restriction dimensions', async () => {
+        const { service, facade } = makeRecordingComposer([JOINED_METRIC]);
+        const report = buildTotalsReport(
+          {
+            columnConfig: ['country', 'revenue', 'users__activation_rate'],
+            filterConfig: [{ column: 'ctr', operator: 'gt', value: 0.5 }],
+          } as unknown as Partial<Report>,
+          CLAUSE_FIELDS
+        );
+
+        await service.composeTotals(report, {} as never);
+
+        expect(optionsOf(facade).groupRestriction?.dimensions).toEqual(['country', 'revenue']);
+      });
+
+      it("keeps A's own column a WHERE and a dimension when a joined metric has its name", async () => {
+        const { service, facade } = makeRecordingComposer([
+          { ...JOINED_METRIC, name: 'orders__total' },
+        ]);
+        const report = buildTotalsReport(
+          {
+            columnConfig: ['country', 'orders__total', 'revenue', 'partner__clicks'],
+            filterConfig: [
+              { column: 'orders__total', operator: 'gt', value: 5 },
+              { column: 'ctr', operator: 'gt', value: 0.5 },
+            ],
+          } as unknown as Partial<Report>,
+          [...CLAUSE_FIELDS, field('orders__total', 'STRING')]
+        );
+
+        await service.composeTotals(report, {} as never);
+
+        const options = optionsOf(facade);
+        expect(options.filters).toEqual([
+          expect.objectContaining({ column: 'orders__total', clause: 'where' }),
+        ]);
+        expect(options.groupRestriction?.dimensions).toEqual([
+          'country',
+          'orders__total',
+          'revenue',
+          'partner__clicks',
+        ]);
+      });
+
+      it('totals a selected joined metric through the calculated channel', async () => {
+        const { service } = makeRecordingComposer([JOINED_METRIC]);
+        const report = buildTotalsReport(
+          { columnConfig: ['country', 'users__activation_rate'] } as unknown as Partial<Report>,
+          CLAUSE_FIELDS
+        );
+
+        const totals = await service.composeTotals(report, {} as never);
+
+        expect(totals).not.toBeNull();
+        expect(totals!.columns).toEqual(['users__activation_rate']);
+        expect(totals!.aggregations).toEqual([]);
       });
 
       it('leaves a ROW-LEVEL calculated filter in WHERE and builds no restriction', async () => {

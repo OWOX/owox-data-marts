@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { McpScope } from '@owox/idp-protocol';
+import { getOAuthIssuer } from '../../../idp/oauth/oauth-config.service';
+import { getMcpPublicBaseUrl } from '../../../mcp-resource/mcp-public-urls';
 import { MCP_SERVER_GUIDE_URL } from '../tools/mcp-docs-urls';
 
 @Injectable()
@@ -8,7 +10,7 @@ export class McpConfigService {
   constructor(private readonly config: ConfigService) {}
 
   get publicBaseUrl(): string {
-    return this.requireConfig('MCP_PUBLIC_BASE_URL');
+    return getMcpPublicBaseUrl(this.config);
   }
 
   get resource(): string {
@@ -20,7 +22,7 @@ export class McpConfigService {
   }
 
   get authorizationServer(): string {
-    return this.requireConfig('OWOX_AUTH_PUBLIC_BASE_URL');
+    return getOAuthIssuer(this.config);
   }
 
   get scopes(): McpScope[] {
@@ -47,13 +49,5 @@ export class McpConfigService {
 
   get serverVersion(): string {
     return this.config.get<string>('MCP_SERVER_VERSION') ?? '0.1.0';
-  }
-
-  private requireConfig(key: 'MCP_PUBLIC_BASE_URL' | 'OWOX_AUTH_PUBLIC_BASE_URL'): string {
-    const value = this.config.get<string>(key)?.trim();
-    if (!value) {
-      throw new Error(`${key} is required for MCP`);
-    }
-    return value;
   }
 }

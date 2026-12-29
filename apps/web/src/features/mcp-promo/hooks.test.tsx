@@ -5,7 +5,7 @@ const trackEvent = vi.hoisted(() => vi.fn());
 vi.mock('../../utils/data-layer', () => ({ trackEvent }));
 
 const authMock = vi.hoisted(() => ({
-  value: { user: {} as { mcpServerUrl?: string } | null },
+  value: { user: {} as { mcpServerUrl?: string; mcpCustomConnector?: boolean } | null },
 }));
 const roleMock = vi.hoisted(() => ({ canEdit: true }));
 vi.mock('../idp', () => ({ useAuth: () => authMock.value, useRole: () => roleMock }));
@@ -49,6 +49,17 @@ describe('useIsMcpPromoAvailable', () => {
   it('is true with an MCP server url', () => {
     authMock.value = { user: { mcpServerUrl: 'https://mcp.owox.com/mcp' } };
     expect(renderHook(() => useIsMcpPromoAvailable()).result.current).toBe(true);
+  });
+});
+
+describe('useIsMcpPromoAvailable by address', () => {
+  it.each([
+    ['http://localhost:3000/mcp', true, false],
+    ['https://dm.example.com/mcp', true, true],
+    ['http://localhost:3000/mcp', undefined, true],
+  ])('for %s with mcpCustomConnector %s is %s', (mcpServerUrl, mcpCustomConnector, expected) => {
+    authMock.value = { user: { mcpServerUrl, mcpCustomConnector } };
+    expect(renderHook(() => useIsMcpPromoAvailable()).result.current).toBe(expected);
   });
 });
 

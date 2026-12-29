@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { CryptoService } from './crypto-service.js';
 import type { UserManagementService } from './user-management-service.js';
 
-const { AuthenticationService } = await import('./authentication-service.js');
+const { AuthenticationService, safeRedirectPath } = await import('./authentication-service.js');
 
 function createCryptoServiceMock(): jest.Mocked<CryptoService> {
   return {
@@ -347,6 +347,44 @@ describe('AuthenticationService', () => {
       expect(res.redirect).toHaveBeenCalledWith('/');
     });
 
+    it('should continue to the requested same-origin path after login', async () => {
+      const service = new AuthenticationService(createAuthMock() as never, cryptoService);
+      const req = createMockRequest(
+        {},
+        {
+          body: {
+            email: 'test@example.com',
+            password: 'pass123',
+            redirect: '/oauth/authorize?client_id=c1&state=s1',
+          },
+        }
+      );
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      expect(res.redirect).toHaveBeenCalledWith('/oauth/authorize?client_id=c1&state=s1');
+    });
+
+    it('should keep the requested path when login fails', async () => {
+      const failResponse = new globalThis.Response(JSON.stringify({}), { status: 401 });
+      const service = new AuthenticationService(
+        createAuthMock(null, failResponse) as never,
+        cryptoService
+      );
+      const req = createMockRequest(
+        {},
+        { body: { email: 'test@example.com', password: 'wrong', redirect: '/oauth/authorize?a=1' } }
+      );
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      expect(res.redirect).toHaveBeenCalledWith(
+        expect.stringContaining(`&redirect=${encodeURIComponent('/oauth/authorize?a=1')}`)
+      );
+    });
+
     it('should redirect back with error on failed login (401)', async () => {
       const failResponse = new globalThis.Response(JSON.stringify({ error: 'bad' }), {
         status: 401,
@@ -578,11 +616,11 @@ describe('AuthenticationService', () => {
       const auth = createAuthMock();
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await service.signIn('test@example.com', 'password123', 'http', 'localhost:3000');
+      await service.signIn('test@example.com', 'password123');
 
       expect(auth.handler).toHaveBeenCalled();
       const request = auth.handler.mock.calls[0]![0] as globalThis.Request;
-      expect(request.url).toBe('http://localhost:3000/auth/better-auth/sign-in/email');
+      expect(request.url).toBe('http://localhost/auth/better-auth/sign-in/email');
       expect(request.method).toBe('POST');
     });
 
@@ -591,9 +629,7 @@ describe('AuthenticationService', () => {
       auth.handler.mockRejectedValue(new Error('Network error'));
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await expect(
-        service.signIn('test@example.com', 'pass', 'http', 'localhost:3000')
-      ).rejects.toThrow('Sign-in failed');
+      await expect(service.signIn('test@example.com', 'pass')).rejects.toThrow('Sign-in failed');
     });
   });
 
@@ -794,5 +830,23 @@ describe('AuthenticationService', () => {
 
       expect(res.redirect).toHaveBeenCalledWith('/auth/sign-in');
     });
+  });
+});
+
+describe('safeRedirectPath', () => {
+  it.each([
+    ['/oauth/authorize?client_id=c1', '/oauth/authorize?client_id=c1'],
+    ['/ui/0/data-marts#top', '/ui/0/data-marts#top'],
+    ['//evil.example', '/'],
+    ['/\\evil.example', '/'],
+    ['/.//evil.example', '/'],
+    ['/a/..//evil.example', '/'],
+    ['/\t/evil.example', '/'],
+    ['https://evil.example/oauth', '/'],
+    ['javascript:alert(1)', '/'],
+    [undefined, '/'],
+    [['/oauth/authorize'], '/'],
+  ])('maps %p to %p', (value, expected) => {
+    expect(safeRedirectPath(value)).toBe(expected);
   });
 });

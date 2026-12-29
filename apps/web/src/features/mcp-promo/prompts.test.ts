@@ -5,6 +5,7 @@ import {
   claudeNewChatUrl,
   type McpPromptPlacement,
   setupGuideUrl,
+  withCustomConnector,
 } from './prompts';
 
 const ids = {
@@ -34,6 +35,11 @@ const cases: [McpPromptPlacement, string][] = [
     'help me maintain Data Mart dm1 in project p1. Do not create another Data Mart.',
   ],
   ['overview_card', 'answer my questions with Data Mart dm1 in project p1.'],
+  [
+    'quick_setup',
+    'help me finish the setup of Data Mart dm1 in project p1. Do not create another Data Mart.',
+  ],
+  ['quick_setup_done', 'answer my questions with Data Mart dm1 in project p1.'],
   [
     'storage_sheet',
     'help me finish configuring Storage s1 in project p1. Do not create another Storage.',
@@ -87,8 +93,15 @@ describe('buildMcpPrompt', () => {
     );
   });
 
+  it('starts quick setup over MCP before the Data Mart exists, with the choices made so far', () => {
+    expect(buildMcpPrompt('quick_setup', { projectId: 'p1', intent: 'I want X.' })).toBe(
+      wrap('help me set up a Data Mart in project p1. I want X.')
+    );
+  });
+
   it('throws when a required id is missing', () => {
     expect(() => buildMcpPrompt('overview_card', { projectId: 'p1' })).toThrow();
+    expect(() => buildMcpPrompt('quick_setup_done', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('data_mart_header', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('data_mart_header_maintain', { projectId: 'p1' })).toThrow();
     expect(() => buildMcpPrompt('storage_sheet', { projectId: 'p1' })).toThrow();
@@ -106,6 +119,20 @@ describe('buildMcpPrompt', () => {
     expect(() =>
       buildMcpPrompt('report_sheet_maintain', { projectId: 'p1', reportId: 'r1' })
     ).toThrow();
+  });
+});
+
+describe('withCustomConnector', () => {
+  const prompt = buildMcpPrompt('create_data_mart', { projectId: '0' });
+
+  it('keeps the prompt for the OWOX Cloud connector', () => {
+    expect(withCustomConnector(prompt, null)).toBe(prompt);
+  });
+
+  it('names the deployment URL and asks to add it as a custom connector', () => {
+    expect(withCustomConnector(prompt, 'https://dm.example.com/mcp')).toBe(
+      'Use the OWOX Data Marts connector at https://dm.example.com/mcp to help me create a Data Mart in project 0. First check that the connector uses this project. If it is not connected, help me add it as a custom connector: https://docs.owox.com/docs/getting-started/setup-guide/mcp/#self-managed-deployments'
+    );
   });
 });
 

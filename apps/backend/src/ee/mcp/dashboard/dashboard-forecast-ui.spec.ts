@@ -186,6 +186,7 @@ function renderForecast(
       sourceBlock: () => el('div'),
       placePop: () => {},
       niceMax: (value: number) => value,
+      chartHeight: (_c: object, base: number) => base,
       plot: (host: FakeNode, c: object, draw: (host: FakeNode, c: object, width: number) => void) =>
         draw(host, c, CHART_WIDTH),
       tooltip: () => ({

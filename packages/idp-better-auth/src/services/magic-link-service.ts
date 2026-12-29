@@ -1,18 +1,11 @@
 import { betterAuth } from 'better-auth';
-import { CryptoService } from './crypto-service.js';
 
 export class MagicLinkService {
   private static readonly DEFAULT_CALLBACK_URL = '/auth/magic-link-success';
 
-  constructor(
-    private readonly auth: Awaited<ReturnType<typeof betterAuth>>,
-    private readonly cryptoService: CryptoService
-  ) {}
+  constructor(private readonly auth: Awaited<ReturnType<typeof betterAuth>>) {}
 
-  async generateMagicLink(
-    email: string,
-    role: 'admin' | 'editor' | 'viewer' = 'admin'
-  ): Promise<string> {
+  async generateMagicLink(email: string): Promise<string> {
     // Clear previous magic link
     delete (global as unknown as { lastMagicLink?: string }).lastMagicLink;
 
@@ -22,11 +15,8 @@ export class MagicLinkService {
       typeof baseUrlConfig === 'string'
         ? baseUrlConfig
         : (baseUrlConfig as { fallback?: string } | undefined)?.fallback || 'http://localhost:3000';
-    const encodedRole = await this.cryptoService.encrypt(role);
 
-    const callbackURL = `${baseURL}${MagicLinkService.DEFAULT_CALLBACK_URL}/${encodeURIComponent(
-      encodedRole
-    )}`;
+    const callbackURL = `${baseURL}${MagicLinkService.DEFAULT_CALLBACK_URL}`;
     // Create a mock Request object for Better Auth
     const mockRequest = new Request(`${baseURL}/auth/better-auth/sign-in/magic-link`, {
       method: 'POST',

@@ -451,6 +451,38 @@ describe('AbstractSource', () => {
       }
     });
 
+    it('uses the short retry budget of a test run when shortRetries is set', async () => {
+      const restore = suppressStdout();
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        return { ok: false, status: 503, statusText: 'Service Unavailable' };
+      };
+      try {
+        const ctx = createContext({
+          MaxFetchRetries: { value: 3 },
+          InitialRetryDelay: { value: 5000 },
+        });
+        class RetrySource extends AbstractSource {
+          isValidToRetry(error) {
+            return error.statusCode === 503;
+          }
+        }
+        const source = new RetrySource(ctx);
+        source.shortRetries = true;
+        const delays = [];
+        source._delay = async ms => {
+          delays.push(ms);
+        };
+        await assert.rejects(() => source.urlFetchWithRetry('https://example.com/api'), /HTTP 503/);
+        assert.strictEqual(calls, 2);
+        assert.strictEqual(delays.length, 1);
+        assert.ok(delays[0] <= 1000, `retried after ${delays[0]} ms`);
+      } finally {
+        restore();
+      }
+    });
+
     it('emits TraceEvent for each attempt', async () => {
       const events = [];
       const original = process.stdout.write;

@@ -112,9 +112,13 @@ Totals value. That is correct, not a bug.
 
 ## Known limitations
 
-- A metric (`HAVING`) filter on ANY sleeve-routed joined metric is rejected: HAVING renders from
-  the dedup CTE, so it would filter on a different value than the SELECT returns. That applies to
-  the Totals restriction's own `having` as well, not just the outer query's.
+- A metric (`HAVING`) filter on a sleeve metric that comes from an aggregation rule is rejected:
+  HAVING renders from the dedup CTE, so it would filter on a different value than the SELECT
+  returns. That applies to the Totals restriction's own `having` as well. A metric filter on a
+  formula-sleeve metric works, because its value is computed from the same rows the SELECT reads.
+- A formula sleeve sees only real joined rows. Its value slot is guarded with
+  `CASE WHEN <owner>_raw.<first join key> IS NOT NULL THEN <value> END`, so a group with no joined
+  row gives NULL. A division in a formula needs `NULLIF`.
 - A percentile's ANSWER, not just its spelling, differs per warehouse: BigQuery and Athena
   approximate, the `PERCENTILE_CONT` dialects interpolate exactly (see `renderPercentile`).
 - `SUM`/`AVG`/percentiles de-duplicate by the pre-join group key, or — for a raw passthrough

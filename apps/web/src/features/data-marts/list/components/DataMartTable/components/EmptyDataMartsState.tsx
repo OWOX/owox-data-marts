@@ -7,6 +7,11 @@ import {
   buildMcpPrompt,
   useIsMcpSetupPromoAvailable,
 } from '../../../../../mcp-promo';
+import {
+  ConnectorSetupCards,
+  OpenSetupForSiteHint,
+  useQuickSetupEnabled,
+} from '../../../../../quick-setup';
 import { dataMartPresetsList } from '../../../../shared/utils/data-mart-presets';
 import { DataMartDefinitionType } from '../../../../shared';
 import {
@@ -25,18 +30,23 @@ import {
 export function EmptyDataMartsState() {
   const { scope, projectId } = useProjectRoute();
   const isAiAvailable = useIsMcpSetupPromoAvailable();
+  // A newcomer's pick starts the quick setup with it; a blank Data Mart is made by hand
+  const quickSetup = useQuickSetupEnabled();
+  const presetLink = (key: string) =>
+    scope(
+      !quickSetup || key === 'blank'
+        ? `/data-marts/create?preset=${key}`
+        : `/quick-setup?new&preset=${key}`
+    );
 
-  // Split presets for visual grouping
-  const connectorPresets = dataMartPresetsList.filter(
-    p => p.definitionType === DataMartDefinitionType.CONNECTOR
-  );
-
+  // Connectors come from the project's list; the other presets are fixed
   const otherPresets = dataMartPresetsList.filter(
     p => p.definitionType !== DataMartDefinitionType.CONNECTOR
   );
 
   return (
     <EmptyStateCard>
+      {quickSetup && <OpenSetupForSiteHint />}
       {!(projectId && isAiAvailable) && (
         <EmptyStateCardIllustration>
           <DataMartPlusIcon className='animate-icon-entrance' />
@@ -54,17 +64,7 @@ export function EmptyDataMartsState() {
         {/* Connector-based section */}
         <EmptyStateCardSection>
           <EmptyStateCardSectionTitle>Connect a data source</EmptyStateCardSectionTitle>
-          <EmptyStateCardSectionContent>
-            {connectorPresets.map(preset => (
-              <EmptyStateCardActionButton
-                key={preset.key}
-                href={scope(`/data-marts/create?preset=${preset.key}`)}
-                icon={preset.icon && <preset.icon className='h-4 w-4' />}
-                title={preset.title}
-                variant='outline'
-              />
-            ))}
-          </EmptyStateCardSectionContent>
+          <ConnectorSetupCards from='empty_state' />
         </EmptyStateCardSection>
 
         {/* SQL-based and Blank */}
@@ -76,7 +76,7 @@ export function EmptyDataMartsState() {
             {otherPresets.map(preset => (
               <EmptyStateCardActionButton
                 key={preset.key}
-                href={scope(`/data-marts/create?preset=${preset.key}`)}
+                href={presetLink(preset.key)}
                 icon={preset.icon && <preset.icon className='h-4 w-4' />}
                 title={preset.title}
                 variant='outline'

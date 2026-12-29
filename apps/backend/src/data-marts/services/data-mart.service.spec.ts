@@ -1,7 +1,25 @@
 import { DataMartService } from './data-mart.service';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
-import type { DataMart } from '../entities/data-mart.entity';
-import { DataSource, EntitySchema, type Repository } from 'typeorm';
+import { DataMart } from '../entities/data-mart.entity';
+import {
+  DataSource,
+  EntitySchema,
+  SelectQueryBuilder,
+  type Logger,
+  type Repository,
+} from 'typeorm';
+import { ConnectorState } from '../entities/connector-state.entity';
+import { Context } from '../entities/context.entity';
+import { DataMartBusinessOwner } from '../entities/data-mart-business-owner.entity';
+import { DataMartContext } from '../entities/data-mart-context.entity';
+import { DataMartRelationship } from '../entities/data-mart-relationship.entity';
+import { DataMartTechnicalOwner } from '../entities/data-mart-technical-owner.entity';
+import { DataStorageCredential } from '../entities/data-storage-credential.entity';
+import { DataStorage } from '../entities/data-storage.entity';
+import { MemberRoleContext } from '../entities/member-role-context.entity';
+import { StorageContext } from '../entities/storage-context.entity';
+import { StorageOwner } from '../entities/storage-owner.entity';
+import { OwnerFilter } from '../enums/owner-filter.enum';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { RoleScope } from '../enums/role-scope.enum';
 import { DataMartIcon } from '../enums/data-mart-icon.enum';
@@ -269,115 +287,307 @@ describe('DataMartService schema actualization', () => {
   });
 });
 
+function createSqlRecorder(): { logger: Logger; queries: string[] } {
+  const queries: string[] = [];
+  const logger: Logger = {
+    logQuery: query => {
+      queries.push(query);
+    },
+    logQueryError: () => {},
+    logQuerySlow: () => {},
+    logSchemaBuild: () => {},
+    logMigration: () => {},
+    log: () => {},
+  };
+  return { logger, queries };
+}
+
+function expectOnlyIdQueriesSorted(queries: string[]): void {
+  const sorted = queries.filter(query => query.includes('ORDER BY'));
+  expect(sorted.length).toBeGreaterThan(0);
+  for (const query of sorted) {
+    expect(query).toMatch(/^SELECT "dm"\."id" AS "id" FROM/);
+  }
+}
+
 describe('DataMartService list filtering', () => {
-  it('applies a status filter before the page limit', async () => {
-    const countQueryBuilder = {
-      take: jest.fn(),
-      skip: jest.fn(),
-      getCount: jest.fn().mockResolvedValue(0),
-    };
-    countQueryBuilder.take.mockReturnValue(countQueryBuilder);
-    countQueryBuilder.skip.mockReturnValue(countQueryBuilder);
+  const connectorDefinition = {
+    connector: {
+      source: { name: 'Source', configuration: [{}], node: 'node', fields: ['id'] },
+      storage: { fullyQualifiedName: 'dataset.table' },
+    },
+  };
 
-    const queryBuilder = {
-      leftJoin: jest.fn(),
-      leftJoinAndSelect: jest.fn(),
-      select: jest.fn(),
-      addSelect: jest.fn(),
-      setParameter: jest.fn(),
-      where: jest.fn(),
-      andWhere: jest.fn(),
-      orderBy: jest.fn(),
-      addOrderBy: jest.fn(),
-      take: jest.fn(),
-      skip: jest.fn(),
-      clone: jest.fn(),
-      getRawAndEntities: jest.fn().mockResolvedValue({ raw: [], entities: [] }),
-    };
-    queryBuilder.leftJoin.mockReturnValue(queryBuilder);
-    queryBuilder.leftJoinAndSelect.mockReturnValue(queryBuilder);
-    queryBuilder.select.mockReturnValue(queryBuilder);
-    queryBuilder.addSelect.mockReturnValue(queryBuilder);
-    queryBuilder.setParameter.mockReturnValue(queryBuilder);
-    queryBuilder.where.mockReturnValue(queryBuilder);
-    queryBuilder.andWhere.mockReturnValue(queryBuilder);
-    queryBuilder.orderBy.mockReturnValue(queryBuilder);
-    queryBuilder.addOrderBy.mockReturnValue(queryBuilder);
-    queryBuilder.take.mockReturnValue(queryBuilder);
-    queryBuilder.skip.mockReturnValue(queryBuilder);
-    queryBuilder.clone.mockReturnValue(countQueryBuilder);
+  let dataSource: DataSource;
+  let queries: string[];
+  let service: DataMartService;
+  let storage: DataStorage;
 
-    const repository = {
-      createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
-    };
-    const service = new DataMartService(repository as never, null as never, null as never);
-
-    await service.findByProjectIdForList('project-1', {
-      limit: 1_000,
-      roles: ['admin'],
-      status: DataMartStatus.PUBLISHED,
+  beforeEach(async () => {
+    const recorder = createSqlRecorder();
+    queries = recorder.queries;
+    dataSource = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [
+        DataMart,
+        DataStorage,
+        DataStorageCredential,
+        DataMartContext,
+        DataMartBusinessOwner,
+        DataMartTechnicalOwner,
+        DataMartRelationship,
+        ConnectorState,
+        Context,
+        StorageOwner,
+        StorageContext,
+        MemberRoleContext,
+      ],
+      synchronize: true,
+      logging: true,
+      logger: recorder.logger,
     });
-
-    expect(queryBuilder.andWhere).toHaveBeenCalledWith('dm.status = :status', {
-      status: DataMartStatus.PUBLISHED,
-    });
-    expect(queryBuilder.take).toHaveBeenCalledWith(1_000);
-    expect(queryBuilder.andWhere.mock.invocationCallOrder[1]).toBeLessThan(
-      queryBuilder.take.mock.invocationCallOrder[0]
+    await dataSource.initialize();
+    service = new DataMartService(
+      dataSource.getRepository(DataMart),
+      null as never,
+      null as never,
+      null as never
     );
+    storage = await seedStorage('storage-1');
   });
 
-  it('selects dataLastUpdated and the icons so the list columns have values to render', async () => {
-    const countQueryBuilder = {
-      take: jest.fn(),
-      skip: jest.fn(),
-      getCount: jest.fn().mockResolvedValue(0),
-    };
-    countQueryBuilder.take.mockReturnValue(countQueryBuilder);
-    countQueryBuilder.skip.mockReturnValue(countQueryBuilder);
+  afterEach(async () => {
+    await dataSource.destroy();
+  });
 
-    const queryBuilder = {
-      leftJoin: jest.fn(),
-      leftJoinAndSelect: jest.fn(),
-      select: jest.fn(),
-      addSelect: jest.fn(),
-      setParameter: jest.fn(),
-      where: jest.fn(),
-      andWhere: jest.fn(),
-      orderBy: jest.fn(),
-      addOrderBy: jest.fn(),
-      take: jest.fn(),
-      skip: jest.fn(),
-      clone: jest.fn(),
-      getRawAndEntities: jest.fn().mockResolvedValue({ raw: [], entities: [] }),
+  function seedStorage(id: string): Promise<DataStorage> {
+    return dataSource.getRepository(DataStorage).save({
+      id,
+      type: DataStorageType.GOOGLE_BIGQUERY,
+      title: 'Warehouse',
+      projectId: 'project-1',
+    });
+  }
+
+  async function seedMart(
+    id: string,
+    day: number,
+    overrides: Record<string, unknown> = {}
+  ): Promise<void> {
+    await dataSource.getRepository(DataMart).save({
+      id,
+      title: id,
+      projectId: 'project-1',
+      createdById: 'user-1',
+      status: DataMartStatus.PUBLISHED,
+      availableForReporting: false,
+      availableForMaintenance: false,
+      createdAt: new Date(Date.UTC(2026, 0, day)),
+      storage,
+      ...overrides,
+    });
+  }
+
+  async function seedOwner(
+    entity: typeof DataMartBusinessOwner | typeof DataMartTechnicalOwner,
+    dataMartId: string,
+    userId: string
+  ): Promise<void> {
+    await dataSource.getRepository(entity).insert({ dataMartId, userId });
+  }
+
+  async function seedContext(dataMartId: string, contextId: string): Promise<void> {
+    await dataSource.getRepository(Context).save({
+      id: contextId,
+      name: contextId,
+      icon: DataMartIcon.PURCHASES,
+      projectId: 'project-1',
+    });
+    await dataSource.getRepository(DataMartContext).insert({ dataMartId, contextId });
+  }
+
+  const list = async (options: Parameters<DataMartService['findByProjectIdForList']>[1]) => {
+    const { items, total } = await service.findByProjectIdForList('project-1', {
+      roles: ['admin'],
+      ...options,
+    });
+    return { items, ids: items.map(item => item.id), total };
+  };
+
+  it('applies the status filter before the page limit', async () => {
+    await seedMart('draft', 3, { status: DataMartStatus.DRAFT });
+    await seedMart('published-new', 2);
+    await seedMart('published-old', 1);
+
+    const { ids, total } = await list({ status: DataMartStatus.PUBLISHED, limit: 1 });
+
+    expect(ids).toEqual(['published-new']);
+    expect(total).toBe(2);
+  });
+
+  it('returns every column the list renders', async () => {
+    const dataLastUpdated = {
+      dataLastUpdatedAt: '2026-07-25T08:30:00.000Z',
+      computedAt: '2026-07-25T09:00:00.000Z',
+      coverage: 'complete',
+      sources: [],
     };
-    for (const method of [
-      'leftJoin',
-      'leftJoinAndSelect',
-      'select',
-      'addSelect',
-      'setParameter',
-      'where',
-      'andWhere',
-      'orderBy',
-      'addOrderBy',
-      'take',
-      'skip',
-    ] as const) {
-      queryBuilder[method].mockReturnValue(queryBuilder);
+    await seedMart('mart', 1, {
+      title: 'Orders',
+      description: 'All orders',
+      icon: DataMartIcon.PURCHASES,
+      dataLastUpdated,
+      createdById: 'author-1',
+      modifiedAt: new Date(Date.UTC(2026, 1, 1)),
+      definitionType: DataMartDefinitionType.SQL,
+      availableForReporting: false,
+      availableForMaintenance: false,
+    });
+    await seedContext('mart', 'sales');
+
+    const {
+      items: [item],
+    } = await list({});
+
+    expect(item).toMatchObject({
+      title: 'Orders',
+      status: DataMartStatus.PUBLISHED,
+      description: 'All orders',
+      icon: DataMartIcon.PURCHASES,
+      dataLastUpdated,
+      createdById: 'author-1',
+      createdAt: new Date(Date.UTC(2026, 0, 1)),
+      modifiedAt: new Date(Date.UTC(2026, 1, 1)),
+      definitionType: DataMartDefinitionType.SQL,
+      availableForReporting: false,
+      availableForMaintenance: false,
+      storage: { type: DataStorageType.GOOGLE_BIGQUERY, title: 'Warehouse' },
+      contexts: [{ context: { name: 'sales', icon: DataMartIcon.PURCHASES } }],
+    });
+  });
+
+  it('leaves out a Data Mart deleted while the page loads', async () => {
+    await seedMart('mart-3', 3);
+    await seedMart('mart-2', 2);
+    await seedMart('mart-1', 1);
+    const load = SelectQueryBuilder.prototype.getRawAndEntities;
+    const spy = jest
+      .spyOn(SelectQueryBuilder.prototype, 'getRawAndEntities')
+      .mockImplementationOnce(async function (this: SelectQueryBuilder<DataMart>) {
+        spy.mockRestore();
+        await dataSource.getRepository(DataMart).softDelete('mart-2');
+        return load.call(this);
+      });
+
+    const { ids } = await list({ limit: 3 });
+
+    expect(ids).toEqual(['mart-3', 'mart-1']);
+  });
+
+  it('keeps the order and one row per Data Mart across pages', async () => {
+    await seedMart('mart-c', 2);
+    await seedMart('mart-b', 1);
+    await seedMart('mart-a', 1);
+    for (const userId of ['user-1', 'user-2']) {
+      await seedOwner(DataMartBusinessOwner, 'mart-c', userId);
+      await seedOwner(DataMartTechnicalOwner, 'mart-c', userId);
     }
-    queryBuilder.clone.mockReturnValue(countQueryBuilder);
+    await seedContext('mart-c', 'context-1');
+    await seedContext('mart-c', 'context-2');
 
-    const repository = { createQueryBuilder: jest.fn().mockReturnValue(queryBuilder) };
-    const service = new DataMartService(repository as never, null as never, null as never);
+    const first = await list({ limit: 2, offset: 0 });
+    const second = await list({ limit: 2, offset: 2 });
 
-    await service.findByProjectIdForList('project-1', { roles: ['admin'] });
+    expect(first.ids).toEqual(['mart-c', 'mart-a']);
+    expect(second.ids).toEqual(['mart-b']);
+    expect([first.total, second.total]).toEqual([3, 3]);
+    expect(first.items[0].businessOwnerIds.sort()).toEqual(['user-1', 'user-2']);
+    expect(first.items[0].technicalOwnerIds.sort()).toEqual(['user-1', 'user-2']);
+    expect(first.items[0].contextIds.sort()).toEqual(['context-1', 'context-2']);
+  });
 
-    // The projection is explicit, so an unlisted column loads as undefined and the whole list
-    // column silently renders "Unknown" however many snapshots are persisted.
-    expect(queryBuilder.select).toHaveBeenCalledWith(
-      expect.arrayContaining(['dm.dataLastUpdated', 'dm.icon', 'dmContext.icon'])
-    );
+  it('returns the connector definition only for connector Data Marts', async () => {
+    await seedMart('connector', 2, {
+      definitionType: DataMartDefinitionType.CONNECTOR,
+      definition: connectorDefinition,
+    });
+    await seedMart('sql', 1, {
+      definitionType: DataMartDefinitionType.SQL,
+      definition: { sqlQuery: 'SELECT 1' },
+    });
+
+    const { items } = await list({});
+
+    expect(items[0].definition).toEqual(connectorDefinition);
+    expect(items[1].definition).toBeUndefined();
+  });
+
+  it('reads no rows for an empty page', async () => {
+    await seedMart('mart-1', 2);
+    await seedMart('mart-2', 1);
+    queries.length = 0;
+
+    const { items, total } = await list({ limit: 2, offset: 10 });
+
+    expect(items).toEqual([]);
+    expect(total).toBe(2);
+    expect(queries).toHaveLength(2);
+    expect(queries.filter(query => query.includes(' IN ('))).toEqual([]);
+  });
+
+  it('never sorts wide columns', async () => {
+    await seedMart('mart-1', 1);
+    queries.length = 0;
+
+    await list({ limit: 2 });
+
+    expectOnlyIdQueriesSorted(queries);
+  });
+
+  it('shows a viewer only the Data Marts they can see', async () => {
+    await seedMart('owned', 5);
+    await seedMart('shared', 4, { availableForReporting: true });
+    await seedMart('unshared', 3);
+    await seedMart('other-project', 2, { projectId: 'project-2', availableForReporting: true });
+    await seedMart('deleted', 1, { availableForReporting: true });
+    await seedOwner(DataMartTechnicalOwner, 'owned', 'viewer-1');
+    await seedOwner(DataMartTechnicalOwner, 'deleted', 'viewer-1');
+    await seedOwner(DataMartTechnicalOwner, 'other-project', 'viewer-1');
+    await seedContext('shared', 'context-1');
+    await dataSource
+      .getRepository(MemberRoleContext)
+      .insert({ userId: 'viewer-1', projectId: 'project-1', contextId: 'context-1' });
+    await dataSource.getRepository(DataMart).softDelete('deleted');
+
+    const { ids, total } = await list({
+      userId: 'viewer-1',
+      roles: ['viewer'],
+      roleScope: RoleScope.SELECTED_CONTEXTS,
+    });
+
+    expect(ids).toEqual(['owned', 'shared']);
+    expect(total).toBe(2);
+  });
+
+  it.each([
+    ['storageId', { storageId: 'storage-2' }, ['other-storage']],
+    ['contextIds', { contextIds: ['context-1'] }, ['in-context']],
+    ['HAS_OWNERS', { ownerFilter: OwnerFilter.HAS_OWNERS }, ['business', 'technical']],
+    ['NO_OWNERS', { ownerFilter: OwnerFilter.NO_OWNERS }, ['other-storage', 'in-context']],
+  ])('applies the %s filter', async (_name, options, expected) => {
+    await seedMart('other-storage', 4, { storage: await seedStorage('storage-2') });
+    await seedMart('in-context', 3);
+    await seedMart('business', 2);
+    await seedMart('technical', 1);
+    await seedContext('in-context', 'context-1');
+    await seedOwner(DataMartBusinessOwner, 'business', 'user-1');
+    await seedOwner(DataMartTechnicalOwner, 'technical', 'user-1');
+
+    const { ids, total } = await list(options);
+
+    expect(ids).toEqual(expected);
+    expect(total).toBe(expected.length);
   });
 });
 
@@ -406,14 +616,18 @@ describe('DataMartService canvas visibility queries', () => {
   let dataSource: DataSource;
   let repository: Repository<DataMart>;
   let service: DataMartService;
+  let queries: string[];
 
   beforeEach(async () => {
+    const recorder = createSqlRecorder();
+    queries = recorder.queries;
     dataSource = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
       entities: [canvasDataMartSchema],
       synchronize: true,
-      logging: false,
+      logger: recorder.logger,
+      logging: true,
     });
     await dataSource.initialize();
     repository = dataSource.getRepository<DataMart>('CanvasDataMart');
@@ -441,6 +655,8 @@ describe('DataMartService canvas visibility queries', () => {
   });
 
   it('loads the persisted dataLastUpdated so canvas badges are not blank on open', async () => {
+    await repository.update('shared-context', { description: 'Beta description' });
+
     const result = await service.findByProjectIdAndStorageIdForCanvas('project-1', 'storage-1', {
       roles: ['admin'],
     });
@@ -448,6 +664,12 @@ describe('DataMartService canvas visibility queries', () => {
     // The canvas projection is explicit; an unlisted column loads as undefined and every badge
     // silently reads "Unknown" no matter how many snapshots are persisted.
     const beta = result.items.find(item => item.id === 'shared-context');
+    expect(beta).toMatchObject({
+      title: 'Beta',
+      status: DataMartStatus.PUBLISHED,
+      description: 'Beta description',
+      schema: { fields: [{ name: 'shared-context-field' }] },
+    });
     expect(beta?.dataLastUpdated).toMatchObject({
       dataLastUpdatedAt: '2026-07-25T08:30:00.000Z',
       coverage: 'complete',
@@ -521,6 +743,47 @@ describe('DataMartService canvas visibility queries', () => {
         roleScope: RoleScope.SELECTED_CONTEXTS,
       })
     ).resolves.toEqual([]);
+  });
+
+  const canvasPage = (storageId: string, options: { limit?: number; offset?: number }) =>
+    service.findByProjectIdAndStorageIdForCanvas('project-1', storageId, {
+      roles: ['admin'],
+      ...options,
+    });
+
+  it('never sorts wide columns', async () => {
+    queries.length = 0;
+
+    await canvasPage('storage-1', { limit: 2 });
+
+    expectOnlyIdQueriesSorted(queries);
+  });
+
+  it('reads no rows for an empty page', async () => {
+    queries.length = 0;
+
+    const { items, total } = await canvasPage('storage-1', { offset: 10, limit: 2 });
+
+    expect(items).toEqual([]);
+    expect(total).toBe(4);
+    expect(queries).toHaveLength(2);
+    expect(queries.filter(query => query.includes(' IN ('))).toEqual([]);
+  });
+
+  it('orders equal titles by id across pages', async () => {
+    const storage = 'storage-same-title' as unknown as DataMart['storage'];
+    await repository.insert([
+      canvasRow('same-title-b', 'Same', { storage }),
+      canvasRow('same-title-a', 'Same', { storage }),
+    ]);
+
+    const first = await canvasPage('storage-same-title', { limit: 1, offset: 0 });
+    const second = await canvasPage('storage-same-title', { limit: 1, offset: 1 });
+
+    expect([...first.items, ...second.items].map(item => item.id)).toEqual([
+      'same-title-a',
+      'same-title-b',
+    ]);
   });
 });
 

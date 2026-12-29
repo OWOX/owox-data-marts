@@ -148,7 +148,11 @@ function AppWizardStepItemOneOf({
     >
       <Tabs value={value} onValueChange={onValueChange}>
         <div className='flex items-center'>
-          <AppWizardStepLabel required={required} tooltip={tooltip} className='w-full'>
+          <AppWizardStepLabel
+            required={required}
+            tooltip={tooltip}
+            className='flex-1 justify-start'
+          >
             {label}
           </AppWizardStepLabel>
           {options.length > 1 && (
@@ -415,25 +419,33 @@ function AppWizardGrid({
  */
 type AppWizardGridItemProps = {
   icon?: React.ReactNode;
-  title: string;
+  title: React.ReactNode;
   selected?: boolean;
   disabled?: boolean;
+  /** Shown on hover while disabled; `null` shows none */
+  disabledTooltip?: React.ReactNode;
   onClick?: () => void;
   onDoubleClick?: () => void;
-} & React.HTMLAttributes<HTMLDivElement>;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'title'>;
 
 function AppWizardGridItem({
   icon,
   title,
   selected = false,
   disabled = false,
+  disabledTooltip = 'Coming soon',
   onClick,
   onDoubleClick,
+  onKeyDown,
   className = '',
   ...props
 }: AppWizardGridItemProps) {
+  // An item without onClick sits inside a link or button that takes the focus itself
+  const interactive = Boolean(onClick) && !disabled;
   return (
     <div
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
       className={cn(
         'border-border flex items-center gap-4 rounded-md border-b bg-white px-4 py-3 transition-shadow duration-200 select-none hover:shadow-sm dark:border-white/4 dark:bg-white/4',
         disabled
@@ -444,16 +456,23 @@ function AppWizardGridItem({
       )}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
+      onKeyDown={e => {
+        onKeyDown?.(e);
+        if (interactive && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onClick?.();
+        }
+      }}
       {...props}
     >
       {icon && <span className='shrink-0'>{icon}</span>}
-      {disabled ? (
+      {disabled && disabledTooltip != null ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <span className='cursor-not-allowed text-sm font-medium opacity-70'>{title}</span>
           </TooltipTrigger>
           <TooltipContent side='top' align='center'>
-            Coming soon
+            {disabledTooltip}
           </TooltipContent>
         </Tooltip>
       ) : (

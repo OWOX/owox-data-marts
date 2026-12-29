@@ -20,6 +20,8 @@ export interface User {
   projectId: string;
   projectTitle?: string;
   mcpServerUrl?: string;
+  /** True when assistants connect to `mcpServerUrl` as a custom connector (self-managed). */
+  mcpCustomConnector?: boolean;
   onboarding?: OnboardingAnswer[];
   /**
    * True when the session is in view-only mode.

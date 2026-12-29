@@ -72,10 +72,12 @@ The web app sends both events to the GTM dataLayer with the category `McpPromo`.
 | `reports_promo`              | `consumption` | `connector` | Reports page. Claude and ChatGPT `PromoBlock`.                                                                                                                                                                      |
 | `destinations_empty_tab`     | `consumption` | `connector` | Empty Destinations tab of a Data Mart. The rotating "mcp" tab. Shown when that tab becomes the active one.                                                                                                          |
 | `setup_checklist`            | `both`        | `connector` | Setup checklist step "Connect AI assistant".                                                                                                                                                                        |
+| `quick_setup`                | `setup`       | `prompt`    | Quick setup, every step before the done screen. "Set up in Claude or ChatGPT" button by the heading; the prompt adds the choices so far.                                                                            |
+| `quick_setup_done`           | `consumption` | `prompt`    | Quick setup, done screen. The "Ask your AI assistant" step above "What's next".                                                                                                                                     |
 
 The placements `reports_hint`, `reports_promo`, `destinations_empty_tab`, and `setup_checklist` keep their visibility and send events whether or not `mcpServerUrl` is set. The other placements render and send events only when `mcpServerUrl` is set.
 
-Every `setup` placement shows only to admins and editors. This is a product rule: a Business User sees no setup block, also where the MCP tools accept a viewer (Destinations, Credentials, reports). The Context placements (`context_sheet`, `context_sheet_maintain`) show only to admins. `sidebar_connect`, `overview_card` and the four placements above show to every role.
+Every `setup` placement shows only to admins and editors. This is a product rule: a Business User sees no setup block, also where the MCP tools accept a viewer (Destinations, Credentials, reports). The Context placements (`context_sheet`, `context_sheet_maintain`) show only to admins. `sidebar_connect`, `overview_card`, `quick_setup_done` and the four placements above show to every role.
 
 How often an element sends `mcp_promo_shown`:
 

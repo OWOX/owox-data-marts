@@ -19,7 +19,7 @@ You can connect in two ways:
 2. Click **Continue with LinkedIn**.
 3. In the LinkedIn window, sign in and click **Allow**. OWOX Data Marts asks for read access to your ad accounts and their reporting (`r_ads`, `r_ads_reporting`).
 4. The window closes and OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
-5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector).
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account URNs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector). The **Account URNs** field lists the ad accounts that this Credential can see.
 
 ![LinkedIn Ads Continue with LinkedIn](res/linkedin_ads_signin.png)
 

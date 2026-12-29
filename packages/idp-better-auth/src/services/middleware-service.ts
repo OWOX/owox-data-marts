@@ -11,7 +11,8 @@ export class MiddlewareService {
   constructor(
     private readonly authenticationService: AuthenticationService,
     private readonly pageService: PageService,
-    private readonly userManagementService: UserManagementService
+    private readonly userManagementService: UserManagementService,
+    private readonly mcpServerUrl?: string
   ) {}
 
   async signInMiddleware(
@@ -63,7 +64,11 @@ export class MiddlewareService {
         roles: [role as 'admin' | 'editor' | 'viewer'],
       };
 
-      return res.json(payload);
+      return res.json(
+        this.mcpServerUrl
+          ? { ...payload, mcpServerUrl: this.mcpServerUrl, mcpCustomConnector: true }
+          : payload
+      );
     } catch (error) {
       logger.error('User API middleware error', {}, error as Error);
       return res.status(401).json({ error: 'Unauthorized' });

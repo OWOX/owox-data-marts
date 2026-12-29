@@ -66,7 +66,16 @@ export function PreviewConnectorFieldOptionsSpec() {
     }),
     ApiParam({ name: 'connectorName', description: 'Connector name' }),
     ApiBody({ type: ConnectorFieldOptionsPreviewRequestApiDto }),
-    ApiOkResponse({ type: ConnectorFieldOptionResponseApiDto, isArray: true }),
+    ApiOkResponse({
+      type: ConnectorFieldOptionResponseApiDto,
+      isArray: true,
+      headers: {
+        'X-Options-Truncated': {
+          description: 'Set to "true" when the list has more options than the response holds.',
+          schema: { type: 'string', example: 'true' },
+        },
+      },
+    }),
     ApiResponse({ status: 400, description: 'Unable to preview connector field options' }),
     ApiResponse({ status: 403, description: 'Connector credentials cannot access the resource' }),
     ApiResponse({ status: 502, description: 'Connector provider is unavailable' }),

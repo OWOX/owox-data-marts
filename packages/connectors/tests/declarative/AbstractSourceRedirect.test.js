@@ -163,7 +163,7 @@ describe('AbstractSource.urlFetchWithRetry — manual redirect + per-hop re-vali
     // surfaces a 3xx to us. Our code must NOT run the manual hop loop here: it
     // issues a single fetch with redirect:'follow' and returns its result. (A stub
     // 3xx is surfaced as-is because the stub isn't undici, but the point under test
-    // is that we do not loop/re-issue — bundled Sources keep undici's ~20-hop,
+    // is that we do not loop/re-issue — Sources without a validator keep undici's ~20-hop,
     // auto-303→GET behavior instead of our 5-hop manual cap.)
     const src = makeTestSource();
     let n = 0;

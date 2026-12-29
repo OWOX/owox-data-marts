@@ -1,5 +1,6 @@
 import { ConsumptionContext } from '../../ai-insights/data-mart-insights.types';
 import { GoogleSheetsConfig } from '../../data-destination-types/google-sheets/schemas/google-sheets-config.schema';
+import { toHumanReadable } from '../../data-storage-types/enums/data-storage-type.enum';
 import { ProjectBalanceDto } from '../../dto/domain/project-balance.dto';
 import { DataMart } from '../../entities/data-mart.entity';
 import { Report } from '../../entities/report.entity';
@@ -102,7 +103,7 @@ export abstract class ProjectBillingService {
       dataMartId: dataMart.id,
       dataMartTitle: dataMart.title,
       dataStorageId: dataMart.storage.id,
-      dataStorageTitle: dataMart.storage.title,
+      dataStorageTitle: dataMart.storage.title || toHumanReadable(dataMart.storage.type),
       dataStorageType: dataMart.storage.type,
       runTime: new Date().toISOString(),
     };

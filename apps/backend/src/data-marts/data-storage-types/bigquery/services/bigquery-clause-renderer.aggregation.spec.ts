@@ -433,3 +433,13 @@ describe('BigQueryClauseRenderer — aggregated select + group by', () => {
     });
   });
 });
+
+describe('bigquery BOOL_OR / BOOL_AND', () => {
+  const render = (fn: 'BOOL_OR' | 'BOOL_AND') =>
+    new BigQueryClauseRenderer().renderAggregateExpression(fn, '`flag`');
+
+  it('spells BOOL_OR and BOOL_AND for this storage', () => {
+    expect(render('BOOL_OR')).toBe('LOGICAL_OR(`flag`)');
+    expect(render('BOOL_AND')).toBe('LOGICAL_AND(`flag`)');
+  });
+});

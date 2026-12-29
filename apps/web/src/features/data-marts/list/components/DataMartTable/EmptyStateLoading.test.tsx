@@ -12,6 +12,9 @@ import { useOnboardingVideo } from '../../../../../shared/hooks';
 import { dataMartService } from '../../../shared/services/data-mart.service';
 
 const trackEvent = vi.hoisted(() => vi.fn());
+vi.mock('../../../../quick-setup/model/feature-flag', () => ({
+  useQuickSetupEnabled: () => false,
+}));
 vi.mock('../../../../../utils/data-layer', () => ({ trackEvent }));
 vi.mock('../../../../idp', () => ({
   useAuth: () => ({ user: { mcpServerUrl: 'https://mcp.example.com' } }),

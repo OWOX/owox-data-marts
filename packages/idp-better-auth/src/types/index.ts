@@ -46,6 +46,7 @@ export interface BetterAuthConfig {
   secret: string;
   magicLinkTtl: number;
   primaryAdminEmail?: string;
+  mcpServerUrl?: string;
 }
 
 export * from './auth-session.js';

@@ -9,6 +9,8 @@ import { AbstractSource } from '../../Core/AbstractSource.js';
 
 const zlib = require('zlib');
 
+const X_ACCOUNT_OPTIONS_MAX = 2000;
+
 const PLACEMENTS = ['ALL_ON_TWITTER', 'PUBLISHER_NETWORK'];
 
 export class XAdsSource extends AbstractSource {
@@ -49,6 +51,7 @@ export class XAdsSource extends AbstractSource {
         requiredType: 'string',
         label: 'Account ID',
         description: 'Your X Ads Account ID',
+        attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       Fields: {
         isRequired: true,
@@ -157,6 +160,40 @@ export class XAdsSource extends AbstractSource {
     return XAdsHelper.parseAccountIds(accountIdsParam.value)
       .filter(Boolean)
       .map(id => ({ id }));
+  }
+
+  /**
+   * Lists the accounts the Credential can see. The API does not return deleted accounts.
+   * @param {string} fieldName
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{options: Array<{value: string, label: string}>, truncated: boolean}>}
+   */
+  async fetchFieldOptions(fieldName, signal) {
+    if (fieldName !== 'AccountIDs') {
+      throw new ConnectorConfigurationException(
+        `Field '${fieldName}' does not provide dynamic options`
+      );
+    }
+    const options = new Map();
+    let cursor;
+    do {
+      signal?.throwIfAborted();
+      const page = await this._rawFetch('accounts', { count: 1000, ...(cursor && { cursor }) });
+      if (page.errors?.length) {
+        throw new ConnectorConfigurationException(
+          `X Ads account list failed: ${page.errors[0].message ?? page.errors[0].code}`
+        );
+      }
+      for (const account of page.data ?? []) {
+        const value = String(account.id);
+        if (!options.has(value)) options.set(value, { value, label: account.name || value });
+      }
+      cursor = page.next_cursor;
+    } while (cursor && options.size <= X_ACCOUNT_OPTIONS_MAX);
+    const all = [...options.values()];
+    return all.length > X_ACCOUNT_OPTIONS_MAX
+      ? { options: all.slice(0, X_ACCOUNT_OPTIONS_MAX), truncated: true }
+      : { options: all, truncated: false };
   }
 
   /**

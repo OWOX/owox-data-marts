@@ -7,7 +7,7 @@ import type {
   AdminUserView,
   Role,
 } from '../types/index.js';
-import type { DatabaseStore } from './DatabaseStore.js';
+import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
 
 type MysqlExecResult = { affectedRows?: number };
 type MysqlPool = {
@@ -186,37 +186,29 @@ export class MysqlDatabaseStore implements DatabaseStore {
 
   async clearUserPassword(userId: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute("DELETE FROM account WHERE userId = ? AND providerId = 'credential'", [
-        userId,
-      ]);
-    } catch {
-      // Non-fatal: account might not exist
-    }
+    await pool.execute("DELETE FROM account WHERE userId = ? AND providerId = 'credential'", [
+      userId,
+    ]);
   }
 
   async revokeUserSessions(userId: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute('DELETE FROM session WHERE userId = ?', [userId]);
-    } catch (error) {
-      // A zero-row delete does not throw, so this catch only fires on a real DB
-      // failure. A silently failed session revoke is a security-relevant event,
-      // so log it rather than swallowing.
-      this.logger.error('Failed to revoke user sessions', { userId, error });
-    }
+    await pool.execute('DELETE FROM session WHERE userId = ?', [userId]);
   }
 
   async revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void> {
     const pool = await this.getPool();
-    try {
-      await pool.execute('DELETE FROM session WHERE userId = ? AND token != ?', [
-        userId,
-        exceptSessionToken,
-      ]);
-    } catch (error) {
-      this.logger.error('Failed to revoke other user sessions', { userId, error });
-    }
+    await pool.execute('DELETE FROM session WHERE userId = ? AND token != ?', [
+      userId,
+      exceptSessionToken,
+    ]);
+  }
+
+  async revokeUnverifiedUserSessions(): Promise<void> {
+    const pool = await this.getPool();
+    await pool.execute(
+      'DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE emailVerified = 0)'
+    );
   }
 
   async updateUserName(userId: string, name: string): Promise<void> {
@@ -319,10 +311,10 @@ export class MysqlDatabaseStore implements DatabaseStore {
 
   async getUserRole(orgId: string, userId: string): Promise<string | null> {
     const pool = await this.getPool();
-    const [rows] = (await pool.execute(
-      'SELECT role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1',
-      [userId, orgId]
-    )) as [Array<Record<string, unknown>>, unknown];
+    const [rows] = (await pool.execute(USER_ROLE_SQL, [userId, orgId])) as [
+      Array<Record<string, unknown>>,
+      unknown,
+    ];
     const list = rows as Array<Record<string, unknown>>;
     if (list.length === 0) return null;
     const first = list[0] as Record<string, unknown>;

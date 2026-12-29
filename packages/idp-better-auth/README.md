@@ -113,14 +113,25 @@ Copy the magic link from the output and open it in your browser to set up your a
 
 1. **Sign In**: Navigate to `/auth/sign-in`
 2. **Enter credentials**: Email and password
-3. **Dashboard access**: After login, access admin features at `/auth/dashboard`
+3. **Dashboard access**: After login, admins can open `/auth/dashboard`
 
 ### For New Users (Admin Invitation)
 
 1. **Admin invites**: Admin uses the dashboard to invite new users via magic link
 2. **Magic link**: New user receives a magic link from user who invited them
 3. **Password setup**: User goes to magic link and sets their password
-4. **Access granted**: User can now sign in normally
+4. **Role activation**: The role works after the user opens the magic link
+5. **Access granted**: User can now sign in normally
+
+## Public Better Auth endpoints
+
+- `/auth/better-auth/magic-link/verify`
+- `/auth/better-auth/sign-in/email`
+- `/auth/better-auth/sign-out`
+- `/auth/better-auth/get-session`
+- `/auth/better-auth/change-password`
+
+Every other Better Auth path returns 404.
 
 ## Admin Panel Features
 
@@ -136,8 +147,8 @@ The admin dashboard (`/auth/dashboard`) provides:
 ### User Roles
 
 - **Admin**: Full access, can manage all users, reset passwords, and invite any role
-- **Data Owner**: Can invite Data Owners and Business Users
-- **Business User**: Can only invite other Business Users
+- **Data Owner**: Cannot open the admin dashboard
+- **Business User**: Cannot open the admin dashboard
 
 ### Password Reset
 
@@ -162,7 +173,7 @@ The system will:
 
 - Create the admin if it doesn't exist
 - Generate a magic link if the admin exists but has no password
-- Do nothing if the admin is already properly configured
+- Do nothing if the admin has a password and has opened a magic link before. Otherwise generate a new magic link
 
 The magic link will be displayed in the server logs.
 
@@ -190,6 +201,7 @@ The database schema is automatically created on first startup. For SQLite, the f
 ### Add User
 
 ```bash
+# Add an admin and get a magic link. An existing user becomes an admin too.
 owox idp add-user user@example.com
 ```
 

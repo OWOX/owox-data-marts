@@ -35,6 +35,9 @@ const DEFAULT_PUBLIC_ENV_WHITELIST = [
   'OWOX_STORAGE_ENABLED',
   'INSIGHTS_ENABLED',
   'INSIGHT_ASSISTANT_ENABLED_PROJECT_IDS',
+  // The quick setup, and the projects it is limited to
+  'QUICK_SETUP_ENABLED',
+  'QUICK_SETUP_ENABLED_PROJECT_IDS',
   // The running version, so the app announces only releases it already contains.
   'APP_OWOX_VERSION',
 ] as const;

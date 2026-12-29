@@ -11,6 +11,7 @@ import type { DataQualityCompactSummary } from '../../../shared/types';
 export interface DataMartRunItem {
   id: string;
   status: DataMartRunStatus;
+  loaded: boolean;
   createdAt: Date;
   logs: string[];
   errors: string[];

@@ -19,6 +19,8 @@ Every deployment reads its configuration from environment variables — database
 
 To enable Report Runs and bill them to an OWOX Data Marts Cloud project, add a license key. See [Configure a Self-Managed License Key](./license-key-setup.md).
 
+To let AI assistants such as Claude and ChatGPT work with your deployment, see [Enable the MCP Server on a Self-Managed Deployment](./mcp-server.md).
+
 ## After deployment
 
 1. Sign in and add a [Storage](../../storages/) for your data warehouse.

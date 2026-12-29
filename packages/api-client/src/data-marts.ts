@@ -90,6 +90,8 @@ export type TraverseDataAggregateFunction =
   | 'COUNT'
   | 'COUNT_DISTINCT'
   | 'ANY_VALUE'
+  | 'BOOL_OR'
+  | 'BOOL_AND'
   | 'P25'
   | 'P50'
   | 'P75'

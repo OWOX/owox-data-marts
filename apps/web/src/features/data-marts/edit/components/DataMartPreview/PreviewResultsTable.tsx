@@ -31,11 +31,11 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 interface PreviewResultsTableProps {
   columns: DataMartPreviewColumnDto[];
   rows: DataMartPreviewCell[][];
-  filters: FilterRule[];
+  filters?: FilterRule[];
   /** Comparison type per saved field; a column missing from it falls back to its reported type. */
   filterTypes?: PreviewFilterTypes;
-  /** Replaces the column's filter (one per column), or removes it when `rule` is null. */
-  onFilterChange: (column: string, rule: FilterRule | null) => void;
+  /** Replaces the column's filter (one per column), or removes it when `rule` is null. Without it the columns show no filter. */
+  onFilterChange?: (column: string, rule: FilterRule | null) => void;
   filtersDisabled?: boolean;
   /** The applied ORDER BY column, if any. */
   sort?: SortRule | null;
@@ -45,7 +45,7 @@ interface PreviewResultsTableProps {
 interface FilterContextValue {
   filters: FilterRule[];
   filterTypes?: PreviewFilterTypes;
-  onFilterChange: PreviewResultsTableProps['onFilterChange'];
+  onFilterChange?: PreviewResultsTableProps['onFilterChange'];
   disabled?: boolean;
   sort?: SortRule | null;
   onSortChange?: PreviewResultsTableProps['onSortChange'];
@@ -77,10 +77,7 @@ function nextSort(column: string, current: SortRule | null | undefined): SortRul
 
 // Filters reach the headers through context, not through the column definitions: rebuilding the
 // definitions remounts every header, which would close an open filter popover mid-edit.
-const PreviewFilterContext = createContext<FilterContextValue>({
-  filters: [],
-  onFilterChange: () => undefined,
-});
+const PreviewFilterContext = createContext<FilterContextValue>({ filters: [] });
 
 function PreviewColumnHeader({ column }: { column: DataMartPreviewColumnDto }) {
   const { filters, filterTypes, onFilterChange, disabled, sort, onSortChange } =
@@ -125,13 +122,15 @@ function PreviewColumnHeader({ column }: { column: DataMartPreviewColumnDto }) {
           </div>
         )}
       </div>
-      <ColumnFilterButton
-        column={column}
-        fieldType={fieldType}
-        filter={filters.find(rule => rule.column === column.name)}
-        onFilterChange={onFilterChange}
-        disabled={disabled}
-      />
+      {onFilterChange && (
+        <ColumnFilterButton
+          column={column}
+          fieldType={fieldType}
+          filter={filters.find(rule => rule.column === column.name)}
+          onFilterChange={onFilterChange}
+          disabled={disabled}
+        />
+      )}
     </div>
   );
 }
@@ -159,7 +158,7 @@ function ColumnFilterButton({
   /** The saved field's comparison type: a REPEATED field compares as ARRAY<T>, not as T. */
   fieldType: string;
   filter: FilterRule | undefined;
-  onFilterChange: PreviewResultsTableProps['onFilterChange'];
+  onFilterChange: NonNullable<PreviewResultsTableProps['onFilterChange']>;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -204,10 +203,12 @@ function ColumnFilterButton({
   );
 }
 
+const NO_FILTERS: FilterRule[] = [];
+
 export function PreviewResultsTable({
   columns,
   rows,
-  filters,
+  filters = NO_FILTERS,
   filterTypes,
   onFilterChange,
   filtersDisabled,

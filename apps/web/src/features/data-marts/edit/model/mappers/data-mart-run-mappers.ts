@@ -18,6 +18,7 @@ export const mapDataMartRunResponseDtoToEntity = (
 ): DataMartRunItem => ({
   id: dto.id,
   status: dto.status,
+  loaded: dto.loaded,
   createdAt: new Date(dto.createdAt),
   logs: dto.logs ?? [],
   errors: dto.errors ?? [],

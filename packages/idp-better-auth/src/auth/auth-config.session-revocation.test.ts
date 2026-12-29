@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import Database from 'better-sqlite3';
 import { getMigrations } from 'better-auth/db/migration';
 import { createBetterAuthConfig } from './auth-config.js';
+import { UserManagementService } from '../services/user-management-service.js';
 import type { BetterAuthConfig } from '../types/index.js';
 
 /**
@@ -46,6 +47,26 @@ describeSqlite('idp-better-auth — change-password session invalidation', () =>
     return auth;
   }
 
+  // Sign-up is disabled, so create the user and its credential account directly.
+  async function createUserAndSignIn(auth: Awaited<ReturnType<typeof buildAuth>>) {
+    const ctx = await auth.$context;
+    const user = await ctx.internalAdapter.createUser({
+      email: EMAIL,
+      name: 'User',
+      emailVerified: true,
+    });
+    await ctx.internalAdapter.linkAccount({
+      userId: user.id,
+      providerId: 'credential',
+      accountId: user.id,
+      password: await ctx.password.hash(PASSWORD),
+    });
+    return auth.api.signInEmail({
+      body: { email: EMAIL, password: PASSWORD },
+      asResponse: true,
+    });
+  }
+
   function sessionRows(): Array<{ token: string; userId: string }> {
     return db.prepare('SELECT token, userId FROM session').all() as Array<{
       token: string;
@@ -56,11 +77,8 @@ describeSqlite('idp-better-auth — change-password session invalidation', () =>
   it('revokes other sessions and keeps the acting one when the client omits revokeOtherSessions', async () => {
     const auth = await buildAuth();
 
-    const signUpRes = await auth.api.signUpEmail({
-      body: { email: EMAIL, password: PASSWORD, name: 'User' },
-      asResponse: true,
-    });
-    const setCookie = signUpRes.headers.get('set-cookie') ?? '';
+    const signInRes = await createUserAndSignIn(auth);
+    const setCookie = signInRes.headers.get('set-cookie') ?? '';
     const tokenMatch = setCookie.match(/refreshToken=([^;]+)/);
     expect(tokenMatch?.[1]).toBeTruthy();
     const sessionAToken = decodeURIComponent(tokenMatch![1]).split('.')[0];
@@ -86,5 +104,30 @@ describeSqlite('idp-better-auth — change-password session invalidation', () =>
     expect(remaining[0]!.userId).toBe(
       (db.prepare('SELECT id FROM user WHERE email = ?').get(EMAIL) as { id: string }).id
     );
+  });
+
+  it('gives the user another credential version only when the password changes', async () => {
+    const auth = await buildAuth();
+    const signInRes = await createUserAndSignIn(auth);
+    const cookie = (signInRes.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const { id } = db.prepare('SELECT id FROM user').get() as { id: string };
+    const users = new UserManagementService(auth, {} as never, {} as never);
+    const changePassword = (currentPassword: string) =>
+      auth.api.changePassword({
+        body: { currentPassword, newPassword: PASSWORD },
+        headers: { cookie },
+        asResponse: true,
+      });
+    const initial = await users.getCredentialVersion(id);
+    expect(initial).toMatch(/^[0-9a-f]{64}$/);
+
+    expect((await changePassword('wrong-password')).status).toBe(400);
+    expect(await users.getCredentialVersion(id)).toBe(initial);
+
+    expect((await changePassword(PASSWORD)).status).toBe(200);
+    expect(await users.getCredentialVersion(id)).not.toBe(initial);
+
+    db.prepare('DELETE FROM account').run();
+    expect(await users.getCredentialVersion(id)).toBeUndefined();
   });
 });

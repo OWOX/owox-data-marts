@@ -5,7 +5,12 @@ const trackEvent = vi.hoisted(() => vi.fn());
 vi.mock('../../../utils/data-layer', () => ({ trackEvent }));
 
 const authMock = vi.hoisted(() => ({
-  value: { user: { mcpServerUrl: 'https://mcp.example.com' } as { mcpServerUrl?: string } | null },
+  value: {
+    user: { mcpServerUrl: 'https://mcp.example.com' } as {
+      mcpServerUrl?: string;
+      mcpCustomConnector?: boolean;
+    } | null,
+  },
 }));
 vi.mock('../../idp', () => ({ useAuth: () => authMock.value }));
 
@@ -13,11 +18,15 @@ const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
 import {
+  CHATGPT_CUSTOM_CONNECTOR_URL,
   CHATGPT_PLUGIN_URL,
+  CLAUDE_CUSTOM_CONNECTOR_URL,
   CLAUDE_DIRECTORY_URL,
   chatGptNewChatUrl,
   claudeNewChatUrl,
   setupGuideUrl,
+  buildMcpPrompt,
+  withCustomConnector,
 } from '..';
 import { AiAssistantHandoff } from './AiAssistantHandoff';
 
@@ -82,6 +91,57 @@ describe('AiAssistantHandoff', () => {
       CHATGPT_PLUGIN_URL
     );
     expect(screen.getByText('https://mcp.owox.com/mcp')).toBeTruthy();
+  });
+
+  it('asks to add the deployment URL as a custom connector on a self-managed deployment', async () => {
+    authMock.value = {
+      user: { mcpServerUrl: 'https://dm.example.com/mcp', mcpCustomConnector: true },
+    };
+    render(
+      <AiAssistantHandoff
+        mode='connector'
+        placement='sidebar_connect'
+        mcpPart='both'
+        subtitle='Ask your Data Marts and set up OWOX from Claude or ChatGPT.'
+      />
+    );
+    expect(screen.getByRole('link', { name: 'Add to Claude' }).getAttribute('href')).toBe(
+      CLAUDE_CUSTOM_CONNECTOR_URL
+    );
+    expect(screen.getByRole('link', { name: 'Add to ChatGPT' }).getAttribute('href')).toBe(
+      CHATGPT_CUSTOM_CONNECTOR_URL
+    );
+    expect(
+      screen.getByText(
+        'Add the MCP URL below to Claude or ChatGPT as a custom connector. Then sign in to OWOX.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'MCP setup guide' }).getAttribute('href')).toMatch(
+      /#self-managed-deployments$/
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy MCP URL' }));
+    await waitFor(() => screen.getByText('Copied'));
+    expect(writeText).toHaveBeenCalledWith('https://dm.example.com/mcp');
+  });
+
+  it('names the deployment URL in the prompt on a self-managed deployment', () => {
+    authMock.value = {
+      user: { mcpServerUrl: 'https://dm.example.com/mcp', mcpCustomConnector: true },
+    };
+    const cloudPrompt = buildMcpPrompt('create_data_mart', { projectId: '0' });
+    render(
+      <AiAssistantHandoff
+        mode='prompt'
+        prompt={cloudPrompt}
+        placement='create_data_mart'
+        mcpPart='setup'
+      />
+    );
+    const shown = withCustomConnector(cloudPrompt, 'https://dm.example.com/mcp');
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open in Claude' }).getAttribute('href')).toBe(
+      claudeNewChatUrl(shown)
+    );
   });
 
   it('tracks every action', async () => {

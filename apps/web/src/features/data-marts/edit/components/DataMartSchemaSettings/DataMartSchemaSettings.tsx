@@ -1,4 +1,5 @@
 import { Button } from '@owox/ui/components/button';
+import { cn } from '@owox/ui/lib/utils';
 import { extractApiError } from '../../../../../app/api';
 import { Columns3, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +28,7 @@ import type { DataMartContextType } from '../../model/context/types.ts';
 import { useOperationState, useSchemaState } from './hooks';
 import { SchemaContent } from './SchemaContent';
 import { SchemaFieldReferenceProvider } from './SchemaFieldReferenceProvider';
+import { SCHEMA_SAVE_BAR_ATTRIBUTE } from './save-bar';
 import { DataMartDefinitionType, DataMartMetadataScope } from '../../../shared/index.ts';
 import { useAiHelper, useAiHelperAvailability } from '../../model/hooks';
 import type { ResolvedSchema } from '../../model/hooks';
@@ -668,6 +670,9 @@ export function DataMartSchemaSettings({
   const isSchemaOperationInProgress = isLoading || Boolean(isSchemaActualizationLoading);
   const isAiBusy = aiPendingScope !== null;
   const hasFields = !!schema && schema.fields.length > 0;
+  // A rejected save lists its errors below the table, which the user may have scrolled away from
+  // when they saved from the sticky bar, so the bar repeats how many fields need fixing.
+  const invalidFieldCount = Object.keys(errorsByField).length;
 
   const qualityChip =
     dataMart && projectId ? (
@@ -816,26 +821,44 @@ export function DataMartSchemaSettings({
             </div>
           </div>
         )}
-        <div className='align-items-center mt-4 flex justify-between'>
-          <div className='flex items-center gap-2'>
-            <Button
-              variant={'default'}
-              onClick={handleSave}
-              disabled={!isDirty || isSchemaOperationInProgress}
+        {/* With unsaved edits the actions stick to the bottom of the viewport: a schema of a few
+          dozen fields is taller than the screen, and a Save button below it went unseen. */}
+        <div
+          data-testid='schema-save-bar'
+          {...{ [SCHEMA_SAVE_BAR_ATTRIBUTE]: '' }}
+          className={cn(
+            'mt-4 flex flex-wrap items-center gap-2',
+            isDirty &&
+              'bg-background/95 sticky bottom-3 z-10 rounded-lg border p-3 shadow-lg backdrop-blur'
+          )}
+        >
+          <Button
+            variant={'default'}
+            onClick={handleSave}
+            disabled={!isDirty || isSchemaOperationInProgress}
+          >
+            Save
+          </Button>
+          <Button
+            type='button'
+            variant='ghost'
+            onClick={handleDiscard}
+            disabled={!isDirty || isSchemaOperationInProgress}
+          >
+            Discard
+          </Button>
+          {isDirty && (
+            <p
+              className={cn(
+                'ml-auto min-w-0 text-sm font-medium',
+                invalidFieldCount > 0 && 'text-destructive'
+              )}
             >
-              Save
-            </Button>
-            <Button
-              type='button'
-              variant='ghost'
-              onClick={handleDiscard}
-              disabled={!isDirty || isSchemaOperationInProgress}
-            >
-              Discard
-            </Button>
-          </div>
-
-          <div className='flex items-center gap-2'></div>
+              {invalidFieldCount > 0
+                ? `Fix ${String(invalidFieldCount)} calculated ${invalidFieldCount === 1 ? 'field' : 'fields'}, then save again`
+                : 'Unsaved schema changes'}
+            </p>
+          )}
         </div>
       </div>
     </>

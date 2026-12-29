@@ -21,6 +21,9 @@ export function AppCheckoutResult({ origin }: { origin: string }) {
   const paid =
     session?.status === 'complete' &&
     (session.paymentStatus === 'paid' || session.paymentStatus === 'no_payment_required');
+  // Credit packs start from the subscription page; plans start from pricing.
+  const creditPack = session?.mode === 'payment';
+  const backPath = paid || creditPack ? '/project-settings/subscription' : '/pricing';
 
   return (
     <div className='dm-page'>
@@ -41,12 +44,20 @@ export function AppCheckoutResult({ origin }: { origin: string }) {
         ) : paid ? (
           <Alert>
             <AlertTitle>Checkout completed</AlertTitle>
-            <AlertDescription>Your subscription may take a moment to update.</AlertDescription>
+            <AlertDescription>
+              {creditPack
+                ? 'Your credits may take a moment to appear.'
+                : 'Your subscription may take a moment to update.'}
+            </AlertDescription>
           </Alert>
         ) : session?.status === 'expired' ? (
           <Alert>
             <AlertTitle>Checkout expired</AlertTitle>
-            <AlertDescription>Return to pricing to start a new checkout.</AlertDescription>
+            <AlertDescription>
+              {creditPack
+                ? 'Return to your subscription to buy credits again.'
+                : 'Return to pricing to start a new checkout.'}
+            </AlertDescription>
           </Alert>
         ) : (
           <Alert>
@@ -64,8 +75,8 @@ export function AppCheckoutResult({ origin }: { origin: string }) {
           </Alert>
         )}
         <Button variant='outline' asChild>
-          <Link to={project.scope(paid ? '/project-settings/subscription' : '/pricing')}>
-            {paid ? 'View subscription' : 'Back to pricing'}
+          <Link to={project.scope(backPath)}>
+            {paid ? 'View subscription' : creditPack ? 'Back to subscription' : 'Back to pricing'}
           </Link>
         </Button>
       </div>

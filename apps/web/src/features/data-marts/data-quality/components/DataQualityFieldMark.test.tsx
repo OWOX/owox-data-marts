@@ -193,7 +193,7 @@ describe('Data Quality marks in the Output Schema', () => {
     mocks.getRun.mockReset();
   });
 
-  it('marks a field with one failed check beside its name editor and keeps the hidden icon', async () => {
+  it('marks a field with one failed check beside its name editor and keeps the hidden mark', async () => {
     const summary = buildSummary();
     renderWithMarks(
       <AthenaSchemaTable
@@ -212,7 +212,10 @@ describe('Data Quality marks in the Output Schema', () => {
     expect(nameEditor.contains(mark)).toBe(false);
     expect(nameEditor.nextElementSibling).toBe(mark);
     expect(nameEditor).toHaveClass('w-auto', 'min-w-0');
-    expect(nameEditor.querySelector('.lucide-eye-off')).toBeInTheDocument();
+    // The hidden mark sits in the row's actions now, not beside the name.
+    expect(
+      within(rowOf('campaign_name')).getByRole('img', { name: 'Hidden from reports' })
+    ).toBeInTheDocument();
     expect(mocks.getRun).toHaveBeenCalledTimes(1);
     expect(mocks.getRun).toHaveBeenCalledWith('mart-1', 'run-1', expect.anything());
 

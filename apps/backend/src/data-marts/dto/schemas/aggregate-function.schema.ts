@@ -10,6 +10,8 @@ export const AGGREGATE_FUNCTIONS = [
   'COUNT',
   'COUNT_DISTINCT',
   'ANY_VALUE',
+  'BOOL_OR',
+  'BOOL_AND',
 ] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
@@ -26,6 +28,8 @@ export const REPORT_AGGREGATE_FUNCTIONS = [
   'COUNT',
   'COUNT_DISTINCT',
   'ANY_VALUE',
+  'BOOL_OR',
+  'BOOL_AND',
   'P25',
   'P50',
   'P75',
@@ -66,6 +70,9 @@ const SLEEVE_ROUTING: Record<ReportAggregateFunction, SleeveShape | null> = {
   // column at two grains: `MIN <= AVG <= MAX` then fails (raw [10, 20] gives MIN=20, AVG=15).
   MIN: 'value',
   MAX: 'value',
+  // Same reason as MIN/MAX: a joined roll-up is one collapsed value per join key.
+  BOOL_OR: 'value',
+  BOOL_AND: 'value',
   // COUNT deliberately counts the rows that SURVIVE the join, and ANY_VALUE is indifferent to
   // how often a value repeats.
   COUNT: null,
@@ -101,6 +108,7 @@ export const VALUE_SLEEVE_FUNCTIONS: ReadonlySet<ReportAggregateFunction> = new 
  *   one number.
  * - `MIN` / `MAX` — a cast changes ORDERING: `'10' < '9'` as text, `10 > 9` as numbers.
  * - `STRING_AGG`, `ANY_VALUE` — neither reads the value as a number.
+ * - `BOOL_OR` / `BOOL_AND` — they read a truth value, not a number.
  *
  * An exhaustive record rather than a set, because a set makes a thirteenth function silently
  * uncast, and uncast on Redshift is a wrong number rather than an error.
@@ -118,6 +126,8 @@ const DOES_ARITHMETIC_ON_ARGUMENT: Record<ReportAggregateFunction, boolean> = {
   MAX: false,
   STRING_AGG: false,
   ANY_VALUE: false,
+  BOOL_OR: false,
+  BOOL_AND: false,
 };
 
 /**

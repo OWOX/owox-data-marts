@@ -4,7 +4,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useBuilder } from '../../../shared/model/hooks/useBuilder';
 import { type RecordFilter, type RecordFilterOperator } from '../../../shared/model/manifest.types';
-import { setAtPath, toDotPath } from '../../../shared/model/manifestPath';
+import { getAtPath, setAtPath, toDotPath } from '../../../shared/model/manifestPath';
 import { OptionSelect } from '../fields';
 
 const OPERATORS: RecordFilterOperator[] = [
@@ -129,10 +129,17 @@ function ConditionFields({ set, raw }: { set: SetInCondition; raw: unknown }) {
   );
 }
 
-export function RecordFilterEditor({ nodeName }: { nodeName: string }) {
+/** Edits a node's record filter, or the one at `basePath` (e.g. `parameters.X.optionsFrom.recordFilter`). */
+export function RecordFilterEditor({
+  nodeName,
+  basePath,
+}: {
+  nodeName?: string;
+  basePath?: (string | number)[];
+}) {
   const { manifest, setPath } = useBuilder();
-  const stored: unknown = manifest.nodes[nodeName].recordFilter;
-  const base = ['nodes', nodeName, 'recordFilter'] as (string | number)[];
+  const base = basePath ?? ['nodes', nodeName ?? '', 'recordFilter'];
+  const stored = getAtPath(manifest, base);
   // The manifest holds one condition as an object, and more than one as an array.
   const isList = Array.isArray(stored);
   const conditions: unknown[] = isList ? stored : stored ? [stored] : [];

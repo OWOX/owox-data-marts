@@ -25,6 +25,7 @@ export class ListPartitionRetriever {
     maxRows = Infinity,
     maxSlices = Infinity,
     context = null,
+    onRecords = null,
   }) {
     this.requester = requester;
     this.partitionRouter = partitionRouter;
@@ -35,17 +36,24 @@ export class ListPartitionRetriever {
     this.maxRows = maxRows;
     this.maxSlices = maxSlices;
     this.context = context;
+    this.onRecords = onRecords;
+    // True when the page or slice cap, not the end of the data, ended the last run().
+    this.stoppedAtLimit = false;
   }
 
   async run(scope, options = {}) {
+    this.stoppedAtLimit = false;
     const resolved = resolveValueList(this.partitionRouter, scope);
     const seen = new Set();
     const sliceValues = [];
     for (const value of resolved) {
       if (seen.has(value)) continue;
+      if (sliceValues.length >= this.maxSlices) {
+        this.stoppedAtLimit = true;
+        break;
+      }
       seen.add(value);
       sliceValues.push(value);
-      if (sliceValues.length >= this.maxSlices) break;
     }
     const startAt = (await options.onSliceList?.(sliceValues)) ?? 0;
     return runChildSlices(
@@ -59,6 +67,8 @@ export class ListPartitionRetriever {
         maxPages: this.maxPages,
         maxRows: this.maxRows,
         context: this.context,
+        onLimit: () => (this.stoppedAtLimit = true),
+        onRecords: this.onRecords,
       },
       scope,
       { startAt, onSlice: options.onSlice }

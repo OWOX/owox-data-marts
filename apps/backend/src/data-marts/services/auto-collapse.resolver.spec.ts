@@ -155,6 +155,23 @@ describe('resolveAutoCollapse', () => {
     });
   });
 
+  it('leaves a report alone when a FILTER names a joined metric it does not select', () => {
+    // The filter already puts the read after a GROUP BY, as a filter on A's own metric does.
+    const report = reportWith(
+      [field('country', 'STRING'), field('sessions', 'INTEGER')],
+      ['country', 'sessions'],
+      { filterConfig: [{ column: 'user__activation_rate', operator: 'gt', value: 0.5 }] }
+    );
+    const joinedMetricNames = new Set(['user__activation_rate']);
+    expect(resolveAutoCollapse(report, joinedMetricNames)).toEqual({
+      kind: 'none',
+      reason: 'analyst-aggregated',
+    });
+    expect(applyAutoCollapse(report, joinedMetricNames).report).toBe(report);
+    // Without the names the filter reads as a WHERE on a joined column.
+    expect(resolveAutoCollapse(report).kind).toBe('aggregate');
+  });
+
   it('leaves a report alone when a filter carries its own aggregate function', () => {
     // Not a calculated field at all: the rule's own `function` puts it after the GROUP BY, which
     // the shared router knows and a check written against field levels alone would miss.

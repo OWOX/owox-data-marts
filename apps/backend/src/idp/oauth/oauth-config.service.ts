@@ -1,17 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { McpScope } from '@owox/idp-protocol';
+import { PublicOriginService } from '../../common/config/public-origin.service';
+import { getMcpPublicBaseUrl } from '../../mcp-resource/mcp-public-urls';
+
+/** Web and desktop callbacks of Claude, ChatGPT and Grok. */
+const DEFAULT_ALLOWED_REDIRECT_ORIGINS =
+  'https://claude.ai,https://chatgpt.com,https://grok.com,https://x.ai';
+
+/** Issuer of the OAuth server for MCP clients: `OWOX_AUTH_PUBLIC_BASE_URL`, else the app's public origin. */
+export function getOAuthIssuer(config: ConfigService): string {
+  return (
+    config.get<string>('OWOX_AUTH_PUBLIC_BASE_URL')?.trim() ||
+    new URL(new PublicOriginService(config).getPublicOrigin()).origin
+  );
+}
 
 @Injectable()
 export class OAuthConfigService {
   constructor(private readonly config: ConfigService) {}
 
   get issuer(): string {
-    return this.requireConfig('OWOX_AUTH_PUBLIC_BASE_URL');
+    return getOAuthIssuer(this.config);
   }
 
   get mcpPublicBaseUrl(): string {
-    return this.requireConfig('MCP_PUBLIC_BASE_URL');
+    return getMcpPublicBaseUrl(this.config);
   }
 
   get authorizationEndpoint(): string {
@@ -43,7 +57,9 @@ export class OAuthConfigService {
   }
 
   get allowedRedirectOrigins(): string[] {
-    const value = this.config.get<string>('MCP_DYNAMIC_CLIENT_ALLOWED_REDIRECT_ORIGINS') ?? '';
+    const value =
+      this.config.get<string>('MCP_DYNAMIC_CLIENT_ALLOWED_REDIRECT_ORIGINS') ??
+      DEFAULT_ALLOWED_REDIRECT_ORIGINS;
     return value
       .split(',')
       .map(s => s.trim())
@@ -63,13 +79,5 @@ export class OAuthConfigService {
     } catch {
       return null;
     }
-  }
-
-  private requireConfig(key: 'OWOX_AUTH_PUBLIC_BASE_URL' | 'MCP_PUBLIC_BASE_URL'): string {
-    const value = this.config.get<string>(key)?.trim();
-    if (!value) {
-      throw new Error(`${key} is required for MCP OAuth`);
-    }
-    return value;
   }
 }

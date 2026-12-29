@@ -3,7 +3,9 @@ import type { CalculatedFieldPlan } from '../data-storage-types/utils/sql-clause
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import {
+  brokenJoinedReferencesOf,
   brokenReferencesOf,
+  buildJoinedReferenceIndex,
   calculatedDependencyPlans,
   calculatedFieldLevelOf,
   calculatedRollupAggregationsOf,
@@ -14,6 +16,10 @@ import {
   isRowLevelCalculatedField,
   withEffectiveCalculatedFields,
 } from './calculated-field.utils';
+import {
+  createFormulaFunctionDialectRegistry,
+  type FormulaFunctionDialect,
+} from './formula-function-dialect';
 
 const mkField = (name: string, extra: Partial<DataMartSchemaField> = {}): DataMartSchemaField =>
   ({
@@ -574,6 +580,107 @@ describe('brokenReferencesOf', () => {
 
     expect(() => brokenReferencesOf(broken, [broken])).not.toThrow();
     expect(brokenReferencesOf(broken, [broken])).toEqual(['ctr']);
+  });
+});
+
+describe('the joined reference index', () => {
+  let bigQuery: FormulaFunctionDialect;
+  beforeAll(async () => {
+    bigQuery = await createFormulaFunctionDialectRegistry().resolve(
+      DataStorageType.GOOGLE_BIGQUERY
+    );
+  });
+  const REASON = '`orders.reach` reads `orders.items`, a join path that this report cannot use.';
+  const joined = (originalFieldName: string, extra: object = {}) => ({
+    aliasPath: 'orders',
+    originalFieldName,
+    isHidden: false,
+    ...extra,
+  });
+  const index = buildJoinedReferenceIndex({
+    availableSources: [{ aliasPath: 'orders' }],
+    blendedFields: [
+      joined('amount'),
+      joined('double_amount', { isCalculated: true, calculated: { level: 'column' } }),
+      joined('order_count', { isCalculated: true, calculated: { level: 'metric' } }),
+      joined('reach', {
+        isCalculated: true,
+        calculated: { level: 'metric' },
+        unavailableReason: REASON,
+      }),
+      joined('nested_total', { isCalculated: true }),
+    ],
+  });
+
+  it('reads a row field as a column, a metric as a metric, and keeps the reason of an unavailable one', () => {
+    const orders = index.get('orders')!;
+
+    expect(Object.fromEntries(orders.fields)).toEqual({
+      amount: 'ok',
+      double_amount: 'ok',
+      order_count: 'metric',
+      reach: 'unavailable',
+      nested_total: 'unavailable',
+    });
+    expect(Object.fromEntries(orders.reasons)).toEqual({ reach: REASON });
+  });
+
+  it('reports only the unavailable joined calculated fields as broken', () => {
+    const roas = mkCalculated(
+      'roas',
+      'SUM({{ref path="orders" field="double_amount"}}) / {{ref path="orders" field="order_count"}}' +
+        ' + {{ref path="orders" field="reach"}} + {{ref path="orders" field="nested_total"}}'
+    );
+
+    expect(brokenJoinedReferencesOf(roas, index, [roas], bigQuery)).toEqual([
+      'orders.reach',
+      'orders.nested_total',
+    ]);
+  });
+
+  // The run inlines the dependency, so a joined reference two own fields down breaks the field too.
+  it('reports a broken joined reference that an own dependency reads', () => {
+    const reach = mkCalculated('reach_total', 'SUM({{ref path="orders" field="reach"}})');
+    const pct = mkCalculated('reach_pct', '{{ref field="reach_total"}} * 100');
+
+    expect(brokenJoinedReferencesOf(pct, index, [reach, pct], bigQuery)).toEqual(['orders.reach']);
+  });
+
+  // The joined Data Mart can change a field's level after this formula was saved.
+  it.each([
+    ['an aggregation over a joined metric', 'SUM({{ref path="orders" field="order_count"}})'],
+    [
+      'a row-level joined field outside an aggregation',
+      'SUM({{ref path="orders" field="amount"}}) / {{ref path="orders" field="double_amount"}}',
+    ],
+    [
+      'a row-level joined field in a formula with no aggregation',
+      '{{ref path="orders" field="double_amount"}} * 2',
+    ],
+  ])('reports %s', (_, formula) => {
+    const field = mkCalculated('ratio', formula);
+
+    expect(brokenJoinedReferencesOf(field, index, [field], bigQuery)).toEqual([
+      formula.includes('order_count') ? 'orders.order_count' : 'orders.double_amount',
+    ]);
+  });
+
+  it('reports a joined field that an own dependency reads in the wrong place', () => {
+    const total = mkCalculated('total', 'MAX({{ref path="orders" field="order_count"}})');
+    const pct = mkCalculated('pct', '{{ref field="total"}} * 100');
+
+    expect(brokenJoinedReferencesOf(pct, index, [total, pct], bigQuery)).toEqual([
+      'orders.order_count',
+    ]);
+  });
+
+  it("reads an aggregation of the storage's own dialect as one", () => {
+    const field = mkCalculated(
+      'active',
+      'COUNTIF({{ref path="orders" field="double_amount"}} > 0)'
+    );
+
+    expect(brokenJoinedReferencesOf(field, index, [field], bigQuery)).toEqual([]);
   });
 });
 

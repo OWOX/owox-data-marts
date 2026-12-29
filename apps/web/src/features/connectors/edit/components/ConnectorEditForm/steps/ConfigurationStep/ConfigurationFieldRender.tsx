@@ -68,9 +68,12 @@ export function configurationFieldRender({
         specification={specification}
         configuration={configuration}
         onValueChange={onValueChange}
-        connectorName={connectorName}
+        state={dynamicOptionsExtras?.lists?.[specification.name]}
         action={dynamicOptionsExtras?.actions?.[specification.name]}
         onLabelChange={label => dynamicOptionsExtras?.onLabelChange?.(specification.name, label)}
+        custom={dynamicOptionsExtras?.custom}
+        hint={dynamicOptionsExtras?.hints?.[specification.name]}
+        warning={dynamicOptionsExtras?.warnings?.[specification.name]}
       />
     );
   }

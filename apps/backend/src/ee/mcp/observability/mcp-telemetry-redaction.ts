@@ -1,6 +1,7 @@
 import { Core } from '@owox/connectors';
 import { z } from 'zod';
 import { createSecretRedactor } from '../../../common/utils/secret-redaction';
+import { withoutOptionsFrom } from '../../../data-marts/connector-types/custom-connector-key-model';
 import { credentialListItemSchema } from '../tools/credential/credential.schemas';
 
 export const REDACT_KEYS =
@@ -249,12 +250,22 @@ function redactSubstreamParent(
   );
 }
 
-function substreamParents(nodes: unknown): Set<unknown> {
+function substreamParents(nodes: unknown, parameters?: unknown): Set<unknown> {
   const parents = new Set<unknown>();
   const parsed = objectSchema.safeParse(nodes);
-  for (const node of parsed.success ? Object.values(parsed.data) : []) {
-    if (substreamNodeSchema.safeParse(node).success)
-      parents.add((node as { partitionRouter: { parent: unknown } }).partitionRouter.parent);
+  const declared = objectSchema.safeParse(parameters);
+  // A parameter's optionsFrom block has the same partitionRouter shape as a node.
+  const blocks = [
+    ...(parsed.success ? Object.values(parsed.data) : []),
+    ...(declared.success
+      ? Object.values(declared.data).map(
+          definition => (definition as { optionsFrom?: unknown } | null)?.optionsFrom
+        )
+      : []),
+  ];
+  for (const block of blocks) {
+    if (substreamNodeSchema.safeParse(block).success)
+      parents.add((block as { partitionRouter: { parent: unknown } }).partitionRouter.parent);
   }
   return parents;
 }
@@ -317,7 +328,10 @@ function maskParameters(value: unknown, context: RedactionContext, depth = 0): u
 function maskPayload(value: unknown, context: RedactionContext): unknown {
   const parsed = connectorPayloadSchema.safeParse(value);
   // Reset per payload: redactMcpTelemetry masks the input and then the value on one context.
-  context.substreamParents = substreamParents(parsed.data?.manifest.nodes);
+  context.substreamParents = substreamParents(
+    parsed.data?.manifest.nodes,
+    parsed.data?.manifest.parameters
+  );
   if (!parsed.success) return redact(value, context);
   context.connector = true;
   const { manifest, configuration, ...rest } = parsed.data;
@@ -383,7 +397,7 @@ export function mcpSecretParameterNames(
     // The engine also keys clientId and a Basic username, which masking leaves visible. Parse only
     // the tested node, as the test does: another node of a draft can still be unfinished.
     const nodes = (input.manifest.nodes ?? {}) as Record<string, unknown>;
-    const pruned = { ...input.manifest, nodes: { [node]: nodes[node] } };
+    const pruned = withoutOptionsFrom({ ...input.manifest, nodes: { [node]: nodes[node] } });
     const model = new Core.ManifestParser().parse(JSON.stringify(pruned)) as {
       keyParameters?: string[];
     };

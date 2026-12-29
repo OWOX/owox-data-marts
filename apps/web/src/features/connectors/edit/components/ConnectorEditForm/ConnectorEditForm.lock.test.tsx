@@ -13,6 +13,7 @@ interface SelectionProps {
 }
 interface ConfigurationProps {
   initialConfiguration: Record<string, unknown>;
+  isEditingExisting?: boolean;
 }
 interface NodesProps {
   selectedField: string;
@@ -183,6 +184,7 @@ interface FormProps {
   configurationOnly?: boolean;
   mode?: 'full' | 'configuration-only' | 'fields-only';
   hideRunAfterSave?: boolean;
+  isEditingExisting?: boolean;
   onSubmit?: () => void;
 }
 
@@ -377,6 +379,21 @@ describe('ConnectorEditForm lockConnector', () => {
     expect(last(navigation).canGoBack).toBe(false);
     expect(selection).toHaveLength(0);
   });
+
+  it.each([true, false])(
+    'passes isEditingExisting=%s to the configuration of a locked full setup',
+    async isEditingExisting => {
+      connectorHook.current = createHook();
+      render(
+        formElement({ existingConnector: existing(), lockConnector: true, isEditingExisting })
+      );
+
+      await waitFor(() => {
+        expect(last(navigation).currentStep).toBe(2);
+      });
+      expect(last(configuration).isEditingExisting).toBe(isEditingExisting);
+    }
+  );
 
   it('passes hideSchedule to Target Setup with hideRunAfterSave', async () => {
     connectorHook.current = createHook();

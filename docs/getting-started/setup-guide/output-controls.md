@@ -96,7 +96,7 @@ To also drop source rows with no match, add a **filter** on the same column (`is
 
 Use slices to limit what you pull from a joined Data Mart. Example: fetch only records where `status = Active` from a CRM Data Mart. The source rows stay intact regardless.
 
-Use filters to drop rows from the final result, regardless of join order — almost any column, the exception being an aggregated value computed from a joined Data Mart, which is refused by name.
+Use filters to drop rows from the final result, regardless of join order — almost any column, including the aggregated calculated fields of a joined Data Mart. A metric filter on a report-level aggregation rule of a joined column is refused by name, except for `COUNT` and `ANY_VALUE`.
 
 ### Add a slice
 
@@ -200,9 +200,9 @@ Hiding a field from reporting is not the same event, and the picker says so. A r
 
 Nothing is missing here and there is no schema to restore — someone decided the column should not be reported on. Any of the three switches leads here, and the fix is to reverse the one that was used:
 
-- **Hide from reports** in a field's ⋯ menu on the Data Mart's **Data Setup → Output Schema** — the Data Mart's own columns, calculated fields included.
+- **Hide from reports** — the eye icon at the end of a field's row on the Data Mart's **Data Setup → Output Schema** — the Data Mart's own columns, calculated fields included.
 - The same action on the **joined** Data Mart's own Output Schema, which hides the field from its own reports and from every Data Mart that joins it.
-- **Hide from reports** in the ⋯ menu of the join's **Report Fields** tab ([per-field overrides](./joinable-data-marts.md#per-field-overrides)), which hides a joined field for this Data Mart's reports only.
+- **Hide from reports** — the eye icon in a field's row on the join's **Report Fields** tab ([per-field overrides](./joinable-data-marts.md#per-field-overrides)), which hides a joined field for this Data Mart's reports only.
 
 Uncheck the column to take it out of the report, or ask whoever hid it to show it again. Everything else behaves as above: the report cannot run until the column is out of it, and a filter, sort, aggregation or date bucket rule on it has to go too.
 

@@ -23,6 +23,7 @@ export interface CurrentUserResponse {
   projectTitle?: string;
   onboarding?: OnboardingAnswer[];
   mcpServerUrl?: string;
+  mcpCustomConnector?: boolean;
   /** True when the session is in view-only mode. */
   viewOnly?: boolean;
 }

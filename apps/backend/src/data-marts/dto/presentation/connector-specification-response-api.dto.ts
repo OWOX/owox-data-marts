@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ConnectorSpecificationItemResponseApiDto {
   @ApiProperty({ example: 'accessToken' })
@@ -52,6 +52,13 @@ export class ConnectorSpecificationItemResponseApiDto {
       'Configuration fields that must be filled before the dynamic options of this field can be loaded (DYNAMIC_OPTIONS attribute).',
   })
   optionsDependsOn?: string[];
+
+  @ApiPropertyOptional({
+    example: { strip: '-' },
+    description:
+      'How to compare a stored value with an option value. "strip" lists characters: each one is removed anywhere in the value. "prefix" is text that a run adds to the start of the value: it is removed from the start before the compare. This is for display only.',
+  })
+  parse?: { strip?: string; prefix?: string };
 }
 
 export class ConnectorSpecificationOneOfOptionResponseApiDto {

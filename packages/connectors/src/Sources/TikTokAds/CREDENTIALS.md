@@ -32,7 +32,7 @@ must be assigned to the ad account.
 TikTok returns the advertiser accounts your user can reach. OWOX Data Marts stores the token and
 lists those advertiser IDs.
 
-Then enter the **Advertiser IDs** you want to import. Separate several IDs with commas.
+Then pick the **Advertiser IDs** you want to import from the list that the Credential loads. You can also type them. Separate several IDs with commas.
 See [where to find Advertiser IDs](GETTING_STARTED.md#set-up-the-connector).
 
 Reconnect with TikTok in these cases:
@@ -178,7 +178,7 @@ Copy the **access token** and store it securely. Copy the advertiser IDs you pla
 ## Step 5: Use the Credentials
 
 You now have the **App ID**, **App Secret**, **Access Token**, and your **Advertiser IDs**.
-Enter the keys in a Credential (choose **Manually** in the Credential form), select it in the Data Mart's connector configuration, and enter the Advertiser IDs there. Follow [Getting Started](GETTING_STARTED.md) to fill in
+Enter the keys in a Credential (choose **Manually** in the Credential form), select it in the Data Mart's connector configuration, and pick the Advertiser IDs there. Follow [Getting Started](GETTING_STARTED.md) to fill in
 the other connector fields. To update the keys later, open the Credential on the **Credentials** page and replace the values.
 
 ## Troubleshooting Credential Setup

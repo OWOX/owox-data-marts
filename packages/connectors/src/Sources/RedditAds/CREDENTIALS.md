@@ -26,7 +26,7 @@ You can connect in two ways:
 2. Click **Continue with Reddit**.
 3. On the Reddit page, sign in and click **Allow**. By default, OWOX Data Marts asks for read access to your ad accounts (`adsread`).
 4. The window closes. OWOX Data Marts saves the Credential. In a Data Mart, the new Credential is selected in the **Credential** field.
-5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account IDs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector).
+5. In the Data Mart's connector configuration, check that this Credential is selected and enter the **Account IDs**, as described in the [Getting Started guide](GETTING_STARTED.md#set-up-the-connector). The **Account IDs** field lists the ad accounts that this Credential can see.
 
 With OAuth you skip Steps 1-3: you need no Reddit app and no refresh token request. You can skip **Step 4: Set the User-Agent Header**. The **User Agent** field has the default value `web:owox-data-marts:1.0`.
 

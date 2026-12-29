@@ -5,6 +5,21 @@ import { type Request, type Response, type NextFunction } from 'express';
 import type { UserManagementService } from './user-management-service.js';
 import { logger } from '../logger.js';
 
+/** A same-origin path to continue at after sign-in, such as `/oauth/authorize?...`; `/` otherwise. */
+export function safeRedirectPath(value: unknown): string {
+  if (typeof value !== 'string' || !value.startsWith('/')) {
+    return '/';
+  }
+  const base = 'http://localhost';
+  try {
+    const url = new URL(value, base);
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    return url.origin === base && !path.startsWith('//') ? path : '/';
+  } catch {
+    return '/';
+  }
+}
+
 export class AuthenticationService {
   private userManagementService?: UserManagementService;
 
@@ -46,18 +61,12 @@ export class AuthenticationService {
     }
   }
 
-  async signIn(
-    email: string,
-    password: string,
-    protocol: string,
-    host: string
-  ): Promise<globalThis.Response> {
+  async signIn(email: string, password: string): Promise<globalThis.Response> {
     try {
-      const url = `${protocol}://${host}/auth/better-auth/sign-in/email`;
       const headers = new Headers();
       headers.set('Content-Type', 'application/json');
 
-      const request = new Request(url, {
+      const request = new Request('http://localhost/auth/better-auth/sign-in/email', {
         method: 'POST',
         headers,
         body: JSON.stringify({ email, password }),
@@ -138,36 +147,33 @@ export class AuthenticationService {
     _next: NextFunction
   ): Promise<void | Response> {
     try {
-      const { email, password } = req.body;
+      const { email, password, redirect } = req.body;
 
       if (!email || !password) {
         return res.status(400).json({ error: 'Email and password are required' });
       }
 
-      const response = await this.signIn(
-        email,
-        password,
-        req.protocol,
-        req.get('host') || 'localhost'
-      );
+      const response = await this.signIn(email, password);
 
       if (response.ok) {
         response.headers.forEach((value: string, key: string) => {
           res.set(key, value);
         });
-        return res.redirect('/');
+        return res.redirect(safeRedirectPath(redirect));
       } else {
         // Redirect back to sign-in page with error message
         const errorMessage =
           response.status === 401
             ? 'Invalid email or password. Please try again.'
-            : 'Sign in failed. Please try again.';
-        return res.redirect(`/auth/sign-in?error=${encodeURIComponent(errorMessage)}`);
+            : response.status === 403
+              ? 'This account is not active. Open your magic link, or ask an admin for a new one.'
+              : 'Sign in failed. Please try again.';
+        return res.redirect(signInErrorPath(errorMessage, redirect));
       }
     } catch (error) {
       logger.error('Sign-in middleware error', {}, error as Error);
       const errorMessage = 'An error occurred during sign in. Please try again.';
-      return res.redirect(`/auth/sign-in?error=${encodeURIComponent(errorMessage)}`);
+      return res.redirect(signInErrorPath(errorMessage, req.body?.redirect));
     }
   }
 
@@ -246,7 +252,7 @@ export class AuthenticationService {
         return res.redirect(`/auth/sign-in?redirect=${currentPath}`);
       }
       const role = await this.userManagementService?.getUserRole(session.user.id);
-      if (role && role !== 'admin') {
+      if (role !== 'admin') {
         return res.status(403).json({ error: 'Forbidden' });
       }
 
@@ -256,4 +262,10 @@ export class AuthenticationService {
       return res.redirect('/auth/sign-in');
     }
   }
+}
+
+function signInErrorPath(error: string, redirect: unknown): string {
+  const target = safeRedirectPath(redirect);
+  const keepRedirect = target === '/' ? '' : `&redirect=${encodeURIComponent(target)}`;
+  return `/auth/sign-in?error=${encodeURIComponent(error)}${keepRedirect}`;
 }

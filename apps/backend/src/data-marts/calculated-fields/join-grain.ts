@@ -127,7 +127,8 @@ export interface JoinGrainInput {
 /**
  * The ONE call shape a join changes the count of: a non-DISTINCT `COUNT` over a joined Data Mart.
  *
- * Exactly `isJoinedCallLeftInPlace`'s rule in `metric-sleeve.planner.ts`, read off the same
+ * Exactly `isJoinedCallLeftInPlace`'s rule in `metric-sleeve.planner.ts` for a call that the
+ * formula itself writes (origin `''`, the only calls a save sees), read off the same
  * `readSetQuantifier` — that predicate decides which joined call keeps no sleeve of its own. Every
  * OTHER joined aggregate is planned as a `SELECT DISTINCT (report dimensions, owner row identity,
  * value)` over the joined Data Mart's own rows with the aggregate outside it, so `SUM`/`AVG` are

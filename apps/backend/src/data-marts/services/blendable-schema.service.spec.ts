@@ -1,3 +1,11 @@
+// A pass-through, so a case can count expansions: SWC exports cannot be spied on.
+jest.mock('../calculated-fields/joined-formula-expansion', () => {
+  const actual = jest.requireActual<typeof import('../calculated-fields/joined-formula-expansion')>(
+    '../calculated-fields/joined-formula-expansion'
+  );
+  return { ...actual, expandJoinedCalculatedField: jest.fn(actual.expandJoinedCalculatedField) };
+});
+
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
@@ -28,6 +36,7 @@ import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart
 import {
   AvailableSourceDto,
   BlendableSchemaDto,
+  BlendedFieldDto,
   JoinPathSearchHitDto,
 } from '../dto/domain/blendable-schema.dto';
 import { JOIN_PATH_LIMIT, MAX_JOIN_PATHS } from '../errors/too-many-join-paths.error';
@@ -36,6 +45,11 @@ import { countJoinPaths } from './join-path-walk';
 import { makeCompleteGraph } from './__fixtures__/join-graph-fixtures';
 import { implicitAllBlendedColumnNames } from './http-data/http-data-column-sets.util';
 import type { EffectiveCalculatedConfig } from '../calculated-fields/calculated-field.utils';
+import {
+  createFormulaFunctionDialectRegistry,
+  FORMULA_FUNCTION_DIALECT_RESOLVER,
+} from '../calculated-fields/formula-function-dialect';
+import { expandJoinedCalculatedField } from '../calculated-fields/joined-formula-expansion';
 
 const defaultAccessor: BlendableSchemaAccessor = { userId: 'user-1', roles: ['admin'] };
 
@@ -121,6 +135,10 @@ describe('BlendableSchemaService', () => {
             }),
           },
         },
+        {
+          provide: FORMULA_FUNCTION_DIALECT_RESOLVER,
+          useFactory: createFormulaFunctionDialectRegistry,
+        },
       ],
     }).compile();
 
@@ -129,6 +147,23 @@ describe('BlendableSchemaService', () => {
     dataMartService = module.get(DataMartService);
     accessDecisionService = module.get(AccessDecisionService);
   });
+
+  const serviceWithLimit = async (limit: number) => {
+    const module = await Test.createTestingModule({
+      providers: [
+        BlendableSchemaService,
+        { provide: DataMartRelationshipService, useValue: relationshipService },
+        { provide: DataMartService, useValue: dataMartService },
+        { provide: AccessDecisionService, useValue: accessDecisionService },
+        {
+          provide: FORMULA_FUNCTION_DIALECT_RESOLVER,
+          useFactory: createFormulaFunctionDialectRegistry,
+        },
+        { provide: JOIN_PATH_LIMIT, useValue: limit },
+      ],
+    }).compile();
+    return module.get(BlendableSchemaService);
+  };
 
   describe('computeBlendableSchema', () => {
     it('should return native fields and empty blendedFields when no relationships exist', async () => {
@@ -145,6 +180,24 @@ describe('BlendableSchemaService', () => {
 
       expect(result.nativeFields).toEqual(nativeSchemaFields);
       expect(result.blendedFields).toEqual([]);
+    });
+
+    it('computes a schema with no formula when the storage has no formula dialect', async () => {
+      const resolve = jest.fn().mockRejectedValue(new Error('no dialect'));
+      const noDialect = new BlendableSchemaService(
+        relationshipService,
+        dataMartService,
+        accessDecisionService,
+        { resolve } as never
+      );
+      dataMartService.getByIdAndProjectId.mockResolvedValue(
+        makeDataMart({ id: 'dm-1', schema: makeSchema([{ name: 'id', type: 'STRING' }]) })
+      );
+
+      const result = await noDialect.computeBlendableSchema('dm-1', 'project-1', defaultAccessor);
+
+      expect(result.calculatedFieldIssues).toEqual([]);
+      expect(resolve).not.toHaveBeenCalled();
     });
 
     // The persisted level is a cache the actualization does not maintain: a field saved as
@@ -1275,19 +1328,6 @@ describe('BlendableSchemaService', () => {
             }),
           })
         );
-
-      const serviceWithLimit = async (limit: number) => {
-        const module = await Test.createTestingModule({
-          providers: [
-            BlendableSchemaService,
-            { provide: DataMartRelationshipService, useValue: relationshipService },
-            { provide: DataMartService, useValue: dataMartService },
-            { provide: AccessDecisionService, useValue: accessDecisionService },
-            { provide: JOIN_PATH_LIMIT, useValue: limit },
-          ],
-        }).compile();
-        return module.get(BlendableSchemaService);
-      };
 
       const fixtures: Record<string, () => DataMartRelationship[]> = {
         'draft target': () => {
@@ -3171,6 +3211,7 @@ describe('BlendableSchemaService', () => {
             excluded?: boolean;
             calculated?: boolean;
             inaccessible?: boolean;
+            ownFields?: Array<Record<string, unknown>>;
           } = {}
         ) {
           if (opts.inaccessible) {
@@ -3187,6 +3228,7 @@ describe('BlendableSchemaService', () => {
                 fields: [
                   { name: 'cost', type: 'FLOAT' },
                   { name: 'roi', type: 'FLOAT', calculated: { formula, level: 'metric' } },
+                  ...(opts.ownFields ?? []),
                 ],
               } as unknown as DataMart['schema'],
             })
@@ -3204,9 +3246,10 @@ describe('BlendableSchemaService', () => {
                     type: 'FLOAT',
                     ...(opts.hidden ? { isHiddenForReporting: true } : {}),
                     ...(opts.calculated
-                      ? { calculated: { formula: '{{ref field="gross"}}', level: 'metric' } }
+                      ? { calculated: { formula: 'SUM({{ref field="gross"}})', level: 'metric' } }
                       : {}),
                   },
+                  { name: 'gross', type: 'FLOAT' },
                 ] as never),
               }),
             }),
@@ -3254,12 +3297,10 @@ describe('BlendableSchemaService', () => {
           await expect(computeJoinedIssues(JOINED, { excluded: true })).resolves.toEqual([]);
         });
 
-        // A formula may not read another formula — the joined Data Mart's own calculated field is
-        // no more readable than a local one, and it has no warehouse column behind it at all.
-        it('reports a joined reference to the source’s OWN calculated field', async () => {
-          await expect(computeJoinedIssues(JOINED, { calculated: true })).resolves.toEqual([
-            { field: 'roi', missing: ['orders.amount'] },
-          ]);
+        it('does not report a joined reference to a calculated field that the report can use', async () => {
+          await expect(
+            computeJoinedIssues('{{ref path="orders" field="amount"}} * 2', { calculated: true })
+          ).resolves.toEqual([]);
         });
 
         // The report this metric would feed cannot be built for this user at all, so the picker
@@ -3267,6 +3308,21 @@ describe('BlendableSchemaService', () => {
         it('reports a joined reference to a source this user cannot read', async () => {
           await expect(computeJoinedIssues(JOINED, { inaccessible: true })).resolves.toEqual([
             { field: 'roi', missing: ['orders.amount'] },
+          ]);
+        });
+
+        it('reports a metric whose own dependency reads a source this user cannot read', async () => {
+          const roiPct = {
+            name: 'roi_pct',
+            type: 'FLOAT',
+            calculated: { formula: '{{ref field="roi"}} * 100', level: 'metric' },
+          };
+
+          await expect(
+            computeJoinedIssues(JOINED, { inaccessible: true, ownFields: [roiPct] })
+          ).resolves.toEqual([
+            { field: 'roi', missing: ['orders.amount'] },
+            { field: 'roi_pct', missing: ['orders.amount'] },
           ]);
         });
 
@@ -3515,6 +3571,294 @@ describe('BlendableSchemaService', () => {
       it('leaves a sibling branch with its own access untouched', () => {
         expect(flag('d')).toBe(true);
       });
+    });
+  });
+
+  describe('joined calculated fields', () => {
+    const mart = (id: string, fields: object[], overrides: Partial<DataMart> = {}) =>
+      makeDataMart({
+        id,
+        title: id,
+        schema: makeSchema([{ name: 'id', type: 'STRING' }, ...fields] as never),
+        ...overrides,
+      });
+    const join = (alias: string, source: DataMart, target: DataMart) =>
+      makeRelationship({
+        id: `rel-${alias}`,
+        targetAlias: alias,
+        joinConditions: [{ sourceFieldName: 'id', targetFieldName: 'id' }],
+        sourceDataMart: source,
+        targetDataMart: target,
+      });
+    const calculated = (name: string, formula: string, level = 'metric') => ({
+      name,
+      type: 'INTEGER',
+      calculated: { formula, level },
+    });
+
+    // main → users → orgs; `users.org_count` reads `users.orgs`.
+    const useTree = (
+      options: { inaccessible?: string[]; draftOrgs?: boolean; mainFields?: object[] } = {}
+    ) => {
+      const main = mart('dm-main', options.mainFields ?? []);
+      const users = mart('dm-users', [
+        { name: 'amount', type: 'INTEGER' },
+        calculated('double_amount', '{{ref field="amount"}} * 2', 'column'),
+        calculated('total', 'SUM({{ref field="amount"}})'),
+        calculated('org_count', 'COUNT({{ref path="orgs" field="id"}})'),
+        {
+          ...calculated('secret_total', 'SUM({{ref field="amount"}})'),
+          isHiddenForReporting: true,
+        },
+      ]);
+      const orgs = mart('dm-orgs', [], options.draftOrgs ? { status: DataMartStatus.DRAFT } : {});
+      dataMartService.getByIdAndProjectId.mockResolvedValue(main);
+      relationshipService.findByStorageId.mockResolvedValue([
+        join('users', main, users),
+        join('orgs', users, orgs),
+      ]);
+      accessDecisionService.canAccessMany.mockImplementation(
+        async (_userId, _roles, _type, ids) =>
+          new Map(ids.map(id => [id, !options.inaccessible?.includes(id)] as const))
+      );
+    };
+    const usersFields = (fields: BlendedFieldDto[]) =>
+      Object.fromEntries(
+        fields.filter(f => f.aliasPath === 'users').map(f => [f.originalFieldName, f])
+      );
+    const INACCESSIBLE_ORGS =
+      '`users.org_count` reads `users.orgs`, a joined Data Mart that you cannot use in reports.';
+
+    it('publishes the level of each joined calculated field and leaves a hidden one out', async () => {
+      useTree();
+
+      const result = await service.computeBlendableSchema('dm-main', 'project-1', defaultAccessor);
+      const users = usersFields(result.blendedFields);
+
+      expect(Object.keys(users)).toEqual(['id', 'amount', 'double_amount', 'total', 'org_count']);
+      expect(users.amount.calculated).toBeUndefined();
+      expect(users.double_amount).toMatchObject({
+        isCalculated: true,
+        calculated: { level: 'column' },
+        type: 'INTEGER',
+        aggregateFunction: 'SUM',
+        postJoinAggregations: users.amount.postJoinAggregations,
+      });
+      expect(users.total).toMatchObject({
+        isCalculated: true,
+        calculated: { level: 'metric', rollupAggregations: [] },
+        type: 'INTEGER',
+        postJoinAggregations: [],
+      });
+      expect(users.org_count.calculated).toEqual({ level: 'metric', rollupAggregations: [] });
+      expect(
+        result.blendedFields.filter(f => f.unavailableReason !== undefined).map(f => f.name)
+      ).toEqual([]);
+    });
+
+    it('gives a reason to a metric that reads a joined Data Mart the user cannot use', async () => {
+      useTree({ inaccessible: ['dm-orgs'] });
+
+      const result = await service.computeBlendableSchema('dm-main', 'project-1', defaultAccessor);
+      const users = usersFields(result.blendedFields);
+
+      expect(users.org_count.unavailableReason).toBe(INACCESSIBLE_ORGS);
+      expect(users.total.unavailableReason).toBeUndefined();
+      expect(users.double_amount.unavailableReason).toBeUndefined();
+    });
+
+    it('gives the same reason on the lazy root, a join path level and a join path search', async () => {
+      useTree({ inaccessible: ['dm-orgs'] });
+      const lazy = await serviceWithLimit(0);
+
+      const root = await lazy.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
+        lazyRootLevel: true,
+      });
+      const level = await lazy.getJoinPathChildren('dm-main', 'project-1', defaultAccessor, {
+        path: '',
+      });
+      const search = await lazy.searchJoinPaths('dm-main', 'project-1', defaultAccessor, {
+        query: 'org_count',
+      });
+
+      expect(root.joinPathMode).toBe('lazy');
+      expect(usersFields(root.blendedFields).org_count.unavailableReason).toBe(INACCESSIBLE_ORGS);
+      expect(usersFields(level.blendedFields).org_count.unavailableReason).toBe(INACCESSIBLE_ORGS);
+      expect(search.hits.map(hit => hit.fields.map(f => f.unavailableReason))).toEqual([
+        [INACCESSIBLE_ORGS],
+      ]);
+      expect(usersFields(level.blendedFields).total.unavailableReason).toBeUndefined();
+    });
+
+    it('does not let a draft target make a joined calculated field available', async () => {
+      useTree({ draftOrgs: true });
+      const DRAFT_ORGS =
+        '`users.org_count` reads `users.orgs`, a join path that this report cannot use.';
+
+      const result = await service.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
+        includeDraftTargets: true,
+      });
+      const level = await service.getJoinPathChildren('dm-main', 'project-1', defaultAccessor, {
+        path: '',
+        includeDraftTargets: true,
+      });
+
+      expect(result.availableSources.map(s => s.aliasPath)).toEqual(['users', 'users.orgs']);
+      expect(usersFields(result.blendedFields).org_count.unavailableReason).toBe(DRAFT_ORGS);
+      expect(usersFields(level.blendedFields).org_count.unavailableReason).toBe(DRAFT_ORGS);
+    });
+
+    describe('calculatedFieldIssues', () => {
+      const MAIN_FORMULAS = [
+        calculated('rows', 'SUM({{ref path="users" field="double_amount"}})'),
+        calculated('reach', '{{ref path="users" field="total"}} * 2'),
+        calculated('orgs_seen', '{{ref path="users" field="org_count"}} + 1'),
+      ];
+
+      it('reports a formula that reads an unavailable joined calculated field', async () => {
+        useTree({ inaccessible: ['dm-orgs'], mainFields: MAIN_FORMULAS });
+
+        const result = await service.computeBlendableSchema(
+          'dm-main',
+          'project-1',
+          defaultAccessor
+        );
+
+        expect(result.calculatedFieldIssues).toEqual([
+          { field: 'orgs_seen', missing: ['users.org_count'] },
+        ]);
+      });
+
+      // `total` is a metric of Users, so the save-time rule refuses an aggregation over it.
+      it('reports a formula that reads a joined field where its level does not allow', async () => {
+        useTree({
+          mainFields: [calculated('summed', 'SUM({{ref path="users" field="total"}})')],
+        });
+
+        const result = await service.computeBlendableSchema(
+          'dm-main',
+          'project-1',
+          defaultAccessor
+        );
+
+        expect(result.calculatedFieldIssues).toEqual([
+          { field: 'summed', missing: ['users.total'] },
+        ]);
+      });
+
+      it('reports it when a draft target is returned too', async () => {
+        useTree({ draftOrgs: true, mainFields: MAIN_FORMULAS });
+
+        const result = await service.computeBlendableSchema(
+          'dm-main',
+          'project-1',
+          defaultAccessor,
+          { includeDraftTargets: true }
+        );
+
+        expect(result.calculatedFieldIssues).toEqual([
+          { field: 'orgs_seen', missing: ['users.org_count'] },
+        ]);
+      });
+    });
+
+    it('pulls the join path that a scoped joined formula reads into a lazy schema', async () => {
+      useTree();
+      const lazy = await serviceWithLimit(0);
+
+      const result = await lazy.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
+        scope: { columnNames: ['users__org_count'], aliasPaths: [] },
+      });
+
+      expect(result.joinPathMode).toBe('lazy');
+      expect(result.availableSources.map(s => s.aliasPath)).toEqual(['users', 'users.orgs']);
+      expect(usersFields(result.blendedFields).org_count.unavailableReason).toBeUndefined();
+    });
+
+    it('expands a field that reads only its own Data Mart once per Data Mart, and a field that reads a join per path', async () => {
+      const main = mart('dm-main', []);
+      const users = mart('dm-users', [
+        { name: 'amount', type: 'INTEGER' },
+        calculated('double_amount', '{{ref field="amount"}} * 2', 'column'),
+        calculated('total', 'SUM({{ref field="amount"}})'),
+        calculated('org_count', 'COUNT({{ref path="orgs" field="id"}})'),
+      ]);
+      dataMartService.getByIdAndProjectId.mockResolvedValue(main);
+      relationshipService.findByStorageId.mockResolvedValue([
+        join('users', main, users),
+        join('staff', main, users),
+        join('orgs', users, mart('dm-orgs', [])),
+      ]);
+      accessDecisionService.canAccessMany.mockImplementation(
+        async (_userId, _roles, _type, ids) => new Map(ids.map(id => [id, id !== 'dm-orgs']))
+      );
+      const expand = jest.mocked(expandJoinedCalculatedField);
+      expand.mockClear();
+
+      const result = await service.computeBlendableSchema('dm-main', 'project-1', defaultAccessor);
+
+      expect(expand.mock.calls.map(([path, field]) => `${path}.${field}`)).toEqual([
+        'users.double_amount',
+        'users.total',
+        'users.org_count',
+        'staff.org_count',
+      ]);
+      expect(
+        result.blendedFields.filter(f => f.calculated).map(f => [f.name, f.unavailableReason])
+      ).toEqual([
+        ['users__double_amount', undefined],
+        ['users__total', undefined],
+        ['users__org_count', INACCESSIBLE_ORGS],
+        ['staff__double_amount', undefined],
+        ['staff__total', undefined],
+        [
+          'staff__org_count',
+          '`staff.org_count` reads `staff.orgs`, a joined Data Mart that you cannot use in reports.',
+        ],
+      ]);
+    });
+
+    // users.reach inlines orgs.member_total, which reads orgs.members: a second pass finds that path.
+    it('pulls the paths that an inlined joined metric reads into a lazy schema', async () => {
+      const main = mart('dm-main', []);
+      const users = mart('dm-users', [
+        calculated('reach', '{{ref path="orgs" field="member_total"}} * 2'),
+      ]);
+      const orgs = mart('dm-orgs', [
+        calculated('member_total', 'COUNT({{ref path="members" field="id"}})'),
+      ]);
+      dataMartService.getByIdAndProjectId.mockResolvedValue(main);
+      relationshipService.findByStorageId.mockResolvedValue([
+        join('users', main, users),
+        join('orgs', users, orgs),
+        join('members', orgs, mart('dm-members', [])),
+      ]);
+      const lazy = await serviceWithLimit(0);
+
+      const result = await lazy.computeBlendableSchema('dm-main', 'project-1', defaultAccessor, {
+        scope: { columnNames: ['users__reach'], aliasPaths: [] },
+      });
+
+      expect(result.availableSources.map(s => s.aliasPath)).toEqual([
+        'users',
+        'users.orgs',
+        'users.orgs.members',
+      ]);
+      expect(usersFields(result.blendedFields).reach.unavailableReason).toBeUndefined();
+    });
+
+    it('joinedFormulaTree gives each join path its raw fields and its access', async () => {
+      useTree({ inaccessible: ['dm-orgs'] });
+      const schema = await service.computeBlendableSchema('dm-main', 'project-1', defaultAccessor);
+
+      const tree = await service.joinedFormulaTree('dm-main', 'project-1', schema);
+
+      expect(tree.rawFieldsByPath.get('users')?.map(f => f.name)).toContain('secret_total');
+      expect(tree.index.get('users')?.isAccessible).toBe(true);
+      expect(tree.index.get('users.orgs')?.isAccessible).toBe(false);
+      expect(tree.isAggregateFunction('SUM')).toBe(true);
+      expect(tree.isAggregateFunction('UPPER')).toBe(false);
+      expect(tree.storageType).toBe(DataStorageType.GOOGLE_BIGQUERY);
     });
   });
 });
