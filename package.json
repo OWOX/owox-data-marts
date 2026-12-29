@@ -22,13 +22,11 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:dep": "npm run build:dep --workspaces --if-present",
-    "build:docs": "npm run build -w @owox/docs",
     "build:owox": "npm run build -w owox",
     "clean": "npx -y shx echo '☢️  Starting total cleanup...' && npx -y shx rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist packages/*/dist + && npx -y shx echo '✅ Cleanup complete!'",
     "clean:reinstall": "npm run clean && npx -y shx rm -f package-lock.json && npx -y shx echo '⚙️  Installing dependencies...' && npm install && npx -y shx echo '✅ Install complete!'",
     "dev:web": "npm run dev -w @owox/web",
     "dev:backend": "npm run dev -w @owox/backend",
-    "dev:docs": "npm run dev -w @owox/docs",
     "dev:connectors": "npm run dev -w @owox/connectors",
     "dev:owox": "npm run dev -w owox",
     "dev": "npm-run-all --parallel dev:web dev:backend dev:connectors",
@@ -58,6 +56,7 @@
     "prepare": "husky",
     "setup:husky": "node tools/setup-husky.mjs",
     "test": "npm run test --workspaces --if-present",
+    "test:api-coverage": "node --test tools/api-coverage-matrix/api-coverage-matrix.test.mjs && node tools/api-coverage-matrix/api-coverage-matrix.mjs",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "test:clean": "npx -y shx rm -rf apps/web/playwright-report apps/web/test-results coverage apps/*/coverage packages/*/coverage"
   },

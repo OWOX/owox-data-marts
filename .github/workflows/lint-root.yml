@@ -32,6 +32,9 @@ jobs:
           - name: 'Markdownlint'
             command: 'npm run lint:md:root'
             timeout: 5
+          - name: 'API coverage matrix'
+            command: 'npm run test:api-coverage'
+            timeout: 5
 
     steps:
       - name: Checkout repository

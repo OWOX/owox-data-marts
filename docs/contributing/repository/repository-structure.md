@@ -72,13 +72,6 @@ owox-data-marts/
 - Designed for global installation: `npm i -g owox`
 - [README](../../../apps/owox/CONTRIBUTING.md)
 
-### Documentation Website (`apps/docs/`)
-
-- Astro-based documentation website
-- Contains project documentation and guides
-- Built and deployed as static site
-- [README](../../../apps/docs/README.md)
-
 ## Shared Packages (`packages/`)
 
 ### UI Package (`packages/ui/`)

@@ -460,7 +460,7 @@ connector — point it at a `logo.svg` beside the manifest and the build inlines
 
 The full grammar — six authentication types, four pagination types, incremental strategies,
 partition routers, async retrievers, transformations, record filters and error handling — lives in
-the [manifest reference](../../docs/connectors/manifest-reference.md). The same grammar written for
+the [manifest reference](https://www.owox.com/docs/sources/custom-connectors/connector-manifest-reference). The same grammar written for
 AI assistants is `docs/connectors/manifest-reference.llms.txt`.
 
 ### Two things to do besides writing the file

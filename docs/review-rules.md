@@ -17,8 +17,6 @@ Review in this order:
 For `apps/backend`, read
 [`apps/backend/README.md`](../apps/backend/README.md) and
 [`apps/backend/MODULAR_CONVENTIONS.md`](../apps/backend/MODULAR_CONVENTIONS.md).
-Do not treat generated files under `apps/docs/src/content/docs` as sources of
-truth; they are synchronized documentation output.
 
 For other areas, follow the nearest existing implementation and package-level
 instructions:
