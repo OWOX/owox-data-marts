@@ -69,6 +69,7 @@ describeIfAvailable('Plugin action execution storage (integration, MySQL)', () =
     initializeTransactionalContext({ storageDriver: StorageDriver.AUTO });
     dataSource = new DataSource({
       type: 'mysql',
+      extra: { allowPublicKeyRetrieval: true },
       host: MYSQL_HOST,
       port: MYSQL_PORT,
       username: MYSQL_USER,

@@ -1,5 +1,14 @@
 import type { LoggerService } from '@nestjs/common';
-import { CustomDataSourceLogger } from './data-source-options.config';
+import { ConfigService } from '@nestjs/config';
+import { warnMysqlWithoutTls } from '@owox/internal-helpers';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { MysqlDriver } from 'typeorm/driver/mysql/MysqlDriver';
+import { createDataSourceOptions, CustomDataSourceLogger } from './data-source-options.config';
+
+jest.mock('@owox/internal-helpers', () => ({
+  ...jest.requireActual('@owox/internal-helpers'),
+  warnMysqlWithoutTls: jest.fn(),
+}));
 
 describe('CustomDataSourceLogger', () => {
   const createSink = () => {
@@ -75,5 +84,30 @@ describe('CustomDataSourceLogger', () => {
       `[QUERY ERROR] ${insert} -- Parameters: ["installation-1"]`,
       'ER_DUP_ENTRY'
     );
+  });
+});
+
+describe('createDataSourceOptions for MySQL', () => {
+  // What mysql2 gets: TypeORM drops driver options that are not in `extra`.
+  const driverOptions = async (options: DataSourceOptions) => {
+    const { driver } = new DataSource(options);
+    expect(driver).toBeInstanceOf(MysqlDriver);
+    return (
+      driver as unknown as {
+        createConnectionOptions(options: object, credentials: object): object;
+      }
+    ).createConnectionOptions(options, options);
+  };
+
+  beforeEach(() => jest.mocked(warnMysqlWithoutTls).mockClear());
+
+  it.each([
+    ['off', {}, undefined],
+    ['on', { DB_MYSQL_SSL: 'true' }, {}],
+  ])('allows public key retrieval with TLS %s', async (_, env, ssl) => {
+    const options = createDataSourceOptions(new ConfigService({ DB_TYPE: 'mysql', ...env }));
+
+    await expect(driverOptions(options)).resolves.toMatchObject({ allowPublicKeyRetrieval: true });
+    expect(warnMysqlWithoutTls).toHaveBeenCalledWith(ssl, 'DB_MYSQL_SSL', expect.anything());
   });
 });

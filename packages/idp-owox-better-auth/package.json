@@ -39,7 +39,7 @@
     "jose": "^6.0.12",
     "mailchecker": "^6.0.19",
     "ms": "^2.1.3",
-    "mysql2": "^3.14.3",
+    "mysql2": "^3.26.0",
     "pkce-challenge": "^5.0.0"
   },
   "devDependencies": {

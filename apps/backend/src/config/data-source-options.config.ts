@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { parseMysqlSslEnv } from '@owox/internal-helpers';
+import { parseMysqlSslEnv, warnMysqlWithoutTls } from '@owox/internal-helpers';
 import { DataSourceOptions, Logger, LoggerOptions, LogLevel } from 'typeorm';
 import { createLogger } from '../common/logger/logger.service';
 import { getSqliteDatabasePath } from './get-sqlite-database-path';
@@ -150,6 +150,7 @@ export function createDataSourceOptions(config: ConfigService): DataSourceOption
     } as DataSourceOptions;
   } else if (dbType === DbType.mysql) {
     const ssl = parseMysqlSslEnv(config.get<string>('DB_MYSQL_SSL'));
+    warnMysqlWithoutTls(ssl, 'DB_MYSQL_SSL', logger);
 
     return {
       type: DbType.mysql,
@@ -159,6 +160,8 @@ export function createDataSourceOptions(config: ConfigService): DataSourceOption
       password: config.get<string>('DB_PASSWORD'),
       database: config.get<string>('DB_DATABASE'),
       ...(ssl === undefined ? {} : { ssl }),
+      // TypeORM passes unknown driver options only through `extra`, and `mysql2` ignores this one with TLS.
+      extra: { allowPublicKeyRetrieval: true },
       ...baseOptions,
     } as DataSourceOptions;
   } else {

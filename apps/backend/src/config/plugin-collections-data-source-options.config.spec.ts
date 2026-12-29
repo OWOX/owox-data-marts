@@ -1,9 +1,30 @@
 import { ConfigService } from '@nestjs/config';
 import type { LoggerService } from '@nestjs/common';
+import { warnMysqlWithoutTls } from '@owox/internal-helpers';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { MysqlDriver } from 'typeorm/driver/mysql/MysqlDriver';
 import { RedactingDataSourceLogger } from './data-source-options.config';
 import { createPluginCollectionsDataSourceOptions } from './plugin-collections-data-source-options.config';
 
+jest.mock('@owox/internal-helpers', () => ({
+  ...jest.requireActual('@owox/internal-helpers'),
+  warnMysqlWithoutTls: jest.fn(),
+}));
+
+// What mysql2 gets: TypeORM drops driver options that are not in `extra`.
+async function driverOptions(options: DataSourceOptions) {
+  const { driver } = new DataSource(options);
+  expect(driver).toBeInstanceOf(MysqlDriver);
+  return (
+    driver as unknown as {
+      createConnectionOptions(options: object, credentials: object): object;
+    }
+  ).createConnectionOptions(options, options);
+}
+
 describe('createPluginCollectionsDataSourceOptions', () => {
+  beforeEach(() => jest.mocked(warnMysqlWithoutTls).mockClear());
+
   it('falls back to the main SQLite configuration', () => {
     const config = new ConfigService({ DB_TYPE: 'sqlite', SQLITE_DB_PATH: ':memory:' });
 
@@ -81,5 +102,36 @@ describe('createPluginCollectionsDataSourceOptions', () => {
     expect(createPluginCollectionsDataSourceOptions(config)).toMatchObject({
       password: '  exact password  ',
     });
+  });
+
+  it.each([
+    ['off', {}],
+    ['on', { PLUGIN_COLLECTIONS_DB_MYSQL_SSL: 'true' }],
+  ])('allows public key retrieval with TLS %s', async (_, env) => {
+    const options = createPluginCollectionsDataSourceOptions(
+      new ConfigService({ DB_TYPE: 'mysql', ...env })
+    );
+
+    await expect(driverOptions(options)).resolves.toMatchObject({ allowPublicKeyRetrieval: true });
+  });
+
+  it.each([
+    [
+      'a collections host',
+      { PLUGIN_COLLECTIONS_DB_HOST: 'collections-host' },
+      undefined,
+      'PLUGIN_COLLECTIONS_DB_MYSQL_SSL',
+    ],
+    ['a blank collections host', { PLUGIN_COLLECTIONS_DB_HOST: '  ' }, undefined, 'DB_MYSQL_SSL'],
+    [
+      'collections TLS turned off',
+      { DB_MYSQL_SSL: 'true', PLUGIN_COLLECTIONS_DB_MYSQL_SSL: 'false' },
+      undefined,
+      'PLUGIN_COLLECTIONS_DB_MYSQL_SSL',
+    ],
+  ])('names the TLS variable for %s', (_, env, ssl, variable) => {
+    createPluginCollectionsDataSourceOptions(new ConfigService({ DB_TYPE: 'mysql', ...env }));
+
+    expect(warnMysqlWithoutTls).toHaveBeenCalledWith(ssl, variable, expect.anything());
   });
 });
