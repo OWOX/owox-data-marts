@@ -146,7 +146,18 @@ export class AuthenticationService {
     res: Response,
     _next: NextFunction
   ): Promise<void | Response> {
+    const failedMessage = 'Sign in failed. Please try again.';
     try {
+      // The browser sets this header itself, so a wrong base URL behind a proxy cannot block sign-in.
+      const site = req.headers['sec-fetch-site'];
+      if (site === 'cross-site' || site === 'same-site') {
+        logger.warn('Refused a sign-in form request from another website', {
+          site,
+          origin: req.headers.origin,
+        });
+        return res.redirect(signInErrorPath(failedMessage, req.body?.redirect));
+      }
+
       const { email, password, redirect } = req.body;
 
       if (!email || !password) {
@@ -167,7 +178,7 @@ export class AuthenticationService {
             ? 'Invalid email or password. Please try again.'
             : response.status === 403
               ? 'This account is not active. Open your magic link, or ask an admin for a new one.'
-              : 'Sign in failed. Please try again.';
+              : failedMessage;
         return res.redirect(signInErrorPath(errorMessage, redirect));
       }
     } catch (error) {
@@ -188,9 +199,9 @@ export class AuthenticationService {
       res.clearCookie('refreshToken');
       res.clearCookie('better-auth.csrf_token');
 
-      const redirectPath = (req.query.redirect as string) || '/auth/sign-in';
+      const target = safeRedirectPath(req.query.redirect);
 
-      return res.redirect(redirectPath);
+      return res.redirect(target === '/' ? '/auth/sign-in' : target);
     } catch (error) {
       logger.error('Sign-out middleware error', {}, error as Error);
       return res.status(500).json({ error: 'Sign-out failed' });
