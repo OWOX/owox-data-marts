@@ -1,5 +1,5 @@
-import { betterAuth } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { betterAuth, type GenericEndpointContext } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { magicLink, organization } from 'better-auth/plugins';
 import { magicLinkCall } from '../services/magic-link-service.js';
 import { BetterAuthConfig } from '../types/index.js';
@@ -117,6 +117,34 @@ export async function createBetterAuthConfig(
       // issues a fresh session for the current one. Logic extracted to
       // forceRevokeOtherSessionsOnChangePassword for unit testing.
       before: createAuthMiddleware(async ctx => forceRevokeOtherSessionsOnChangePassword(ctx)),
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (
+            session: { userId: string; token: string } | null,
+            ctx: GenericEndpointContext | null
+          ) => {
+            // Null when a reset deleted the new row before Better Auth read it back.
+            if (!session) return;
+            let password: string;
+            if (ctx?.path === '/sign-in/email') password = ctx.body.password;
+            else if (ctx?.path === '/change-password') password = ctx.body.newPassword;
+            else return;
+
+            // A password reset can run between the password check and the new session.
+            const { internalAdapter, password: passwords } = ctx.context;
+            const account = await internalAdapter.findCredentialAccount(session.userId);
+            const hash = account?.password;
+            if (hash && (await passwords.verify({ hash, password }))) return;
+            await internalAdapter.deleteSession(session.token);
+            throw new APIError('UNAUTHORIZED', {
+              message: 'Invalid email or password',
+              code: 'INVALID_EMAIL_OR_PASSWORD',
+            });
+          },
+        },
+      },
     },
     advanced: {
       cookies: {

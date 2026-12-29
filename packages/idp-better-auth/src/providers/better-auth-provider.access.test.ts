@@ -401,6 +401,194 @@ describeSqlite('BetterAuthProvider access', () => {
       expect(await openedRoles(base, second)).toEqual(['editor']);
     });
 
+    const NEW_PASSWORD = 'NewPassw0rd1';
+
+    function addEditor() {
+      return addAccount({ email: 'user@test.io', name: 'User', role: 'editor', verified: true });
+    }
+
+    function sessionCount(db: InstanceType<typeof Database>, userId: string) {
+      const count = db.prepare('SELECT COUNT(*) AS n FROM session WHERE userId = ?');
+      return (count.get(userId) as { n: number }).n;
+    }
+
+    // Better Auth checks the password after it reads the user and before it creates the session.
+    async function duringPasswordCheck(run: () => Promise<unknown>) {
+      const { password } = await provider['auth'].$context;
+      const { verify } = password;
+      let running: Promise<unknown> | undefined;
+      jest.spyOn(password, 'verify').mockImplementation(async data => {
+        await (running ??= run());
+        return verify(data);
+      });
+    }
+
+    async function duringMagicLinkCreation(run: () => Promise<unknown>) {
+      const { MagicLinkService } = await import('../services/magic-link-service.js');
+      const generate = MagicLinkService.prototype.generateMagicLink;
+      jest
+        .spyOn(MagicLinkService.prototype, 'generateMagicLink')
+        .mockImplementationOnce(async function (this: typeof MagicLinkService.prototype, email) {
+          await run();
+          return generate.call(this, email);
+        });
+    }
+
+    it('a sign-in that started before a password reset gets no session', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      await duringPasswordCheck(() => resetPassword(boss, userId));
+
+      const res = await signIn(client(base), 'user@test.io');
+
+      expect(res.status).toBe(401);
+      const wrong = await client(base)('/auth/better-auth/sign-in/email', {
+        email: 'boss@test.io',
+        password: 'WrongPassw0rd',
+      });
+      expect(res.text).toBe(wrong.text);
+      expect(sessionCount(db, userId)).toBe(0);
+      expect(await roles(boss)).toEqual(['admin']);
+    });
+
+    it('a sign-in with the old password gets no session when the person already has a new one', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      await duringPasswordCheck(async () => {
+        const invited = client(base);
+        await openLink(invited, await resetPassword(boss, userId));
+        expect(await roles(invited)).toEqual(['editor']);
+        const password = { password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD };
+        expect((await invited('/auth/set-password', password)).status).toBe(200);
+      });
+
+      const res = await signIn(client(base), 'user@test.io');
+
+      expect(res.status).toBe(401);
+      expect(sessionCount(db, userId)).toBe(1);
+    });
+
+    it('a password change that started before a password reset gets no session', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      const user = client(base);
+      expect((await signIn(user, 'user@test.io')).status).toBe(200);
+      await duringPasswordCheck(() => resetPassword(boss, userId));
+
+      const res = await user('/auth/better-auth/change-password', {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      });
+
+      expect(res.status).toBe(401);
+      expect(sessionCount(db, userId)).toBe(0);
+      const newSignIn = await client(base)('/auth/better-auth/sign-in/email', {
+        email: 'user@test.io',
+        password: NEW_PASSWORD,
+      });
+      expect(newSignIn.status).toBe(401);
+    });
+
+    it('a sign-in that ends during a password reset loses its session', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      await duringMagicLinkCreation(async () => {
+        expect((await signIn(client(base), 'user@test.io')).status).toBe(200);
+      });
+
+      await resetPassword(boss, userId);
+
+      expect(sessionCount(db, userId)).toBe(0);
+    });
+
+    it('an admin who resets their own password keeps only the acting session', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const { id } = db.prepare('SELECT id FROM user').get() as { id: string };
+      const other = client(base);
+      await duringMagicLinkCreation(async () => {
+        expect((await signIn(other, 'boss@test.io')).status).toBe(200);
+      });
+
+      await resetPassword(boss, id);
+
+      expect(await roles(boss)).toEqual(['admin']);
+      expect((await other('/auth/access-token', {})).status).toBe(401);
+      expect(sessionCount(db, id)).toBe(1);
+    });
+
+    it('a refused sign-in keeps the session of the new link in the same browser', async () => {
+      const { db, base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      const user = client(base);
+      await duringPasswordCheck(async () => openLink(user, await resetPassword(boss, userId)));
+
+      const res = await signIn(user, 'user@test.io');
+
+      expect(res.status).toBe(401);
+      expect(await roles(user)).toEqual(['editor']);
+      expect(sessionCount(db, userId)).toBe(1);
+    });
+
+    it('a session from before a password reset cannot set a password during it', async () => {
+      const { base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addEditor();
+      const user = client(base);
+      expect((await signIn(user, 'user@test.io')).status).toBe(200);
+      const store = provider['store'];
+      const clear = store.clearUserPassword.bind(store);
+      let status: number | undefined;
+      jest.spyOn(store, 'clearUserPassword').mockImplementationOnce(async id => {
+        await clear(id);
+        const password = { password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD };
+        status = (await user('/auth/set-password', password)).status;
+      });
+
+      await resetPassword(boss, userId);
+
+      expect(status).toBeDefined();
+      expect(status).not.toBe(200);
+      const newSignIn = await client(base)('/auth/better-auth/sign-in/email', {
+        email: 'user@test.io',
+        password: NEW_PASSWORD,
+      });
+      expect(newSignIn.status).toBe(401);
+    });
+
+    it('a wrong current password does not end a session that is due for a refresh', async () => {
+      const { db, base } = await start();
+      const userId = await addEditor();
+      const user = client(base);
+      expect((await signIn(user, 'user@test.io')).status).toBe(200);
+      const expiresAt = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+      db.prepare('UPDATE session SET expiresAt = ? WHERE userId = ?').run(expiresAt, userId);
+
+      const res = await user('/auth/better-auth/change-password', {
+        currentPassword: 'WrongPassw0rd',
+        newPassword: NEW_PASSWORD,
+      });
+
+      expect(res.status).toBe(400);
+      expect(await roles(user)).toEqual(['editor']);
+    });
+
+    it('a sign-in without a body is a bad request', async () => {
+      const { base } = await start();
+
+      const res = await fetch(`${base}/auth/better-auth/sign-in/email`, {
+        method: 'POST',
+        headers: { Origin: base },
+      });
+
+      expect(res.status).toBe(400);
+    });
+
     it.each(['Project Settings', '/auth/add-user', '/auth/generate-magic-link'])(
       'an invitation from %s gives the role after the link is opened',
       async from => {

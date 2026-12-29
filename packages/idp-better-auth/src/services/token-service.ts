@@ -240,7 +240,7 @@ export class TokenService {
   /**
    * A password change or reset deletes the existing sessions before it writes the password. The
    * session is read after the version, so none of those sessions gets the version of the new
-   * password. A sign-in with the old password at that same moment is not covered.
+   * password. A sign-in with the old password at the moment of a change is not covered.
    */
   private async getSessionCredentialVersion({
     user,

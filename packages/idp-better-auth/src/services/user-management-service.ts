@@ -251,20 +251,21 @@ export class UserManagementService {
         throw new Error(`User ${userId} has invalid or missing role`);
       }
 
-      if (userId !== adminUserId) {
-        await this.store.revokeUserSessions(userId);
-      } else if (currentSessionToken) {
-        await this.store.revokeOtherUserSessions(userId, currentSessionToken);
-      } else {
-        await this.store.revokeUserSessions(userId);
-      }
+      const revokeSessions = () =>
+        userId === adminUserId && currentSessionToken
+          ? this.store.revokeOtherUserSessions(userId, currentSessionToken)
+          : this.store.revokeUserSessions(userId);
+
+      // Old sessions must be gone before the account has no password.
+      await revokeSessions();
 
       // Generate the magic link before clearing the password so a failure here
-      // can't leave the user password-less and without a way back in — clearing
-      // the credential is kept as the last destructive step.
+      // can't leave the user password-less and without a way back in.
       const { magicLink } = await this.inviteAndCreateStub(user.email, user.role);
 
       await this.store.clearUserPassword(userId);
+      // A sign-in can create a session while the old password is still valid.
+      await revokeSessions();
 
       logger.info('Password reset initiated', {
         userEmail: user.email,
