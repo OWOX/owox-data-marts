@@ -3,7 +3,7 @@
  *
  * Most storage types follow the same pattern: split a dotted identifier into
  * parts, wrap each part in a quote character, and escape inner occurrences of
- * that quote character by doubling them.
+ * that quote character by doubling them. BigQuery escapes with a backslash instead.
  *
  * Snowflake is the exception (database part is unquoted) and is handled separately.
  */
@@ -11,14 +11,8 @@
 export interface IdentifierEscaperConfig {
   /** The quote character used by this storage type (e.g. '`' for BigQuery/Databricks, '"' for Athena/Redshift) */
   quoteChar: '`' | '"';
-}
-
-function escapeIdentifierPart(part: string, quoteChar: string): string {
-  const escaped = part.replace(
-    new RegExp(quoteChar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
-    quoteChar + quoteChar
-  );
-  return `${quoteChar}${escaped}${quoteChar}`;
+  /** Quotes ONE part. Default: doubles the quote character, which every storage except BigQuery reads as an escape. */
+  quotePart?: (part: string) => string;
 }
 
 /**
@@ -29,6 +23,10 @@ export function createIdentifierEscaper(
   config: IdentifierEscaperConfig
 ): (identifier: string) => string {
   const { quoteChar } = config;
+  const quotePart =
+    config.quotePart ??
+    ((part: string) =>
+      `${quoteChar}${part.replaceAll(quoteChar, quoteChar + quoteChar)}${quoteChar}`);
   const escapedChar = quoteChar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const partsRegex = new RegExp(
     `(?:[^.${escapedChar}]+|${escapedChar}[^${escapedChar}]*${escapedChar})+`,
@@ -45,19 +43,18 @@ export function createIdentifierEscaper(
     // The balanced-pair regex skips a LONE (unbalanced) quote char instead of matching it,
     // which silently drops it and injects a spurious qualifier (e.g. a column literally named
     // `a"b` → `"a"."b"`). Detect a lossy tokenization by reconstructing the input; if it does
-    // not round-trip, treat the whole identifier as a single part and double every inner quote
+    // not round-trip, treat the whole identifier as a single part and escape every inner quote
     // — a single legal identifier. Never drops a character, never produces a quote breakout.
     if (parts.join('.') !== identifier) {
-      return escapeIdentifierPart(identifier, quoteChar);
+      return quotePart(identifier);
     }
 
     return parts
       .map(part => {
         if (part.startsWith(quoteChar) && part.endsWith(quoteChar) && part.length >= 2) {
-          const inner = part.slice(1, -1);
-          return escapeIdentifierPart(inner, quoteChar);
+          return quotePart(part.slice(1, -1));
         }
-        return escapeIdentifierPart(part, quoteChar);
+        return quotePart(part);
       })
       .join('.');
   };

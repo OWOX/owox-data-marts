@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataStorageType } from '../../enums/data-storage-type.enum';
 import { AbstractBlendedQueryBuilder } from '../../interfaces/abstract-blended-query-builder';
 import { SqlClauseRenderer } from '../../utils/sql-clause-renderer';
+import { quoteBigQueryIdentifierPart } from '../utils/bigquery-identifier.utils';
 import { BigQueryClauseRenderer } from './bigquery-clause-renderer';
 
 @Injectable()
@@ -15,6 +16,10 @@ export class BigQueryBlendedQueryBuilder extends AbstractBlendedQueryBuilder {
 
   protected get clauseRenderer(): SqlClauseRenderer {
     return this._renderer;
+  }
+
+  protected quoteIdentifier(name: string): string {
+    return super.quoteIdentifier(name) === name ? name : quoteBigQueryIdentifierPart(name);
   }
 
   protected buildStringAgg(fieldName: string): string {
