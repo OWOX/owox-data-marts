@@ -2102,6 +2102,144 @@ describe('DeclarativeSource oauth2 refresh-token rotation', () => {
       { generated_refresh_token: 'rt-newer' },
     ]); // both nodes' rotations reached context.updateCredentials
   });
+
+  describe('with a Credential', () => {
+    /** Loads both nodes; every token request returns a new refresh token. */
+    async function load({ parameters = {}, credential, refused = [], ...authentication }) {
+      const manifest = { ...JSON.parse(oauthManifest(twoNodes)), parameters };
+      Object.assign(manifest.authentication, authentication);
+      const context = new AbstractContext({
+        source: {
+          name: 'RotatingConn',
+          config: Object.fromEntries(
+            Object.entries(credential).map(([name, value]) => [name, { value }])
+          ),
+        },
+        storage: { name: 'MockStorage', config: {} },
+        runConfig: { type: 'INCREMENTAL', data: [], state: {} },
+        env: { datamartId: 'dm', runId: 'run' },
+        keyParameters: ['RefreshToken', 'GeneratedRefreshToken'],
+      });
+      const saved = [];
+      const notes = [];
+      context.updateCredentials = creds => saved.push(creds.generated_refresh_token);
+      context.log = (_level, message) => message.includes('is not saved') && notes.push(message);
+      const source = new DeclarativeSource(
+        context,
+        new ManifestParser().parse(JSON.stringify(manifest))
+      );
+      const sent = [];
+      source.urlFetchWithRetry = async (url, options) => {
+        if (!String(url).startsWith('https://oauth.example.com')) {
+          return { json: async () => ({ data: [{ id: '1' }] }) };
+        }
+        const token = new URLSearchParams(options.body).get('refresh_token');
+        sent.push(token);
+        if (refused.includes(token)) return { json: async () => ({ error: 'invalid_grant' }) };
+        // 60 seconds is the expiry skew, so each node asks for a new token.
+        return {
+          json: async () => ({ access_token: 'AT', expires_in: 60, refresh_token: `${token}+` }),
+        };
+      };
+      for (const nodeName of Object.keys(twoNodes)) {
+        await source.fetchData({
+          nodeName,
+          fields: ['id'],
+          accountId: null,
+          startDate: null,
+          endDate: null,
+        });
+      }
+      return { sent, saved, notes };
+    }
+    const RefreshToken = { requiredType: 'string' };
+    const fromCredential = '{{ parameters.RefreshToken }}';
+
+    it('saves each token that replaces the token of the Credential', async () => {
+      const { sent, saved } = await load({
+        refreshToken: fromCredential,
+        parameters: { RefreshToken },
+        credential: { RefreshToken: ' rt ' },
+      });
+
+      assert.deepStrictEqual(sent, ['rt', 'rt+']);
+      assert.deepStrictEqual(saved, ['rt+', 'rt++']);
+    });
+
+    it('saves the token that replaces an earlier saved token', async () => {
+      const { saved } = await load({
+        refreshToken: fromCredential,
+        parameters: { RefreshToken },
+        credential: { RefreshToken: 'rt', GeneratedRefreshToken: 'gen' },
+      });
+
+      assert.deepStrictEqual(saved, ['gen+', 'gen++']);
+    });
+
+    it('does not save a token that replaces a token of the manifest', async () => {
+      const { sent, saved, notes } = await load({ refreshToken: 'own', credential: {} });
+
+      assert.deepStrictEqual(sent, ['own', 'own+']);
+      assert.deepStrictEqual(saved, []);
+      assert.strictEqual(notes.length, 1);
+    });
+
+    it('does not save it when the provider refuses the token of the Credential first', async () => {
+      const { sent, saved } = await load({
+        refreshToken: 'own',
+        credential: { GeneratedRefreshToken: 'gen' },
+        refused: ['gen'],
+      });
+
+      assert.deepStrictEqual(sent, ['gen', 'own', 'own+']);
+      assert.deepStrictEqual(saved, []);
+    });
+
+    it('does not save a token when tokenUrl has a refresh token too', async () => {
+      const { saved } = await load({
+        tokenUrl: 'https://oauth.example.com/token?refresh_token=own',
+        refreshToken: fromCredential,
+        parameters: { RefreshToken },
+        credential: { RefreshToken: 'rt' },
+      });
+
+      assert.deepStrictEqual(saved, []);
+    });
+
+    it('saves a token when the manifest puts spaces around the token of the Credential', async () => {
+      const { saved } = await load({
+        refreshToken: `${fromCredential} `,
+        parameters: { RefreshToken },
+        credential: { RefreshToken: 'rt' },
+      });
+
+      assert.strictEqual(saved[0], 'rt +');
+    });
+
+    it('ignores a refresh token that a client_credentials grant returns', async () => {
+      const { saved, notes } = await load({
+        grantType: 'client_credentials',
+        credential: { RefreshToken: 'rt' },
+      });
+
+      assert.deepStrictEqual(saved, []);
+      assert.deepStrictEqual(notes, []);
+    });
+
+    it('does not save a token that replaces a default value of the manifest', async () => {
+      const { sent, saved } = await load({
+        refreshToken: fromCredential,
+        parameters: {
+          RefreshToken,
+          GeneratedRefreshToken: { requiredType: 'string', default: 'own' },
+        },
+        credential: { RefreshToken: 'rt' },
+      });
+
+      assert.deepStrictEqual(sent, ['own', 'own+']);
+      assert.deepStrictEqual(saved, []);
+    });
+  });
 });
 
 /**

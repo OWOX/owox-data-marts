@@ -56,8 +56,9 @@ export class Authenticator {
     this.config = config || null;
     this.templateEngine = templateEngine;
     this.ssrfGuard = ssrfGuard;
-    // Optional: called with the rotated credential when the provider issues a new
-    // refresh token. Omitted (tests, bundled callers) = rotation is not emitted.
+    // Optional: called with the rotated credential and the refresh token that it replaces (undefined
+    // when not known) when the provider issues a new one. Omitted (tests, bundled callers) =
+    // rotation is not emitted.
     this.onCredentialsUpdate = options.onCredentialsUpdate || null;
     // Optional: called with every token written into scope.auth.token, so the host can redact it.
     this.onToken = options.onToken || null;
@@ -292,7 +293,8 @@ export class Authenticator {
 
         // The provider rotated the refresh token: reuse it for the rest of this
         // run and report it so the host persists it for the next one.
-        if (json.refresh_token && json.refresh_token !== refreshToken) {
+        // A client_credentials grant has no refresh token to replace.
+        if (refreshToken && json.refresh_token && json.refresh_token !== refreshToken) {
           this._rotatedRefreshToken = json.refresh_token;
           // Also file the still-valid access token under the key the NEXT
           // prepare will compute. That one reads the rotated token back out of
@@ -303,9 +305,12 @@ export class Authenticator {
           // filed under changes.
           this._storeToken(keyFor(json.refresh_token), json.access_token, expiresAt);
           if (this.onCredentialsUpdate) {
-            this.onCredentialsUpdate({
-              [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: json.refresh_token,
-            });
+            // The provider can read a refresh token of the address and not the one of the body.
+            const isInAddress = new URL(c.tokenUrl).searchParams.has('refresh_token');
+            this.onCredentialsUpdate(
+              { [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: json.refresh_token },
+              isInAddress ? undefined : refreshToken
+            );
           }
         }
 
