@@ -87,7 +87,7 @@ export class BlendedFieldDto {
 
   @ApiProperty({
     description:
-      "Field description inherited from the source Data Mart's schema; empty string when none is set.",
+      "Field description inherited from the source Data Mart's schema; empty string when none is set or the current user cannot use the source.",
   })
   description: string;
 
@@ -161,12 +161,15 @@ export class AvailableSourceDto {
   @ApiProperty({ description: 'Title of the joined Data Mart.' })
   title: string;
 
-  @ApiPropertyOptional({ description: 'Description of the joined Data Mart, if set.' })
+  @ApiPropertyOptional({
+    description:
+      'Description of the joined Data Mart, if set. Absent when isAccessibleForReporting is false.',
+  })
   description?: string;
 
   @ApiPropertyOptional({
     description:
-      "Effective analyst-written business description of THIS join node: the per-join override when set, otherwise the relationship-level description. Distinct from `description`, which is the joined Data Mart's own description.",
+      "Effective analyst-written business description of THIS join node: the per-join override when set, otherwise the relationship-level description. Distinct from `description`, which is the joined Data Mart's own description. Absent when isAccessibleForReporting is false and depth is more than 1.",
   })
   joinDescription?: string;
 
@@ -213,7 +216,7 @@ export class AvailableSourceDto {
   @ApiProperty({
     type: [String],
     description:
-      "The primary-key columns this source's Unique Count counts by — every component of the key, in schema order, so a client can name them in an explanation of the metric. Exactly the columns the query counts by, including one hidden from reporting (hidden means off the reporting menu, not absent from the source). Empty whenever `uniqueCountAvailability` is not `available`: there is then no key the metric could use.",
+      "The primary-key columns this source's Unique Count counts by — every component of the key, in schema order, so a client can name them in an explanation of the metric. Exactly the columns the query counts by, including one hidden from reporting (hidden means off the reporting menu, not absent from the source). Empty whenever `uniqueCountAvailability` is not `available`: there is then no key the metric could use. Also empty when isAccessibleForReporting is false.",
   })
   uniqueCountKeyFields: string[];
 
@@ -237,7 +240,7 @@ export class AvailableSourceDto {
     description:
       "The join-key columns of the hop that multiplies, named on that hop's parent, so a message " +
       'can tell an analyst which key is at fault. Empty whenever mainGrainMultiplication is not ' +
-      '`multiplies`.',
+      '`multiplies`. Also empty when isAccessibleForReporting is false and depth is more than 1.',
   })
   mainGrainKeyFields: string[];
 
@@ -354,7 +357,8 @@ export class BlendableSchemaDto {
       '`blendedFields` entirely) and one hidden per join (present there with `isHidden: true`). ' +
       'The list exists so a report that still selects such a column can be told it was HIDDEN ' +
       'rather than lost, which is a different fact with a different fix. A column that is also ' +
-      'disconnected is left out: it really is gone.',
+      'disconnected is left out: it really is gone. A field that a joined Data Mart hides is left ' +
+      'out too when the current user cannot use that Data Mart.',
   })
   hiddenFieldNames: string[];
 

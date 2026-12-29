@@ -10,7 +10,11 @@ export class DataMartRefApiDto {
   @ApiProperty({ example: 'My Data Mart' })
   title: string;
 
-  @ApiProperty({ example: 'Revenue by channel', required: false })
+  @ApiProperty({
+    example: 'Revenue by channel',
+    description: 'Absent when userHasAccess is false',
+    required: false,
+  })
   description?: string;
 
   @ApiProperty({ enum: DataMartStatus, example: DataMartStatus.PUBLISHED })
@@ -50,7 +54,8 @@ export class RelationshipResponseApiDto {
 
   @ApiProperty({
     example: 'Visitors from the website sign up for the product and convert into users',
-    description: 'Business meaning of this relationship, shared with AI assistants',
+    description:
+      'Business meaning of this relationship, shared with AI assistants. Absent when the requesting user has no access to the source data mart.',
     required: false,
   })
   description?: string;

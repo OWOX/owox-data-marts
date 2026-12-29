@@ -4,6 +4,7 @@ import { GetJoinPathChildrenCommand } from '../dto/domain/get-join-path-children
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { DataMartService } from '../services/data-mart.service';
+import { omitInaccessibleSourceDetails } from '../services/inaccessible-source-details';
 
 @Injectable()
 export class GetJoinPathChildrenService {
@@ -33,11 +34,12 @@ export class GetJoinPathChildrenService {
     }
 
     const accessor = { userId: command.userId, roles: command.roles };
-    return this.blendableSchemaService.getJoinPathChildren(
+    const level = await this.blendableSchemaService.getJoinPathChildren(
       command.dataMartId,
       command.projectId,
       accessor,
       { path: command.path, includeDraftTargets: command.includeDraftTargets }
     );
+    return omitInaccessibleSourceDetails(level);
   }
 }

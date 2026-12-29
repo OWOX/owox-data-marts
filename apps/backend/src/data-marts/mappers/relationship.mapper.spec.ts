@@ -163,6 +163,39 @@ describe('RelationshipMapper', () => {
       expect(dto.targetDataMart.userHasAccess).toBe(false);
     });
 
+    it('omits the texts of a data mart that the user cannot see', () => {
+      const described: DataMartRelationship = {
+        ...mockEntity,
+        description: 'Each user has orders they placed',
+        sourceDataMart: { ...mockSourceDataMart, description: 'Source text' } as DataMart,
+        targetDataMart: { ...mockTargetDataMart, description: 'Target text' } as DataMart,
+      };
+      const textsFor = (sourceAccess: boolean, targetAccess: boolean) => {
+        const dto = mapper.toDomainDto(
+          described,
+          null,
+          new Map([
+            ['source-dm-1', sourceAccess],
+            ['target-dm-2', targetAccess],
+          ])
+        );
+        return [dto.sourceDataMart.description, dto.targetDataMart.description, dto.description];
+      };
+
+      expect(textsFor(true, true)).toEqual([
+        'Source text',
+        'Target text',
+        'Each user has orders they placed',
+      ]);
+      expect(textsFor(true, false)).toEqual([
+        'Source text',
+        undefined,
+        'Each user has orders they placed',
+      ]);
+      // The relationship belongs to its source Data Mart, so its text goes with it.
+      expect(textsFor(false, true)).toEqual([undefined, 'Target text', undefined]);
+    });
+
     it('sets targetDataMart.hasPrimaryKey=true when the schema has a primary key field', () => {
       const entityWithPk: DataMartRelationship = {
         ...mockEntity,

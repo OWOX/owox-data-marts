@@ -108,28 +108,31 @@ export class RelationshipMapper {
     createdByUser: UserProjectionDto | null,
     accessByDataMartId: ReadonlyMap<string, boolean>
   ): RelationshipDto {
+    const sourceAccess = accessByDataMartId.get(entity.sourceDataMart.id) ?? false;
+    const targetAccess = accessByDataMartId.get(entity.targetDataMart.id) ?? false;
     return {
       id: entity.id,
       dataStorageId: entity.dataStorage.id,
       sourceDataMart: {
         id: entity.sourceDataMart.id,
         title: entity.sourceDataMart.title,
-        description: entity.sourceDataMart.description,
+        description: sourceAccess ? entity.sourceDataMart.description : undefined,
         status: entity.sourceDataMart.status,
-        userHasAccess: accessByDataMartId.get(entity.sourceDataMart.id) ?? false,
+        userHasAccess: sourceAccess,
         hasPrimaryKey: this.hasPrimaryKey(entity.sourceDataMart),
       },
       targetDataMart: {
         id: entity.targetDataMart.id,
         title: entity.targetDataMart.title,
-        description: entity.targetDataMart.description,
+        description: targetAccess ? entity.targetDataMart.description : undefined,
         status: entity.targetDataMart.status,
-        userHasAccess: accessByDataMartId.get(entity.targetDataMart.id) ?? false,
+        userHasAccess: targetAccess,
         hasPrimaryKey: this.hasPrimaryKey(entity.targetDataMart),
       },
       targetAlias: entity.targetAlias,
       joinConditions: entity.joinConditions,
-      description: entity.description ?? undefined,
+      // The text of a relationship belongs to its source Data Mart.
+      description: sourceAccess ? (entity.description ?? undefined) : undefined,
       createdById: entity.createdById,
       createdAt: entity.createdAt,
       modifiedAt: entity.modifiedAt,
