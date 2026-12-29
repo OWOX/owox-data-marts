@@ -49,8 +49,6 @@ export default defineConfig({
   use: {
     baseURL: 'https://localhost:5173',
     ignoreHTTPSErrors: true,
-    // The specs seed data through the API, which needs a token. The app signs in with the same one.
-    extraHTTPHeaders: { 'x-owox-authorization': 'Bearer accessToken' },
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     viewport: { width: 1280, height: 720 },
