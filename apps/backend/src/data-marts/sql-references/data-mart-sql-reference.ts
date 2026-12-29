@@ -1,5 +1,5 @@
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
-import { blank, lexSql, type SqlLexingOptions } from './sql-lexing';
+import { insideRanges, lexSql, type SqlLexingOptions } from './sql-lexing';
 
 /**
  * A reference to another Data Mart inside a SQL Data Mart's query, written as
@@ -27,9 +27,10 @@ const ID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 /** Cheap pre-check: every reference contains this marker, so text without it has none. */
 const REFERENCE_MARKER = '](dm:';
 
-// A title may hold any character except a line break; `\`, `[` and `]` are backslash-escaped.
+// A title may hold any character except a line break; `\`, `[` and `]` are backslash-escaped. The
+// id is optional so that text without one is read once, not again from every `\[` inside it.
 const referencePattern = () =>
-  new RegExp(String.raw`\[((?:\\.|[^\\\[\]\r\n])*)\]\(dm:(${ID_PATTERN})\)`, 'g');
+  new RegExp(String.raw`\[((?:\\.|[^\\\[\]\r\n])*)(?:\]\(dm:(${ID_PATTERN})\))?`, 'g');
 
 export type ParseDataMartReferencesOptions = SqlLexingOptions;
 
@@ -62,6 +63,7 @@ export function parseDataMartReferences(
 
   const candidates: DataMartSqlReference[] = [];
   for (const match of sql.matchAll(referencePattern())) {
+    if (!match[2]) continue;
     const start = match.index ?? 0;
     candidates.push({
       id: match[2].toLowerCase(),
@@ -74,11 +76,10 @@ export function parseDataMartReferences(
 
   // The title is free text: an apostrophe in `[O'Brien orders](dm:…)` must not open a string
   // literal for the scanner. Blank every candidate out before lexing, keeping offsets intact.
-  const { nonCode: excluded } = lexSql(maskDataMartReferences(sql, candidates), options);
+  const { nonCode } = lexSql(maskDataMartReferences(sql, candidates), options);
+  const isExcluded = insideRanges(nonCode);
 
-  return candidates.filter(
-    candidate => !excluded.some(([from, to]) => candidate.start >= from && candidate.start < to)
-  );
+  return candidates.filter(candidate => !isExcluded(candidate.start));
 }
 
 export function hasDataMartReferences(
@@ -88,12 +89,30 @@ export function hasDataMartReferences(
   return parseDataMartReferences(sql, options).length > 0;
 }
 
-/** `sql` with every given reference blanked out, offsets unchanged. */
-export function maskDataMartReferences(
+type ReferenceRange = Pick<DataMartSqlReference, 'start' | 'end'>;
+
+/** `sql` with every given reference blanked out, offsets unchanged. References must come in order. */
+export function maskDataMartReferences(sql: string, references: readonly ReferenceRange[]): string {
+  return withTexts(
+    sql,
+    references,
+    references.map(ref => ' '.repeat(ref.end - ref.start))
+  );
+}
+
+/** `sql` with each reference, given in order, replaced by the text at the same index. */
+function withTexts(
   sql: string,
-  references: readonly Pick<DataMartSqlReference, 'start' | 'end'>[]
+  references: readonly ReferenceRange[],
+  texts: readonly string[]
 ): string {
-  return references.reduce((text, ref) => blank(text, ref.start, ref.end), sql);
+  const parts: string[] = [];
+  let end = 0;
+  references.forEach((ref, index) => {
+    parts.push(sql.slice(end, ref.start), texts[index]);
+    end = ref.end;
+  });
+  return parts.join('') + sql.slice(end);
 }
 
 /** Writes a reference in its canonical form. */
@@ -115,13 +134,7 @@ export async function replaceDataMartReferences(
   for (const [index, ref] of references.entries()) {
     rendered.push(await render(ref, index));
   }
-  let result = sql;
-  // From the end, so earlier offsets stay valid.
-  for (let index = references.length - 1; index >= 0; index--) {
-    const ref = references[index];
-    result = result.slice(0, ref.start) + rendered[index] + result.slice(ref.end);
-  }
-  return result;
+  return withTexts(sql, references, rendered);
 }
 
 /**

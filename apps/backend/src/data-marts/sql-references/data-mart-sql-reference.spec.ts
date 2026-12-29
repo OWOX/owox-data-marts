@@ -27,6 +27,12 @@ describe('parseDataMartReferences', () => {
     });
   });
 
+  it('finds a reference after text in brackets that is not one', () => {
+    const sql = `arr[1] [a \\[b](dm:1) [\\[c\\]](dm:${ORDERS}) '[d](dm:${ORDERS})' [e](dm:${COSTS})`;
+
+    expect(parseDataMartReferences(sql).map(ref => ref.title)).toEqual(['[c]', 'e']);
+  });
+
   it('finds every reference, in order, and lower-cases ids', () => {
     const sql =
       `SELECT * FROM [Orders](dm:${ORDERS.toUpperCase()}) o ` +
@@ -143,6 +149,30 @@ describe('replaceDataMartReferences', () => {
     const result = await replaceDataMartReferences(sql, references, async ref => `<${ref.title}>`);
 
     expect(result).toBe('FROM <A> JOIN <B> USING (d)');
+  });
+});
+
+describe('long SQL', () => {
+  it('handles many references and many literals in a short time', async () => {
+    const count = 24_000;
+    const sql = `SELECT ${`[O](dm:${ORDERS}),`.repeat(count)}${"'',".repeat(300_000)}`;
+
+    const started = Date.now();
+    const references = parseDataMartReferences(sql);
+    const replaced = await replaceDataMartReferences(sql, references, () => 'o');
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(references).toHaveLength(count);
+    expect(replaced).toBe(`SELECT ${'o,'.repeat(count)}${"'',".repeat(300_000)}`);
+  });
+
+  it('reads a long title without an id in a short time', () => {
+    const sql = `[${'\\['.repeat(200_000)} ](dm:x) [Orders](dm:${ORDERS})`;
+
+    const started = Date.now();
+
+    expect(parseDataMartReferences(sql).map(ref => ref.title)).toEqual(['Orders']);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 

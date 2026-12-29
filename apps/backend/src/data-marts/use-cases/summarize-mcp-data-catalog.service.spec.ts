@@ -156,4 +156,80 @@ describe('SummarizeMcpDataCatalogService', () => {
       ],
     });
   });
+
+  const countRelationships = async (size: number, edges: Array<[number, number]>) => {
+    const items = Array.from({ length: size }, (_, index) => makeItem(`dm_${index}`));
+    const relationships = edges.map(([source, target], index) =>
+      makeRelationship(`rel_${index}`, `dm_${source}`, `dm_${target}`)
+    );
+    const { service } = createService(items, relationships);
+    const result = await service.run(
+      new SummarizeMcpDataCatalogCommand('project-1', 'user-1', ['viewer'])
+    );
+    return new Map(
+      result.topDataMartsByConnectivity.map(item => [item.id, item.relationshipCount])
+    );
+  };
+
+  it('counts the relationships on every path that visits no data mart twice', async () => {
+    const countOnPaths = (root: number, edges: Array<[number, number]>) => {
+      const counted = new Set<number>();
+      const walk = (path: number[]) =>
+        edges.forEach(([source, target], index) => {
+          if (source !== path.at(-1) || path.includes(target)) return;
+          counted.add(index);
+          walk([...path, target]);
+        });
+      walk([root]);
+      return counted.size;
+    };
+    let seed = 1;
+    const random = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
+
+    for (let round = 0; round < 500; round++) {
+      const size = 2 + random(5);
+      const edges = Array.from({ length: random(size * 3) }, (): [number, number] => [
+        random(size),
+        random(size),
+      ]);
+      const counts = await countRelationships(size, edges);
+      for (let root = 0; root < size; root++) {
+        expect({ edges, root, count: counts.get(`dm_${root}`) }).toEqual({
+          edges,
+          root,
+          count: countOnPaths(root, edges),
+        });
+      }
+    }
+  });
+
+  it('lets other work run while it counts', async () => {
+    let turns = 0;
+    let counting = true;
+    const tick = () => {
+      turns += 1;
+      if (counting) setImmediate(tick);
+    };
+    setImmediate(tick);
+
+    await countRelationships(50, [[0, 1]]);
+    counting = false;
+
+    expect(turns).toBeGreaterThanOrEqual(50);
+  });
+
+  it('counts the relationships of a large project with many paths in a short time', async () => {
+    const size = 400;
+    const edges = Array.from({ length: size }, (_, source) =>
+      [1, 2, 3].map((step): [number, number] => [source, source + step])
+    )
+      .flat()
+      .filter(([, target]) => target < size);
+
+    const started = Date.now();
+    const counts = await countRelationships(size, edges);
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(counts.get('dm_0')).toBe(edges.length);
+  });
 });

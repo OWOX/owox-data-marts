@@ -4,6 +4,7 @@ import { DataMart } from '../entities/data-mart.entity';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { DataMartSqlReferenceErrorCode } from '../sql-references/data-mart-sql-reference.errors';
 import { DataMartSqlReferenceResolver } from './data-mart-sql-reference-resolver.service';
+import { MAX_DATA_MART_REFERENCE_DEPTH } from '../sql-references/data-mart-sql-reference';
 
 const ids = {
   b: 'bbbbbbbb-0000-4000-8000-000000000001',
@@ -139,6 +140,23 @@ describe('DataMartSqlReferenceResolver', () => {
       expect(sql).toContain('-- Data Mart: Daily costs');
       expect(sql).toContain('SELECT * FROM `ads.costs`');
       expect(sql).not.toContain('](dm:');
+    });
+
+    it('resolves many references to one Data Mart in a short time', async () => {
+      const target = dataMart(ids.orders, 'Orders', {
+        sqlQuery: `SELECT 1${';'.repeat(200_000)}`,
+      });
+      const { resolver } = createResolver([target]);
+      const count = 3000;
+
+      const started = Date.now();
+      const sql = await resolver.expandSql(
+        `SELECT * FROM ${`${ref('O', ids.orders)}, `.repeat(count)}(SELECT 1) t`,
+        { projectId: 'project-1', storage: target.storage }
+      );
+
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(sql).toContain(`\nSELECT 1\n) AS dm_aaaaaaaa_${count}, (SELECT 1) t`);
     });
 
     it('leaves SQL without references untouched and loads nothing', async () => {
@@ -329,6 +347,35 @@ describe('DataMartSqlReferenceResolver', () => {
 
         expect(sql).toContain('WITH c AS (SELECT 1 AS x) SELECT * FROM c\n) o');
         expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+      });
+
+      it('checks the depth of a Data Mart once for its uses in and out of a CTE body', async () => {
+        const id = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+        const sqlDataMart = (index: number, sqlQuery: string) =>
+          dataMart(id(index), `C${index}`, { sqlQuery }, redshift);
+        const last = MAX_DATA_MART_REFERENCE_DEPTH;
+        const table = dataMart(ids.b, 'Table', { fullyQualifiedName: 'db.s.t' }, redshift);
+        const shared = dataMart(
+          ids.orders,
+          'Orders',
+          { sqlQuery: `SELECT * FROM ${ref('Table', ids.b)} t` },
+          redshift
+        );
+        const chain = Array.from({ length: last - 1 }, (_, index) =>
+          sqlDataMart(index + 1, `SELECT * FROM ${ref('C', id(index + 2))} c`)
+        );
+        const end = sqlDataMart(
+          last,
+          `WITH c AS (SELECT * FROM ${ref('Orders', ids.orders)} o) SELECT * FROM c`
+        );
+        const { resolver } = createResolver([table, shared, ...chain, end]);
+
+        const sql = await resolver.expandSql(
+          `SELECT * FROM ${ref('Orders', ids.orders)} o JOIN ${ref('C', id(1))} c ON true`,
+          { projectId: 'project-1', storage: redshift }
+        );
+
+        expect(sql).not.toContain('](dm:');
       });
 
       it('uses the technical view for a query with WITH inside a CTE body', async () => {
