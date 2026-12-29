@@ -4,7 +4,6 @@ import { GetBlendableSchemaCommand } from '../dto/domain/get-blendable-schema.co
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { DataMartService } from '../services/data-mart.service';
-import { omitInaccessibleSourceDetails } from '../services/inaccessible-source-details';
 
 @Injectable()
 export class GetBlendableSchemaService {
@@ -33,12 +32,15 @@ export class GetBlendableSchemaService {
       throw new ForbiddenException('You do not have access to this DataMart');
     }
 
-    const schema = await this.blendableSchemaService.computeBlendableSchema(
+    return this.blendableSchemaService.computeBlendableSchema(
       command.dataMartId,
       command.projectId,
       { userId: command.userId, roles: command.roles },
-      { includeDraftTargets: command.includeDraftTargets, lazyRootLevel: command.lazyJoinPaths }
+      {
+        includeDraftTargets: command.includeDraftTargets,
+        lazyRootLevel: command.lazyJoinPaths,
+        omitInaccessibleDetails: true,
+      }
     );
-    return omitInaccessibleSourceDetails(schema);
   }
 }

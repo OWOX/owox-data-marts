@@ -169,7 +169,7 @@ export class AvailableSourceDto {
 
   @ApiPropertyOptional({
     description:
-      "Effective analyst-written business description of THIS join node: the per-join override when set, otherwise the relationship-level description. Distinct from `description`, which is the joined Data Mart's own description. Absent when isAccessibleForReporting is false and depth is more than 1.",
+      "Effective analyst-written business description of THIS join node: the per-join override when set, otherwise the relationship-level description. Distinct from `description`, which is the joined Data Mart's own description. Absent when isAccessibleForReporting is false and the text belongs to a joined Data Mart that the current user cannot use.",
   })
   joinDescription?: string;
 
@@ -240,7 +240,8 @@ export class AvailableSourceDto {
     description:
       "The join-key columns of the hop that multiplies, named on that hop's parent, so a message " +
       'can tell an analyst which key is at fault. Empty whenever mainGrainMultiplication is not ' +
-      '`multiplies`. Also empty when isAccessibleForReporting is false and depth is more than 1.',
+      '`multiplies`. Also empty when isAccessibleForReporting is false and the columns belong to a ' +
+      'joined Data Mart that the current user cannot use.',
   })
   mainGrainKeyFields: string[];
 

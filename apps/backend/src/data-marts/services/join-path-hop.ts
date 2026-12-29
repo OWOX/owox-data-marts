@@ -214,6 +214,10 @@ export interface Hop {
   readonly source: AvailableSourceDto;
   readonly fields: BlendedFieldDto[];
   readonly hiddenNames: string[];
+  /** The part of `hiddenNames` that Join Settings of the main Data Mart hide. */
+  readonly joinHiddenNames: string[];
+  /** `source.joinDescription` is the text of the main Data Mart, not of the relationship. */
+  readonly hasMainJoinDescription: boolean;
   readonly next: HopState;
 }
 
@@ -313,6 +317,7 @@ export function buildHop(
   const sourceConfig = graph.sourcesByPath.get(currentPath);
   const isExcluded = sourceConfig?.isExcluded === true;
   const hiddenNames: string[] = [];
+  const joinHiddenNames: string[] = [];
 
   const rawTargetFields = rel.targetDataMart.schema?.fields ?? [];
   const targetSchemaFields = rawTargetFields.filter(f => !f.isHiddenForReporting);
@@ -382,7 +387,9 @@ export function buildHop(
     // switch, same fact for a report that selected the column: it is still there, and the
     // person who hid it can show it again.
     if (fieldOverride?.isHidden) {
-      hiddenNames.push(buildBlendedFieldUnifiedName(currentPath, field.name));
+      const name = buildBlendedFieldUnifiedName(currentPath, field.name);
+      hiddenNames.push(name);
+      joinHiddenNames.push(name);
     }
     if (keepField && !keepField(field.name, alias)) continue;
     const isArray = isArrayFieldType(field.type);
@@ -449,6 +456,8 @@ export function buildHop(
     source: availableSource,
     fields,
     hiddenNames,
+    joinHiddenNames,
+    hasMainJoinDescription: sourceConfig?.description != null,
     next: {
       dataMartId: rel.targetDataMart.id,
       path: currentPath,

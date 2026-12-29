@@ -4,12 +4,7 @@ import { GetJoinPathChildrenCommand } from '../dto/domain/get-join-path-children
 import { Action, EntityType } from '../services/access-decision';
 
 describe('GetJoinPathChildrenService', () => {
-  const result = {
-    marker: true,
-    availableSources: [],
-    blendedFields: [],
-    hiddenFieldNames: [],
-  };
+  const result = { marker: true };
 
   const createService = (canAccess = true) => {
     const blendableSchemaService = {
@@ -46,26 +41,8 @@ describe('GetJoinPathChildrenService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { path: 'a.b', includeDraftTargets: true }
+      { path: 'a.b', includeDraftTargets: true, omitInaccessibleDetails: true }
     );
-  });
-
-  it('omits the details of a joined Data Mart that the user cannot use', async () => {
-    const { service, blendableSchemaService } = createService(true);
-    blendableSchemaService.getJoinPathChildren.mockResolvedValue({
-      availableSources: [
-        { aliasPath: 'orders', depth: 1, isAccessibleForReporting: false, description: 'Closed' },
-      ],
-      blendedFields: [{ aliasPath: 'orders', name: 'orders__amount', description: 'Closed' }],
-      hiddenFieldNames: ['orders__secret'],
-    });
-
-    const level = await service.run(
-      new GetJoinPathChildrenCommand('dm-1', 'proj-1', 'user-1', ['viewer'], '')
-    );
-
-    expect(JSON.stringify(level)).not.toMatch(/Closed|secret/);
-    expect(level.blendedFields[0].name).toBe('orders__amount');
   });
 
   it('throws ForbiddenException when the user lacks SEE', async () => {

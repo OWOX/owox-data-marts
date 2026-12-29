@@ -4,7 +4,7 @@ import { SearchJoinPathsCommand } from '../dto/domain/search-join-paths.command'
 import { Action, EntityType } from '../services/access-decision';
 
 describe('SearchJoinPathsService', () => {
-  const result = { hits: [], nextCursor: 'next' };
+  const result = { marker: true };
 
   const createService = (canAccess = true) => {
     const blendableSchemaService = {
@@ -41,33 +41,14 @@ describe('SearchJoinPathsService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { query: 'cost', cursor: 'cur', limit: 5, includeDraftTargets: true }
+      {
+        query: 'cost',
+        cursor: 'cur',
+        limit: 5,
+        includeDraftTargets: true,
+        omitInaccessibleDetails: true,
+      }
     );
-  });
-
-  it('omits the details of a joined Data Mart that the user cannot use', async () => {
-    const { service, blendableSchemaService } = createService(true);
-    blendableSchemaService.searchJoinPaths.mockResolvedValue({
-      hits: [
-        {
-          source: {
-            aliasPath: 'orders',
-            depth: 1,
-            isAccessibleForReporting: false,
-            description: 'Closed',
-          },
-          fields: [{ aliasPath: 'orders', name: 'orders__amount', description: 'Closed' }],
-        },
-      ],
-      nextCursor: null,
-    });
-
-    const page = await service.run(
-      new SearchJoinPathsCommand('dm-1', 'proj-1', 'user-1', ['viewer'], 'amount')
-    );
-
-    expect(JSON.stringify(page)).not.toContain('Closed');
-    expect(page.hits[0].fields[0].name).toBe('orders__amount');
   });
 
   it('throws ForbiddenException when the user lacks SEE', async () => {

@@ -4,7 +4,6 @@ import { ResolveJoinPathsCommand } from '../dto/domain/resolve-join-paths.comman
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { DataMartService } from '../services/data-mart.service';
-import { omitInaccessibleSourceDetails } from '../services/inaccessible-source-details';
 
 @Injectable()
 export class ResolveJoinPathsService {
@@ -42,9 +41,10 @@ export class ResolveJoinPathsService {
         includeDraftTargets: command.includeDraftTargets,
         scope: { columnNames: command.columnNames, aliasPaths: command.aliasPaths },
         scopeInFullMode: true,
+        omitInaccessibleDetails: true,
       }
     );
     schema.joinPathMode ??= 'full';
-    return omitInaccessibleSourceDetails(schema);
+    return schema;
   }
 }

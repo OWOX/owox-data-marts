@@ -4,12 +4,7 @@ import { ResolveJoinPathsCommand } from '../dto/domain/resolve-join-paths.comman
 import { Action, EntityType } from '../services/access-decision';
 
 describe('ResolveJoinPathsService', () => {
-  const result = {
-    marker: true,
-    availableSources: [],
-    blendedFields: [],
-    hiddenFieldNames: [],
-  };
+  const result = { marker: true };
 
   const createService = (canAccess = true) => {
     const blendableSchemaService = {
@@ -50,26 +45,9 @@ describe('ResolveJoinPathsService', () => {
         includeDraftTargets: true,
         scope: { columnNames: ['a__f0'], aliasPaths: ['a'] },
         scopeInFullMode: true,
+        omitInaccessibleDetails: true,
       }
     );
-  });
-
-  it('omits the details of a joined Data Mart that the user cannot use', async () => {
-    const { service, blendableSchemaService } = createService(true);
-    blendableSchemaService.computeBlendableSchema.mockResolvedValue({
-      availableSources: [
-        { aliasPath: 'orders', depth: 1, isAccessibleForReporting: false, description: 'Closed' },
-      ],
-      blendedFields: [{ aliasPath: 'orders', name: 'orders__amount', description: 'Closed' }],
-      hiddenFieldNames: ['orders__secret'],
-    });
-
-    const schema = await service.run(
-      new ResolveJoinPathsCommand('dm-1', 'proj-1', 'user-1', ['viewer'], [], ['orders'])
-    );
-
-    expect(JSON.stringify(schema)).not.toMatch(/Closed|secret/);
-    expect(schema.blendedFields[0].name).toBe('orders__amount');
   });
 
   it('throws ForbiddenException when the user lacks SEE', async () => {
@@ -96,14 +74,11 @@ describe('ResolveJoinPathsService', () => {
   it('marks a full result with joinPathMode full and keeps lazy', async () => {
     const full = createService(true);
     const lazy = createService(true);
-    full.blendableSchemaService.computeBlendableSchema.mockResolvedValue({ ...result });
-    lazy.blendableSchemaService.computeBlendableSchema.mockResolvedValue({
-      ...result,
-      joinPathMode: 'lazy',
-    });
+    full.blendableSchemaService.computeBlendableSchema.mockResolvedValue({});
+    lazy.blendableSchemaService.computeBlendableSchema.mockResolvedValue({ joinPathMode: 'lazy' });
     const command = new ResolveJoinPathsCommand('dm-1', 'proj-1', 'user-1', ['viewer'], [], []);
 
-    await expect(full.service.run(command)).resolves.toEqual({ ...result, joinPathMode: 'full' });
-    await expect(lazy.service.run(command)).resolves.toEqual({ ...result, joinPathMode: 'lazy' });
+    await expect(full.service.run(command)).resolves.toEqual({ joinPathMode: 'full' });
+    await expect(lazy.service.run(command)).resolves.toEqual({ joinPathMode: 'lazy' });
   });
 });

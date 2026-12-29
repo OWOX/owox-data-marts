@@ -4,7 +4,7 @@ import { GetBlendableSchemaCommand } from '../dto/domain/get-blendable-schema.co
 import { EntityType, Action } from '../services/access-decision';
 
 describe('GetBlendableSchemaService', () => {
-  const blendableSchema = { availableSources: [], blendedFields: [], hiddenFieldNames: [] };
+  const blendableSchema = { fields: [] };
 
   const createService = (canAccess = true) => {
     const blendableSchemaService = {
@@ -50,7 +50,7 @@ describe('GetBlendableSchemaService', () => {
         userId: 'user-1',
         roles: ['viewer'],
       },
-      { includeDraftTargets: true, lazyRootLevel: false }
+      { includeDraftTargets: true, lazyRootLevel: false, omitInaccessibleDetails: true }
     );
     expect(result).toBe(blendableSchema);
   });
@@ -64,7 +64,7 @@ describe('GetBlendableSchemaService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { includeDraftTargets: false, lazyRootLevel: false }
+      { includeDraftTargets: false, lazyRootLevel: false, omitInaccessibleDetails: true }
     );
   });
 
@@ -79,26 +79,8 @@ describe('GetBlendableSchemaService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { includeDraftTargets: false, lazyRootLevel: true }
+      { includeDraftTargets: false, lazyRootLevel: true, omitInaccessibleDetails: true }
     );
-  });
-
-  it('omits the details of a joined Data Mart that the user cannot use', async () => {
-    const { service, blendableSchemaService } = createService(true);
-    blendableSchemaService.computeBlendableSchema.mockResolvedValue({
-      availableSources: [
-        { aliasPath: 'orders', depth: 1, isAccessibleForReporting: false, description: 'Closed' },
-      ],
-      blendedFields: [{ aliasPath: 'orders', name: 'orders__amount', description: 'Closed' }],
-      hiddenFieldNames: ['orders__secret'],
-    });
-
-    const result = await service.run(
-      new GetBlendableSchemaCommand('dm-1', 'proj-1', 'user-1', ['viewer'])
-    );
-
-    expect(JSON.stringify(result)).not.toMatch(/Closed|secret/);
-    expect(result.blendedFields[0].name).toBe('orders__amount');
   });
 
   it('throws ForbiddenException when user lacks SEE on DataMart', async () => {

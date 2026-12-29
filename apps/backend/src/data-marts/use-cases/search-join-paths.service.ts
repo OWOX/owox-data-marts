@@ -4,7 +4,6 @@ import { SearchJoinPathsCommand } from '../dto/domain/search-join-paths.command'
 import { AccessDecisionService, Action, EntityType } from '../services/access-decision';
 import { BlendableSchemaService } from '../services/blendable-schema.service';
 import { DataMartService } from '../services/data-mart.service';
-import { omitInaccessibleSourceDetails } from '../services/inaccessible-source-details';
 
 @Injectable()
 export class SearchJoinPathsService {
@@ -34,7 +33,7 @@ export class SearchJoinPathsService {
     }
 
     const accessor = { userId: command.userId, roles: command.roles };
-    const page = await this.blendableSchemaService.searchJoinPaths(
+    return this.blendableSchemaService.searchJoinPaths(
       command.dataMartId,
       command.projectId,
       accessor,
@@ -43,13 +42,8 @@ export class SearchJoinPathsService {
         cursor: command.cursor,
         limit: command.limit,
         includeDraftTargets: command.includeDraftTargets,
+        omitInaccessibleDetails: true,
       }
     );
-    omitInaccessibleSourceDetails({
-      availableSources: page.hits.map(hit => hit.source),
-      blendedFields: page.hits.flatMap(hit => hit.fields),
-      hiddenFieldNames: [],
-    });
-    return page;
   }
 }
