@@ -10,6 +10,7 @@ import { SqlRunBatch } from '../../../dto/domain/sql-run-batch.dto';
 import { DataMartDefinition } from '../../../dto/schemas/data-mart-table-definitions/data-mart-definition';
 import { SnowflakeQueryBuilder } from './snowflake-query.builder';
 
+/** Streams the whole result within one `execute()` call, so every batch's `nextBatchId` is null. */
 @Injectable()
 export class SnowflakeSqlRunExecutor implements SqlRunExecutor {
   readonly type = DataStorageType.SNOWFLAKE;
@@ -39,22 +40,24 @@ export class SnowflakeSqlRunExecutor implements SqlRunExecutor {
     }
 
     try {
-      const { rows, metadata } = await adapter.executeQuery(sql);
-      const columns = metadata?.columns?.map(column => column.name).filter(Boolean);
-
-      if (!rows || rows.length === 0) {
-        yield new SqlRunBatch<Row>([], null, columns ?? null);
-        return;
-      }
-
+      const { streamRows, metadata } = await adapter.executeQuery(
+        sql,
+        false,
+        undefined,
+        undefined,
+        true
+      );
+      const columns = metadata?.columns?.map(column => column.name).filter(Boolean) ?? null;
       const maxRowsPerBatch = options?.maxRowsPerBatch || 1000;
-
-      for (let i = 0; i < rows.length; i += maxRowsPerBatch) {
-        const batch = rows.slice(i, i + maxRowsPerBatch) as Row[];
-        const isLast = i + maxRowsPerBatch >= rows.length;
-        const nextBatchId = isLast ? null : String(i + maxRowsPerBatch);
-        yield new SqlRunBatch<Row>(batch, nextBatchId, columns);
+      let batch: Row[] = [];
+      for await (const row of streamRows()) {
+        batch.push(row as Row);
+        if (batch.length === maxRowsPerBatch) {
+          yield new SqlRunBatch<Row>(batch, null, columns);
+          batch = [];
+        }
       }
+      yield new SqlRunBatch<Row>(batch, null, columns); // the last page can be partial or empty
     } finally {
       await adapter.destroy();
     }

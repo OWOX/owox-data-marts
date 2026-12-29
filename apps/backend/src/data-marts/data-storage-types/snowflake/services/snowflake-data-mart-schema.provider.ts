@@ -15,6 +15,7 @@ import {
 import { SnowflakeApiAdapterFactory } from '../adapters/snowflake-api-adapter.factory';
 import { SnowflakeApiAdapter } from '../adapters/snowflake-api.adapter';
 import { SnowflakeQueryBuilder } from './snowflake-query.builder';
+import { isValidSnowflakeFullyQualifiedName } from '../utils/snowflake-validation.utils';
 import { SnowflakeFieldType, parseSnowflakeFieldType } from '../enums/snowflake-field-type.enum';
 
 @Injectable()
@@ -105,14 +106,13 @@ export class SnowflakeDataMartSchemaProvider implements DataMartSchemaProvider {
     }
 
     const fullyQualifiedName = definition.connector.storage.fullyQualifiedName;
-    const parts = fullyQualifiedName.split('.');
-
-    if (parts.length !== 3) {
+    // The queries below hold the name as it is. Publishing makes the same check.
+    if (!isValidSnowflakeFullyQualifiedName(fullyQualifiedName)) {
       this.logger.warn(`Invalid Snowflake table path: ${fullyQualifiedName}`);
       return null;
     }
 
-    const [rawDatabase, rawSchema, rawTable] = parts;
+    const [rawDatabase, rawSchema, rawTable] = fullyQualifiedName.split('.');
 
     const databaseForQuery = this.normalizeIdentifier(rawDatabase);
     const schemaForQuery = this.normalizeIdentifier(rawSchema);

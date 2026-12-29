@@ -39,7 +39,7 @@ describe('SnowflakeReportReader queryTimeoutMs threading (Phase 3)', () => {
       signal,
     });
 
-    expect(adapter.executeQuery).toHaveBeenCalledWith('SELECT 1', false, 30000, signal);
+    expect(adapter.executeQuery).toHaveBeenCalledWith('SELECT 1', false, 30000, signal, true);
   });
 
   it('passes an undefined timeout and signal when the options are absent (regression)', async () => {
@@ -47,6 +47,12 @@ describe('SnowflakeReportReader queryTimeoutMs threading (Phase 3)', () => {
 
     await reader.prepareReportData(buildReport(), { sqlOverride: 'SELECT 1' });
 
-    expect(adapter.executeQuery).toHaveBeenCalledWith('SELECT 1', false, undefined, undefined);
+    expect(adapter.executeQuery).toHaveBeenCalledWith(
+      'SELECT 1',
+      false,
+      undefined,
+      undefined,
+      true
+    );
   });
 });

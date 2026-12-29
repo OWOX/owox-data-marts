@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import * as snowflake from 'snowflake-sdk';
 import { SnowflakeApiAdapter } from './snowflake-api.adapter';
 import { SnowflakeAuthMethod } from '../enums/snowflake-auth-method.enum';
@@ -105,6 +106,82 @@ describe('SnowflakeApiAdapter STATEMENT_TIMEOUT_IN_SECONDS (Phase 3)', () => {
     controller.abort();
 
     expect(cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('SnowflakeApiAdapter result rows', () => {
+  const rows = [{ ID: 1 }, { ID: 2 }];
+  const stmt = {
+    getColumns: () => [],
+    getQueryId: () => 'q1',
+    streamRows: () => Readable.from(rows),
+  };
+  const adapter = () =>
+    new SnowflakeApiAdapter(
+      { authMethod: SnowflakeAuthMethod.PASSWORD, username: 'u', password: 'p' } as never,
+      { account: 'a', warehouse: 'w' } as never
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // The driver collects the rows itself unless the result is streamed.
+    mockConnection.execute.mockImplementation(
+      (opts: { streamResult?: boolean; complete: (...a: unknown[]) => void }) =>
+        opts.streamResult ? opts.complete(null, stmt) : opts.complete(null, stmt, rows)
+    );
+  });
+
+  it('returns the rows by default', async () => {
+    const result = await adapter().executeQuery('SELECT 1');
+
+    expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(false);
+    expect(result.rows).toEqual(rows);
+  });
+
+  it('returns a stream and does not collect the rows when the result is streamed', async () => {
+    const result = await adapter().executeQuery('SELECT 1', false, undefined, undefined, true);
+
+    expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(true);
+    expect(result).toMatchObject({ queryId: 'q1', rows: undefined });
+    expect(await result.streamRows().toArray()).toEqual(rows);
+  });
+
+  it('streams the first result of several statements', async () => {
+    // The driver first completes the statement that holds them all. It has no columns and no rows.
+    const parent = { getColumns: () => undefined, getQueryId: () => 'parent' };
+    mockConnection.execute.mockImplementation((opts: { complete: (...a: unknown[]) => void }) => {
+      opts.complete(null, parent);
+      opts.complete(null, stmt);
+    });
+
+    const result = await adapter().executeQuery(
+      'SELECT 1; SELECT 2',
+      false,
+      undefined,
+      undefined,
+      true
+    );
+
+    expect(result.queryId).toBe('q1');
+    expect(await result.streamRows().toArray()).toEqual(rows);
+  });
+
+  it('reads one row of a query plan', async () => {
+    const plan = { GlobalStats: { bytesAssigned: 1 } };
+    const stream = Readable.from([{ content: JSON.stringify(plan) }, { content: 'not read' }]);
+    mockConnection.execute.mockImplementation((opts: { complete: (...a: unknown[]) => void }) =>
+      opts.complete(null, { ...stmt, streamRows: () => stream })
+    );
+
+    expect(await adapter().executeDryRunQuery('SELECT 1')).toEqual(plan);
+    expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(true);
+    expect(stream.destroyed).toBe(true);
+  });
+
+  it('does not collect the rows of a created view', async () => {
+    await adapter().createView('db.s.v', 'SELECT 1');
+
+    expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(true);
   });
 });
 

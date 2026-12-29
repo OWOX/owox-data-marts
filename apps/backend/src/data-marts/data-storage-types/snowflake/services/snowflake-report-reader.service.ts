@@ -78,7 +78,8 @@ export class SnowflakeReportReader implements DataStorageReportReader {
       query,
       false,
       options?.queryTimeoutMs,
-      options?.signal
+      options?.signal,
+      true // readReportDataBatch reads the rows in pages by the query id
     );
     this.queryId = result.queryId;
     this.currentRowIndex = 0;
