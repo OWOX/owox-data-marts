@@ -1,4 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { betterAuth } from 'better-auth';
+
+export const magicLinkCall = new AsyncLocalStorage<{ link?: string }>();
 
 export class MagicLinkService {
   private static readonly DEFAULT_CALLBACK_URL = '/auth/magic-link-success';
@@ -6,9 +9,6 @@ export class MagicLinkService {
   constructor(private readonly auth: Awaited<ReturnType<typeof betterAuth>>) {}
 
   async generateMagicLink(email: string): Promise<string> {
-    // Clear previous magic link
-    delete (global as unknown as { lastMagicLink?: string }).lastMagicLink;
-
     // Generate magic link directly through Better Auth internals
     const baseUrlConfig = this.auth.options.baseURL;
     const baseURL =
@@ -30,23 +30,18 @@ export class MagicLinkService {
     });
 
     // Call Better Auth handler directly
-    const response = await this.auth.handler(mockRequest);
+    const call: { link?: string } = {};
+    const response = await magicLinkCall.run(call, () => this.auth.handler(mockRequest));
 
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`Magic link generation failed: ${response.status} ${errorText}`);
     }
 
-    // Wait a moment for the sendMagicLink callback to be called
-    await new Promise(resolve => setTimeout(resolve, 200));
-
-    // Get the generated magic link from global storage
-    const magicLink = (global as unknown as { lastMagicLink?: string }).lastMagicLink;
-
-    if (!magicLink) {
+    if (!call.link) {
       throw new Error('Magic link generation failed - no link received');
     }
 
-    return magicLink;
+    return call.link;
   }
 }

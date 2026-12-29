@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { createAuthMiddleware } from 'better-auth/api';
 import { magicLink, organization } from 'better-auth/plugins';
+import { magicLinkCall } from '../services/magic-link-service.js';
 import { BetterAuthConfig } from '../types/index.js';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { LoggerFactory, LogLevel } from '@owox/internal-helpers';
@@ -36,7 +37,8 @@ export async function createBetterAuthConfig(
 
   plugins.push(
     magicLink({
-      sendMagicLink: async ({ email, token, url }) => {
+      sendMagicLink: async ({ token, url }) => {
+        let link: string;
         try {
           const original = new URL(url);
           const tokenParam = original.searchParams.get('token') || token;
@@ -47,37 +49,12 @@ export async function createBetterAuthConfig(
           if (callbackParam) {
             preConfirmPage.searchParams.set('callbackURL', callbackParam);
           }
-
-          (
-            global as unknown as {
-              lastMagicLink: string;
-              lastEmail: string;
-              lastToken: string;
-            }
-          ).lastMagicLink = preConfirmPage.toString();
+          link = preConfirmPage.toString();
         } catch {
-          (
-            global as unknown as {
-              lastMagicLink: string;
-              lastEmail: string;
-              lastToken: string;
-            }
-          ).lastMagicLink = url;
+          link = url;
         }
-        (
-          global as unknown as {
-            lastMagicLink: string;
-            lastEmail: string;
-            lastToken: string;
-          }
-        ).lastEmail = email;
-        (
-          global as unknown as {
-            lastMagicLink: string;
-            lastEmail: string;
-            lastToken: string;
-          }
-        ).lastToken = token;
+        const call = magicLinkCall.getStore();
+        if (call) call.link = link;
       },
       expiresIn: config.magicLinkTtl,
       disableSignUp: true,

@@ -43,6 +43,7 @@ describeSqlite('BetterAuthProvider access', () => {
   let provider: Provider;
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await new Promise(resolve => server.close(resolve));
     await provider.shutdown();
   });
@@ -298,6 +299,70 @@ describeSqlite('BetterAuthProvider access', () => {
       return magicLink!;
     }
 
+    async function resetPassword(boss: ReturnType<typeof client>, userId: string): Promise<string> {
+      return JSON.parse((await boss(`/auth/reset-password/${userId}`, {})).text).magicLink.url;
+    }
+
+    async function openedRoles(base: string, link: string) {
+      const send = client(base);
+      await openLink(send, link);
+      return roles(send);
+    }
+
+    it('invitations at the same moment return the link of each person', async () => {
+      const { base } = await start();
+
+      const [viewer, admin] = await Promise.all([
+        invite('viewer@test.io', 'viewer'),
+        invite('admin@test.io', 'admin'),
+      ]);
+
+      expect(viewer).not.toBe(admin);
+      expect(await openedRoles(base, viewer)).toEqual(['viewer']);
+      expect(await openedRoles(base, admin)).toEqual(['admin']);
+    });
+
+    it('a password reset and an invitation at the same moment return their own links', async () => {
+      const { base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addAccount({
+        email: 'user@test.io',
+        name: 'User',
+        role: 'editor',
+        verified: true,
+      });
+
+      const [reset, invitation] = await Promise.all([
+        resetPassword(boss, userId),
+        invite('new@test.io', 'viewer'),
+      ]);
+
+      expect(reset).not.toBe(invitation);
+      expect((await signIn(client(base), 'user@test.io')).status).toBe(401);
+      expect(await openedRoles(base, reset)).toEqual(['editor']);
+      expect(await openedRoles(base, invitation)).toEqual(['viewer']);
+    });
+
+    it('two password resets of one person at the same moment return two working links', async () => {
+      const { base } = await start();
+      const boss = await signInAdmin(base);
+      const userId = await addAccount({
+        email: 'user@test.io',
+        name: 'User',
+        role: 'editor',
+        verified: true,
+      });
+
+      const [first, second] = await Promise.all([
+        resetPassword(boss, userId),
+        resetPassword(boss, userId),
+      ]);
+
+      expect(first).not.toBe(second);
+      expect(await openedRoles(base, first)).toEqual(['editor']);
+      expect(await openedRoles(base, second)).toEqual(['editor']);
+    });
+
     it.each(['Project Settings', '/auth/add-user', '/auth/generate-magic-link'])(
       'an invitation from %s gives the role after the link is opened',
       async from => {
@@ -523,9 +588,11 @@ describeSqlite('BetterAuthProvider access', () => {
     });
 
     it('the primary admin gets a new link while the email is not verified', async () => {
-      const lastLink = () => (global as unknown as { lastMagicLink: string }).lastMagicLink;
+      const { MagicLinkService } = await import('../services/magic-link-service.js');
+      const generate = jest.spyOn(MagicLinkService.prototype, 'generateMagicLink');
+      const lastLink = async () => (await generate.mock.results.at(-1)!.value) as string;
       const { db, base } = await start({ primaryAdminEmail: 'Boss@Test.io' });
-      const link = lastLink();
+      const link = await lastLink();
       expect(db.prepare('SELECT email FROM user').all()).toEqual([{ email: 'boss@test.io' }]);
 
       const boss = client(base);
@@ -536,12 +603,12 @@ describeSqlite('BetterAuthProvider access', () => {
       expect((await signIn(boss, 'boss@test.io')).status).toBe(200);
 
       await provider.initialize();
-      expect(lastLink()).toBe(link);
+      expect(generate).toHaveBeenCalledTimes(1);
 
       db.prepare('UPDATE user SET emailVerified = 0').run();
       await provider.initialize();
-      expect(lastLink()).not.toBe(link);
-      await openLink(boss, lastLink());
+      expect(await lastLink()).not.toBe(link);
+      await openLink(boss, await lastLink());
       expect(await roles(boss)).toEqual(['admin']);
     });
   });
