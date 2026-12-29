@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseEnumPipe, Post, Put } from '@nestjs/
 import { ApiTags } from '@nestjs/swagger';
 import { AuthContext, AuthorizationContext, Auth } from '../../idp';
 import { Role, Strategy } from '../../idp/types/role-config.types';
+import { satisfiesRole } from '../../idp/utils/role-hierarchy';
 import { GetNotificationSettingsService } from '../use-cases/get-notification-settings.service';
 import { GetProjectMembersService } from '../use-cases/get-project-members.service';
 import { UpsertNotificationSettingService } from '../use-cases/upsert-notification-setting.service';
@@ -38,7 +39,10 @@ export class ProjectNotificationSettingsController {
     @AuthContext() context: AuthorizationContext
   ): Promise<NotificationSettingsResponseApiDto> {
     return this.getNotificationSettingsService.run(
-      new GetNotificationSettingsCommand(context.projectId)
+      new GetNotificationSettingsCommand(
+        context.projectId,
+        context.viewOnly !== true && satisfiesRole(context.roles ?? [], 'editor')
+      )
     );
   }
 

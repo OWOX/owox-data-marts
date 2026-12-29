@@ -8,6 +8,11 @@ import { NOTIFICATION_DEFINITIONS } from '../definitions';
 import { NotificationContext } from '../types/notification-context';
 import { WebhookPayload } from '../types/notification-data.interface';
 
+/** A webhook URL can hold an access key, and an error message or stack can repeat the URL. */
+function withoutUrls(text: string): string {
+  return text.replace(/https?:\/\/\S+/gi, '<URL>');
+}
+
 @Injectable()
 export class NotificationWebhookService {
   private readonly logger = new Logger(NotificationWebhookService.name);
@@ -27,7 +32,7 @@ export class NotificationWebhookService {
       await assertPublicHttpUrl(settings.webhookUrl);
     } catch (error) {
       this.logger.error(
-        `Blocked unsafe webhook URL for ${settings.notificationType}: ${error instanceof Error ? error.message : String(error)}`
+        `Blocked unsafe webhook URL for ${settings.notificationType}: ${withoutUrls(error instanceof Error ? error.message : String(error))}`
       );
       return;
     }
@@ -40,13 +45,11 @@ export class NotificationWebhookService {
 
     const appUrl = this.configService.get<string>('APP_URL');
     const payload = handler.getWebhookPayload(queueItem, { appUrl });
-    const label = `webhook to ${settings.webhookUrl}`;
+    const label = `${settings.notificationType} webhook of project ${settings.projectId}`;
 
     await this.withRetry(() => this.fetchWebhook(settings.webhookUrl!, payload), label);
 
-    this.logger.log(
-      `Webhook sent to ${settings.webhookUrl} for ${settings.notificationType} notification`
-    );
+    this.logger.log(`Sent ${label}`);
   }
 
   private async fetchWebhook(url: string, payload: WebhookPayload): Promise<void> {
@@ -84,12 +87,12 @@ export class NotificationWebhookService {
         return;
       } catch (error) {
         const isLastAttempt = attempt === NotificationWebhookService.MAX_ATTEMPTS;
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage = withoutUrls(error instanceof Error ? error.message : String(error));
 
         if (isLastAttempt || !this.isTransientError(error)) {
           this.logger.error(
             `Failed to send ${label} after ${attempt} attempt(s): ${errorMessage}`,
-            error instanceof Error ? error.stack : undefined
+            error instanceof Error && error.stack ? withoutUrls(error.stack) : undefined
           );
           return;
         }
@@ -177,11 +180,11 @@ export class NotificationWebhookService {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      this.logger.log(`Test webhook sent successfully to ${webhookUrl}`);
+      this.logger.log(`Test webhook of project ${projectId} sent successfully`);
     } catch (error) {
       clearTimeout(timeoutId);
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to send test webhook to ${webhookUrl}: ${errorMessage}`);
+      const errorMessage = withoutUrls(error instanceof Error ? error.message : String(error));
+      this.logger.error(`Failed to send test webhook of project ${projectId}: ${errorMessage}`);
       throw error;
     }
   }
