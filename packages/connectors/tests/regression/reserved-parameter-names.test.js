@@ -23,11 +23,14 @@ before(() => {
   });
 });
 
-test('every setting a bundled storage declares is a reserved parameter name', () => {
-  const storages = Object.values(OWOX)
+const bundledClasses = suffix =>
+  Object.values(OWOX)
     .filter(module => module && typeof module === 'object')
     .flatMap(module => Object.entries(module))
-    .filter(([name, value]) => typeof value === 'function' && /Storage$/.test(name));
+    .filter(([name, value]) => typeof value === 'function' && name.endsWith(suffix));
+
+test('every setting a bundled storage declares is a reserved parameter name', () => {
+  const storages = bundledClasses('Storage');
   assert.ok(storages.length >= 5, `found only ${storages.length} storages in the bundle`);
 
   const missing = storages.flatMap(([storage, StorageClass]) =>
@@ -36,4 +39,30 @@ test('every setting a bundled storage declares is a reserved parameter name', ()
       .map(name => `${storage}.${name}`)
   );
   assert.deepEqual(missing, []);
+});
+
+// The parser does not see the sources written by hand, and nothing refuses the name at run time:
+// the source would silently get the setting of the Storage instead of its own value.
+test('no bundled source declares a parameter with the name of a storage setting', () => {
+  const settings = new Set(
+    bundledClasses('Storage').flatMap(([, StorageClass]) =>
+      Object.keys(StorageClass.parameters || {})
+    )
+  );
+  assert.ok(settings.has('ProjectID'), 'found no storage settings in the bundle');
+
+  const taken = Object.keys(OWOX.Connectors).flatMap(name => {
+    const context = new OWOX.Core.AbstractContext({
+      source: { name, config: {} },
+      storage: { name: 'TestStorage', config: {} },
+    });
+    // Sources declare their parameters in the constructor.
+    const { parameters } = new OWOX.Connectors[name][`${name}Source`](context);
+    const names = Object.keys(parameters);
+    assert.ok(names.length > 0, `${name} declares no parameters`);
+    return names
+      .filter(parameter => settings.has(parameter))
+      .map(parameter => `${name}.${parameter}`);
+  });
+  assert.deepEqual(taken, []);
 });
