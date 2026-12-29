@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { Semaphore } from '@owox/internal-helpers';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -44,9 +44,13 @@ const CURRENT_HASH_PARAMS: ProjectMemberApiKeyHashParams = {
  */
 const MAX_CONCURRENT_HASHES = 2;
 
+/** Slow checks of one key that run or wait. More get 429, so other keys do not wait for them. */
+const MAX_PENDING_CHECKS_PER_KEY = 10;
+
 @Injectable()
 export class ProjectMemberApiKeyCryptoService {
   private readonly hashSlots = new Semaphore(MAX_CONCURRENT_HASHES);
+  private readonly pendingChecks = new Map<string, number>();
 
   generateApiKeyId(): string {
     return `pmk_${randomBytes(16).toString('base64url')}`;
@@ -102,13 +106,27 @@ export class ProjectMemberApiKeyCryptoService {
       return this.isSameHash(keyHashParams.secretSha256, this.sha256(apiKeyId, apiKeySecret));
     }
 
-    const actualHash = await this.deriveHash(
-      apiKeyId,
-      apiKeySecret,
-      storedHash.keyHashSalt,
-      keyHashParams
-    );
-    return this.isSameHash(storedHash.keyHash, actualHash.toString('base64url'));
+    const pending = this.pendingChecks.get(apiKeyId) ?? 0;
+    if (pending >= MAX_PENDING_CHECKS_PER_KEY) {
+      throw new HttpException(
+        'Too many requests with this API key at the same time. Try again later.',
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+    this.pendingChecks.set(apiKeyId, pending + 1);
+    try {
+      const actualHash = await this.deriveHash(
+        apiKeyId,
+        apiKeySecret,
+        storedHash.keyHashSalt,
+        keyHashParams
+      );
+      return this.isSameHash(storedHash.keyHash, actualHash.toString('base64url'));
+    } finally {
+      const left = (this.pendingChecks.get(apiKeyId) ?? 1) - 1;
+      if (left) this.pendingChecks.set(apiKeyId, left);
+      else this.pendingChecks.delete(apiKeyId);
+    }
   }
 
   sha256(apiKeyId: string, apiKeySecret: string): string {

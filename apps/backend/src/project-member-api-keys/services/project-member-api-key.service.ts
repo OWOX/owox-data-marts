@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Role } from '@owox/idp-protocol';
+import { castError } from '@owox/internal-helpers';
 import { IsNull, Repository } from 'typeorm';
 import type { ProjectMemberApiKeyIssuingParameters } from '../dto/domain/project-member-api-key-issuing-parameters.dto';
 import type { ProjectMemberApiKeyMetadata } from '../dto/domain/project-member-api-key-metadata.dto';
@@ -18,6 +19,8 @@ export type GeneratedProjectMemberApiKey = {
 
 @Injectable()
 export class ProjectMemberApiKeyService {
+  private readonly logger = new Logger(ProjectMemberApiKeyService.name);
+
   constructor(
     @InjectRepository(ProjectMemberApiKey)
     private readonly projectMemberApiKeyRepository: Repository<ProjectMemberApiKey>,
@@ -113,16 +116,27 @@ export class ProjectMemberApiKeyService {
     }
     if (!apiKey.keyHashParams.secretSha256) {
       const secretSha256 = this.cryptoService.sha256(apiKeyId, apiKeySecret);
-      await this.projectMemberApiKeyRepository.update(
-        { apiKeyId },
-        { keyHashParams: { ...apiKey.keyHashParams, secretSha256 } }
-      );
+      try {
+        await this.projectMemberApiKeyRepository.update(
+          { apiKeyId },
+          { keyHashParams: { ...apiKey.keyHashParams, secretSha256 } }
+        );
+      } catch (error) {
+        // The secret is correct, and the next exchange tries again. Only the message goes to the
+        // log, because a TypeORM error also has the query parameters.
+        this.logger.warn(
+          `Could not save the fast hash of API key ${apiKeyId}: ${castError(error).message}`
+        );
+      }
     }
 
     return this.mapper.toIssuingParameters(apiKey);
   }
 
-  /** Returns false when the key was revoked after its secret was checked. */
+  /**
+   * Returns false when the key was revoked after its secret was checked. `affected` counts matched
+   * rows, because mysql2 sets FOUND_ROWS, so two exchanges in one second both return true.
+   */
   async markAuthenticated(apiKeyId: string, authenticatedAt: Date): Promise<boolean> {
     const { affected } = await this.projectMemberApiKeyRepository.update(
       { apiKeyId, revokedAt: IsNull() },

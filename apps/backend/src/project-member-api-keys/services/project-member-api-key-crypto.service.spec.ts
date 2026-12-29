@@ -119,4 +119,29 @@ describe('ProjectMemberApiKeyCryptoService', () => {
     expect(maxActive).toBe(2);
     expect(results).toEqual([...Array(9).fill(false), true]);
   });
+
+  it('refuses more than ten pending checks of one older key and still checks other keys', async () => {
+    const createOlderKey = async () => {
+      const apiKeyId = service.generateApiKeyId();
+      const apiKeySecret = service.generateApiKeySecret();
+      const { keyHashParams, ...hash } = await service.hashSecret(apiKeyId, apiKeySecret);
+      const { secretSha256: _, ...olderParams } = keyHashParams;
+      return () =>
+        service.verifySecret(apiKeyId, apiKeySecret, { ...hash, keyHashParams: olderParams });
+    };
+    const checkBusyKey = await createOlderKey();
+    const checkOtherKey = await createOlderKey();
+
+    const results = await Promise.allSettled([
+      ...Array.from({ length: 11 }, checkBusyKey),
+      checkOtherKey(),
+    ]);
+
+    expect(results.map(r => (r.status === 'fulfilled' ? r.value : r.reason.getStatus()))).toEqual([
+      ...Array(10).fill(true),
+      429,
+      true,
+    ]);
+    await expect(checkBusyKey()).resolves.toBe(true);
+  });
 });

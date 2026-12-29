@@ -63,13 +63,28 @@ describe('ProjectMemberApiKeyService with a database', () => {
 
   const storedKey = () => repository.findOneByOrFail({ apiKeyId: API_KEY_ID });
 
+  /** Gives the stored key a secret and the hash of a key made before the fast hash. */
+  async function storeOlderKeyHash() {
+    const crypto = new ProjectMemberApiKeyCryptoService();
+    const secret = crypto.generateApiKeySecret();
+    const { keyHashParams, ...hash } = await crypto.hashSecret(API_KEY_ID, secret);
+    const { secretSha256, ...olderParams } = keyHashParams;
+    await repository.update(API_KEY_ID, { ...hash, keyHashParams: olderParams });
+    return { secret, wrongSecret: crypto.generateApiKeySecret(), olderParams, secretSha256 };
+  }
+
   it('keeps a key revoked when the revocation overlaps an exchange', async () => {
+    const { secret, secretSha256 } = await storeOlderKeyHash();
+
     await runWithChangeAfterRead(
-      () => service.markAuthenticated(API_KEY_ID, new Date()),
+      () => service.verifyCredential(API_KEY_ID, secret),
       () => repository.update({ apiKeyId: API_KEY_ID }, { revokedAt: REVOKED_AT })
     );
 
-    expect((await storedKey()).revokedAt).toEqual(REVOKED_AT);
+    const key = await storedKey();
+    expect(key.keyHashParams).toMatchObject({ secretSha256 });
+    expect(key.revokedAt).toEqual(REVOKED_AT);
+    await expect(service.markAuthenticated(API_KEY_ID, new Date())).resolves.toBe(false);
   });
 
   it('keeps a key revoked when the revocation overlaps a rename', async () => {
@@ -95,20 +110,26 @@ describe('ProjectMemberApiKeyService with a database', () => {
   });
 
   it('adds the fast hash to an older key at its first correct secret', async () => {
-    const crypto = new ProjectMemberApiKeyCryptoService();
-    const secret = crypto.generateApiKeySecret();
-    const { keyHashParams, ...hash } = await crypto.hashSecret(API_KEY_ID, secret);
-    const { secretSha256, ...olderParams } = keyHashParams;
-    await repository.update(API_KEY_ID, { ...hash, keyHashParams: olderParams });
+    const { secret, wrongSecret, olderParams, secretSha256 } = await storeOlderKeyHash();
 
-    await expect(
-      service.verifyCredential(API_KEY_ID, crypto.generateApiKeySecret())
-    ).resolves.toBeNull();
+    await expect(service.verifyCredential(API_KEY_ID, wrongSecret)).resolves.toBeNull();
     expect((await storedKey()).keyHashParams).toEqual(olderParams);
 
     await expect(service.verifyCredential(API_KEY_ID, secret)).resolves.not.toBeNull();
     expect((await storedKey()).keyHashParams).toEqual({ ...olderParams, secretSha256 });
     await expect(service.verifyCredential(API_KEY_ID, secret)).resolves.not.toBeNull();
+  });
+
+  it('accepts a correct secret when the fast hash cannot be saved', async () => {
+    const { secret, olderParams } = await storeOlderKeyHash();
+    const update = jest
+      .spyOn(repository, 'update')
+      .mockRejectedValueOnce(new Error('lock timeout'));
+
+    await expect(service.verifyCredential(API_KEY_ID, secret)).resolves.not.toBeNull();
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect((await storedKey()).keyHashParams).toEqual(olderParams);
   });
 
   it('does not record an exchange on a revoked key', async () => {
