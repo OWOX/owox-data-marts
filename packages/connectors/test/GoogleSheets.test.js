@@ -855,6 +855,49 @@ test('rejects oversized responses before reading their body', async () => {
   await assert.rejects(source._fetchSheetValues(), /response exceeds the 50 MB import limit/);
 });
 
+// Content-Length can be absent or give the compressed size, so only the read finds the size.
+test('stops reading a response without a Content-Length at the size limit', async () => {
+  const source = createSource();
+  source.getAccessToken = async () => 'token';
+  const chunk = new Uint8Array(8 * 1024 * 1024).fill(32);
+  let sent = 0;
+  let cancelled = false;
+  source._fetchSheetResponse = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          sent += 1;
+          if (sent > 20) controller.close();
+          else controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      })
+    );
+
+  await assert.rejects(source._fetchSheetValues(), /response exceeds the 50 MB import limit/);
+  assert.equal(cancelled, true);
+  assert.ok(sent <= 9, `read ${sent} chunks`);
+});
+
+test('reads a character that is split between two chunks', async () => {
+  const source = createSource();
+  source.getAccessToken = async () => 'token';
+  const bytes = new TextEncoder().encode(JSON.stringify({ values: [['Ціна €']] }));
+  source._fetchSheetResponse = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+          controller.close();
+        },
+      })
+    );
+
+  assert.deepEqual(plain(await source._fetchSheetValues()), [['Ціна €']]);
+});
+
 // These exercise the real _fetchSheetResponse rather than replacing it. It was
 // the one call path with no coverage at all, which is how a call to a deleted
 // HTTP helper survived in it.

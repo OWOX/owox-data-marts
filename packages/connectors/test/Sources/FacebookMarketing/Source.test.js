@@ -214,3 +214,38 @@ describe('_fetchPaginatedData with onBatch', () => {
     expect(attempts).toHaveLength(2);
   });
 });
+
+describe('fetchData request', () => {
+  loadGasClass(path.join(__dirname, '../../../src/Core/Utils/ShortLinksUtils.js'));
+  const nodes = ['ad-account', 'ad-account-user', 'ad-account/ads', 'ad-account/adcreatives'];
+  const request = async (nodeName, accountId, fields) => {
+    const parameters = { Limit: { value: 100 }, AccessToken: { value: 'token' } };
+    const fetchPages = vi.fn(async () => []);
+    const source = Object.assign(Object.create(proto), {
+      context: { getParameter: name => parameters[name], log: () => {} },
+      fieldsSchema: { [nodeName]: { fields: { id: {}, name: {} } } },
+      _fetchPaginatedData: fetchPages,
+    });
+    await source.fetchData({ nodeName, accountId, fields, startDate: '2026-12-01' });
+    return new URL(fetchPages.mock.calls[0][0]);
+  };
+
+  it.each(nodes)('%s: asks for the account and the fields of the schema', async nodeName => {
+    const url = await request(nodeName, '123', ['id', 'name', 'id&limit=1#', 'owner{email}']);
+
+    expect(url.pathname).toMatch(/^\/v26\.0\/act_123(\/|$)/);
+    expect(url.searchParams.get('fields')).toBe('id,name');
+    expect(url.searchParams.get('access_token')).toBe('token');
+  });
+
+  it.each([...nodes, 'ad-account/insights', 'ad-group'])(
+    '%s: refuses an account ID that is not a number',
+    async nodeName => {
+      for (const accountId of ['1/../../me?fields=id&x=', 'act_123', '123?x=1', '']) {
+        await expect(request(nodeName, accountId, ['id'])).rejects.toThrow(
+          /Account ID must be a number without the act_ prefix/
+        );
+      }
+    }
+  );
+});

@@ -353,6 +353,11 @@ export class RedditAdsSource extends AbstractSource {
    * startDate === endDate (YYYY-MM-DD).
    */
   async fetchData({ nodeName, fields = [], accountId, startDate, endDate }) {
+    // The ID is a part of the request path, so any other text would change the request.
+    if (!/^\w+$/.test(accountId)) {
+      throw new Error(`Reddit Ads Account ID can have only letters, digits and _, got: ${accountId}`);
+    }
+
     this.context.log(
       LOG_LEVEL.INFO,
       `Fetching data from ${nodeName}/${accountId} for ${startDate}`

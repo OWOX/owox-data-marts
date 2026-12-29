@@ -229,6 +229,11 @@ export class XAdsSource extends AbstractSource {
    * already persisted" guarantee from the legacy implementation.
    */
   async fetchData({ nodeName, accountId, fields = [], startDate, endDate }) {
+    // The ID is a part of the request path, so any other text would change the request.
+    if (!/^\w+$/.test(accountId)) {
+      throw new Error(`X Ads Account ID can have only letters, digits and _, got: ${accountId}`);
+    }
+
     // Connector-only short link columns are filled after the fetch; never request them from the API
     fields = omitShortLinkTargets(this.fieldsSchema[nodeName], fields);
     const apiDelay = this.context.getParameter('AdsApiDelay')?.value;

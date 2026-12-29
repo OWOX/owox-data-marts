@@ -73,6 +73,7 @@ const BLOCKED_IPV4 = [
   /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
   /^198\.1[89]\./, // 198.18.0.0/15 benchmarking (RFC 2544)
   /^192\.0\.0\./, // 192.0.0.0/24 IETF protocol assignments
+  /^(192\.0\.2|198\.51\.100|203\.0\.113)\./, // documentation (RFC 5737)
   /^(22[4-9]|23\d)\./, // 224.0.0.0/4 multicast
   /^2(4\d|5[0-5])\./, // 240.0.0.0/4 reserved, with the limited broadcast address
   /^34\.118\.(22[4-9]|23\d)\./, // 34.118.224.0/20, the default GKE Service range

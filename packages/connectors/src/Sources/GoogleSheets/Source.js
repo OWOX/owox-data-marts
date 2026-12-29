@@ -806,15 +806,7 @@ export class GoogleSheetsSource extends AbstractSource {
         if (Number.isFinite(contentLength) && contentLength > GOOGLE_SHEETS_MAX_RESPONSE_BYTES) {
           throw new ConnectorConfigurationException(oversizeMessage);
         }
-        const responseText = await response.text();
-        const responseBytes =
-          typeof Buffer === 'undefined'
-            ? responseText.length
-            : Buffer.byteLength(responseText, 'utf8');
-        if (responseBytes > GOOGLE_SHEETS_MAX_RESPONSE_BYTES) {
-          throw new ConnectorConfigurationException(oversizeMessage);
-        }
-        return JSON.parse(responseText);
+        return JSON.parse(await this._readBodyWithinLimit(response, oversizeMessage));
       } catch (error) {
         if (signal?.aborted) {
           throw signal.reason || error;
@@ -844,6 +836,21 @@ export class GoogleSheetsSource extends AbstractSource {
     }
 
     throw new Error('Google Sheets authorization retry loop ended unexpectedly');
+  }
+
+  /** Content-Length can be absent or give the compressed size, so the read counts the bytes. */
+  async _readBodyWithinLimit(response, oversizeMessage) {
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    let text = '';
+    for await (const chunk of response.body ?? []) {
+      bytes += chunk.byteLength;
+      if (bytes > GOOGLE_SHEETS_MAX_RESPONSE_BYTES) {
+        throw new ConnectorConfigurationException(oversizeMessage);
+      }
+      text += decoder.decode(chunk, { stream: true });
+    }
+    return text + decoder.decode();
   }
 
   async _fetchSheetResponse(url, accessToken, signal) {
