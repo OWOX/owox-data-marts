@@ -78,7 +78,7 @@ export class GitHubSource extends AbstractSource {
     const repo = String(this.context.getParameter('RepositoryName')?.value).trim();
     // The name is a part of the request path, so any other text would change the request.
     if (!/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo)) {
-      throw new Error(`The repository name must be in the format: owner/repo, got: ${repo}`);
+      throw new Error('The repository name must be in the format: owner/repo');
     }
 
     switch (nodeName) {

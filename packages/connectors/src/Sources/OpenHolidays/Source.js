@@ -90,7 +90,7 @@ export class OpenHolidaysSource extends AbstractSource {
     const countryIsoCode = this.context.getParameter('countryIsoCode')?.value;
     const languageIsoCode = this.context.getParameter('languageIsoCode')?.value;
 
-    const url = `https://openholidaysapi.org/PublicHolidays?countryIsoCode=${countryIsoCode}&languageIsoCode=${languageIsoCode}&validFrom=${startDate}&validTo=${endDate}`;
+    const url = `https://openholidaysapi.org/PublicHolidays?countryIsoCode=${encodeURIComponent(countryIsoCode)}&languageIsoCode=${encodeURIComponent(languageIsoCode)}&validFrom=${startDate}&validTo=${endDate}`;
     this.context.log(LOG_LEVEL.INFO, `OpenHolidays API Request URL: ${url}`);
 
     const response = await this.urlFetchWithRetry(url, { method: 'GET' });

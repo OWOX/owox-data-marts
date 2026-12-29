@@ -110,7 +110,7 @@ export class OpenExchangeRatesSource extends AbstractSource {
       symbols = '&symbols=' + String(symbolsParam).replace(/[^A-Z,]/g, '');
     }
 
-    const urlWithoutKey = `https://openexchangerates.org/api/historical/${date}.json?base=${base}${symbols}`;
+    const urlWithoutKey = `https://openexchangerates.org/api/historical/${date}.json?base=${encodeURIComponent(base)}${symbols}`;
     this.context.log(LOG_LEVEL.INFO, `OpenExchangeRates API URL: ${urlWithoutKey}`);
     this.context.log(LOG_LEVEL.INFO, `Fetching rates for ${date}`);
 

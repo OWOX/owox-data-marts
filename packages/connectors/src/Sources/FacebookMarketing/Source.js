@@ -445,10 +445,12 @@ export class FacebookMarketingSource extends AbstractSource {
    * A catalog node hands each page to `onBatch`, which the engine writes at once (#1130).
    */
   async fetchData({ nodeName, accountId, fields = [], startDate, endDate, onBatch }) {
-    // The ID is a part of the request path, so any other text would change the request.
+    // The ID is a part of the request path, so any other text would change the request. It is a
+    // warning, because a retry cannot help and must not hold the checkpoint of the other accounts.
     if (!/^\d+$/.test(accountId)) {
-      throw new Error(
-        `Facebook Ad Account ID must be a number without the act_ prefix, got: ${accountId}`
+      throw Object.assign(
+        new Error(`Facebook Ad Account ID must be a number without the act_ prefix, got: ${accountId}`),
+        { isWarning: true }
       );
     }
 
