@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import { MAX_RELEASES_TRIED } from '../config/plugin-host.config';
 
 /**
  * Base for every plugin host failure.
@@ -229,7 +230,7 @@ export class NoEligiblePluginVersionError extends PluginHostError {
   ) {
     super(
       'PLUGIN_NO_ELIGIBLE_VERSION',
-      `No eligible release was found for ${repository}. Fix the repository Releases and publish again.`,
+      `No eligible release was found for ${repository}. A sync tries the ${MAX_RELEASES_TRIED} highest versions. Fix the repository Releases and publish again.`,
       { pluginId, repository, rejections }
     );
   }

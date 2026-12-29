@@ -329,7 +329,7 @@ describe('ExternalCredentialDefinitionSyncService', () => {
   it('tries only the ten newest releases when none is valid', async () => {
     const state = setup();
     state.github.listReleases.mockResolvedValue(
-      Array.from({ length: 100 }, (_, minor) => ({ ...release, tagName: `v1.${minor}.0` }))
+      Array.from({ length: 100 }, (_, minor) => ({ ...release, tagName: `v1.${minor + 5}.0` }))
     );
     state.github.getFileAtCommit.mockResolvedValue('{}');
 
@@ -338,9 +338,57 @@ describe('ExternalCredentialDefinitionSyncService', () => {
     );
 
     expect(state.github.resolveCommitSha.mock.calls.map(([, tag]) => tag)).toEqual(
-      Array.from({ length: 10 }, (_, index) => `v1.${99 - index}.0`)
+      Array.from({ length: 10 }, (_, index) => `v1.${104 - index}.0`)
     );
     expect(state.github.getFileAtCommit).toHaveBeenCalledTimes(10);
+  });
+
+  describe('repeated reads of one repository', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('reuses the result for 30 seconds, also of a repository without a valid release', async () => {
+      jest.useFakeTimers();
+      const state = setup();
+      const first = await state.service.syncLocator('@acme/credentials');
+      await expect(state.service.syncLocator('@Acme/Credentials')).resolves.toBe(first);
+      expect(state.github.getRepo).toHaveBeenCalledTimes(1);
+
+      state.github.getFileAtCommit.mockResolvedValue('{}');
+      jest.advanceTimersByTime(30_001);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(state.service.syncLocator('@acme/credentials')).rejects.toThrow(
+          ExternalCredentialRequirementError
+        );
+      }
+      expect(state.github.getRepo).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a repository once for a manifest that names it twice', async () => {
+      const state = setup();
+
+      await expect(
+        state.service.previewRequirements(['@acme/credentials', '@acme/credentials'])
+      ).rejects.toThrow('Duplicate');
+
+      expect(state.github.getRepo).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not take a preview for a registered definition', async () => {
+      const state = setup();
+
+      await state.service.previewRequirements(['@acme/credentials']);
+      await state.service.syncLocator('@acme/credentials');
+
+      expect(state.registry.register).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again at once after a failure of GitHub', async () => {
+      const state = setup();
+      state.github.getRepo.mockRejectedValueOnce(new GithubApiError(502, '/repos'));
+
+      await expect(state.service.syncLocator('@acme/credentials')).rejects.toThrow(GithubApiError);
+      await expect(state.service.syncLocator('@acme/credentials')).resolves.toBeDefined();
+    });
   });
 
   it('propagates transient GitHub failures instead of calling them manifest errors', async () => {

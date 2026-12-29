@@ -27,15 +27,48 @@ import { GithubApiService } from './github-api.service';
 
 export class ExternalCredentialRequirementError extends BadRequestException {}
 
+/** The result for one repository is reused this long, as a plugin has a minimum sync interval. */
+const REUSE_MS = 30_000;
+
 @Injectable()
 export class ExternalCredentialDefinitionSyncService {
+  private readonly recent = new Map<string, { expiresAt: number; result: Promise<unknown> }>();
+
   constructor(
     private readonly github: GithubApiService,
     private readonly registry: CredentialExternalDefinitionRegistryService
   ) {}
 
   syncLocator(locator: string): Promise<ResolvedCredentialDefinition> {
-    return this.settleLocator(locator, input => this.registry.register(input));
+    return this.reuse('register', locator, () =>
+      this.settleLocator(locator, input => this.registry.register(input))
+    );
+  }
+
+  private reuse<T>(action: string, locator: string, settle: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    for (const [key, entry] of this.recent) {
+      if (entry.expiresAt <= now) this.recent.delete(key);
+    }
+    // GitHub names ignore case.
+    const key = `${action} ${locator.toLowerCase()}`;
+    const known = this.recent.get(key);
+    if (known) return known.result as Promise<T>;
+
+    const entry = { expiresAt: Infinity, result: settle() };
+    this.recent.set(key, entry);
+    entry.result.then(
+      () => (entry.expiresAt = Date.now() + REUSE_MS),
+      error => {
+        // Only a repository without a valid release costs many calls. Another failure can pass soon.
+        if (error instanceof ExternalCredentialRequirementError) {
+          entry.expiresAt = Date.now() + REUSE_MS;
+        } else {
+          this.recent.delete(key);
+        }
+      }
+    );
+    return entry.result;
   }
 
   private async settleLocator<T extends { readonly contract: CredentialDefinitionContract }>(
@@ -98,7 +131,7 @@ export class ExternalCredentialDefinitionSyncService {
     const current = await this.registry.getCurrentByGithubRepoId(repo.githubRepoId);
     if (current) return current;
     throw new ExternalCredentialRequirementError(
-      'No eligible Credential definition release was found'
+      `No eligible Credential definition release was found among the ${MAX_RELEASES_TRIED} highest versions`
     );
   }
 
@@ -125,7 +158,9 @@ export class ExternalCredentialDefinitionSyncService {
   async previewRequirements(requirements: readonly PluginCredentialRequirement[]): Promise<void> {
     await this.settleRequirements(requirements, async locator => {
       try {
-        return await this.settleLocator(locator, input => this.registry.preview(input));
+        return await this.reuse('preview', locator, () =>
+          this.settleLocator(locator, input => this.registry.preview(input))
+        );
       } catch (error) {
         if (
           error instanceof InvalidRepoLocatorError ||

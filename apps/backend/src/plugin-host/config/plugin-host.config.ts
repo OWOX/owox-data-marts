@@ -17,16 +17,15 @@ const DEFAULT_QUEUE_SWEEP_INSTALLATIONS = 500;
 const MAX_REDIRECT_HOPS = 5;
 
 /**
- * One page of 100 releases. Not configurable: a sync walks releases newest first and stops
- * at the first that validates, so a second page could only ever hold versions that cannot
- * become current. Needing one would mean the newest hundred releases are all broken, which
- * is the publisher's problem to fix rather than the deployment's to tune around.
+ * One page of 100 releases. Not configurable: a sync tries only MAX_RELEASES_TRIED of them, so a
+ * second page could matter only when a hundred newer releases all have lower versions.
  */
 const MAX_RELEASE_PAGES = 1;
 
 /**
- * How many releases a sync tries before it stops. Each one costs a few GitHub calls, and all
- * projects of the deployment share its GitHub quota.
+ * How many of the highest versions a sync tries before it stops. Each one costs a few GitHub calls,
+ * and all projects of the deployment share its GitHub quota. A valid release below ten broken higher
+ * versions is not found: its author must delete those releases or publish a higher version.
  */
 export const MAX_RELEASES_TRIED = 10;
 
