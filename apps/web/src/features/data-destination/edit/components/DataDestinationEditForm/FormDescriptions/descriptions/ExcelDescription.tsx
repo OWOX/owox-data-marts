@@ -32,7 +32,7 @@ export default function ExcelDescription() {
           Marketplace store is turned off, read the{' '}
           <ExternalAnchor
             className='underline'
-            href='https://docs.owox.com/docs/destinations/supported-destinations/microsoft-excel/?utm_source=owox_data_marts&utm_medium=destination_entity&utm_campaign=tooltip-excel'
+            href='https://www.owox.com/docs/destinations/supported-destinations/microsoft-excel?utm_source=owox_data_marts&utm_medium=destination_entity&utm_campaign=tooltip-excel'
           >
             OWOX documentation
           </ExternalAnchor>

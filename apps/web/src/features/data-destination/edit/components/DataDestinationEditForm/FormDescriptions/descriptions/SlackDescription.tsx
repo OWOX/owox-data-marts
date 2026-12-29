@@ -20,7 +20,7 @@ export default function SlackDescription() {
           For more details, read the{' '}
           <ExternalAnchor
             className='underline'
-            href='https://docs.owox.com/docs/destinations/supported-destinations/slack/?utm_source=owox_data_marts&utm_medium=destination_entity&utm_campaign=tooltip-slack'
+            href='https://www.owox.com/docs/destinations/supported-destinations/slack?utm_source=owox_data_marts&utm_medium=destination_entity&utm_campaign=tooltip-slack'
           >
             OWOX documentation
           </ExternalAnchor>

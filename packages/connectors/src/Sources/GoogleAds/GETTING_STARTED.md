@@ -3,7 +3,7 @@
 Before proceeding, please make sure that:
 
 - You have chosen an authentication method: sign in with Google (OAuth button), or create the credentials described in [CREDENTIALS](CREDENTIALS.md).  
-- You [have run **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.
+- You [have run **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.
 
 ![Google Ads Storage](res/googleads_storage.png)
 
@@ -96,7 +96,7 @@ Ads often point to short links. OWOX can follow each short link and store its ta
 
 Keep the source field and its parsed field selected and enable **Process Short Links** under **Advanced** settings. OWOX selects `ad_final_urls` and `ad_final_urls_parsed` by default. A parsed field holds the address the short link service points to, and the original value for other links. OWOX does not request that address, so redirects on the landing site itself are not followed.
 
-OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://docs.owox.com/docs/getting-started/deployment-guide/environment-variables/#connectors).
+OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://www.owox.com/docs/getting-started/deployment-guide/environment-variables#connectors).
 
 OWOX sends one request per distinct link and remembers the answer for 30 days, including links that do not redirect. Later runs skip remembered links. If a Data Mart has more distinct links than the memory holds, OWOX requests the extra ones on each run.
 

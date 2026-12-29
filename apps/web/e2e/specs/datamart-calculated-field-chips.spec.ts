@@ -222,7 +222,7 @@ test.describe('Data Setup - Calculated field chips', () => {
     // The hint has to be IN the footer's left half, not merely on screen: its whole point is the
     // dead space beside the buttons.
     const link = popover.getByRole('link', { name: /learn more/i });
-    await expect(link).toHaveAttribute('href', /setup-guide\/calculated-fields\//);
+    await expect(link).toHaveAttribute('href', /setup-guide\/calculated-fields\?/);
     await expect(link).toHaveAttribute('href', /utm_source=owox_data_marts/);
 
     const hint = await link.boundingBox();

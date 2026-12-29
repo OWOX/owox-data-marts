@@ -33,7 +33,7 @@ import type { PluginScheduleSummary } from '../types';
 const CARD_ROWS = 10;
 
 const SCHEDULES_DOCS_URL =
-  'https://docs.owox.com/docs/plugins/authoring-guide/?utm_source=owox_data_marts&utm_medium=plugin_page&utm_campaign=no_plugin_schedules#run-actions-on-a-schedule';
+  'https://www.owox.com/docs/plugins/authoring-guide?utm_source=owox_data_marts&utm_medium=plugin_page&utm_campaign=no_plugin_schedules#run-actions-on-a-schedule';
 
 const RUN_TYPE: Record<string, StatusTypeEnum> = {
   SUCCEEDED: StatusTypeEnum.SUCCESS,

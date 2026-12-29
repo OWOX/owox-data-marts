@@ -2,5 +2,5 @@
   "title": "GitHub",
   "credentialDefinitionId": "github",
   "logo": "logo.svg",
-  "docUrl": "https://docs.owox.com/packages/connectors/src/sources/git-hub/readme/"
+  "docUrl": "https://www.owox.com/docs/sources/supported-sources/github"
 }

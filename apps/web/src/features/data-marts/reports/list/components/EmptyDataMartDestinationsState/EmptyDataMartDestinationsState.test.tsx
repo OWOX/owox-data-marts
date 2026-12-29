@@ -59,7 +59,7 @@ describe('EmptyDataMartDestinationsState', () => {
     // The setup guide link and the invite row icon share one href; only the icon link is ours.
     const sameHref = Array.from(
       document.querySelectorAll(
-        'a[href*="utm_medium=dm_page_destinations_tab"][href*="/setup-guide/mcp/"]'
+        'a[href*="utm_medium=dm_page_destinations_tab"][href*="/setup-guide/mcp-server?"]'
       )
     );
     expect(sameHref).toHaveLength(2);

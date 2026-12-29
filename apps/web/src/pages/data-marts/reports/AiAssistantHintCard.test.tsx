@@ -26,7 +26,7 @@ describe('AiAssistantHintCard', () => {
     for (const link of links) {
       expect(link).toHaveAttribute(
         'href',
-        'https://docs.owox.com/docs/getting-started/setup-guide/mcp/?utm_source=owox_data_marts&utm_medium=reports_hint&utm_campaign=mcp_promo'
+        'https://www.owox.com/docs/getting-started/setup-guide/mcp-server?utm_source=owox_data_marts&utm_medium=reports_hint&utm_campaign=mcp_promo'
       );
     }
     fireEvent.click(screen.getByText('Ask your data in Claude or ChatGPT'));

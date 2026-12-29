@@ -48,7 +48,7 @@ Use this method when the button does not appear, or when you want to use your ow
    - **Description**  
      Example:  
      _"This app will extract advertising metrics and store them in my data warehouse. The data will be processed via OWOX Data Marts to support daily marketing reporting and optimization efforts."_  
-   - **About URL**: `https://docs.owox.com/packages/connectors/src/sources/reddit-ads/readme/`  
+   - **About URL**: `https://www.owox.com/docs/sources/supported-sources/reddit-ads`  
    - **Redirect URI**: `https://www.reddit.com/prefs/apps`  
 
 2. Click **Create App**.  

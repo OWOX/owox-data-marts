@@ -27,7 +27,7 @@ import { downloadBlob } from '../../../data-marts/model-canvas/export/download';
 import { trackCustomConnectorEvent } from '../../shared/model/analytics';
 import { VersionHistoryPopover } from './VersionHistoryPopover';
 
-const BUILDER_GUIDE_URL = 'https://docs.owox.com/docs/connectors/connector-builder/';
+const BUILDER_GUIDE_URL = 'https://www.owox.com/docs/sources/custom-connectors/connector-builder';
 
 export function BuilderTopBar({
   onToggleTest,

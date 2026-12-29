@@ -497,7 +497,7 @@ describe('CalculatedFieldFormulaCell', () => {
       const link = screen.getByRole('link', { name: /learn more/i });
       expect(link).toHaveAttribute(
         'href',
-        expect.stringContaining('setup-guide/calculated-fields/')
+        expect.stringContaining('setup-guide/calculated-fields?')
       );
       expect(link).toHaveAttribute('href', expect.stringContaining('utm_source=owox_data_marts'));
       expect(screen.getByText(/warehouse sql/i)).toBeInTheDocument();

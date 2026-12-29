@@ -6,13 +6,13 @@ Use this guide to create a Facebook Ads Data Mart.
 
 Check these items before you create the Data Mart:
 
-- You have set up [OWOX Data Marts](https://docs.owox.com/docs/getting-started/quick-start/).
-- You have an [OWOX storage](https://docs.owox.com/docs/storages/manage-storages/#adding-a-new-storage), or you create one during setup.
+- You have set up [OWOX Data Marts](https://www.owox.com/docs/getting-started/quick-start).
+- You have an [OWOX storage](https://www.owox.com/docs/storages/storage-management#adding-a-new-storage), or you create one during setup.
 - You can access the target ad account in [Meta Ads Manager](https://adsmanager.facebook.com/adsmanager/manage/accounts).
 - You know the numeric [Facebook Account ID](#set-up-the-connector).
 - You chose an authentication method in [Credentials](CREDENTIALS.md).
 
-For a general connector walkthrough, see [Connector-based Data Mart](https://docs.owox.com/docs/getting-started/setup-guide/connector-data-mart/).
+For a general connector walkthrough, see [Connector-based Data Mart](https://www.owox.com/docs/getting-started/setup-guide/connector-based-data-mart).
 
 ## Create the Data Mart
 
@@ -55,13 +55,13 @@ Then fill in **Account IDs**. Use numeric ad account IDs only, without the `act_
 4. Click **Finish**.
 5. Click **Publish & Run Data Mart**. The first run imports from the first day of the previous month and can take several minutes.
 
-The connector writes its tables into your storage. The field label depends on your storage, such as **Dataset** for BigQuery or **Database** for Amazon Redshift. For your storage, see [Supported Storages](https://docs.owox.com/docs/storages/supported-storages/).
+The connector writes its tables into your storage. The field label depends on your storage, such as **Dataset** for BigQuery or **Database** for Amazon Redshift. For your storage, see [Supported Storages](https://www.owox.com/docs/storages).
 
 For spend, clicks, impressions, conversions, and ROAS, choose **Ad Account Insights**.
 
 For endpoint details, see [Endpoints and Fields](ENDPOINTS_AND_FIELDS.md).
 
-**Publish & Run Data Mart** stays inactive until your storage has valid settings. Open the storage, check its settings, then come back to this step. See [Storage Management](https://docs.owox.com/docs/storages/manage-storages/#adding-a-new-storage).
+**Publish & Run Data Mart** stays inactive until your storage has valid settings. Open the storage, check its settings, then come back to this step. See [Storage Management](https://www.owox.com/docs/storages/storage-management#adding-a-new-storage).
 
 ![Configure Data Import screen with Facebook Ads endpoint, fields, and dataset settings](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/5975a655-aeea-4ec6-d5f6-f74cb5db4500/public)
 
@@ -74,7 +74,7 @@ Facebook ads often point to short links. OWOX can follow each short link and sto
 
 Keep the source field and its parsed field selected and enable **Process Short Links** under **Advanced** settings. OWOX selects them by default. A parsed field holds the address the short link service points to, and the original value for other links. OWOX does not request that address, so redirects on the landing site itself are not followed.
 
-OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://docs.owox.com/docs/getting-started/deployment-guide/environment-variables/#connectors).
+OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://www.owox.com/docs/getting-started/deployment-guide/environment-variables#connectors).
 
 OWOX skips links with query parameters, such as `?utm_source=facebook`, because they already point to the landing page. OWOX follows HTTP redirects only, so a short link that opens an interstitial page stays unresolved.
 
@@ -119,7 +119,7 @@ FROM `your_dataset.facebook_ads_ad_account_insights`,
 
 ## Start a Manual Run
 
-**Publish & Run Data Mart** already started the first import. Without a trigger, the Data Mart does not run again. To import again, click **Manual Run** and choose a run type, or set a trigger. See [schedule connector runs](https://docs.owox.com/docs/getting-started/setup-guide/connector-triggers/).
+**Publish & Run Data Mart** already started the first import. Without a trigger, the Data Mart does not run again. To import again, click **Manual Run** and choose a run type, or set a trigger. See [schedule connector runs](https://www.owox.com/docs/getting-started/setup-guide/connector-trigger).
 
 ### Schedule Automatic Runs
 
@@ -161,7 +161,7 @@ Open **Run history**. The run has finished when the status shows **Success**.
 
 ![Run history tab showing a successful Facebook Ads import](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/da9ea591-9924-4465-091b-90a65c827800/public)
 
-You can query the imported tables in the dataset you selected. You can also send the data to a destination. See [Destination Management](https://docs.owox.com/docs/destinations/manage-destinations/) and [Google Sheets](https://docs.owox.com/docs/destinations/supported-destinations/google-sheets/).
+You can query the imported tables in the dataset you selected. You can also send the data to a destination. See [Destination Management](https://www.owox.com/docs/destinations/destination-management) and [Google Sheets](https://www.owox.com/docs/destinations/supported-destinations/google-sheets).
 
 ## Troubleshooting
 

@@ -1,6 +1,6 @@
 # How to Import Data from the Bank of Canada Source
 
-Before proceeding, please make sure that you have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
+Before proceeding, please make sure that you have [set up **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.  
 
 ![Bank of Canada Storage](res/bank_storage.png)
 

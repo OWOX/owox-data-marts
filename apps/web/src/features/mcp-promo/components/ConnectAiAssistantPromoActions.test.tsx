@@ -51,7 +51,7 @@ describe('ConnectAiAssistantPromoActions', () => {
     expect(
       screen.getByRole('link', { name: 'How to set up the MCP connection' }).getAttribute('href')
     ).toBe(
-      `https://docs.owox.com/docs/getting-started/setup-guide/mcp/?utm_source=owox_data_marts&utm_medium=${medium}&utm_campaign=${campaign}`
+      `https://www.owox.com/docs/getting-started/setup-guide/mcp-server?utm_source=owox_data_marts&utm_medium=${medium}&utm_campaign=${campaign}`
     );
   });
 
@@ -59,7 +59,7 @@ describe('ConnectAiAssistantPromoActions', () => {
     render(<ConnectAiAssistantPromoActions ctx={CTX} />);
     expect(
       screen.getByRole('link', { name: 'How to set up the MCP connection' }).getAttribute('href')
-    ).toBe('https://docs.owox.com/docs/getting-started/setup-guide/mcp/');
+    ).toBe('https://www.owox.com/docs/getting-started/setup-guide/mcp-server');
   });
 
   it('links the OWOX connector in the assistants directories', () => {
@@ -114,7 +114,7 @@ describe('ConnectAiAssistantPromoActions', () => {
     expect(screen.getByText('Claude and ChatGPT need a public HTTPS address.')).toBeTruthy();
     expect(screen.queryByText('http://localhost:3000/mcp')).toBeNull();
     expect(screen.getByRole('link', { name: 'How to set it up' }).getAttribute('href')).toBe(
-      'https://docs.owox.com/docs/getting-started/deployment-guide/mcp-server/?utm_source=owox_data_marts&utm_medium=project_reports_page&utm_campaign=reports_list'
+      'https://www.owox.com/docs/getting-started/deployment-guide/mcp-server-setup?utm_source=owox_data_marts&utm_medium=project_reports_page&utm_campaign=reports_list'
     );
   });
 });

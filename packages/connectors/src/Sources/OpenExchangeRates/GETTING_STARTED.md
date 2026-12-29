@@ -3,7 +3,7 @@
 Before you begin, please ensure that:
 
 - You have already create App ID, as described in [CREDENTIALS](CREDENTIALS.md).  
-- You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
+- You have [set up **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.  
 
 ![Open Exchange Rates Storage](res/openrates_storage.png)
 

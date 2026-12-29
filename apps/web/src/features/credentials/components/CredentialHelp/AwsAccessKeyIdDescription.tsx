@@ -25,14 +25,14 @@ export default function AwsAccessKeyIdDescription() {
             Learn more about how to create a user in AWS in the documentation for{' '}
             <ExternalAnchor
               className='underline'
-              href='https://docs.owox.com/docs/storages/supported-storages/aws-athena/?utm_source=owox_data_marts&utm_medium=storage_enity&utm_campaign=tooltip_aws'
+              href='https://www.owox.com/docs/storages/supported-storages/aws-athena?utm_source=owox_data_marts&utm_medium=storage_enity&utm_campaign=tooltip_aws'
             >
               Amazon Athena
             </ExternalAnchor>{' '}
             or{' '}
             <ExternalAnchor
               className='underline'
-              href='https://docs.owox.com/docs/storages/supported-storages/aws-redshift/?utm_source=owox_data_marts&utm_medium=storage_enity&utm_campaign=tooltip_aws'
+              href='https://www.owox.com/docs/storages/supported-storages/aws-redshift?utm_source=owox_data_marts&utm_medium=storage_enity&utm_campaign=tooltip_aws'
             >
               Amazon Redshift
             </ExternalAnchor>

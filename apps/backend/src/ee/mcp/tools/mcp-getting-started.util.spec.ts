@@ -38,10 +38,10 @@ describe('MCP getting-started guidance', () => {
       create_data_mart_url: 'https://app.owox.com/ui/project%201/data-marts/create',
       data_marts_url: 'https://app.owox.com/ui/project%201/data-marts',
       guides: {
-        core_concepts: 'https://docs.owox.com/docs/getting-started/core-concepts/',
+        core_concepts: 'https://www.owox.com/docs/getting-started/core-concepts',
         connector_data_mart:
-          'https://docs.owox.com/docs/getting-started/setup-guide/connector-data-mart/',
-        sql_data_mart: 'https://docs.owox.com/docs/getting-started/setup-guide/sql-data-mart/',
+          'https://www.owox.com/docs/getting-started/setup-guide/connector-based-data-mart',
+        sql_data_mart: 'https://www.owox.com/docs/getting-started/setup-guide/sql-based-data-mart',
       },
       draft_data_marts: [],
       instructions: expect.stringContaining('open create_data_mart_url'),
