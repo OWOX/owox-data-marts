@@ -101,6 +101,7 @@ Playwright auto-starts both servers (configured in `playwright.config.ts`):
 | `screenshot` | `only-on-failure` | Automatic screenshots on failure |
 | `viewport` | `1280x720` | Standard desktop resolution |
 | `baseURL` | `https://localhost:5173` | Vite dev server with self-signed cert |
+| `extraHTTPHeaders` | `x-owox-authorization` | The API needs a token, also when a spec calls it directly |
 | `ignoreHTTPSErrors` | `true` | Accept self-signed certificate |
 
 ## Fixtures
