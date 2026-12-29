@@ -31,11 +31,8 @@ import { DataStorageListResponseApiDto } from '../dto/presentation/data-storage-
 import { DataStorageResponseApiDto } from '../dto/presentation/data-storage-response-api.dto';
 import { UpdateDataStorageApiDto } from '../dto/presentation/update-data-storage-api.dto';
 import { PublishDataStorageDraftsResponseApiDto } from '../dto/presentation/publish-data-storage-drafts-response-api.dto';
-import { DataStorageByTypeResponseApiDto } from '../dto/presentation/data-storage-by-type-response-api.dto';
 import { StorageCredentialSummaryApiDto } from '../dto/presentation/storage-credential-summary-api.dto';
 import type { StorageCredentialSummary } from '../data-storage-types/storage-credential-state';
-import { ListDataStoragesByTypeItemDto } from '../dto/domain/list-data-storages-by-type-item.dto';
-import { ListDataStoragesByTypeCommand } from '../dto/domain/list-data-storages-by-type.command';
 import { DataStorage } from '../entities/data-storage.entity';
 import type { ManagedStorage } from '../entities/managed-storage.entity';
 import { UserProjectionDto } from '../../idp/dto/domain/user-projection.dto';
@@ -324,28 +321,6 @@ export class DataStorageMapper {
       errorMessage: validationResult.errorMessage,
       code: validationResult.code,
     };
-  }
-
-  toByTypeCommand(
-    context: AuthorizationContext,
-    type: DataStorageType
-  ): ListDataStoragesByTypeCommand {
-    return new ListDataStoragesByTypeCommand(
-      context.projectId,
-      type,
-      context.userId,
-      context.roles ?? [],
-      isPluginRuntimeCall(this.cls)
-    );
-  }
-
-  toByTypeResponse(items: ListDataStoragesByTypeItemDto[]): DataStorageByTypeResponseApiDto[] {
-    return items.map(item => ({
-      id: item.id,
-      title: item.title,
-      dataMartName: item.dataMartName,
-      identity: item.identity,
-    }));
   }
 
   toPublishDraftsResponse(

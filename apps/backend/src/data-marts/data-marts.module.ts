@@ -385,10 +385,8 @@ import { SyncLegacyDataMartService } from './use-cases/legacy-data-marts/sync-le
 import { SyncLegacyDataMartsByGcpService } from './use-cases/legacy-data-marts/sync-legacy-data-marts-by-gcp.service';
 import { LegacyDataMartsSyncController } from './controllers/internal/legacy-data-marts-sync.controller';
 import { ValidateDataStorageAccessService } from './use-cases/validate-data-storage-access.service';
-import { ListDataStoragesByTypeService } from './use-cases/list-data-storages-by-type.service';
 import { ListStorageResourcesService } from './use-cases/list-storage-resources.service';
 import { StorageResourceBrowserFacade } from './data-storage-types/facades/storage-resource-browser.facade';
-import { ListDataDestinationsByTypeService } from './use-cases/list-data-destinations-by-type.service';
 import { ResolveExcelDestinationService } from './use-cases/resolve-excel-destination.service';
 import { BatchDataMartHealthStatusService } from './use-cases/batch-data-mart-health-status.service';
 import { RefreshDataMartDataLastUpdatedService } from './use-cases/refresh-data-mart-data-last-updated.service';
@@ -1038,10 +1036,8 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     SyncDataMartsByGcpTriggerHandler,
     SyncGcpStoragesForProjectTriggerHandler,
     ValidateDataStorageAccessService,
-    ListDataStoragesByTypeService,
     ListStorageResourcesService,
     StorageResourceBrowserFacade,
-    ListDataDestinationsByTypeService,
     ResolveExcelDestinationService,
     BatchDataMartHealthStatusService,
     RefreshDataMartDataLastUpdatedService,

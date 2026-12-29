@@ -15,20 +15,10 @@ import { UpdateDataDestinationApiDto } from '../../dto/presentation/update-data-
 import { UpdateDestinationAvailabilityApiDto } from '../../dto/presentation/update-availability-api.dto';
 import { DataDestinationResponseApiDto } from '../../dto/presentation/data-destination-response-api.dto';
 import { DataDestinationImpactResponseApiDto } from '../../dto/presentation/data-destination-impact-response-api.dto';
-import { DataDestinationByTypeResponseApiDto } from '../../dto/presentation/data-destination-by-type-response-api.dto';
 import { GoogleOAuthSettingsResponseDto } from '../../dto/presentation/google-oauth/oauth-settings-response.dto';
 import { CreateGoogleSheetDocumentRequestDto } from '../../dto/presentation/google-sheets/create-google-sheet-document-request.dto';
 import { CreateGoogleSheetDocumentResponseDto } from '../../dto/presentation/google-sheets/create-google-sheet-document-response.dto';
-import { DataDestinationType } from '../../data-destination-types/enums/data-destination-type.enum';
 import { OwnerFilter } from '../../enums/owner-filter.enum';
-
-export function ListDataDestinationsByTypeSpec() {
-  return applyDecorators(
-    ApiOperation({ summary: 'List Data Destinations by type' }),
-    ApiParam({ name: 'type', description: 'Data Destination type', enum: DataDestinationType }),
-    ApiOkResponse({ type: [DataDestinationByTypeResponseApiDto] })
-  );
-}
 
 export function CreateDataDestinationSpec() {
   return applyDecorators(

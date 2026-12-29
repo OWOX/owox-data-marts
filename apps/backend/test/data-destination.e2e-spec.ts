@@ -76,20 +76,6 @@ describe('DataDestination API (e2e)', () => {
     expect(found).toBeDefined();
   });
 
-  // DEST-04: List by type (simplified response shape)
-  it('GET /api/data-destinations/by-type/LOOKER_STUDIO - returns simplified shape', async () => {
-    const res = await agent.get('/api/data-destinations/by-type/LOOKER_STUDIO').set(AUTH_HEADER);
-
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body)).toBe(true);
-
-    const found = res.body.find((item: Record<string, unknown>) => item.id === createdId);
-    expect(found).toBeDefined();
-    // DataDestinationByTypeResponseApiDto has id, title, dataMartName, identity
-    expect(found).toHaveProperty('id');
-    expect(found).toHaveProperty('title');
-  });
-
   // DEST-05: Update data destination
   it('PUT /api/data-destinations/:id - updates the title', async () => {
     const res = await agent
@@ -151,13 +137,6 @@ describe('DataDestination API (e2e)', () => {
     expect(res.body).toMatchObject({
       statusCode: 400,
     });
-  });
-
-  // DEST-09: Validation - invalid destination type enum
-  it('GET /api/data-destinations/by-type/INVALID_TYPE - returns 400', async () => {
-    const res = await agent.get('/api/data-destinations/by-type/INVALID_TYPE').set(AUTH_HEADER);
-
-    expect(res.status).toBe(400);
   });
 
   it('POST /api/data-destinations - tells a page that copies credentials to reload', async () => {

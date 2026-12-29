@@ -34,9 +34,6 @@ import { AccessDecisionService, EntityType, Action } from '../services/access-de
 import { DataDestinationCredentialService } from '../services/data-destination-credential.service';
 import { DataDestinationCredential } from '../entities/data-destination-credential.entity';
 import { DestinationCredentialType } from '../enums/destination-credential-type.enum';
-import { DataDestinationByTypeResponseApiDto } from '../dto/presentation/data-destination-by-type-response-api.dto';
-import { ListDataDestinationsByTypeItemDto } from '../dto/domain/list-data-destinations-by-type-item.dto';
-import { ListDataDestinationsByTypeCommand } from '../dto/domain/list-data-destinations-by-type.command';
 import { UserProjectionDto } from '../../idp/dto/domain/user-projection.dto';
 import { OwnerFilter } from '../enums/owner-filter.enum';
 import { resolveOwnerUsers } from '../utils/resolve-owner-users';
@@ -318,28 +315,6 @@ export class DataDestinationMapper {
 
   toRotateSecretKeyCommand(id: string, context: AuthorizationContext): RotateSecretKeyCommand {
     return new RotateSecretKeyCommand(id, context.projectId, context.userId, context.roles ?? []);
-  }
-
-  toByTypeCommand(
-    context: AuthorizationContext,
-    type: DataDestinationType
-  ): ListDataDestinationsByTypeCommand {
-    return new ListDataDestinationsByTypeCommand(
-      context.projectId,
-      type,
-      this.isPluginRuntimeCall()
-    );
-  }
-
-  toByTypeResponse(
-    items: ListDataDestinationsByTypeItemDto[]
-  ): DataDestinationByTypeResponseApiDto[] {
-    return items.map(item => ({
-      id: item.id,
-      title: item.title,
-      dataMartName: item.dataMartName,
-      identity: item.identity,
-    }));
   }
 
   private async findOwnCredential(
