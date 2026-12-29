@@ -98,6 +98,91 @@ describe('TokenService', () => {
     expect(result?.roles).toEqual([]);
   });
 
+  describe('parseAccessToken', () => {
+    const config: TokenServiceConfig = {
+      algorithm: 'RS256',
+      clockTolerance: '5s',
+      issuer: 'https://issuer.test',
+      jwtKeyCacheTtl: '5m',
+    };
+
+    // The claims Identity OWOX writes: a refresh token has `cexp` and no `exp`.
+    async function issue(claims: Record<string, unknown>, issuedSecondsAgo = 0) {
+      const { publicKey, privateKey } = await generateKeyPair('RS256');
+      const jwk = { ...(await exportJWK(publicKey)), kid: 'key' };
+      const issuedAt = Math.floor(Date.now() / 1000) - issuedSecondsAgo;
+      const lifetime =
+        claims.tokenType === 'refresh_token'
+          ? { cexp: issuedAt + 30 * 24 * 3600 }
+          : { exp: issuedAt + 15 * 60 };
+      const token = await new SignJWT({
+        iss: config.issuer,
+        sub: 'user-1',
+        aud: ['app-owox'],
+        iat: issuedAt,
+        nbf: issuedAt,
+        jti: 'token-1',
+        userId: 'user-1',
+        projectId: 'project-1',
+        userEmail: 'user@example.com',
+        userFullName: 'User Example',
+        userAvatar: null,
+        signinProvider: null,
+        projectTitle: 'Demo',
+        roles: 'admin',
+        viewOnly: false,
+        ...lifetime,
+        ...claims,
+      })
+        .setProtectedHeader({ alg: 'RS256', kid: 'key' })
+        .sign(privateKey);
+      const client = {
+        getJwks: jest.fn<IdentityOwoxClient['getJwks']>().mockResolvedValue({ keys: [jwk] }),
+      } as unknown as IdentityOwoxClient;
+      return { token, service: new TokenService(client, config) };
+    }
+
+    it.each([
+      ['web session', { authFlow: 'app_owox' }],
+      ['email sign-in', { authFlow: 'email' }],
+      ['add-on', { authFlow: 'extension' }],
+      ['API key', { authFlow: 'api_key', apiKeyId: 'key-1' }],
+      ['plugin', { authFlow: 'plugin', pluginId: 'plugin-1', installationId: 'installation-1' }],
+    ])('accepts the access token of a %s', async (_name, claims) => {
+      const { token, service } = await issue({ tokenType: 'access_token', ...claims });
+
+      expect(await service.parseAccessToken(`Bearer ${token}`)).toMatchObject({
+        userId: 'user-1',
+        projectId: 'project-1',
+        roles: ['admin'],
+        authFlow: claims.authFlow,
+      });
+    });
+
+    it.each([
+      ['a refresh token', { tokenType: 'refresh_token', authFlow: 'app_owox' }],
+      [
+        'an MCP access token',
+        { tokenType: 'access_token', authFlow: 'mcp', aud: ['client-1'], scopes: 'mcp:read' },
+      ],
+      ['a token without a type', { authFlow: 'app_owox' }],
+    ])('refuses %s, which parse() still reads', async (_name, claims) => {
+      const { token, service } = await issue(claims);
+
+      expect(await service.parse(token)).toMatchObject({ userId: 'user-1' });
+      expect(await service.parseAccessToken(token)).toBeNull();
+    });
+
+    it('refuses an access token after its lifetime', async () => {
+      const { token, service } = await issue(
+        { tokenType: 'access_token', authFlow: 'app_owox' },
+        16 * 60
+      );
+
+      expect(await service.parseAccessToken(token)).toBeNull();
+    });
+  });
+
   describe('when a JWKS refresh fails', () => {
     const config: TokenServiceConfig = {
       algorithm: 'RS256',

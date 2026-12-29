@@ -48,7 +48,7 @@ describe('OwoxBetterAuthIdp MCP OAuth methods', () => {
     const provider = Object.assign(Object.create(OwoxBetterAuthIdp.prototype), {
       serverEvents: new ServerEventsService(undefined),
       tokenFacade: {
-        parseToken: jest.fn().mockResolvedValue({
+        parseAccessToken: jest.fn().mockResolvedValue({
           userId: 'user-1',
           projectId,
           email: 'user@example.com',
