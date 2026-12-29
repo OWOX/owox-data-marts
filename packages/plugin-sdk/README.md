@@ -229,7 +229,7 @@ requirements may be left unconfigured. A declared handle is absent from `ctx.cre
 is configured and usable for the current installation.
 
 An exact requirement can list the required and recommended provider permissions for the member. See
-the [authoring guide](https://docs.owox.com/docs/plugins/authoring-guide/#list-the-provider-permissions).
+the [authoring guide](https://www.owox.com/docs/plugins/authoring-guide#list-the-provider-permissions).
 
 An exact provider handle exposes only a guarded, authenticated `fetch` implementation. The host
 injects the secret, restricts requests to the definition's HTTPS origins, and never sends the raw
@@ -562,7 +562,7 @@ Return any JSON value of at most 1 MiB, nested at most 100 levels; any other res
 `ACTION_FAILED`. Codes that start with `BACKEND_`, and the codes OWOX sets itself, are reserved.
 
 Deploy the backend, for example with `npx wrangler deploy` or to Cloud Run as the
-[authoring guide](https://docs.owox.com/docs/plugins/authoring-guide/) shows, and set
+[authoring guide](https://www.owox.com/docs/plugins/authoring-guide) shows, and set
 `backend.url`: a relative path such as `/owox` when a Worker also serves the page, because OWOX
 resolves it against `delivery.url`, or an absolute `https://` URL when the backend is on another
 origin. Within a compatibility line a release cannot add a backend or move its origin

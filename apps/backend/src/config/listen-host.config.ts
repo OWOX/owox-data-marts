@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 
 /**
- * Host for app.listen. HOST wins. Without authentication every request gets the admin role,
+ * Host for app.listen. HOST wins. Without authentication every client gets the admin role,
  * so by default only this computer can connect. Otherwise the server listens on every interface.
  */
 export function resolveListenHost(
@@ -34,7 +34,7 @@ export function describeListenAddress(
   return {
     warn: true,
     message:
-      `IDP_PROVIDER is none: every request gets the admin role. The server listens on ${where}, ` +
+      `IDP_PROVIDER is none: every client gets the admin role. The server listens on ${where}, ` +
       'so any client that can reach this port gets admin access. ' +
       'Set IDP_PROVIDER=better-auth, or set HOST=127.0.0.1 ' +
       '(in a container, publish the port on 127.0.0.1 instead).',

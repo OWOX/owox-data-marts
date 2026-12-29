@@ -28,7 +28,8 @@ import { PricingAction } from './PricingAction';
 import { TopUpCreditsLeft } from './TopUpCreditsLeft';
 
 const portalUrl = 'https://payments.bi.owox.com/p/login/5kA3doeza1Djc9O9AA';
-const billingHelpUrl = 'https://support.owox.com/hc/en-us/sections/12401110143892';
+const billingHelpUrl =
+  'https://www.owox.com/docs/project-settings/subscription-page-view-manage-and-upgrade-your-plan';
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 

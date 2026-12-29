@@ -36,14 +36,14 @@ export function helpMenuItems(
     {
       type: 'menu-item',
       title: 'Documentation',
-      href: 'https://docs.owox.com/?utm_source=community_edition&utm_medium=organic&utm_campaign=support_menu_dropdown&utm_content=documentation',
+      href: 'https://www.owox.com/docs?utm_source=community_edition&utm_medium=organic&utm_campaign=support_menu_dropdown&utm_content=documentation',
       icon: Info,
       visible: { flagKey: 'MENU_DOCUMENTATION_COMMUNITY_EDITION_VISIBLE', expectedValue: 'true' },
     },
     {
       type: 'menu-item',
       title: 'Documentation',
-      href: 'https://docs.owox.com/?utm_source=app_owox_com&utm_medium=organic&utm_campaign=support_menu_dropdown&utm_content=documentation',
+      href: 'https://www.owox.com/docs?utm_source=app_owox_com&utm_medium=organic&utm_campaign=support_menu_dropdown&utm_content=documentation',
       icon: Info,
       visible: { flagKey: 'MENU_DOCUMENTATION_OWOX_CLOUD_VISIBLE', expectedValue: 'true' },
     },

@@ -362,7 +362,7 @@ const DEFINITION: Record<
 const RESOURCE = { table: 'TABLE', view: 'VIEW', pattern: 'TABLE_PATTERN' } as const;
 
 const OWOX_STORAGE_SQL_DOCS =
-  'https://docs.owox.com/docs/storages/supported-storages/owox-storage/' +
+  'https://www.owox.com/docs/storages/supported-storages/owox-storage' +
   '?utm_source=owox_data_marts&utm_medium=quick_setup&utm_campaign=sql_query_editor' +
   '#sql-data-marts';
 

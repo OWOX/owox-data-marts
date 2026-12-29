@@ -27,7 +27,7 @@ const SWAGGER_PATH = 'swagger-ui';
 
 export interface BootstrapOptions {
   express: Express;
-  /** True when the identity provider gives every request the admin role (IDP_PROVIDER=none). */
+  /** True when the identity provider gives every client the admin role (IDP_PROVIDER=none). */
   unauthenticated?: boolean;
 }
 

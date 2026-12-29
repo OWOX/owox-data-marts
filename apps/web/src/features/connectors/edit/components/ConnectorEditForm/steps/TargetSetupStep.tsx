@@ -180,14 +180,14 @@ export function TargetSetupStep({
             <AppWizardStepHero
               icon={<OwoxStorageIcon />}
               title='OWOX Storage'
-              docUrl='https://docs.owox.com/docs/storages/supported-storages/owox-storage/'
+              docUrl='https://www.owox.com/docs/storages/supported-storages/owox-storage'
               variant='compact'
             />
           ) : (
             <AppWizardStepHero
               icon={<GoogleBigQueryIcon />}
               title='Google BigQuery'
-              docUrl='https://docs.owox.com/docs/storages/supported-storages/google-bigquery/'
+              docUrl='https://www.owox.com/docs/storages/supported-storages/google-bigquery'
               variant='compact'
             />
           )}
@@ -270,7 +270,7 @@ export function TargetSetupStep({
           <AppWizardStepHero
             icon={<AwsAthenaIcon />}
             title='AWS Athena'
-            docUrl='https://docs.owox.com/docs/storages/supported-storages/aws-athena/'
+            docUrl='https://www.owox.com/docs/storages/supported-storages/aws-athena'
             variant='compact'
           />
           <AppWizardStepSection title='Choose where to store your data'>
@@ -345,7 +345,7 @@ export function TargetSetupStep({
           <AppWizardStepHero
             icon={<SnowflakeIcon />}
             title='Snowflake'
-            docUrl='https://docs.owox.com/docs/storages/supported-storages/snowflake/'
+            docUrl='https://www.owox.com/docs/storages/supported-storages/snowflake'
             variant='compact'
           />
           <AppWizardStepSection title='Choose where to store your data'>
@@ -452,7 +452,7 @@ export function TargetSetupStep({
           <AppWizardStepHero
             icon={<AwsRedshiftIcon />}
             title='AWS Redshift'
-            docUrl='https://docs.owox.com/docs/storages/supported-storages/aws-redshift/'
+            docUrl='https://www.owox.com/docs/storages/supported-storages/aws-redshift'
             variant='compact'
           />
           <AppWizardStepSection title='Choose where to store your data'>
@@ -529,7 +529,7 @@ export function TargetSetupStep({
           <AppWizardStepHero
             icon={<DatabricksIcon />}
             title='Databricks'
-            docUrl='https://docs.owox.com/docs/storages/supported-storages/databricks/'
+            docUrl='https://www.owox.com/docs/storages/supported-storages/databricks'
             variant='compact'
           />
           <AppWizardStepSection title='Choose where to store your data'>

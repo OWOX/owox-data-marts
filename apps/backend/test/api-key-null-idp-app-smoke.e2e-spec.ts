@@ -17,9 +17,20 @@ import {
   type StartedApp,
 } from './utils/api-key-app-smoke';
 import { useCliManifests } from './utils/cli-manifest-setup';
+import * as supertest from 'supertest';
 
 // Kept separate from the Better Auth smoke so Jest --shard can split the app boots across runners.
 jest.setTimeout(180_000);
+
+/** `owox serve` without an identity provider refuses a host name that is not in its settings. */
+async function expectOnlyOwnAddresses(origin: string): Promise<void> {
+  const get = (path: string) => supertest.agent(origin).get(path);
+
+  await get('/auth/sign-in').set('host', 'marts.example').expect(403);
+  await get('/api/flags').set('host', 'marts.example').expect(403);
+  await get('/api/flags').set('host', 'localhost').expect(200);
+  await get('/health/live').set('host', 'marts.example').expect(200);
+}
 
 describe('Null IDP app smoke (e2e)', () => {
   useCliManifests();
@@ -29,6 +40,8 @@ describe('Null IDP app smoke (e2e)', () => {
 
     try {
       app = await startOwoxApp('none');
+
+      await expectOnlyOwnAddresses(app.origin);
 
       const session = await signInNullIdp(app.origin);
       const memberAccessToken = await readBrowserAccessToken(app.origin, session);

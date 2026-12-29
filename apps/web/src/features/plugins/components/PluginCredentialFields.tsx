@@ -15,7 +15,7 @@ import { OWOX_AI_SELECTION, getRequirementPresentation } from '../credentialRequ
 import type { CredentialSelectionsForm } from '../hooks/useCredentialSelectionsForm';
 
 const OWOX_AI_DOCS_URL =
-  'https://docs.owox.com/docs/project/credentials/?utm_source=owox_data_marts&utm_medium=plugin_credentials&utm_campaign=owox_ai_note#owox-ai';
+  'https://www.owox.com/docs/project-settings/credentials?utm_source=owox_data_marts&utm_medium=plugin_credentials&utm_campaign=owox_ai_note#owox-ai';
 const DO_NOT_GRANT_VALUE = '__none__';
 const ADD_CREDENTIAL_VALUE = '__add_credential__';
 

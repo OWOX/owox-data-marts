@@ -6,6 +6,7 @@ import { ConnectorSourceCredentialsService } from './connector-source-credential
 import { Core } from '@owox/connectors';
 import { castError } from '@owox/internal-helpers';
 import {
+  setAtPath,
   withoutKeyValues,
   withoutOldKeys,
   type SourceKeyFields,
@@ -286,21 +287,7 @@ export class ConnectorSecretService {
         continue;
       }
 
-      const parts = path.split('.');
-      let current = obj;
-
-      // Navigate to the parent object
-      for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
-        if (!current[part] || typeof current[part] !== 'object') {
-          current[part] = {};
-        }
-        current = current[part] as Record<string, unknown>;
-      }
-
-      // Set the value
-      const lastPart = parts[parts.length - 1];
-      current[lastPart] = value;
+      setAtPath(obj, path, value);
     }
   }
 
@@ -767,21 +754,7 @@ export class ConnectorSecretService {
         continue;
       }
 
-      const parts = path.split('.');
-
-      // Navigate to the parent object, creating intermediate objects if needed
-      let current = obj;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
-        if (!current[part] || typeof current[part] !== 'object') {
-          current[part] = {};
-        }
-        current = current[part] as Record<string, unknown>;
-      }
-
-      // Set the masked value at the final key
-      const lastPart = parts[parts.length - 1];
-      current[lastPart] = SECRET_MASK;
+      setAtPath(obj, path, SECRET_MASK);
     }
   }
 

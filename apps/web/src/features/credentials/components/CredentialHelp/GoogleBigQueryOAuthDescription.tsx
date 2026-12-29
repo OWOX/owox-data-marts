@@ -55,7 +55,7 @@ export default function GoogleBigQueryOAuthDescription() {
             </a>
             . See the{' '}
             <a
-              href='https://docs.owox.com/docs/storages/supported-storages/google-bigquery/#option-b-bigquery-google-account-oauth'
+              href='https://www.owox.com/docs/storages/supported-storages/google-bigquery#option-b-bigquery-google-account-oauth'
               target='_blank'
               rel='noopener noreferrer'
               className='underline'

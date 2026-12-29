@@ -16,7 +16,7 @@ const ids = {
   contextId: 'c1',
   reportId: 'r1',
 };
-const guide = 'https://docs.owox.com/docs/getting-started/setup-guide/mcp/';
+const guide = 'https://www.owox.com/docs/getting-started/setup-guide/mcp-server';
 const wrap = (task: string) =>
   `Use the OWOX Data Marts connector to ${task} First check that the connector uses this project. If the connector is not connected, help me connect it with ${guide}`;
 
@@ -131,7 +131,7 @@ describe('withCustomConnector', () => {
 
   it('names the deployment URL and asks to add it as a custom connector', () => {
     expect(withCustomConnector(prompt, 'https://dm.example.com/mcp')).toBe(
-      'Use the OWOX Data Marts connector at https://dm.example.com/mcp to help me create a Data Mart in project 0. First check that the connector uses this project. If it is not connected, help me add it as a custom connector: https://docs.owox.com/docs/getting-started/setup-guide/mcp/#self-managed-deployments'
+      'Use the OWOX Data Marts connector at https://dm.example.com/mcp to help me create a Data Mart in project 0. First check that the connector uses this project. If it is not connected, help me add it as a custom connector: https://www.owox.com/docs/getting-started/setup-guide/mcp-server#self-managed-deployments'
     );
   });
 });

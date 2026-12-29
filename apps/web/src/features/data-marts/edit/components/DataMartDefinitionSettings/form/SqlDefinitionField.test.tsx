@@ -35,7 +35,7 @@ describe('SqlDefinitionField', () => {
     expect(screen.getByText(/Type @ to reference a published Data Mart/)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: /Learn more/ });
     expect(link.getAttribute('href')).toMatch(
-      /^https:\/\/docs\.owox\.com\/docs\/storages\/supported-storages\/owox-storage\/\?.*#sql-data-marts$/
+      /^https:\/\/www\.owox\.com\/docs\/storages\/supported-storages\/owox-storage\?.*#sql-data-marts$/
     );
   });
 

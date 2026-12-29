@@ -190,11 +190,14 @@ export class NullIdpProvider implements IdpProvider {
   }
 
   async introspectToken(token: string): Promise<Payload | null> {
-    return this.issuedAccessTokens.get(this.normalizeBearer(token)) ?? this.defaultPayload;
+    return this.parseToken(token);
   }
 
+  /** Any token stands for the only user. A request without one gets no user: a form on another website cannot send it. */
   async parseToken(token: string): Promise<Payload | null> {
-    return this.issuedAccessTokens.get(this.normalizeBearer(token)) ?? this.defaultPayload;
+    const normalized = this.normalizeBearer(token);
+    if (!normalized) return null;
+    return this.issuedAccessTokens.get(normalized) ?? this.defaultPayload;
   }
 
   async revokeToken(_token: string): Promise<void> {

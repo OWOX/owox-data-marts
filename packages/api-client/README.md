@@ -53,6 +53,6 @@ await client.deleteJson('/api/example-resource/item-123'); // Empty or 204 respo
 
 ## Documentation
 
-- [@owox/api-client guide](https://docs.owox.com/docs/api/api-client/)
-- [API Keys](https://docs.owox.com/docs/api/api-keys/)
-- [OpenAPI and Swagger UI](https://docs.owox.com/docs/api/openapi/)
+- [@owox/api-client guide](https://www.owox.com/docs/api/api-client)
+- [API Keys](https://www.owox.com/docs/api/api-keys)
+- [OpenAPI and Swagger UI](https://www.owox.com/docs/api/openapi)

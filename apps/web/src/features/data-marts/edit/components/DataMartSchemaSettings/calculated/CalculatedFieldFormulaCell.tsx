@@ -212,7 +212,7 @@ function FormulaHoverCard({
 }
 
 const CALCULATED_FIELDS_DOCS =
-  'https://docs.owox.com/docs/getting-started/setup-guide/calculated-fields/' +
+  'https://www.owox.com/docs/getting-started/setup-guide/calculated-fields' +
   '?utm_source=owox_data_marts&utm_medium=dm_page_data_setup_tab&utm_campaign=calculated_field_formula_editor';
 
 /**

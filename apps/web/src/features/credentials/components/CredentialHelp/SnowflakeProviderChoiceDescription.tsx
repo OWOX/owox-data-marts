@@ -35,7 +35,7 @@ export default function SnowflakeProviderChoiceDescription() {
                 Learn more about{' '}
                 <ExternalAnchor
                   className='underline'
-                  href='https://docs.owox.com/docs/storages/supported-storages/snowflake/'
+                  href='https://www.owox.com/docs/storages/supported-storages/snowflake'
                 >
                   authentication methods
                 </ExternalAnchor>

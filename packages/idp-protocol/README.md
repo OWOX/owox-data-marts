@@ -167,7 +167,7 @@ const defaultPayload = {
 
 - ✅ Implements all IdpProvider methods
 - 🔄 Returns consistent default user payload
-- 🚫 No actual authentication (always succeeds)
+- 🚫 No actual authentication (any token is the admin; a request without a token gets no user)
 - ⚡ Zero configuration required
 - 🛠️ Perfect for testing and development
 

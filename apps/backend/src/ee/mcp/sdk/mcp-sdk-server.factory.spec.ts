@@ -447,7 +447,7 @@ describe('McpSdkServerFactory', () => {
     const [, , , readDocs] = mockRegisterResource.mock.calls[MCP_GUIDE_TOPICS.length];
     const docs = readDocs(new URL('owox://docs/mcp'), ctx);
     expect(docs.contents[0].text).toContain(
-      'https://docs.owox.com/docs/getting-started/setup-guide/mcp/'
+      'https://www.owox.com/docs/getting-started/setup-guide/mcp-server'
     );
   });
 

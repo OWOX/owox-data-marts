@@ -196,8 +196,7 @@ describe('AddReportTool', () => {
         status: 'not_applicable',
         should_poll: false,
       }),
-      setup_guide_url:
-        'https://docs.owox.com/docs/destinations/supported-destinations/data-studio/',
+      setup_guide_url: 'https://www.owox.com/docs/destinations/supported-destinations/data-studio',
     });
     // The user must finish the connection themselves — the secret never goes
     // through MCP — so the agent gets explicit instructions to relay.

@@ -52,6 +52,19 @@ export function keyValuesOf(
   return found;
 }
 
+/** Writes a value at its dotted path in place. A path through `__proto__` would leave the configuration and one through a list has no place in it, so both are skipped. */
+export function setAtPath(config: Config, path: string, value: unknown): void {
+  const keys = path.split('.');
+  if (keys.includes('__proto__')) return;
+  let current = config;
+  for (const key of keys.slice(0, -1)) {
+    if (Array.isArray(current[key])) return;
+    if (!isRecord(current[key])) current[key] = {};
+    current = current[key] as Config;
+  }
+  current[keys[keys.length - 1]] = value;
+}
+
 export function withoutKeyValues(config: Config, fields: readonly SourceKeyFields[]): Config {
   const copy = structuredClone(config);
   for (const { path, parameters } of fields) {
