@@ -31,11 +31,14 @@ export const STORAGE_CREDENTIAL_DEFINITION_IDS: Readonly<
   [DataStorageType.DUCKDB]: [],
 };
 
-/** Fields that set where a Storage's key is sent, or the project or account it acts in. */
+/**
+ * Fields that set where a Storage's key is sent, the project or account it acts in, or where Athena
+ * writes query results.
+ */
 const CONNECTION_TARGET_FIELDS: Readonly<Record<DataStorageType, readonly string[]>> = {
   [DataStorageType.GOOGLE_BIGQUERY]: ['projectId'],
   [DataStorageType.LEGACY_GOOGLE_BIGQUERY]: ['projectId'],
-  [DataStorageType.AWS_ATHENA]: ['region'],
+  [DataStorageType.AWS_ATHENA]: ['region', 'outputBucket'],
   [DataStorageType.AWS_REDSHIFT]: [
     'connectionType',
     'region',

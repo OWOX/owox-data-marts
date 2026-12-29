@@ -167,7 +167,9 @@ export class UpdateDataStorageService {
       } as BigQueryConfig;
     }
     if (command.isPluginAuth && changesConnectionTarget(storage.type, storage.config, config)) {
-      throw new ForbiddenException("Plugins cannot change where a Storage's key is sent.");
+      throw new ForbiddenException(
+        "Plugins cannot change where a Storage's key is sent or where its query results are written."
+      );
     }
 
     if (

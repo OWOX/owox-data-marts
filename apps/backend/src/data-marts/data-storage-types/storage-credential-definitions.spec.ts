@@ -67,6 +67,12 @@ describe('changesConnectionTarget', () => {
       DataStorageType.AWS_ATHENA,
       { region: 'a', outputBucket: 'o' },
       { region: 'a', outputBucket: 'p' },
+      true,
+    ],
+    [
+      DataStorageType.AWS_ATHENA,
+      { region: 'a', outputBucket: 'o' },
+      { region: 'a', outputBucket: 'o', extra: 'x' },
       false,
     ],
     [

@@ -97,7 +97,10 @@ export class LookerStudioConnectorApiDataService {
     cachedReader: CachedReaderData,
     isSampleExtraction = false
   ): Promise<GetDataResult> {
-    this.logger.log('getData called with request:', request);
+    this.logger.log('getData called', {
+      reportId: report.id,
+      fields: request.request.fields.map(field => field.name),
+    });
     this.logger.debug(`Using ${cachedReader.fromCache ? 'cached' : 'fresh'} reader for data`);
 
     // Prepare headers and field mapping using cached data

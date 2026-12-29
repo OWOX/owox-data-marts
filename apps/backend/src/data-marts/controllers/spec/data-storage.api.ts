@@ -65,7 +65,7 @@ export function UpdateDataStorageSpec() {
     ApiResponse({
       status: 403,
       description:
-        'No EDIT on the Storage, no USE on the Credential, or a plugin-authenticated request that sends reusableCredentialId',
+        'No EDIT on the Storage, no USE on the Credential, or a plugin-authenticated request that sends reusableCredentialId or changes the connection target',
     }),
     ApiResponse({ status: 404, description: 'Storage or Credential not found' })
   );

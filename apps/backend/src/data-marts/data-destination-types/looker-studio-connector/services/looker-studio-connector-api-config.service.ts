@@ -13,8 +13,6 @@ export class LookerStudioConnectorApiConfigService {
   constructor(private readonly reportsService: ReportService) {}
 
   public async getConfig(request: GetConfigRequest): Promise<GetConfigResponse> {
-    this.logger.log('getConfig called with request:', request);
-
     const connectionConfigOpt = ConnectionConfigSchema.safeParse(request.connectionConfig);
     if (!connectionConfigOpt.success) {
       this.logger.error('Incompatible request config', connectionConfigOpt.error);
@@ -22,6 +20,7 @@ export class LookerStudioConnectorApiConfigService {
     }
 
     const connectionConfig: ConnectionConfig = connectionConfigOpt.data;
+    this.logger.log('getConfig called', { destinationId: connectionConfig.destinationId });
     const requiredConfigParams: ConfigField[] = [];
 
     const availableReports = await this.reportsService.getAllByDestinationIdAndLookerStudioSecret(
