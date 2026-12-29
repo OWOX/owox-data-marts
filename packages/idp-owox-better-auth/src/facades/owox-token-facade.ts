@@ -114,8 +114,8 @@ export class OwoxTokenFacade {
     return this.tokenService.parse(token);
   }
 
-  async verifyToken(token: string): Promise<Payload | null> {
-    return this.tokenService.parse(token);
+  async parseAccessToken(token: string): Promise<Payload | null> {
+    return this.tokenService.parseAccessToken(token);
   }
 
   async refreshToken(refreshToken: string): Promise<AuthResult> {

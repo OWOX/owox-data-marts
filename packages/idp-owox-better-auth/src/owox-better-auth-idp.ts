@@ -952,11 +952,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
   }
 
   async parseToken(token: string): Promise<Payload | null> {
-    return this.tokenFacade.parseToken(token);
-  }
-
-  async verifyToken(token: string): Promise<Payload | null> {
-    return this.tokenFacade.verifyToken(token);
+    return this.tokenFacade.parseAccessToken(token);
   }
 
   private resolveMcpServerUrl(projectId: string): string | undefined {
