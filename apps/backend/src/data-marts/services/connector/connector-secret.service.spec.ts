@@ -943,6 +943,59 @@ describe('ConnectorSecretService', () => {
     });
   });
 
+  describe('a configuration key that contains a path', () => {
+    const shared = Object.prototype as unknown as Record<string, unknown>;
+
+    afterEach(() => {
+      delete shared.ApiKey;
+    });
+
+    const saveWithDottedKey = async () => {
+      const created = createService(['ApiKey']);
+      const { service, credentialsService } = created;
+      const definition = makeDefinition([{ _id: 'a', 'x.__proto__': { ApiKey: '' } }]);
+      expect(await service.hasTypedSecrets('p1', definition)).toBe(false);
+
+      const saved = await service.extractAndSaveSecrets('dm-1', 'p1', 'Api', definition);
+      const credentials = (credentialsService.createSecretsForConfig as jest.Mock).mock.calls[0][4];
+      (credentialsService.getCredentialsById as jest.Mock).mockResolvedValue({ credentials });
+      (credentialsService.getCredentialsByIds as jest.Mock).mockResolvedValue(
+        new Map([['mock-secrets-id', { credentials }]])
+      );
+      return { ...created, saved };
+    };
+
+    it('puts the mask only into the configuration it returns', async () => {
+      const { service, saved } = await saveWithDottedKey();
+
+      await service.mask('p1', saved);
+
+      expect(shared.ApiKey).toBeUndefined();
+    });
+
+    it('puts the stored value only into the configuration it saves', async () => {
+      const { service, saved } = await saveWithDottedKey();
+
+      await service.mergeDefinitionSecrets('p1', makeDefinition([{ _id: 'a' }]), saved);
+
+      expect(shared.ApiKey).toBeUndefined();
+    });
+  });
+
+  it('mask keeps a list that now stands where a stored value was', async () => {
+    const { service, credentialsService } = createService(['ApiKey']);
+    (credentialsService.getCredentialsByIds as jest.Mock).mockResolvedValue(
+      new Map([['secrets-1', { credentials: { 'Accounts.option.ApiKey': 'value' } }]])
+    );
+    const definition = makeDefinition([
+      { _id: 'a', _secrets_id: 'secrets-1', Accounts: ['one', 'two'] },
+    ]);
+
+    const masked = await service.mask('p1', definition);
+
+    expect(masked!.connector.source.configuration[0].Accounts).toEqual(['one', 'two']);
+  });
+
   describe('deleteOrphanedSecrets', () => {
     // Mocks the owner of each secrets record. Records left out of the map do
     // not exist any more, which is what a soft-deleted row looks like here.

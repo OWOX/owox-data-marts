@@ -732,6 +732,46 @@ describe('planSourceCredentialConversion', () => {
     ]);
   });
 
+  it('writes stored values only into the configuration it converts', () => {
+    const shared = Object.prototype as unknown as Record<string, unknown>;
+    try {
+      const { credentials } = plan([source('GitHub', { _secrets_id: 'row-1' })], {
+        'row-1': row('GitHub', { AccessToken: 'ghp-1', 'x.__proto__.Marker': 'value' }),
+      });
+
+      expect(credentials.map(credential => credential.secret)).toEqual([{ value: 'ghp-1' }]);
+      expect(shared.Marker).toBeUndefined();
+    } finally {
+      delete shared.Marker;
+    }
+  });
+
+  it('skips a configuration whose stored values replace the part that names the old key', () => {
+    const shared = Object.prototype as unknown as Record<string, unknown>;
+    // Parsed, because a literal would set the prototype instead of the key.
+    const config = JSON.parse(
+      '{"_secrets_id":"row-1","AccessToken":{"__proto__":{"_source_credential_id":"row-2"}}}'
+    );
+    const replaced = source('GitHub', config);
+    try {
+      const { credentials, skipped } = plan([replaced], {
+        'row-1': row('GitHub', { AccessToken: {} }),
+        'row-2': row('GitHub', { Marker: 'value' }),
+      });
+
+      expect(shared.Marker).toBeUndefined();
+      expect(credentials).toEqual([]);
+      expect(skipped).toEqual([
+        {
+          ...configOf(replaced),
+          reason: 'its stored values replace the part that names its old key',
+        },
+      ]);
+    } finally {
+      delete shared.Marker;
+    }
+  });
+
   it('leaves a configuration with no key alone', () => {
     const { credentials, skipped } = plan([
       source('GitHub', { RepositoryName: 'owox/owox' }),
