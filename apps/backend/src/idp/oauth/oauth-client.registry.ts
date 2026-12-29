@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
+import { castError } from '@owox/internal-helpers';
 import type { McpScope } from '@owox/idp-protocol';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, LessThan, Repository } from 'typeorm';
 import {
   OAuthDynamicClient,
   type OAuthDynamicClientStatus,
@@ -19,8 +21,12 @@ export interface OAuthRegisteredClient {
   lastUsedAt?: Date;
 }
 
+const UNUSED_CLIENT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class OAuthClientRegistry {
+  private readonly logger = new Logger(OAuthClientRegistry.name);
+
   constructor(
     @InjectRepository(OAuthDynamicClient)
     private readonly repository: Repository<OAuthDynamicClient>
@@ -56,6 +62,20 @@ export class OAuthClientRegistry {
 
   async markSuccessfulTokenExchange(clientId: string, usedAt: Date = new Date()): Promise<void> {
     await this.repository.update({ clientId }, { status: 'success', lastUsedAt: usedAt });
+  }
+
+  /** Anyone can register a client, so one that no member signs in with does not stay forever. */
+  @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  async deleteUnusedClients(): Promise<void> {
+    try {
+      await this.repository.delete({
+        status: 'pending',
+        userId: IsNull(),
+        createdAt: LessThan(new Date(Date.now() - UNUSED_CLIENT_LIFETIME_MS)),
+      });
+    } catch (error) {
+      this.logger.error(`Failed to delete unused MCP clients: ${castError(error).message}`);
+    }
   }
 
   private toRegisteredClient(client: OAuthDynamicClient): OAuthRegisteredClient {

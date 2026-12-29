@@ -24,6 +24,10 @@ export interface OAuthDynamicClientRegistrationResponse {
   scope: string;
 }
 
+const MAX_REDIRECT_URI_LENGTH = 2048;
+/** The size of the column. */
+const MAX_CLIENT_NAME_LENGTH = 255;
+
 @Injectable()
 export class OAuthDynamicClientService {
   constructor(
@@ -45,6 +49,11 @@ export class OAuthDynamicClientService {
     }
     if (redirectUris.length > this.config.maxRedirectUris) {
       throw new BadRequestException('too many redirect_uris');
+    }
+    if ((request.client_name?.length ?? 0) > MAX_CLIENT_NAME_LENGTH) {
+      throw new BadRequestException(
+        `client_name must be at most ${MAX_CLIENT_NAME_LENGTH} characters`
+      );
     }
 
     const responseTypes = request.response_types ?? ['code'];
@@ -102,6 +111,12 @@ export class OAuthDynamicClientService {
   }
 
   private assertRedirectUriAllowed(raw: string): void {
+    if (raw.length > MAX_REDIRECT_URI_LENGTH) {
+      throw new BadRequestException(
+        `redirect_uri must be at most ${MAX_REDIRECT_URI_LENGTH} characters`
+      );
+    }
+
     let url: URL;
     try {
       url = new URL(raw);

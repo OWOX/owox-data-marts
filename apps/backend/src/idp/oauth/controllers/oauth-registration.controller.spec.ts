@@ -170,6 +170,24 @@ describe('OAuthRegistrationController', () => {
     expect(result.scope).toBe('mcp:read mcp:write');
   });
 
+  it('accepts the longest redirect URI and client name, and refuses longer ones', async () => {
+    const { controller, registry } = makeController();
+    const registerSpy = jest.spyOn(registry, 'register');
+    const redirectUri = (length: number) => 'http://127.0.0.1:1/'.padEnd(length, 'a');
+    const register = (uriLength: number, nameLength: number) =>
+      controller.register(
+        { redirect_uris: [redirectUri(uriLength)], client_name: 'n'.repeat(nameLength) },
+        makeRequest()
+      );
+
+    await expect(register(2048, 255)).resolves.toMatchObject({ client_name: 'n'.repeat(255) });
+    await expect(register(2049, 255)).rejects.toThrow(
+      'redirect_uri must be at most 2048 characters'
+    );
+    await expect(register(2048, 256)).rejects.toThrow('client_name must be at most 255 characters');
+    expect(registerSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects non-loopback http redirect URIs', async () => {
     const { controller } = makeController();
 
