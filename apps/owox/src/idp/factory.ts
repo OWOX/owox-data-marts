@@ -6,7 +6,7 @@ import {
 } from '@owox/idp-better-auth';
 import { loadBetterAuthProviderConfigFromEnv, OwoxBetterAuthIdp } from '@owox/idp-owox-better-auth';
 import { IdpConfig, IdpProvider, NullIdpProvider } from '@owox/idp-protocol';
-import { parseMysqlSslEnv } from '@owox/internal-helpers';
+import { parseMysqlSslEnv, warnMysqlWithoutTls } from '@owox/internal-helpers';
 
 import { BaseCommand } from '../commands/base.js';
 import { resolvePublicOrigin } from '../utils/public-origin.js';
@@ -68,8 +68,15 @@ export class IdpFactory {
    * Build BetterAuth MySQL config using prioritized environment variables.
    * Priority: IDP_BETTER_AUTH_MYSQL_*, DB_*.
    */
-  private static buildBetterAuthMySqlConfig(): MySqlConfig {
+  private static buildBetterAuthMySqlConfig(command: BaseCommand): MySqlConfig {
     const ssl = parseMysqlSslEnv(process.env.IDP_BETTER_AUTH_MYSQL_SSL || process.env.DB_MYSQL_SSL);
+    warnMysqlWithoutTls(
+      ssl,
+      process.env.IDP_BETTER_AUTH_MYSQL_SSL || process.env.IDP_BETTER_AUTH_MYSQL_HOST
+        ? 'IDP_BETTER_AUTH_MYSQL_SSL'
+        : 'DB_MYSQL_SSL',
+      command
+    );
 
     const host = process.env.IDP_BETTER_AUTH_MYSQL_HOST || process.env.DB_HOST;
     const user = process.env.IDP_BETTER_AUTH_MYSQL_USER || process.env.DB_USERNAME;
@@ -112,7 +119,7 @@ export class IdpFactory {
       }
 
       case 'mysql': {
-        database = this.buildBetterAuthMySqlConfig();
+        database = this.buildBetterAuthMySqlConfig(command);
         break;
       }
 

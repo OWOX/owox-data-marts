@@ -54,6 +54,7 @@ export class MysqlDatabaseStore implements DatabaseStore {
         connectionLimit: 10,
         queueLimit: 0,
         ssl: this.config.ssl,
+        allowPublicKeyRetrieval: true,
       }) as MysqlPool;
     } catch (error) {
       this.logger.error('Failed to initialize MySQL pool', { error });

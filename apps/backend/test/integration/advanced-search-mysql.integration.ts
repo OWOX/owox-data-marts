@@ -79,6 +79,7 @@ describeIfAvailable('Advanced Search — MySQL schema layer (integration)', () =
   beforeAll(async () => {
     dataSource = new DataSource({
       type: 'mysql',
+      extra: { allowPublicKeyRetrieval: true },
       host: MYSQL_HOST,
       port: MYSQL_PORT,
       username: MYSQL_USER,

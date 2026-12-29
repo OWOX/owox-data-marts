@@ -19,6 +19,7 @@ IDP_OWOX_DB_TYPE=sqlite
 # IDP_OWOX_MYSQL_PASSWORD=your-password
 # IDP_OWOX_MYSQL_DB=idp_owox
 # IDP_OWOX_MYSQL_PORT=3306
+# Without TLS the provider still connects and writes a warning.
 # IDP_OWOX_MYSQL_SSL=true
 
 IDP_OWOX_CLIENT_BASE_URL=https://idp.example.com

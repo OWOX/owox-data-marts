@@ -1,4 +1,4 @@
-import { parseMysqlSslEnv } from '@owox/internal-helpers';
+import { parseMysqlSslEnv, warnMysqlWithoutTls } from '@owox/internal-helpers';
 import envPaths from 'env-paths';
 import { existsSync, mkdirSync } from 'fs';
 import ms from 'ms';
@@ -12,6 +12,7 @@ import type {
   SocialProvidersConfig,
   UiAuthProviders,
 } from '../types/index.js';
+import { createServiceLogger } from '../core/logger.js';
 import { BETTER_AUTH_BASE_PATH } from '../core/constants.js';
 import type { ServerEventsConfig } from '../services/analytics/server-events-service.js';
 
@@ -108,6 +109,8 @@ const DbEnvSchema = z
         ? Number(env.IDP_OWOX_MYSQL_CONNECTION_LIMIT)
         : undefined;
       const ssl = parseMysqlSslEnv(env.IDP_OWOX_MYSQL_SSL) as PoolOptions['ssl'];
+      // Create the logger here: the CLI imports this module before it loads the env file.
+      warnMysqlWithoutTls(ssl, 'IDP_OWOX_MYSQL_SSL', createServiceLogger('Config'));
 
       return {
         type: 'mysql' as const,

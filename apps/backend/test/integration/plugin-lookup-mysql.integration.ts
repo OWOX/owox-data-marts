@@ -29,6 +29,7 @@ describeIfAvailable('Plugin lookup by repository (integration, MySQL)', () => {
   beforeAll(async () => {
     dataSource = new DataSource({
       type: 'mysql',
+      extra: { allowPublicKeyRetrieval: true },
       host: MYSQL_HOST,
       port: MYSQL_PORT,
       username: MYSQL_USER,

@@ -37,6 +37,7 @@ const describeIfAvailable = available ? describe : describe.skip;
 describeIfAvailable('Credential validation writes (integration, MySQL)', () => {
   const server = {
     type: 'mysql',
+    extra: { allowPublicKeyRetrieval: true },
     host: MYSQL_HOST,
     port: MYSQL_PORT,
     username: MYSQL_USER,
