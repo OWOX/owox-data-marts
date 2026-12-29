@@ -108,6 +108,22 @@ describe('MainLayout', () => {
     expect(screen.getByText('Request access page')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a%2Fb', false],
+    ['a%3Fb', false],
+    ['a%23b', false],
+    ['a%5Cb', false],
+    ['a-1_b.c', true],
+    ['a%20b', true],
+  ])('opens a page only for an ID of one path segment: %s', (id, opens) => {
+    currentUser.value = user(['viewer']);
+
+    renderLayout(<div>Data Mart page</div>, `data-marts/${id}/insights/files/x/y`);
+
+    expect(screen.queryByText('Data Mart page') !== null).toBe(opens);
+    expect(screen.queryByText('Guide Me Home') !== null).toBe(!opens);
+  });
+
   describe('on a phone', () => {
     const desktopWidth = window.innerWidth;
     beforeEach(() => {
@@ -147,13 +163,14 @@ function PageWithOwnMenuButton() {
   return <div>Plugin page</div>;
 }
 
-function renderLayout(page: ReactNode = <div>Request access page</div>) {
+function renderLayout(page: ReactNode = <div>Request access page</div>, path = 'request-access') {
   return render(
     <CloudProjectCreationProvider>
-      <MemoryRouter initialEntries={['/ui/project-1/request-access']}>
+      <MemoryRouter initialEntries={[`/ui/project-1/${path}`]}>
         <Routes>
           <Route path='/ui/:projectId' element={<MainLayout />}>
             <Route path='request-access' element={page} />
+            <Route path='data-marts/:id/insights/files/*' element={page} />
           </Route>
         </Routes>
       </MemoryRouter>

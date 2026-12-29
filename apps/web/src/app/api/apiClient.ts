@@ -142,7 +142,8 @@ function assertConnectSession(request: ExtendedInternalAxiosRequestConfig, token
  * in it. No object has such an ID, so the page gets a 404 and no request is sent.
  */
 function assertNoDotSegments(config: ExtendedInternalAxiosRequestConfig) {
-  // The browser drops spaces and control characters, and reads `\` as `/` and `%2e` as a dot.
+  // The browser drops tabs, line breaks and the spaces at the end, and reads `\` as `/` and `%2e`
+  // as a dot.
   const path = (config.url ?? '').split(/[?#]/, 1)[0].replace(/[^!-\uffff]/g, '');
   if (!path.split(/[/\\]/).some(segment => /^(\.|%2e){1,2}$/i.test(segment))) return;
   const message = 'The link has an ID that is not valid';
