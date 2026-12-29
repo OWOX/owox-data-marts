@@ -3,6 +3,7 @@ import { TypeResolver } from '../../common/resolver/type-resolver';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { parseAthenaFieldType } from '../data-storage-types/athena/enums/athena-field-type.enum';
 import { parseBigQueryFieldType } from '../data-storage-types/bigquery/enums/bigquery-field-type.enum';
+import { quoteBigQueryIdentifierPart } from '../data-storage-types/bigquery/utils/bigquery-identifier.utils';
 import { parseSnowflakeFieldType } from '../data-storage-types/snowflake/enums/snowflake-field-type.enum';
 import { parseDuckDbFieldType } from '../data-storage-types/duckdb/schemas/duckdb-data-mart-schema.schema';
 import { isDataQualityFreshnessTypeSupported } from './data-quality-freshness-support';
@@ -116,7 +117,7 @@ export class BigQueryDataQualitySqlDialect extends BaseDataQualitySqlDialect {
       segment.length >= 2 && segment.startsWith('`') && segment.endsWith('`')
         ? segment.slice(1, -1).replace(/\\([\\`])/g, '$1')
         : segment;
-    return `\`${unquoted.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``;
+    return quoteBigQueryIdentifierPart(unquoted);
   }
 
   subtractHours(expression: string, hours: number): string {
