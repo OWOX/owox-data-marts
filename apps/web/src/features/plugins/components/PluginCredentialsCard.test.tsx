@@ -371,7 +371,7 @@ describe('PluginCredentialsCard', () => {
       expect(within(note).getByRole('link', { name: /Learn more/ })).toHaveAttribute(
         'href',
         expect.stringMatching(
-          /^https:\/\/docs\.owox\.com\/docs\/project\/credentials\/\?.*#owox-ai$/
+          /^https:\/\/www\.owox\.com\/docs\/project-settings\/credentials\?.*#owox-ai$/
         )
       );
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

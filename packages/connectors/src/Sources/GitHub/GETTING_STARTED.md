@@ -1,6 +1,6 @@
 # How to Import Data from the GitHub Source
 
-Before proceeding, please make sure that you have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
+Before proceeding, please make sure that you have [set up **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.  
 
 ![GitHub Storage](res/github_storage.png)
 

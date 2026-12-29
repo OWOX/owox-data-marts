@@ -33,7 +33,7 @@ import { isArrayFieldType, isBoolType } from '../ReportColumnPicker/output-contr
 type FilterMode = 'all' | 'visible' | 'hidden';
 
 const DEDUP_DOCS_URL =
-  'https://docs.owox.com/docs/getting-started/setup-guide/joinable-data-marts/#dedup';
+  'https://www.owox.com/docs/getting-started/setup-guide/joinable-data-marts#dedup';
 
 interface SourceFieldsTableProps {
   fields: BlendedField[];

@@ -29,7 +29,7 @@ describe('ConnectAiAssistantAction', () => {
     const guide = screen.getByRole('link', { name: 'How to set up the MCP connection' });
     expect(guide).toHaveAttribute(
       'href',
-      'https://docs.owox.com/docs/getting-started/setup-guide/mcp/?utm_source=owox_data_marts&utm_medium=setup_checklist&utm_campaign=mcp_promo'
+      'https://www.owox.com/docs/getting-started/setup-guide/mcp-server?utm_source=owox_data_marts&utm_medium=setup_checklist&utm_campaign=mcp_promo'
     );
     fireEvent.click(guide);
     const values = trackEvent.mock.calls
@@ -64,7 +64,7 @@ describe('ConnectAiAssistantAction', () => {
     expect(screen.getByText('Claude and ChatGPT need a public HTTPS address.')).toBeInTheDocument();
     expect(screen.queryByText('http://localhost:3000/mcp')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'How to set it up' }).getAttribute('href')).toMatch(
-      /deployment-guide\/mcp-server\/\?.*utm_medium=setup_checklist/
+      /deployment-guide\/mcp-server-setup\?.*utm_medium=setup_checklist/
     );
   });
 });

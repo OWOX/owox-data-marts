@@ -67,7 +67,7 @@ The connector ran, then failed to read the destination table. Check these causes
 3. **The Data Mart points at the wrong dataset.** Open the Data Mart settings and check the
    destination. Confirm the dataset name and the region.
 4. **Your storage credentials no longer grant write access.** Check them. See
-   [Storage Management](https://docs.owox.com/docs/storages/manage-storages/).
+   [Storage Management](https://www.owox.com/docs/storages/storage-management).
 
 A Data Mart in this state fails on every scheduled run until you fix it. Check **Run history**
 after the next run to confirm the fix.

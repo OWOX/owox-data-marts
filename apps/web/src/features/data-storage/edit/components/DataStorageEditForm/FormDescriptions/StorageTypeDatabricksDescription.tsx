@@ -27,7 +27,7 @@ export default function StorageTypeDatabricksDescription() {
             Learn more in{' '}
             <ExternalAnchor
               className='underline'
-              href='https://docs.owox.com/docs/storages/supported-storages/databricks/'
+              href='https://www.owox.com/docs/storages/supported-storages/databricks'
             >
               OWOX Databricks documentation
             </ExternalAnchor>

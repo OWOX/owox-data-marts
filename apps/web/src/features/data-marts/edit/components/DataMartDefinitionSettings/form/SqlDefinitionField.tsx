@@ -14,7 +14,7 @@ interface SqlDefinitionFieldProps {
 }
 
 const OWOX_STORAGE_SQL_DOCS =
-  'https://docs.owox.com/docs/storages/supported-storages/owox-storage/' +
+  'https://www.owox.com/docs/storages/supported-storages/owox-storage' +
   '?utm_source=owox_data_marts&utm_medium=dm_page_data_setup_tab&utm_campaign=sql_query_editor' +
   '#sql-data-marts';
 

@@ -90,7 +90,7 @@ describe('PluginSchedulesCard', () => {
     expect(screen.getByRole('link', { name: 'Run actions on a schedule' })).toHaveAttribute(
       'href',
       expect.stringMatching(
-        /^https:\/\/docs\.owox\.com\/docs\/plugins\/authoring-guide\/\?.*#run-actions-on-a-schedule$/
+        /^https:\/\/www\.owox\.com\/docs\/plugins\/authoring-guide\?.*#run-actions-on-a-schedule$/
       )
     );
     expect(screen.getByText('Schedules')).toBeInTheDocument();

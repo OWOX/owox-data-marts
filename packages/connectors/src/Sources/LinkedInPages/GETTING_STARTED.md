@@ -3,7 +3,7 @@
 Before proceeding, please make sure that:
 
 - You have chosen an authentication method in [CREDENTIALS](CREDENTIALS): sign in with LinkedIn (OAuth), or create a **refresh token** and securely save your **Client ID** and **Primary Client Secret**.  
-- You have [set up **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
+- You have [set up **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.  
 
 ![LinkedIn Pages Storage](res/linkedin_pages_storage.png)
 
