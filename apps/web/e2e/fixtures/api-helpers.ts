@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type APIRequestContext, type Page, expect } from '@playwright/test';
 import { resolve } from 'path';
 import { randomUUID } from 'crypto';
 import { createRequire } from 'module';
@@ -90,8 +90,23 @@ function seedDataMartSchema(dataMartId: string, schema: Record<string, unknown>)
   }
 }
 
+/**
+ * Adds the token that the API needs to the direct API calls of a spec. The app's own requests do
+ * not get it, so a request that the app sends without its token still fails.
+ */
+export function sendApiToken(request: APIRequestContext): void {
+  const send = request.fetch.bind(request);
+  request.fetch = (url, options) =>
+    send(url, {
+      ...options,
+      headers: { 'x-owox-authorization': 'Bearer accessToken', ...options?.headers },
+    });
+}
+
 export class ApiHelpers {
-  constructor(private page: Page) {}
+  constructor(private page: Page) {
+    sendApiToken(page.request);
+  }
 
   /**
    * Seeds storage config and credential directly in the SQLite DB.

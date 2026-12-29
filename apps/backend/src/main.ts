@@ -7,6 +7,7 @@ import { loadEnv } from './load-env';
 import { isOwoxStorageEnabled } from './data-marts/owox-storage/owox-storage-settings';
 import { registerPluginCollectionsBodyParser } from './config/plugin-collections-body-parser.config';
 import { configureTrustProxy } from './config/trust-proxy.config';
+import { registerHostCheck } from './config/host-check.config';
 
 async function setupIdp(app: express.Express) {
   const idpProvider = new NullIdpProvider();
@@ -26,6 +27,7 @@ export async function main() {
     const app = express();
     registerPluginCollectionsBodyParser(app);
     configureTrustProxy(app);
+    registerHostCheck(app);
     // Read before routing so a partial configuration fails startup, not the flags call.
     const owoxStorageEnabled = String(isOwoxStorageEnabled(process.env));
     app.get('/api/flags', (_req, res) => {

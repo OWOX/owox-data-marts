@@ -252,10 +252,8 @@ describe('HTTP Data API (e2e)', () => {
     if (app) await closeTestApp(app);
   });
 
-  // Auth: NullIdpProvider in createTestApp() accepts any token (including missing one),
-  // so we can't exercise the 401 path here. The decorator stack is the same as for
-  // other endpoints — see notification-settings-cross-project.e2e-spec.ts for a
-  // multi-tenant IdpProvider example if real 401 coverage is needed.
+  // Auth: NullIdpProvider in createTestApp() accepts any token and refuses a missing one.
+  // See notification-settings-cross-project.e2e-spec.ts for a multi-tenant IdpProvider example.
 
   describe('Request validation', () => {
     it('returns 400 when column is empty string', async () => {
