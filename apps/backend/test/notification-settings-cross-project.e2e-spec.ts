@@ -1,4 +1,5 @@
-import { INestApplication } from '@nestjs/common';
+import { inspect } from 'node:util';
+import { INestApplication, Logger } from '@nestjs/common';
 import * as supertest from 'supertest';
 import { createTestApp, closeTestApp } from '@owox/test-utils';
 import { NullIdpProvider, Payload } from '@owox/idp-protocol';
@@ -234,6 +235,31 @@ describe('Notification Settings — multi-tenant isolation (e2e)', () => {
         .expect(400);
       expect(await urlFor('token-a')).toBe(webhookUrl);
     });
+
+    it.each(['hooks.example.com/services/key-2', 'https://localhost/services/key-2'])(
+      'does not log or return the URL of a failed webhook test: %s',
+      async webhookUrl => {
+        const spies = (['log', 'warn', 'error'] as const).map(level =>
+          jest.spyOn(Logger.prototype, level).mockImplementation()
+        );
+
+        const res = await agent
+          .post(`${BASE_URL}/FAILED_RUNS_ALL_DM/test-webhook`)
+          .set(headerForTenant('token-a'))
+          .send({ webhookUrl });
+        const log = inspect(
+          spies.flatMap(spy => spy.mock.calls),
+          { depth: null }
+        );
+        spies.forEach(spy => spy.mockRestore());
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toContain('Unsafe URL');
+        expect(JSON.stringify(res.body)).not.toContain('key-2');
+        expect(log).toContain('Handled HTTP 400');
+        expect(log).not.toContain('key-2');
+      }
+    );
 
     it('GET /members returns the calling tenant only', async () => {
       const resA = await agent.get(`${BASE_URL}/members`).set(headerForTenant('token-a'));

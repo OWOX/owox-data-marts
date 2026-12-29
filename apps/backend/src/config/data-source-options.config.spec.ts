@@ -46,6 +46,17 @@ describe('CustomDataSourceLogger', () => {
     expect(sink.warn).toHaveBeenCalledWith(`[SLOW QUERY] (100ms): ${update}`);
   });
 
+  it('never prints the parameters of a project_notification_settings query', () => {
+    const { sink, logger: sinkLogger, output } = createSink();
+    const logger = new CustomDataSourceLogger(sinkLogger, 'all');
+    const update = 'UPDATE `project_notification_settings` SET `webhookUrl` = ? WHERE `id` = ?';
+
+    logger.logQueryError('ER_DATA_TOO_LONG', update, ['https://hooks.example.com/key-1', '1']);
+
+    expect(output()).not.toContain('key-1');
+    expect(sink.error).toHaveBeenCalledWith(`[QUERY ERROR] ${update}`, 'ER_DATA_TOO_LONG');
+  });
+
   it('never prints the parameters of a query on a credential table', () => {
     const { sink, logger: sinkLogger, output } = createSink();
     const logger = new CustomDataSourceLogger(sinkLogger, ['error']);

@@ -1,27 +1,15 @@
 import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { assertPublicHttpUrl, fetchPublicUrl } from '../../common/helpers/safe-url.helper';
 import { NotificationPendingQueue } from '../entities/notification-pending-queue.entity';
 import { ProjectNotificationSettings } from '../entities/project-notification-settings.entity';
 import { NotificationType } from '../enums/notification-type.enum';
 import { NotificationWebhookService } from './notification-webhook.service';
 
-jest.mock('../../common/helpers/safe-url.helper', () => ({
-  assertPublicHttpUrl: jest.fn(),
-  fetchPublicUrl: jest.fn(),
-}));
-
 const KEY = 'key-1';
-const webhookUrl = `https://hooks.example.com/services/${KEY}`;
 
 describe('NotificationWebhookService log', () => {
   const service = new NotificationWebhookService(new ConfigService());
-  const settings = {
-    projectId: 'project-1',
-    notificationType: NotificationType.FAILED_RUNS_ALL_DM,
-    webhookUrl,
-  } as ProjectNotificationSettings;
   const queueItem = {
     id: 'item-1',
     projectId: 'project-1',
@@ -29,32 +17,55 @@ describe('NotificationWebhookService log', () => {
     payload: {},
     createdAt: new Date(),
   } as unknown as NotificationPendingQueue;
-  const unsafe = new Error(`Unsafe URL (dns-unresolvable): ${webhookUrl}`);
 
   afterEach(() => jest.restoreAllMocks());
 
+  // Each URL is an IP address or fails before a DNS lookup, so no case uses the network.
   it.each([
-    ['a sent webhook', undefined, undefined],
-    ['a blocked URL', unsafe, undefined],
-    ['a failed request', undefined, unsafe],
-  ])('names the project and not the URL for %s', async (_, checkError, fetchError) => {
+    ['a sent webhook', `https://8.8.8.8/services/${KEY}`],
+    ['a URL without a protocol', `hooks.example.com/services/${KEY}`],
+    ['a URL with another protocol', `ftp://hooks.example.com/services/${KEY}`],
+    ['an internal host', `https://localhost/services/${KEY}`],
+    ['a URL that fetch refuses', `https://user:password@8.8.8.8/services/${KEY}`],
+    ['a redirect to an internal host', `https://8.8.8.8/redirect/${KEY}`],
+  ])('names the project and the type, not the URL, for %s', async (_, webhookUrl) => {
     const spies = (['log', 'warn', 'error'] as const).map(level =>
       jest.spyOn(Logger.prototype, level).mockImplementation()
     );
-    const check = jest.mocked(assertPublicHttpUrl);
-    const fetch = jest.mocked(fetchPublicUrl);
-    if (checkError) check.mockRejectedValue(checkError);
-    else check.mockResolvedValue(new URL(webhookUrl));
-    if (fetchError) fetch.mockRejectedValue(fetchError);
-    else fetch.mockResolvedValue(new Response(null, { status: 200 }));
+    const lines = (): string[] =>
+      spies.flatMap(spy => spy.mock.calls.splice(0).map(call => inspect(call)));
+    const realFetch = globalThis.fetch;
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('user:')) return realFetch(input, init);
+      return url.includes('/redirect/')
+        ? new Response(null, { status: 302, headers: { location: `ftp://localhost/${KEY}` } })
+        : new Response(null, { status: 200 });
+    });
+    const settings = {
+      projectId: 'project-1',
+      notificationType: NotificationType.FAILED_RUNS_ALL_DM,
+      webhookUrl,
+    } as ProjectNotificationSettings;
 
     await service.sendWebhook(queueItem, settings);
-    await service
+    const sent = lines();
+    const testError = await service
       .sendTestWebhook(webhookUrl, settings.notificationType, settings.projectId)
-      .catch(() => undefined);
+      .then(
+        () => undefined,
+        (error: unknown) => inspect(error)
+      );
+    const tested = lines();
 
-    const lines = spies.flatMap(spy => spy.mock.calls.map(call => inspect(call)));
-    expect(lines.some(line => line.includes('project-1'))).toBe(true);
-    expect(lines.filter(line => line.includes(KEY))).toEqual([]);
+    for (const written of [sent, tested]) {
+      expect(written.length).toBeGreaterThan(0);
+      for (const line of written) {
+        expect(line).not.toContain(KEY);
+        expect(line).toContain('project-1');
+        expect(line).toContain(NotificationType.FAILED_RUNS_ALL_DM);
+      }
+    }
+    expect(testError ?? '').not.toContain(KEY);
   });
 });

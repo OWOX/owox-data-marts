@@ -227,9 +227,6 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
         'user-admin',
       ]);
 
-      mockIdpProjectionsFacade.getProjectMembers.mockResolvedValue([ADMIN, VIEWER]);
-      await agent.get(BASE_URL).set(AUTH_HEADER).expect(200);
-      mockIdpProjectionsFacade.getProjectMembers.mockResolvedValue(ALL_MEMBERS);
       const res = await agent.get(BASE_URL).set(AUTH_HEADER).expect(200);
       const setting = res.body.settings.find(
         (s: Record<string, unknown>) => s.notificationType === 'FAILED_RUNS_ALL_DM'

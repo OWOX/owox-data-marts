@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { assertPublicHttpUrl, fetchPublicUrl } from '../../common/helpers/safe-url.helper';
+import {
+  assertPublicHttpUrl,
+  fetchPublicUrl,
+  UnsafeUrlError,
+} from '../../common/helpers/safe-url.helper';
 import { NotificationType } from '../enums/notification-type.enum';
 import { NotificationPendingQueue } from '../entities/notification-pending-queue.entity';
 import { ProjectNotificationSettings } from '../entities/project-notification-settings.entity';
@@ -8,9 +12,10 @@ import { NOTIFICATION_DEFINITIONS } from '../definitions';
 import { NotificationContext } from '../types/notification-context';
 import { WebhookPayload } from '../types/notification-data.interface';
 
-/** A webhook URL can hold an access key, and an error message or stack can repeat the URL. */
-function withoutUrls(text: string): string {
-  return text.replace(/https?:\/\/\S+/gi, '<URL>');
+/** A webhook URL can hold an access key, and the message of an error can repeat the URL. */
+function messageWithoutUrl(error: unknown): string {
+  if (error instanceof UnsafeUrlError) return `Unsafe URL (${error.reason})`;
+  return (error instanceof Error ? error.message : String(error)).replace(/https?:.*/gi, '<URL>');
 }
 
 @Injectable()
@@ -27,13 +32,12 @@ export class NotificationWebhookService {
     settings: ProjectNotificationSettings
   ): Promise<void> {
     if (!settings.webhookUrl) return;
+    const label = `${settings.notificationType} webhook of project ${settings.projectId}`;
 
     try {
       await assertPublicHttpUrl(settings.webhookUrl);
     } catch (error) {
-      this.logger.error(
-        `Blocked unsafe webhook URL for ${settings.notificationType}: ${withoutUrls(error instanceof Error ? error.message : String(error))}`
-      );
+      this.logger.error(`Blocked ${label}: ${messageWithoutUrl(error)}`);
       return;
     }
 
@@ -45,7 +49,6 @@ export class NotificationWebhookService {
 
     const appUrl = this.configService.get<string>('APP_URL');
     const payload = handler.getWebhookPayload(queueItem, { appUrl });
-    const label = `${settings.notificationType} webhook of project ${settings.projectId}`;
 
     await this.withRetry(() => this.fetchWebhook(settings.webhookUrl!, payload), label);
 
@@ -87,13 +90,10 @@ export class NotificationWebhookService {
         return;
       } catch (error) {
         const isLastAttempt = attempt === NotificationWebhookService.MAX_ATTEMPTS;
-        const errorMessage = withoutUrls(error instanceof Error ? error.message : String(error));
+        const errorMessage = messageWithoutUrl(error);
 
         if (isLastAttempt || !this.isTransientError(error)) {
-          this.logger.error(
-            `Failed to send ${label} after ${attempt} attempt(s): ${errorMessage}`,
-            error instanceof Error && error.stack ? withoutUrls(error.stack) : undefined
-          );
+          this.logger.error(`Failed to send ${label} after ${attempt} attempt(s): ${errorMessage}`);
           return;
         }
 
@@ -150,6 +150,7 @@ export class NotificationWebhookService {
       throw new Error(`No handler found for notification type: ${notificationType}`);
     }
 
+    const label = `test ${notificationType} webhook of project ${projectId}`;
     const appUrl = this.configService.get<string>('APP_URL');
     const notificationContext: NotificationContext = {
       projectId,
@@ -180,12 +181,13 @@ export class NotificationWebhookService {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      this.logger.log(`Test webhook of project ${projectId} sent successfully`);
+      this.logger.log(`Sent ${label}`);
     } catch (error) {
       clearTimeout(timeoutId);
-      const errorMessage = withoutUrls(error instanceof Error ? error.message : String(error));
-      this.logger.error(`Failed to send test webhook of project ${projectId}: ${errorMessage}`);
-      throw error;
+      const errorMessage = messageWithoutUrl(error);
+      this.logger.error(`Failed to send ${label}: ${errorMessage}`);
+      // The caller puts this message in a 400, and the exception filter logs each 400.
+      throw new Error(errorMessage);
     }
   }
 }

@@ -16,7 +16,11 @@ export class UpdateNotificationSettingApiDto {
   @IsBoolean()
   enabled?: boolean;
 
-  @ApiProperty({ type: [String], required: false, description: 'User IDs of receivers' })
+  @ApiProperty({
+    type: [String],
+    required: false,
+    description: 'User IDs of receivers. An ID of a user outside the project is ignored.',
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

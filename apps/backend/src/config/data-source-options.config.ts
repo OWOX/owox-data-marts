@@ -15,6 +15,7 @@ export enum DbType {
  * credential table.
  */
 const REDACTED_PARAMETER_TABLES = [
+  'project_notification_settings',
   'plugin_action_execution',
   'plugin_action_schedule',
   'credential',
