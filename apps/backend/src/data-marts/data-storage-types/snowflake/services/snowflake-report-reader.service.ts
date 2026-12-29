@@ -74,13 +74,11 @@ export class SnowflakeReportReader implements DataStorageReportReader {
       this.queryBuilder.buildQuery(definition, { columns: options?.columnFilter });
     this.logger.debug(`Executing query: ${query}`);
 
-    const result = await this.adapter.executeQuery(
-      query,
-      false,
-      options?.queryTimeoutMs,
-      options?.signal,
-      true // readReportDataBatch reads the rows in pages by the query id
-    );
+    const result = await this.adapter.executeQuery(query, {
+      queryTimeoutMs: options?.queryTimeoutMs,
+      signal: options?.signal,
+      streamResult: true, // readReportDataBatch reads the rows in pages by the query id
+    });
     this.queryId = result.queryId;
     this.currentRowIndex = 0;
 

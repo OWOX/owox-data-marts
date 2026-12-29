@@ -36,7 +36,7 @@ describe('SnowflakeApiAdapter STATEMENT_TIMEOUT_IN_SECONDS (Phase 3)', () => {
   it('adds parameters.STATEMENT_TIMEOUT_IN_SECONDS (ms→s) when a timeout is passed', async () => {
     const adapter = createAdapter();
 
-    await adapter.executeQuery('SELECT 1', false, 30000);
+    await adapter.executeQuery('SELECT 1', { queryTimeoutMs: 30000 });
 
     expect(mockConnection.execute.mock.calls[0][0]).toMatchObject({
       parameters: { STATEMENT_TIMEOUT_IN_SECONDS: 30 },
@@ -46,7 +46,7 @@ describe('SnowflakeApiAdapter STATEMENT_TIMEOUT_IN_SECONDS (Phase 3)', () => {
   it('rounds a sub-second remainder up (1500ms → 2s)', async () => {
     const adapter = createAdapter();
 
-    await adapter.executeQuery('SELECT 1', false, 1500);
+    await adapter.executeQuery('SELECT 1', { queryTimeoutMs: 1500 });
 
     expect(mockConnection.execute.mock.calls[0][0].parameters).toEqual({
       STATEMENT_TIMEOUT_IN_SECONDS: 2,
@@ -81,9 +81,7 @@ describe('SnowflakeApiAdapter STATEMENT_TIMEOUT_IN_SECONDS (Phase 3)', () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(
-      adapter.executeQuery('SELECT 1', false, undefined, controller.signal)
-    ).rejects.toThrow();
+    await expect(adapter.executeQuery('SELECT 1', { signal: controller.signal })).rejects.toThrow();
     expect(statement.cancel).toHaveBeenCalledTimes(1);
   });
 
@@ -101,7 +99,7 @@ describe('SnowflakeApiAdapter STATEMENT_TIMEOUT_IN_SECONDS (Phase 3)', () => {
     );
     const controller = new AbortController();
 
-    await adapter.executeQuery('SELECT 1', false, undefined, controller.signal);
+    await adapter.executeQuery('SELECT 1', { signal: controller.signal });
     // The query already finished; a later abort on the (reused) signal must not reach the statement.
     controller.abort();
 
@@ -139,7 +137,7 @@ describe('SnowflakeApiAdapter result rows', () => {
   });
 
   it('returns a stream and does not collect the rows when the result is streamed', async () => {
-    const result = await adapter().executeQuery('SELECT 1', false, undefined, undefined, true);
+    const result = await adapter().executeQuery('SELECT 1', { streamResult: true });
 
     expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(true);
     expect(result).toMatchObject({ queryId: 'q1', rows: undefined });
@@ -154,13 +152,7 @@ describe('SnowflakeApiAdapter result rows', () => {
       opts.complete(null, stmt);
     });
 
-    const result = await adapter().executeQuery(
-      'SELECT 1; SELECT 2',
-      false,
-      undefined,
-      undefined,
-      true
-    );
+    const result = await adapter().executeQuery('SELECT 1; SELECT 2', { streamResult: true });
 
     expect(result.queryId).toBe('q1');
     expect(await result.streamRows().toArray()).toEqual(rows);
@@ -168,13 +160,22 @@ describe('SnowflakeApiAdapter result rows', () => {
 
   it('reads one row of a query plan', async () => {
     const plan = { GlobalStats: { bytesAssigned: 1 } };
-    const stream = Readable.from([{ content: JSON.stringify(plan) }, { content: 'not read' }]);
+    let read = 0;
+    const stream = new Readable({
+      objectMode: true,
+      highWaterMark: 1,
+      read() {
+        read += 1;
+        this.push(read > 1000 ? null : { content: JSON.stringify(plan) });
+      },
+    });
     mockConnection.execute.mockImplementation((opts: { complete: (...a: unknown[]) => void }) =>
       opts.complete(null, { ...stmt, streamRows: () => stream })
     );
 
     expect(await adapter().executeDryRunQuery('SELECT 1')).toEqual(plan);
     expect(mockConnection.execute.mock.calls[0][0].streamResult).toBe(true);
+    expect(read).toBeLessThan(10);
     expect(stream.destroyed).toBe(true);
   });
 

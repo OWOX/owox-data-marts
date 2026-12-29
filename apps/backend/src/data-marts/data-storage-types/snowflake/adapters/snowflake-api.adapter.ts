@@ -8,6 +8,13 @@ import { SnowflakeQueryMetadata } from '../interfaces/snowflake-query-metadata';
 import { SnowflakeQueryExplainJsonResponse } from '../interfaces/snowflake-query-explain-json-response';
 import { escapeSnowflakeIdentifier } from '../utils/snowflake-identifier.utils';
 
+export interface SnowflakeQueryOptions {
+  dryRun?: boolean;
+  queryTimeoutMs?: number;
+  signal?: AbortSignal;
+  streamResult?: boolean;
+}
+
 /**
  * Adapter for Snowflake API operations
  *
@@ -105,10 +112,7 @@ export class SnowflakeApiAdapter {
    */
   public async executeQuery(
     query: string,
-    dryRun: boolean = false,
-    queryTimeoutMs?: number,
-    signal?: AbortSignal,
-    streamResult: boolean = false
+    { dryRun = false, queryTimeoutMs, signal, streamResult = false }: SnowflakeQueryOptions = {}
   ): Promise<{
     queryId: string;
     rows?: Record<string, unknown>[];
@@ -193,7 +197,7 @@ export class SnowflakeApiAdapter {
     query: string,
     options?: { signal?: AbortSignal }
   ): Promise<Record<string, unknown>[]> {
-    const { rows } = await this.executeQuery(query, false, undefined, options?.signal);
+    const { rows } = await this.executeQuery(query, { signal: options?.signal });
     return rows || [];
   }
 
@@ -207,13 +211,10 @@ export class SnowflakeApiAdapter {
   ): Promise<SnowflakeQueryExplainJsonResponse> {
     const cleanQuery = query.trim().endsWith(';') ? query.trim().slice(0, -1) : query.trim();
     const explainQuery = `EXPLAIN USING JSON (${cleanQuery});`;
-    const { streamRows } = await this.executeQuery(
-      explainQuery,
-      false,
-      undefined,
-      options?.signal,
-      true
-    );
+    const { streamRows } = await this.executeQuery(explainQuery, {
+      signal: options?.signal,
+      streamResult: true,
+    });
     let plan: Record<string, unknown> | undefined;
     for await (const row of streamRows()) {
       plan = row;
@@ -301,7 +302,7 @@ export class SnowflakeApiAdapter {
    */
   public async createView(viewName: string, query: string): Promise<void> {
     const createViewQuery = `CREATE OR REPLACE VIEW ${escapeSnowflakeIdentifier(viewName)} AS ${query}`;
-    await this.executeQuery(createViewQuery, false, undefined, undefined, true);
+    await this.executeQuery(createViewQuery, { streamResult: true });
   }
 
   /**

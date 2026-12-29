@@ -40,13 +40,7 @@ export class SnowflakeSqlRunExecutor implements SqlRunExecutor {
     }
 
     try {
-      const { streamRows, metadata } = await adapter.executeQuery(
-        sql,
-        false,
-        undefined,
-        undefined,
-        true
-      );
+      const { streamRows, metadata } = await adapter.executeQuery(sql, { streamResult: true });
       const columns = metadata?.columns?.map(column => column.name).filter(Boolean) ?? null;
       const maxRowsPerBatch = options?.maxRowsPerBatch || 1000;
       let batch: Row[] = [];

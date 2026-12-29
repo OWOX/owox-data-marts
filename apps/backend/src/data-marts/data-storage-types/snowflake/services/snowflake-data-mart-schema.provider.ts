@@ -15,8 +15,13 @@ import {
 import { SnowflakeApiAdapterFactory } from '../adapters/snowflake-api-adapter.factory';
 import { SnowflakeApiAdapter } from '../adapters/snowflake-api.adapter';
 import { SnowflakeQueryBuilder } from './snowflake-query.builder';
-import { isValidSnowflakeFullyQualifiedName } from '../utils/snowflake-validation.utils';
 import { SnowflakeFieldType, parseSnowflakeFieldType } from '../enums/snowflake-field-type.enum';
+
+/**
+ * The schema queries hold the name as it is, so it has no quote or backslash inside. It is wider than
+ * the rule for publishing: a saved Data Mart can have a quoted name such as `DB."PUBLIC"."my-table"`.
+ */
+const READABLE_TABLE_NAME = /^(?:[\w$]+|"[\w$]+")\.(?:[\w$]+|"[^"'.\\]+")\.(?:[\w$]+|"[^"'.\\]+")$/;
 
 @Injectable()
 export class SnowflakeDataMartSchemaProvider implements DataMartSchemaProvider {
@@ -81,7 +86,7 @@ export class SnowflakeDataMartSchemaProvider implements DataMartSchemaProvider {
       this.logger.debug('Table does not exist yet, deriving schema from query');
       const query = this.queryBuilder.buildQuery(definition, { limit: 0 });
 
-      const { metadata } = await adapter.executeQuery(query, true);
+      const { metadata } = await adapter.executeQuery(query, { dryRun: true });
 
       return {
         type: SnowflakeDataMartSchemaType,
@@ -106,8 +111,7 @@ export class SnowflakeDataMartSchemaProvider implements DataMartSchemaProvider {
     }
 
     const fullyQualifiedName = definition.connector.storage.fullyQualifiedName;
-    // The queries below hold the name as it is. Publishing makes the same check.
-    if (!isValidSnowflakeFullyQualifiedName(fullyQualifiedName)) {
+    if (!READABLE_TABLE_NAME.test(fullyQualifiedName)) {
       this.logger.warn(`Invalid Snowflake table path: ${fullyQualifiedName}`);
       return null;
     }

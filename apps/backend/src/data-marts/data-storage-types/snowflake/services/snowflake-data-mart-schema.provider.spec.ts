@@ -26,7 +26,7 @@ describe('SnowflakeDataMartSchemaProvider connector table', () => {
     return { adapter, names: schema.fields.map(field => field.name) };
   };
 
-  it.each(['db.analytics.orders', 'db."analytics"."orders"'])(
+  it.each(['db.analytics.orders', 'db."analytics"."orders"', '"DB"."PUBLIC"."my-table"'])(
     'reads the columns of the table %s',
     async name => {
       const { adapter, names } = await provide(name);
@@ -36,13 +36,16 @@ describe('SnowflakeDataMartSchemaProvider connector table', () => {
     }
   );
 
-  it.each(['analytics.orders', "db.a'b.orders", 'db.analytics.orders JOIN other'])(
-    'takes the fields of the connector and sends no query for the name %s',
-    async name => {
-      const { adapter, names } = await provide(name);
+  it.each([
+    'analytics.orders',
+    "db.a'b.orders",
+    'db.analytics.orders JOIN other',
+    'db."a\'b"."orders"',
+    'db.analytics."a\\"',
+  ])('takes the fields of the connector and sends no query for the name %s', async name => {
+    const { adapter, names } = await provide(name);
 
-      expect(names).toEqual(['source_field']);
-      expect(adapter.executeQuery).not.toHaveBeenCalled();
-    }
-  );
+    expect(names).toEqual(['source_field']);
+    expect(adapter.executeQuery).not.toHaveBeenCalled();
+  });
 });
