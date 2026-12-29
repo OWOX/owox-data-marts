@@ -169,9 +169,8 @@ describe('BigQueryBlendedQueryBuilder — SQL safety / quoting', () => {
   });
 
   // -------------------------------------------------------------------------
-  it('column name containing a backtick character is double-backtick-escaped', () => {
-    // targetFieldName = "weird`name" — the backtick inside must be doubled
-    // per BigQuery / standard SQL convention: `weird``name`
+  it('column name containing a backtick character is backslash-escaped', () => {
+    // BigQuery reads a doubled backtick as the end of one identifier and the start of the next.
     const chain = makeChain({
       relationship: makeRelationship({
         id: 'rel-things',
@@ -200,11 +199,8 @@ describe('BigQueryBlendedQueryBuilder — SQL safety / quoting', () => {
 
     const { sql } = builder.buildBlendedQuery(ctx);
 
-    // BigQuery convention: inner backtick is doubled
-    expect(sql).toContain('`weird``name`');
-    // A single bare backtick in the middle of an identifier must not appear
-    // i.e., `weird`name` (unescaped) would be wrong — verify it's not there
-    // We check that "weird`name`" (without doubling) doesn't appear
+    expect(sql).toContain('`weird\\`name`');
+    expect(sql).not.toContain('`weird``name`');
     expect(sql).not.toContain('`weird`name`');
   });
 
@@ -269,5 +265,42 @@ describe('BigQueryBlendedQueryBuilder — SQL safety / quoting', () => {
       // Each line containing "My DM" must start with -- comment marker
       expect(line.trimStart().startsWith('--')).toBe(true);
     }
+  });
+});
+
+describe('BigQueryBlendedQueryBuilder — field names with a backslash or a backtick', () => {
+  it('keeps join, joined and native names one identifier', () => {
+    const builder = new BigQueryBlendedQueryBuilder(new BigQueryClauseRenderer());
+    const chain = makeChain({
+      relationship: makeRelationship({
+        id: 'rel-orders',
+        targetAlias: 'orders',
+        joinConditions: [{ sourceFieldName: 'key\\', targetFieldName: 'id`x' }],
+      }),
+      targetTableReference: '`project.dataset.orders`',
+      parentAlias: 'main',
+      blendedFields: [
+        {
+          targetFieldName: 'name\\',
+          outputAlias: 'order\\',
+          isHidden: false,
+          aggregateFunction: 'ANY_VALUE',
+        },
+      ],
+    });
+
+    const { sql } = builder.buildBlendedQuery({
+      mainTableReference: '`project.dataset.events`',
+      mainDataMartTitle: 'Main',
+      mainDataMartUrl: 'https://app.example.com/main',
+      chains: [chain],
+      columns: ['native\\', 'order\\'],
+    });
+
+    for (const name of ['`key\\\\`', '`id\\`x`', '`name\\\\`', '`order\\\\`', '`native\\\\`']) {
+      expect(sql).toContain(name);
+    }
+    // Without the escaped names, no quote and no backslash is left.
+    expect(sql.replace(/`(?:\\.|[^\\`])*`/g, '')).not.toMatch(/[`\\]/);
   });
 });

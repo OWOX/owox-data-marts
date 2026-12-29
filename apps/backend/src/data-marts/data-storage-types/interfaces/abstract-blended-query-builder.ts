@@ -118,7 +118,8 @@ interface FormulaSleeveInput {
  *
  * A subclass must supply `identifierQuoteChar`, `clauseRenderer` and `buildStringAgg`. It may
  * override `buildAggregation`, `buildAnyValue` (Athena needs `arbitrary()`), `buildRowSurrogate`
- * (Redshift rejects a constant window ORDER BY) and `quoteIdentifier` (Snowflake case folding).
+ * (Redshift rejects a constant window ORDER BY) and `quoteIdentifier` (Snowflake case folding,
+ * BigQuery escapes).
  */
 export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder {
   abstract readonly type: DataStorageType;

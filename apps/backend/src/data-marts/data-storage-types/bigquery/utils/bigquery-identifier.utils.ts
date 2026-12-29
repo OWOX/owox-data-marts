@@ -6,13 +6,24 @@
 import { createIdentifierEscaper } from '../../utils/identifier-escaper.utils';
 
 /**
+ * A BigQuery quoted identifier has the escape sequences of a string literal: a backslash escapes the
+ * next character, and a doubled backtick ends the identifier.
+ */
+export function quoteBigQueryIdentifierPart(part: string): string {
+  return `\`${part.replace(/[\\`]/g, '\\$&')}\``;
+}
+
+/**
  * @example
  * escapeBigQueryIdentifier('my_table') // => `my_table`
  * escapeBigQueryIdentifier('dataset.table') // => `dataset`.`table`
  * escapeBigQueryIdentifier('project.dataset.table') // => `project`.`dataset`.`table`
- * escapeBigQueryIdentifier('table`with`backticks') // => `table``with``backticks`
+ * escapeBigQueryIdentifier('table`name') // => `table\`name`
  */
-export const escapeBigQueryIdentifier = createIdentifierEscaper({ quoteChar: '`' });
+export const escapeBigQueryIdentifier = createIdentifierEscaper({
+  quoteChar: '`',
+  quotePart: quoteBigQueryIdentifierPart,
+});
 
 /**
  * A query job reads `dataset.table` in its own project, and an OWOX Storage runs its jobs in another

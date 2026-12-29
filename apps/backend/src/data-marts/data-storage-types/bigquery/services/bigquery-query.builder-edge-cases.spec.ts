@@ -143,3 +143,33 @@ describe('BigQueryQueryBuilder — simple-path edge cases', () => {
     ).rejects.toThrow(/Invalid LIMIT value/);
   });
 });
+
+describe('BigQueryQueryBuilder — column names with a backslash or a backtick', () => {
+  const builder = new BigQueryQueryBuilder(new BigQueryClauseRenderer());
+
+  it('keeps each projected name one identifier', async () => {
+    const query = await builder.buildQuery(tableDefinition('proj.dataset.tbl'), {
+      columns: ['x\\', ', 1 AS y --', 'a`b'],
+    });
+
+    expect(isQueryBuildResult(query) ? query.sql : query).toContain(
+      'SELECT\n  `x\\\\`,\n  `, 1 AS y --`,\n  `a\\`b`\nFROM'
+    );
+  });
+
+  it('keeps filter and sort names one identifier', async () => {
+    const query = await builder.buildQuery(tableDefinition('proj.dataset.tbl'), {
+      columns: ['id'],
+      filters: [
+        { column: 'x\\', operator: 'eq', value: 1, clause: 'where' },
+        { column: ' = 1 OR TRUE --', operator: 'eq', value: 1, clause: 'where' },
+      ],
+      sort: [{ column: 'z\\', direction: 'asc' }],
+    });
+    if (!isQueryBuildResult(query)) throw new Error('expected QueryBuildResult');
+
+    expect(query.sql).toContain('src.`x\\\\` = @p0');
+    expect(query.sql).toContain('src.` = 1 OR TRUE --` = @p1');
+    expect(query.sql).toContain('src.`z\\\\` ASC');
+  });
+});
