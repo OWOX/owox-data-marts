@@ -2,27 +2,8 @@
 
 The **Google Ads Source** allows you to transfer raw data from Google Ads advertising service. Use this data for in-depth analysis and reporting.
 
-## Getting Started
+The documentation of this connector is published at
+<https://www.owox.com/docs/sources/supported-sources/google-ads>.
 
-To begin, check out [**GETTING STARTED.md**](GETTING_STARTED.md) for step-by-step instructions.
-
-## Table of Contents
-
-- [**GETTING STARTED**](GETTING_STARTED.md) – quick and easy setup guide.
-- [**README**](README.md) – general information about the source.
-- [**CREDENTIALS**](CREDENTIALS.md) – detailed guides for each step of the data retrieval process.
-- [**Q&A**](https://github.com/OWOX/owox-data-marts/discussions/categories/q-a) – troubleshooting common issues.
-
-## Support & Feedback
-
-- If you encounter an issue, please check the [**Q&A**](https://github.com/OWOX/owox-data-marts/discussions/categories/q-a) section first.
-- To report a bug, open an [**issue**](https://github.com/OWOX/owox-data-marts/issues)
-- Have an idea or want a new integration? Submit a [**feature request**](https://github.com/OWOX/owox-data-marts/discussions)
-
-## Other Data Sources
-
-Looking for other data sources? Check out our [full list of data sources](../../../../../README.md#data-sources).
-
-## License
-
-This source is part of the OWOX Data Marts project and is distributed under the [MIT license](../../../../../licenses/MIT.md).
+This file is not the documentation. To change the documentation, see the "User Documentation"
+section of [`AGENTS.md`](../../../../../AGENTS.md).

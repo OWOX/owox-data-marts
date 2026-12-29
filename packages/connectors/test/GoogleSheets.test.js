@@ -1567,7 +1567,7 @@ test('takes the dates from the latest read, with a warning, when the reads keep 
 
 test('on the last attempt, a row inserted between the reads shifts the dates, and the run log says so', async () => {
   // The values read never sees the new row; every date-column read does. The dates then come
-  // from the date-column read, one row off, rather than being emptied (see the README).
+  // from the date-column read, one row off, rather than being emptied (see the documentation page).
   const SEP_30 = dateCell('9/30/2026', 46295);
   const sheet = [
     ['Date', 'Note'],

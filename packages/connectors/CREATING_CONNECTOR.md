@@ -414,12 +414,14 @@ You can add additional files to your connector directory:
 
 - `FieldsSchema.js` — separate file for complex field schemas
 - `Constants.js` — connector-specific constants
-- `CREDENTIALS.md` — instructions for obtaining API credentials
-- `GETTING_STARTED.md` — setup guide for users
-- `README.md` — connector documentation
+- `README.md` — one paragraph about the connector and a link to its documentation page
 - `logo.svg` — connector logo (referenced in manifest.json)
 
 All `.js` files in your connector directory will be automatically bundled.
+
+The connector's user documentation — setup, credentials, fields and troubleshooting — is a page on
+[www.owox.com/docs](https://www.owox.com/docs/sources), not a file in the connector directory. See the
+"User Documentation" section of [`AGENTS.md`](../../AGENTS.md).
 
 ## 9. Declarative Connectors
 
