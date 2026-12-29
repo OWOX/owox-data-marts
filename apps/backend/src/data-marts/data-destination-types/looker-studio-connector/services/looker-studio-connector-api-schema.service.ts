@@ -21,7 +21,10 @@ export class LookerStudioConnectorApiSchemaService {
     report: Report,
     cachedReader: CachedReaderData
   ): Promise<GetSchemaResponse> {
-    this.logger.log('getSchema called with request:', request);
+    this.logger.log('getSchema called', {
+      reportId: report.id,
+      fields: request.request.fields?.map(field => field.name),
+    });
     this.logger.debug(`Using ${cachedReader.fromCache ? 'cached' : 'fresh'} reader for schema`);
 
     // Actualize data mart schema

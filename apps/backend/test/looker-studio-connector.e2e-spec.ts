@@ -1,6 +1,7 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as supertest from 'supertest';
+import { inspect } from 'node:util';
 import {
   createTestApp,
   closeTestApp,
@@ -209,6 +210,36 @@ describe('Looker Studio Connector (e2e)', () => {
     ).toEqual(expect.arrayContaining([expect.objectContaining({ value: reportId })]));
     await postLooker('/api/external/looker/get-schema', { connectionConfig, request }).expect(200);
     await postLooker('/api/external/looker/get-data', { connectionConfig, request }).expect(200);
+  });
+
+  it('writes no Destination key to the log', async () => {
+    const connectionConfig = {
+      deploymentUrl: 'http://localhost',
+      destinationId,
+      destinationSecretKey,
+    };
+    const request = {
+      configParams: { destinationId, reportId },
+      fields: [{ name: 'date' }],
+      scriptParams: { sampleExtraction: true },
+    };
+    const levels = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map(level =>
+      jest.spyOn(Logger.prototype, level)
+    );
+
+    try {
+      for (const endpoint of ['get-config', 'get-schema', 'get-data']) {
+        await postLooker(`/api/external/looker/${endpoint}`, { connectionConfig, request }).expect(
+          200
+        );
+      }
+
+      const lines = levels.flatMap(spy => spy.mock.calls.map(call => inspect(call, { depth: 10 })));
+      expect(lines.some(line => line.includes(reportId))).toBe(true);
+      expect(lines.filter(line => line.includes(destinationSecretKey))).toEqual([]);
+    } finally {
+      levels.forEach(spy => spy.mockRestore());
+    }
   });
 
   // -------------------------------------------------------------------------

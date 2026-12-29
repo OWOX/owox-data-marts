@@ -642,7 +642,9 @@ describe('UpdateDataStorageService - reusableCredentialId', () => {
         })
       )
     ).rejects.toThrow(
-      new ForbiddenException("Plugins cannot change where a Storage's key is sent.")
+      new ForbiddenException(
+        "Plugins cannot change where a Storage's key is sent or where its query results are written."
+      )
     );
     expect(storageCredentials.resolveForStorage).not.toHaveBeenCalled();
     expect(dataStorageRepository.save).not.toHaveBeenCalled();
@@ -1013,6 +1015,40 @@ describe('UpdateDataStorageService - config change on a bound Storage', () => {
 
     expect(storageCredentials.lockBoundCredentialId).toHaveBeenCalledWith(projectId, storageId);
     expect(storageCredentials.assertCanUseCredential).not.toHaveBeenCalled();
+  });
+});
+
+describe('UpdateDataStorageService - Athena Output Bucket', () => {
+  const stored = { region: 'us-east-1', outputBucket: 'results' };
+  const changed = { region: 'us-east-1', outputBucket: 'other-results' };
+
+  it('asks for USE on the bound Credential when the bucket changes', async () => {
+    const { service, storage, storageCredentials, dataStorageRepository } = makeService();
+    storage.type = DataStorageType.AWS_ATHENA;
+    storage.config = { ...stored } as never;
+    storageCredentials.assertCanUseCredential.mockRejectedValue(
+      new ForbiddenException('You cannot use this Credential.')
+    );
+
+    await expect(service.run(makeFullCommand({ config: changed }))).rejects.toThrow(
+      new ForbiddenException('You cannot use this Credential.')
+    );
+    expect(dataStorageRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses a plugin request that changes the bucket', async () => {
+    const { service, storage, dataStorageRepository } = makeService();
+    storage.type = DataStorageType.AWS_ATHENA;
+    storage.config = { ...stored } as never;
+
+    await expect(
+      service.run(makeFullCommand({ config: changed, isPluginAuth: true }))
+    ).rejects.toThrow(
+      new ForbiddenException(
+        "Plugins cannot change where a Storage's key is sent or where its query results are written."
+      )
+    );
+    expect(dataStorageRepository.save).not.toHaveBeenCalled();
   });
 });
 
