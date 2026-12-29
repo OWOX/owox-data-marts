@@ -144,11 +144,10 @@ needs no deployment.
    anything blocks it. From this point nobody merges into `main` until step 6.
    The releaser decides whether a reported blocker holds the release.
 2. **Run the checks.** The bot opens the PR from `changeset-release/main`, so
-   its workflow runs wait as `action_required`. Re-run Code Quality root, Code
-   Quality OWOX and Test and Build @owox/docs with `gh run rerun <run-id>`. The
-   PR changes only changelogs, package versions and `package-lock.json`, so Test
-   OWOX, the E2E suites and Audit all repeat what `main` already ran and can be
-   cancelled.
+   its workflow runs wait as `action_required`. Re-run Code Quality root and
+   Code Quality OWOX with `gh run rerun <run-id>`. The PR changes only
+   changelogs, package versions and `package-lock.json`, so Test OWOX, the E2E
+   suites and Audit all repeat what `main` already ran and can be cancelled.
 3. **Check what the release holds.** The PR lists the changesets it consumes
    and adds them to `apps/owox/CHANGELOG.md`. Read the titles. A changeset from
    before the title-only rule arrives with its description: the bot reformats
