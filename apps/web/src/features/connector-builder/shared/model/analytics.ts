@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { extractApiError } from '../../../../app/api/extract-api-error.util';
 import { trackEvent } from '../../../../utils/data-layer';
+import { apiSchemeOf } from './apiScheme';
 import type { BuilderManifest, ManifestNode } from './manifest.types';
 
 const ACTIONS = {
@@ -142,6 +143,7 @@ function connectorProperties({ id, manifest, name, title, version }: CustomConne
     connectorName: textOrNull(manifest ? manifest.name : name),
     connectorTitle: textOrNull(manifest ? manifest.title : title),
     apiHost: apiHostOf(textOrNull(manifest?.baseUrl) ?? undefined),
+    apiScheme: apiSchemeOf(manifest?.baseUrl),
     nodesCount: nodes ? nodes.length : null,
     authType: manifest ? (manifest.authentication?.type ?? 'none') : null,
     dateStrategies: strategies ? (textOrNull(strategies.join(',')) ?? 'none') : null,

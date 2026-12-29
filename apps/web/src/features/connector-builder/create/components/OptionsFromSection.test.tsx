@@ -167,6 +167,24 @@ describe('OptionsFromSection — Load options', () => {
     });
   });
 
+  it('warns that the keys go to a host over plain HTTP', async () => {
+    fitting(['c1']);
+    vi.spyOn(ConnectorBuilderApiService.prototype, 'credentialRequirement').mockResolvedValue({
+      hosts: ['tracker.example.com'],
+      fieldList: [],
+      keyParameters: ['Token'],
+      plainHttpHosts: ['tracker.example.com'],
+    });
+    renderSection(draft(), { keysFrom: 'credential', credentialId: 'c1' });
+
+    expect(
+      await screen.findByText(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      )
+    ).toBeInTheDocument();
+    expect(await loadButton()).toBeEnabled();
+  });
+
   it('sends the selection of a selective authentication like the Test', async () => {
     const testOptions = loaded();
     const parameters = {

@@ -90,7 +90,10 @@ export class DeclarativeSource extends AbstractSource {
     super(context);
     this.model = model;
     this.templateEngine = new TemplateEngine();
-    this.ssrfGuard = new SsrfGuard(model.allowedHosts, { context });
+    this.ssrfGuard = new SsrfGuard(model.allowedHosts, {
+      plainHttpHosts: model.plainHttpHosts,
+      context,
+    });
     this.rateLimiter = createRateLimiter(model.rateLimit);
 
     this.parameters = model.parameters || {};
@@ -372,7 +375,9 @@ export class DeclarativeSource extends AbstractSource {
     const destination = ['DestinationTableName', ...destinationParameters].map(
       name => this.context.getParameter(name)?.value ?? null
     );
-    const manifest = { ...this.model, nodes: undefined };
+    // plainHttpHosts repeats the addresses of the manifest, and with it in the hash a run that an
+    // older version interrupted would not resume.
+    const manifest = { ...this.model, nodes: undefined, plainHttpHosts: undefined };
     return sliceCheckpointHash(
       JSON.stringify([node, fields ?? null, parameters, destination, manifest])
     );
@@ -605,7 +610,19 @@ export class DeclarativeSource extends AbstractSource {
     this.context.sourceConfig[GENERATED_REFRESH_TOKEN_CONFIG_FIELD] = { value: refreshToken };
   }
 
+  /** Both public fetch methods end here, so no request can miss the guard's connect-time check. */
+  async _urlFetchWithRetry(url, options = {}, validate, parseJson = false) {
+    const dispatcher = await this.ssrfGuard.dispatcher();
+    return super._urlFetchWithRetry(url, { ...options, dispatcher }, validate, parseJson);
+  }
+
   async isValidToRetry(error) {
+    // Before the filters: a refusal has no body, and an empty `messageContains` would match it.
+    if (error.cause?.isRefusal) {
+      error._declAction = null;
+      this._pendingBackoff = null;
+      return false;
+    }
     const handler = this._activeErrorHandler;
     if (!handler) {
       error._declAction = null;

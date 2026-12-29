@@ -13,6 +13,7 @@ import type {
   TokenExchangeSpec,
 } from '../../../shared/model/manifest.types';
 import { toDotPath } from '../../../shared/model/manifestPath';
+import { ApiUrlField } from '../ApiUrlField';
 import { InfoLabel } from '../fields';
 
 export function ExchangeEditor({
@@ -37,17 +38,15 @@ export function ExchangeEditor({
 
   return (
     <div className='flex flex-col gap-3.5' data-testid='exchange-editor'>
-      <label className='flex flex-col'>
-        <InfoLabel hint='Endpoint that issues the access token.'>Token URL</InfoLabel>
-        <Input
-          value={exchange.url}
-          onChange={e => {
-            setPath([...base, 'url'], e.target.value);
-          }}
-          placeholder='https://api.example.com/auth'
-          className='font-mono'
-        />
-      </label>
+      <ApiUrlField
+        label='Token URL'
+        hint='Endpoint that issues the access token.'
+        value={exchange.url}
+        onChange={value => {
+          setPath([...base, 'url'], value);
+        }}
+        placeholder='https://api.example.com/auth'
+      />
 
       <div className='grid grid-cols-2 gap-3.5'>
         <label className='flex flex-col'>

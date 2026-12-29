@@ -389,6 +389,7 @@ export class ConnectorDefinitionMapper {
   ): CustomConnectorCredentialRequirementResponseApiDto {
     return {
       hosts: requirement.hosts,
+      plainHttpHosts: requirement.plainHttpHosts,
       fieldList: requirement.fieldList.map(({ key, label, secret, required }) => ({
         key,
         label,

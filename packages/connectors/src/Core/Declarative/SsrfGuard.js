@@ -5,7 +5,7 @@
  * file that was distributed with this source code.
  */
 
-// NOTE: node:dns/promises is loaded through a LAZY DYNAMIC import, deliberately,
+// NOTE: node:dns/promises and undici are loaded through a LAZY DYNAMIC import, deliberately,
 // and must not be converted back to a top-level `import ... from`.
 //
 // The connector bundle is assembled by ConnectorBuilder.processEntityFile
@@ -28,10 +28,10 @@ import { redactUrl } from '../AbstractSource.js';
 
 let dnsLookupPromise;
 
-async function defaultLookup(host) {
+async function defaultLookup(host, options) {
   dnsLookupPromise ??= import('node:dns/promises').then(m => m.lookup);
   const lookup = await dnsLookupPromise;
-  return lookup(host, { all: true });
+  return lookup(host, { ...options, all: true });
 }
 
 let localEgressWarned = false;
@@ -39,25 +39,26 @@ let localEgressRefusedWarned = false;
 
 /**
  * Network egress boundary for declarative connectors. Every outbound URL the
- * Requester builds is validated here: scheme must be https, host must be on the
- * manifest-declared allowlist, and neither the literal host NOR any address it
- * resolves to may be a private, loopback, or link-local target (cloud metadata
- * at 169.254.169.254).
+ * Requester builds is validated here: scheme must be https, or http for a host that
+ * the manifest itself writes with http://, host must be on the manifest-declared
+ * allowlist, and neither the literal host NOR any address it resolves to may be a
+ * private, loopback, or link-local target (cloud metadata at 169.254.169.254).
+ *
+ * The keys of a connector go with each request, so an API must not choose plain HTTP for
+ * them: assertNotDowngraded refuses an http address that came from an https one, also when
+ * the manifest writes that host with http://.
  *
  * DNS resolve-and-validate (assertAllowed/assertPublicHttps are async) closes the
  * static "public-hostname → internal-IP" DNS-rebinding vector: after the literal
  * checks pass, the host is resolved (all A/AAAA) and the request is rejected if
  * ANY resolved address is blocked.
  *
- * RESIDUAL (deferred): this validates the addresses resolved HERE, but the
- * subsequent fetch re-resolves the host independently, so a sub-second TTL rebind
- * between this check and connect is still theoretically possible. Full
- * anti-rebinding requires pinning the connection to the pre-validated IP at
- * socket-connect time (an undici Agent `connect.lookup` dispatcher). `undici` is
- * not a direct dependency of this package, so connection-time IP-pinning is
- * intentionally NOT implemented here; the manual per-hop re-validation in
- * AbstractSource.urlFetchWithRetry (redirects) plus this resolve-check cover the
- * practical cases.
+ * That check runs before the request, and fetch resolves the host again, so a DNS server can
+ * give a public address first and an internal address second. DeclarativeSource thus sends each
+ * request, redirect hops included, through `dispatcher()`: an undici Agent that makes the same
+ * check inside the lookup of the connection, where the checked address is the one connected to.
+ * The check before the request stays for its clear message and for a literal IP, which has no
+ * lookup.
  */
 const BLOCKED_IPV4 = [
   /^127\./, // loopback
@@ -73,34 +74,25 @@ const BLOCKED_IPV4 = [
   /^198\.1[89]\./, // 198.18.0.0/15 benchmarking (RFC 2544)
   /^192\.0\.0\./, // 192.0.0.0/24 IETF protocol assignments
   /^(22[4-9]|23\d)\./, // 224.0.0.0/4 multicast
-  /^255\.255\.255\.255$/, // limited broadcast
+  /^2(4\d|5[0-5])\./, // 240.0.0.0/4 reserved, with the limited broadcast address
+  /^34\.118\.(22[4-9]|23\d)\./, // 34.118.224.0/20, the default GKE Service range
+  /^168\.63\.129\.16$/, // the Azure platform address
 ];
 
 // IPv6 patterns. `URL.hostname` wraps literals in brackets (e.g. "[::1]"), but
 // `dns.lookup` returns BARE addresses (e.g. "::1"), so these match an optional
 // leading bracket to cover both call sites.
 const BLOCKED_IPV6 = [
-  /^\[?::1\]?$/i, // loopback
-  // The unspecified address "::". Distinct from "::1" and NOT covered by that
-  // pattern, which requires the trailing 1 -- on Linux a connect() to :: lands
-  // on loopback, so it is a loopback bypass in practice.
-  /^\[?::\]?$/i,
-  /^\[?fe[89ab][0-9a-f]:/i, // link-local fe80::/10
-  /^\[?fc[0-9a-f][0-9a-f]:/i, // unique-local fc00::/7
-  /^\[?fd[0-9a-f][0-9a-f]:/i, // unique-local fc00::/7
-  /^\[?::ffff:/i, // IPv4-mapped (covers mapped private IPv4)
-  // NAT64 well-known prefix 64:ff9b::/96 embeds an arbitrary IPv4 address in
-  // its low 32 bits, so on a network with a NAT64 gateway it is a direct route
-  // to any blocked IPv4 target (64:ff9b::7f00:1 is 127.0.0.1).
-  /^\[?64:ff9b::/i,
+  // Outside global unicast 2000::/3: loopback, unspecified, link-local, unique-local, site-local,
+  // multicast, and the IPv4-mapped and NAT64 forms, which embed an arbitrary IPv4 address.
+  /^(?!\[?[23][0-9a-f]{3}:)/i,
+  /^\[?2002:/i, // 6to4, which embeds an IPv4 address
+  /^\[?2001:0{0,4}:/i, // Teredo 2001::/32
 ];
 
-// Resolver failures that PROVE there is no address to connect to. For these the
-// subsequent fetch will fail identically, so there is nothing to block and the
-// clearer fetch-level DNS error is worth preserving. Every OTHER failure means
-// "we do not know", and because fetch re-resolves independently it may well
-// succeed where we failed -- so those must fail closed. See
-// _assertResolvesToPublic.
+// Resolver failures that PROVE there is no address to connect to: nothing to block, and fetch
+// reports the DNS error more clearly. Every OTHER failure means "we do not know" and fails
+// closed. See _assertResolvesToPublic.
 const CONCLUSIVE_DNS_FAILURES = new Set(['ENOTFOUND', 'ENODATA']);
 
 // How many times a resolver that did not answer is asked before the check fails closed. The
@@ -136,20 +128,28 @@ export class SsrfGuard {
 
   /**
    * @param {string[]} allowedHosts - hostnames declared in the manifest
-   * @param {{ lookup?: (host: string) => Promise<Array<{address:string,family:number}>>, sleep?: (ms: number) => Promise<void>, context?: object }} [deps]
-   *   Test doubles for `lookup` (default `dns.lookup`, all) and `sleep`; the run's `context`.
+   * @param {{ plainHttpHosts?: string[], lookup?: (host: string, options?: object) => Promise<Array<{address:string,family:number}>>, sleep?: (ms: number) => Promise<void>, context?: object }} [options]
+   *   `plainHttpHosts`: the hosts that the manifest writes with http://. Test doubles for
+   *   `lookup` (default `dns.lookup`, all) and `sleep`; the run's `context`.
    */
-  constructor(allowedHosts = [], { lookup, sleep, context } = {}) {
-    this.allowedHosts = new Set(allowedHosts.map(h => h.toLowerCase().replace(/\.$/, '')));
+  constructor(allowedHosts = [], { plainHttpHosts = [], lookup, sleep, context } = {}) {
+    this.allowedHosts = new Set(allowedHosts.map(h => SsrfGuard._normalizeHost(h)));
+    this.plainHttpHosts = new Set(plainHttpHosts.map(h => SsrfGuard._normalizeHost(h)));
     this.lookup = lookup || defaultLookup;
     this.sleep = sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
     this.context = context;
   }
 
+  static _normalizeHost(host) {
+    return host.toLowerCase().replace(/\.$/, '');
+  }
+
   /**
    * Test/dev egress relaxation. When OW_ALLOW_LOCAL_EGRESS==='1', SsrfGuard
-   * drops the https-only + private/loopback IP checks (BUT keeps the manifest
-   * host allowlist). Off by default; notes it once so it can never be silently on.
+   * drops the scheme + private/loopback IP checks (BUT keeps the manifest
+   * host allowlist). The redirect rule and the HTTPS-to-HTTP rule stay on: they
+   * keep the keys from an address that the manifest did not choose. Off by
+   * default; notes it once so it can never be silently on.
    *
    * Defense-in-depth: in production (NODE_ENV==='production') the flag is
    * always refused, even if set — a leaked/misconfigured env var can never
@@ -190,31 +190,84 @@ export class SsrfGuard {
     return true;
   }
 
+  _parseUrl(rawUrl) {
+    try {
+      return new URL(rawUrl);
+    } catch {
+      // Redacted: a rejection here is thrown, and a thrown error is persisted to
+      // viewer-readable run history exactly like a log line. The string may be a
+      // credential-bearing URL — `authentication.inject.into: "query"` puts the
+      // credential in the query string, and a download link from an API is typically
+      // SIGNED — so only the unparsable origin+path part is echoed back (nothing in a
+      // Credential run, see redactUrl), which is what identifies the offending value
+      // anyway.
+      throw new Error(`SsrfGuard: invalid URL "${redactUrl(rawUrl, this.context)}"`);
+    }
+  }
+
+  /** HTTPS, or HTTP for a host that the manifest writes with http://. No other scheme. */
+  _assertScheme(url, host) {
+    if (url.protocol === 'https:') return;
+    if (url.protocol === 'http:' && this.plainHttpHosts.has(host)) return;
+    // A built-in connector has no manifest that could name an http:// address.
+    const exception = this.plainHttpHosts.size
+      ? `, unless the connector's manifest writes it with http://`
+      : '';
+    throw refusal(
+      `Cannot send a request to ${url.protocol}//${url.host}: the address must use https://${exception}.`
+    );
+  }
+
+  /**
+   * Refuses an http address that did not come from an http one, whatever its host is.
+   * @param {string} nextUrl - the address that the API gave
+   * @param {string} fromUrl - the request or the Base URL that it came from
+   */
+  assertNotDowngraded(nextUrl, fromUrl) {
+    const next = this._parseUrl(nextUrl);
+    if (next.protocol !== 'http:') return;
+    const from = this._parseUrl(fromUrl);
+    if (from.protocol === 'http:') return;
+    throw refusal(
+      `The API at ${from.protocol}//${from.host} gave the address http://${next.host}. ` +
+        `A connector that uses HTTPS does not send requests over HTTP.`
+    );
+  }
+
+  /**
+   * Per-hop check of a node request or a token request.
+   * @param {string} nextUrl
+   * @param {string} fromUrl - the address that redirected
+   */
+  async assertRedirect(nextUrl, fromUrl) {
+    this.assertNotDowngraded(nextUrl, fromUrl);
+    const next = this._parseUrl(nextUrl);
+    const from = this._parseUrl(fromUrl);
+    // A hop to another origin loses the Authorization header, so the author would see a 401
+    // with no cause, and a key in any other header goes in plain text on each run.
+    if (
+      from.protocol === 'http:' &&
+      next.protocol === 'https:' &&
+      SsrfGuard._normalizeHost(from.hostname) === SsrfGuard._normalizeHost(next.hostname)
+    ) {
+      throw refusal(
+        `The API redirects http://${from.host} to https://${next.host}. ` +
+          `Change the address in the connector to https://${next.host}.`
+      );
+    }
+    await this.assertAllowed(nextUrl);
+  }
+
   /**
    * @param {string} rawUrl
    * @throws if the URL is not allowed
    */
   async assertAllowed(rawUrl) {
-    let url;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      // Redacted: a rejection here is thrown, and a thrown error is persisted to
-      // viewer-readable run history exactly like a log line. The string may be a
-      // credential-bearing URL — `authentication.inject.into: "query"` puts the
-      // credential in the query string — so only the unparsable origin+path part
-      // is echoed back (nothing in a Credential run, see redactUrl), which is what
-      // identifies the offending value anyway.
-      throw new Error(`SsrfGuard: invalid URL "${redactUrl(rawUrl, this.context)}"`);
-    }
-
+    const url = this._parseUrl(rawUrl);
+    const host = SsrfGuard._normalizeHost(url.hostname);
     const allowLocal = SsrfGuard._allowLocalEgress();
 
-    if (!allowLocal && url.protocol !== 'https:') {
-      throw new Error(`SsrfGuard: URL must use https, got "${url.protocol}"`);
-    }
-
-    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (!allowLocal) this._assertScheme(url, host);
 
     if (!allowLocal && this._isBlockedLiteralHost(host)) {
       throw new Error(`SsrfGuard: blocked IP/host "${host}"`);
@@ -230,31 +283,53 @@ export class SsrfGuard {
   }
 
   /**
-   * For dynamic download URLs returned by a trusted API: enforce https + the
+   * For dynamic download URLs returned by a trusted API: enforce the scheme (https, or
+   * http for a host that the manifest writes with http://) + the
    * private/loopback/link-local IP blocklist (literal AND resolved), but NOT the
    * manifest allowlist (the host is not known at manifest-authoring time).
    * @param {string} rawUrl
    */
   async assertPublicHttps(rawUrl) {
-    let url;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      // Redacted for the same reason as assertAllowed, and this is the likelier
-      // of the two to see a secret: the only caller passes a URL taken straight
-      // out of an upstream response (AsyncRetriever's `poll.resultUrlPath`),
-      // which is typically a SIGNED download link.
-      throw new Error(`SsrfGuard: invalid URL "${redactUrl(rawUrl, this.context)}"`);
-    }
+    const url = this._parseUrl(rawUrl);
     if (SsrfGuard._allowLocalEgress()) return;
-    if (url.protocol !== 'https:') {
-      throw refusal(`SsrfGuard: URL must use https, got "${url.protocol}"`);
-    }
-    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    const host = SsrfGuard._normalizeHost(url.hostname);
+    this._assertScheme(url, host);
     if (this._isBlockedLiteralHost(host)) {
       throw refusal(`SsrfGuard: blocked IP/host "${host}"`);
     }
     await this._assertResolvesToPublic(host);
+  }
+
+  /**
+   * The undici Agent for `fetch` that refuses a blocked address when the connection opens. One
+   * per guard, so the connections of a run are reused.
+   * @returns {Promise<import('undici').Agent | undefined>} undefined when local egress is allowed
+   */
+  async dispatcher() {
+    if (SsrfGuard._allowLocalEgress()) return undefined;
+    // Not undici 6: the fetch of Node 26 rejects its Agent.
+    this._dispatcher ??= import('undici').then(
+      ({ Agent }) => new Agent({ connect: { lookup: this._connectLookup.bind(this) } })
+    );
+    return this._dispatcher;
+  }
+
+  /**
+   * `net.connect`'s lookup: every failure goes to the callback, so no socket opens. The options
+   * hold ADDRCONFIG, without which an IPv4-only host gets IPv6 answers and a short IPv4 attempt.
+   */
+  _connectLookup(host, options, callback) {
+    this.lookup(host, options)
+      .then(addrs => {
+        if (!addrs.length) throw new Error(`SsrfGuard: host "${host}" has no address`);
+        this._refuseBlockedAddress(host, addrs);
+        return addrs;
+      })
+      .then(
+        addrs =>
+          options.all ? callback(null, addrs) : callback(null, addrs[0].address, addrs[0].family),
+        callback
+      );
   }
 
   /**
@@ -271,13 +346,10 @@ export class SsrfGuard {
   /**
    * Resolve the host (all A/AAAA) and reject if ANY resolved address is blocked.
    *
-   * A resolution failure is NOT uniformly safe to ignore. Only a conclusive
-   * "this name has no address" (ENOTFOUND/ENODATA) is tolerated and left for
-   * the subsequent fetch to report -- such a host cannot reach an internal
-   * target. An INCONCLUSIVE failure (EAI_AGAIN, ESERVFAIL, a resolver timeout)
-   * means the check did not run, and since `fetch` re-resolves independently it
-   * can still connect; treating that as "allowed" would let a transient lookup
-   * failure skip the guard entirely. Those fail closed.
+   * Only a conclusive "this name has no address" (ENOTFOUND/ENODATA) is tolerated and left for
+   * the subsequent fetch to report. An INCONCLUSIVE failure (EAI_AGAIN, ESERVFAIL, a resolver
+   * timeout) means the check did not run, so it fails closed: `dispatcher()` checks again when
+   * the connection opens, but ShortLinksUtils sends its requests without it.
    * @param {string} host
    */
   async _assertResolvesToPublic(host) {
@@ -305,6 +377,11 @@ export class SsrfGuard {
         await this.sleep(attempt * 500);
       }
     }
+    this._refuseBlockedAddress(host, addrs);
+  }
+
+  /** Refuses the whole host when ANY address is blocked: a connection can get any of them. */
+  _refuseBlockedAddress(host, addrs) {
     const list = Array.isArray(addrs) ? addrs : [addrs];
     for (const a of list) {
       const address = a && typeof a === 'object' ? a.address : a;

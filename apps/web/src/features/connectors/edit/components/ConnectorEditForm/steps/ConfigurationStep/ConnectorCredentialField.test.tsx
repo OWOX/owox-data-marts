@@ -49,12 +49,15 @@ const NO_LONGER_FITS =
 const SECRET = 'This Credential keeps API key as a public field; this connector needs it secret.';
 const MISUSE = 'Key parameter "ApiKey" cannot be used in transformations.add of node "items"';
 
-function ready(refusals: Record<string, FittingCredentialRefusal>): TestCredentials {
+function ready(
+  refusals: Record<string, FittingCredentialRefusal>,
+  plainHttpHosts?: string[]
+): TestCredentials {
   return {
     status: 'ready',
     ids: ['fits'],
     refusals,
-    requirement: { hosts: [], fieldList: [], keyParameters: [] },
+    requirement: { hosts: [], fieldList: [], keyParameters: [], plainHttpHosts },
   };
 }
 
@@ -151,6 +154,40 @@ describe('ConnectorCredentialField', () => {
 
     const combobox = screen.getByRole('combobox', { name: 'Credential' });
     expect(combobox.querySelector(`img[src="${logo}"]`)).not.toBeNull();
+  });
+
+  // A new Data Mart has no pick yet, and the warning must come before the keys are entered.
+  it.each([null, 'fits'])('warns that the keys go over plain HTTP when the pick is %s', value => {
+    fit.state = ready({}, ['tracker.example.com']);
+
+    renderField({ value });
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+    );
+  });
+
+  it('reads the plain HTTP warning out with the select', () => {
+    fit.state = ready({}, ['tracker.example.com']);
+    select.real = true;
+
+    renderField({ value: 'fits' });
+
+    expect(screen.getByRole('combobox', { name: 'Credential' })).toHaveAccessibleDescription(
+      'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+    );
+  });
+
+  it.each([
+    ['no host uses plain HTTP', []],
+    ['an older server does not say', undefined],
+  ])('does not warn about plain HTTP when %s', (_case, hosts) => {
+    fit.state = ready({}, hosts);
+
+    renderField();
+
+    expect(select.props.id).toBe('connectorCredential');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('shows no line for a fitting pick', () => {

@@ -934,6 +934,18 @@ describe('ConnectorDefinitionService', () => {
       expect(warnings).toEqual([]);
     });
 
+    it('reports each host that the connector calls over plain HTTP', async () => {
+      const { version, warnings } = await publishManifest({
+        ...validManifest,
+        baseUrl: 'http://tracker.example.com',
+      });
+      expect(warnings).toEqual([
+        "Connector 'A' v1: requests to tracker.example.com go over HTTP, so the keys and the data " +
+          'are not encrypted. Use https:// if the API supports it.',
+      ]);
+      expect(version.status).toBe(ConnectorDefinitionVersionStatus.PUBLISHED);
+    });
+
     it('reports an "authentication" reference with no parameter to protect', async () => {
       const { warnings } = await publishManifest({
         ...validManifest,

@@ -655,6 +655,7 @@ export default defineConfig({
         '@aws-sdk/client-s3',
         '@aws-sdk/lib-storage',
         'snowflake-sdk',
+        'undici',
       ],
       output: {
         preserveModules: false,

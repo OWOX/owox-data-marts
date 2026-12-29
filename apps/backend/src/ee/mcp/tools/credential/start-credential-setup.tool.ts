@@ -24,7 +24,7 @@ export class StartCredentialSetupTool implements McpToolDefinition<Input> {
     'Use credential_id to update an existing Credential. Omit both IDs only if the user explicitly requests a provider picker without a known target. ' +
     'For a new Credential, optionally pass title to prefill its name. The user can change this name. ' +
     'Omit title to use the provider or connected account name. Do not pass title with credential_id. ' +
-    'For a custom connector, pass its connector_id so the form opens with its hosts and key fields. Never supply secrets.\n\n' +
+    'For a custom connector, always pass its connector_id, also with credential_id. A new form then opens with its hosts and key fields, and the page warns the user if the connector sends the keys over HTTP. Never supply secrets.\n\n' +
     'The tool returns an expiring setup_id and a url for the current user and project. ' +
     'The user must sign in with the same OWOX account that connected MCP and remain in the connected project. ' +
     'Use get_credential_setup_status to identify the exact saved Credential. Do not infer completion from the newest list item. Before you start a setup, call get_owox_guide({topic: "credentials"}). It gives the setup link rules and how to find and validate the saved Credential.';
@@ -52,7 +52,9 @@ export class StartCredentialSetupTool implements McpToolDefinition<Input> {
   async handler(input: Input, context: McpAuthContext): Promise<McpToolResult> {
     const parsed = startCredentialSetupSchema.parse(input);
     const result = await this.credentials.startSetup(this.mapper.toActor(context), {
-      definitionId: parsed.definition_id ?? (parsed.connector_id ? 'custom-connector' : undefined),
+      definitionId:
+        parsed.definition_id ??
+        (parsed.connector_id && !parsed.credential_id ? 'custom-connector' : undefined),
       credentialId: parsed.credential_id,
       title: parsed.title,
     });

@@ -151,7 +151,7 @@ export function isPrivateIpv4(hostname: string): boolean {
     return false;
   }
 
-  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+  const [a, b, c] = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3])];
   return (
     a === 0 || // 0.0.0.0/8
     a === 10 || // 10.0.0.0/8
@@ -160,7 +160,11 @@ export function isPrivateIpv4(hostname: string): boolean {
     (a === 169 && b === 254) || // 169.254.0.0/16 link-local / cloud metadata
     (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12
     (a === 192 && b === 168) || // 192.168.0.0/16
-    a >= 240 // 240.0.0.0/4 reserved
+    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 IETF protocol assignments
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking
+    (a === 34 && b === 118 && c >= 224 && c <= 239) || // 34.118.224.0/20, the default GKE Service range
+    hostname === '168.63.129.16' || // the Azure platform address
+    a >= 224 // 224.0.0.0/4 multicast and 240.0.0.0/4 reserved
   );
 }
 

@@ -59,7 +59,7 @@ export const startCredentialSetupSchema = z
     connector_id: idSchema
       .optional()
       .describe(
-        'For a new custom connector Credential: the custom connector it is for. The form opens with the hosts and key fields of its draft, else of its active version. Implies definition_id custom-connector.'
+        'For a custom connector Credential: the custom connector it is for. For a new Credential, the form opens with the hosts and key fields of its draft, else of its active version. Without credential_id, implies definition_id custom-connector.'
       ),
   })
   .strict()
@@ -73,9 +73,8 @@ export const startCredentialSetupSchema = z
   )
   .refine(
     input =>
-      !input.connector_id ||
-      (!input.credential_id && (input.definition_id ?? 'custom-connector') === 'custom-connector'),
-    'Use connector_id only to create a custom-connector Credential'
+      !input.connector_id || (input.definition_id ?? 'custom-connector') === 'custom-connector',
+    'Use connector_id only for a custom-connector Credential'
   );
 
 export const credentialSetupStatusSchema = z

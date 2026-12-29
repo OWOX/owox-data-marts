@@ -1,11 +1,52 @@
 import { jest } from '@jest/globals';
-import { OWOXApiError, OWOXConfigError } from '@owox/api-client';
+import { OWOXApiError, OWOXConfigError, type OWOXApiClient } from '@owox/api-client';
+import { once } from 'node:events';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { normalizeCliError, setupEnvironmentFromFlags } from './base-command.js';
 import DataMartsList from './commands/data-marts/list.js';
+
+describe('base command client', () => {
+  it('streams rows through its dispatcher and the built-in fetch', async () => {
+    const server = createServer((request, response) => {
+      if (request.url === '/api/auth/api-keys/exchange') {
+        response.setHeader('content-type', 'application/json');
+        response.end('{"accessToken":"access-token"}');
+        return;
+      }
+      response.setHeader('content-type', 'application/x-ndjson');
+      response.end('{"id":"row-1"}\n{"id":"row-2"}\n');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const apiKey = `owox_key_${Buffer.from(
+        JSON.stringify({
+          apiOrigin: `http://127.0.0.1:${port}`,
+          apiKeyId: 'pmk_AbCdEfGhIjKlMnOpQrStUv',
+          apiKeySecret: 'secret',
+        })
+      ).toString('base64url')}`;
+      const { createClient } = DataMartsList.prototype as unknown as {
+        createClient(config: { apiKey: string }): OWOXApiClient;
+      };
+
+      const rows: unknown[] = [];
+      const data = await createClient({ apiKey }).dataMarts.traverseData('dm-1');
+      for await (const chunk of data.rowChunks()) rows.push(...chunk);
+
+      expect(rows).toEqual([{ id: 'row-1' }, { id: 'row-2' }]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+});
 
 describe('base command environment setup', () => {
   it('passes env-file through the shared environment manager contract', () => {

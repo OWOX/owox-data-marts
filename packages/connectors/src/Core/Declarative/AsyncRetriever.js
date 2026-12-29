@@ -15,7 +15,7 @@ import { decodeResponse } from './decoders.js';
  * backoff + attempt cap), download the result JSON from the URL in the status
  * response, and extract records. Submit + poll go through the manifest-
  * allowlisted Requester; the download URL is dynamic so it is fetched directly
- * via httpClient under ssrfGuard.assertPublicHttps (https + private-IP block).
+ * via httpClient under ssrfGuard.assertPublicHttps (scheme + private-IP block).
  */
 export class AsyncRetriever {
   constructor({
@@ -92,11 +92,14 @@ export class AsyncRetriever {
       throw new Error(`AsyncRetriever: job did not become ready after ${maxAttempts} attempts`);
     }
 
-    // 3. Download result (dynamic URL — public-https guard, no allowlist).
-    // Thread the same public-https guard as a per-hop validator so a redirect on
-    // the download cannot pivot onto an internal host (SSRF).
-    await this.ssrfGuard.assertPublicHttps(resultUrl);
-    const validate = nextUrl => this.ssrfGuard.assertPublicHttps(nextUrl);
+    // 3. Download result (dynamic URL — public-address guard, no allowlist).
+    // Thread the same guard as a per-hop validator so a redirect on the download
+    // cannot pivot onto an internal host (SSRF), or from https to http.
+    const validate = async (nextUrl, fromUrl) => {
+      this.ssrfGuard.assertNotDowngraded(nextUrl, fromUrl);
+      await this.ssrfGuard.assertPublicHttps(nextUrl);
+    };
+    await validate(resultUrl, this.requester.baseUrl);
     const response = await this.httpClient.urlFetchWithRetry(
       resultUrl,
       { method: 'GET' },

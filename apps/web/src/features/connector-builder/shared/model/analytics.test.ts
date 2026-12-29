@@ -62,6 +62,7 @@ describe('trackCustomConnectorEvent', () => {
       connectorName: 'ImpactPartnerCosts',
       connectorTitle: 'Impact partner costs',
       apiHost: '*.impact.com',
+      apiScheme: 'https',
       nodesCount: 3,
       authType: 'basic',
       dateStrategies: 'day-by-day,range',
@@ -88,12 +89,27 @@ describe('trackCustomConnectorEvent', () => {
       connectorName: 'ImpactPartnerCosts',
       connectorTitle: 'Impact partner costs',
       apiHost: '*.impact.com',
+      apiScheme: 'https',
       nodesCount: 3,
       authType: 'basic',
       dateStrategies: 'day-by-day,range',
       version: 2,
       warningsCount: 0,
     });
+  });
+
+  it('tells a plain HTTP API from an HTTPS one, without its address', () => {
+    trackCustomConnectorEvent('custom_connector_created', {
+      id: 'c-1',
+      manifest: { ...manifest, baseUrl: 'http://216.0.2.7/admin_api' },
+    });
+
+    expect(lastEvent()).toMatchObject({ apiScheme: 'http', apiHost: null });
+    expect(JSON.parse(String(lastEvent()?.details))).toMatchObject({
+      apiScheme: 'http',
+      apiHost: null,
+    });
+    expect(JSON.stringify(lastEvent())).not.toContain('216.0.2.7');
   });
 
   it('never sends what the author typed into the manifest beyond its name and title', () => {
@@ -121,6 +137,7 @@ describe('trackCustomConnectorEvent', () => {
       connectorName: 'ImpactPartnerCosts',
       connectorTitle: 'Impact partner costs',
       apiHost: null,
+      apiScheme: null,
       nodesCount: null,
       authType: null,
       dateStrategies: null,
@@ -184,6 +201,7 @@ describe('trackCustomConnectorEvent', () => {
       connectorId: null,
       connectorName: null,
       apiHost: null,
+      apiScheme: null,
       nodesCount: 0,
       authType: 'none',
       dateStrategies: 'none',

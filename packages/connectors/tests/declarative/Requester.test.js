@@ -4,7 +4,7 @@ import { Requester } from '../../src/Core/Declarative/Requester.js';
 import { Authenticator } from '../../src/Core/Declarative/Authenticator.js';
 import { SsrfGuard } from '../../src/Core/Declarative/SsrfGuard.js';
 import { TemplateEngine } from '../../src/Core/Declarative/TemplateEngine.js';
-import { opaque } from '../../src/Core/Declarative/opaqueValue.js';
+import { opaque, unwrapOpaque } from '../../src/Core/Declarative/opaqueValue.js';
 
 const engine = new TemplateEngine();
 
@@ -15,7 +15,8 @@ const stubDns = async host => {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return [{ address: host, family: 4 }];
   return [{ address: '93.184.216.34', family: 4 }];
 };
-const guardFor = hosts => new SsrfGuard(hosts, { lookup: stubDns });
+const guardFor = (hosts, plainHttpHosts) =>
+  new SsrfGuard(hosts, { plainHttpHosts, lookup: stubDns });
 
 function fakeClient(captured) {
   return {
@@ -100,6 +101,33 @@ describe('Requester', () => {
     assert.strictEqual(captured.options.method, 'GET');
     assert.deepStrictEqual(body, { rates: { USD: 1.1 } });
   });
+
+  for (const [baseUrl, path, expected] of [
+    ['https://api.example.com/', '/items', 'https://api.example.com/items'],
+    ['https://api.example.com/v1/', '/items', 'https://api.example.com/v1/items'],
+    [
+      'https://api.example.com/v1/',
+      opaque('/items?page=2'),
+      'https://api.example.com/v1/items?page=2',
+    ],
+    ['https://api.example.com/v1/', '/', 'https://api.example.com/v1/'],
+    // Without a path the address is the one that the author wrote: some APIs need the slash.
+    ['https://api.example.com/v1/', '', 'https://api.example.com/v1/'],
+    ['https://api.example.com/v1', '/items', 'https://api.example.com/v1/items'],
+  ]) {
+    it(`joins the base URL ${baseUrl} and the path "${unwrapOpaque(path)}" into ${expected}`, async () => {
+      const captured = {};
+      const requester = new Requester({
+        baseUrl,
+        httpClient: fakeClient(captured),
+        auth: new Authenticator(null, engine),
+        ssrfGuard: guardFor(['api.example.com']),
+        templateEngine: engine,
+      });
+      await requester.send({ path }, baseScope);
+      assert.equal(captured.url, expected);
+    });
+  }
 
   it('rejects a request whose host is not allowlisted', async () => {
     const requester = new Requester({
@@ -615,8 +643,72 @@ describe('Requester', () => {
       'Requester must thread a validate callback'
     );
     // The validator enforces the manifest allowlist on a redirect Location:
-    await assert.doesNotReject(() => capturedValidate('https://api.example.com/v2/next'));
-    await assert.rejects(() => capturedValidate('https://evil.com/next'), /not allowed/);
+    const from = 'https://api.example.com/x';
+    await assert.doesNotReject(() => capturedValidate('https://api.example.com/v2/next', from));
+    await assert.rejects(() => capturedValidate('https://evil.com/next', from), /not allowed/);
+  });
+
+  const requesterAt = (baseUrl, httpClient) =>
+    new Requester({
+      baseUrl,
+      httpClient,
+      auth: new Authenticator(null, engine),
+      ssrfGuard: guardFor(['tracker.example.com'], ['tracker.example.com']),
+      templateEngine: engine,
+    });
+  const nextPage = url => ({ method: 'GET', url: opaque(url) });
+
+  it('follows a next-page link that uses https on a plain HTTP host', async () => {
+    const captured = {};
+    await requesterAt('http://tracker.example.com', fakeClient(captured)).send(
+      nextPage('https://tracker.example.com/x?page=2'),
+      baseScope
+    );
+    assert.strictEqual(captured.url, 'https://tracker.example.com/x?page=2');
+  });
+
+  it('follows an http next-page link of an http connector on the same host', async () => {
+    const captured = {};
+    await requesterAt('http://tracker.example.com', fakeClient(captured)).send(
+      nextPage('http://tracker.example.com/x?page=2'),
+      baseScope
+    );
+    assert.strictEqual(captured.url, 'http://tracker.example.com/x?page=2');
+  });
+
+  it('refuses a next-page link that moves an https connector to http', async () => {
+    const captured = {};
+    await assert.rejects(
+      () =>
+        requesterAt('https://tracker.example.com', fakeClient(captured)).send(
+          nextPage('http://tracker.example.com/x?page=2'),
+          baseScope
+        ),
+      {
+        message:
+          'The API at https://tracker.example.com gave the address http://tracker.example.com. ' +
+          'A connector that uses HTTPS does not send requests over HTTP.',
+      }
+    );
+    assert.strictEqual(captured.url, undefined);
+  });
+
+  it('tells the redirect validator which address redirected', async () => {
+    let validate;
+    const httpClient = {
+      async urlFetchWithRetry(url, options, hopValidator) {
+        validate = hopValidator;
+        return { json: async () => ({}) };
+      },
+    };
+    await requesterAt('http://tracker.example.com', httpClient).send(
+      { method: 'GET', path: '/x' },
+      baseScope
+    );
+    await assert.rejects(
+      () => validate('https://tracker.example.com/x', 'http://tracker.example.com/x'),
+      /^Error: The API redirects /
+    );
   });
 
   it('awaits rateLimiter.acquire() before sending the request', async () => {

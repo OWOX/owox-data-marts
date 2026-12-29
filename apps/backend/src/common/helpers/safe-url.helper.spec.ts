@@ -42,6 +42,13 @@ describe('assertPublicHttpUrl', () => {
     ['http://192.168.1.1', 'private-ipv4'],
     ['http://100.64.0.1', 'private-ipv4'],
     ['http://240.0.0.1', 'private-ipv4'],
+    ['http://192.0.0.8', 'private-ipv4'],
+    ['http://198.18.0.1', 'private-ipv4'],
+    ['http://198.19.255.255', 'private-ipv4'],
+    ['http://224.0.0.1', 'private-ipv4'],
+    ['http://34.118.224.1', 'private-ipv4'],
+    ['http://34.118.239.255', 'private-ipv4'],
+    ['http://168.63.129.16', 'private-ipv4'],
     // The forms the prefix-matching classifier used to pass straight through.
     ['https://[fe81::1]/', 'private-ipv6'],
     ['https://[febf::1]/', 'private-ipv6'],
@@ -112,6 +119,18 @@ describe('assertPublicHttpUrl', () => {
     resolve6.mockResolvedValue(['2001:4860:4860::8888']);
 
     await expect(assertPublicHttpUrl('https://ipv6-only.example')).resolves.toBeInstanceOf(URL);
+  });
+
+  it.each([
+    '192.0.1.1',
+    '198.17.255.255',
+    '198.20.0.1',
+    '223.255.255.255',
+    '34.118.223.255',
+    '34.118.240.1',
+    '168.63.129.17',
+  ])('accepts %s, next to a refused range', async address => {
+    await expect(assertPublicHttpUrl(`http://${address}`)).resolves.toBeInstanceOf(URL);
   });
 
   it('accepts a public IPv4 literal without consulting DNS', async () => {

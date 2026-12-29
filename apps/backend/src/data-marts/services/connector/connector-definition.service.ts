@@ -152,6 +152,8 @@ interface ParsedManifestAuthReport {
   unprotectedRequestParameters?: { parameter: string; usedIn?: string[] }[];
   /** Set when `accounts.parse.split` reads the comma-joined values of a MULTIPLE parameter as one. */
   accountsSplitWarning?: string | null;
+  /** The hosts that the manifest writes with http://. */
+  plainHttpHosts?: string[];
   /** The parameter map AFTER the parser's SECRET sweep, i.e. the attributes that will apply. */
   parameters?: Record<string, unknown>;
 }
@@ -1014,6 +1016,13 @@ export class ConnectorDefinitionService {
           `the configuration specification — which every project member can read — ` +
           `withholds them, so they will not reach the configuration form. Remove them, or drop the "SECRET" attribute if the value is not ` +
           `a credential.`
+      );
+    }
+
+    if (model.plainHttpHosts?.length) {
+      warnings.push(
+        `${prefix} requests to ${model.plainHttpHosts.join(', ')} go over HTTP, so the keys and ` +
+          `the data are not encrypted. Use https:// if the API supports it.`
       );
     }
 

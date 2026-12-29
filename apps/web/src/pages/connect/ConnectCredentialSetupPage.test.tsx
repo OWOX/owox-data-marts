@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -177,6 +177,9 @@ beforeEach(() => {
         },
       };
     }
+    if (url === '/connectors/custom/connector-1/versions/1') {
+      return { data: { version: 1, status: 'published', manifest: { name: 'active-manifest' } } };
+    }
     if (url === '/connectors/custom/connector-1/versions/2') {
       return { data: { version: 2, status: 'draft', manifest: { name: 'draft-manifest' } } };
     }
@@ -278,7 +281,7 @@ describe('ConnectCredentialSetupPage', () => {
     }
   );
 
-  function openCustomConnectorSetup() {
+  function openCustomConnectorSetup(beforeOpen?: () => void) {
     definitions = [
       {
         ...definition,
@@ -288,6 +291,7 @@ describe('ConnectCredentialSetupPage', () => {
       },
     ];
     setups.set('setup-1', pendingSetup({ definitionId: 'custom-connector' }));
+    beforeOpen?.();
     renderPage('/ui/project-1/connect/credentials/setup-1?connector=connector-1');
   }
 
@@ -326,11 +330,7 @@ describe('ConnectCredentialSetupPage', () => {
   });
 
   it('says so and opens an empty form when it cannot read the connector', async () => {
-    const answer = mocks.get.getMockImplementation()!;
-    mocks.get.mockImplementation(async (url: string, config?: unknown) => {
-      if (url === '/connectors/custom/connector-1') throw new Error('Forbidden');
-      return answer(url, config);
-    });
+    failConnectorRead();
     openCustomConnectorSetup();
 
     expect(
@@ -360,6 +360,139 @@ describe('ConnectCredentialSetupPage', () => {
     );
     expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument();
     expect(screen.queryByText(/Could not read the hosts/)).not.toBeInTheDocument();
+  });
+
+  function answerRequirement(extra: Record<string, unknown>) {
+    const answer = mocks.post.getMockImplementation()!;
+    mocks.post.mockImplementation(async (url: string, body?: { credentialId?: string }) => {
+      if (url !== '/connectors/custom/credential-requirement') return answer(url, body);
+      const { data } = (await answer(url, body)) as { data: Record<string, unknown> };
+      return { data: { ...data, ...extra } };
+    });
+  }
+
+  it.each([
+    ['with the key fields of the connector', {}],
+    ['with a selective authentication', { selectionParameter: 'AuthMode' }],
+  ])('warns that the keys go over plain HTTP, %s', async (_name, extra) => {
+    answerRequirement({ plainHttpHosts: ['tracker.example.com'], ...extra });
+    openCustomConnectorSetup();
+
+    expect(
+      await screen.findByText(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  function openCustomConnectorUpdate() {
+    openCustomConnectorSetup(() => {
+      savedCredential = {
+        ...credential,
+        definition: definitions[0],
+        publicMetadata: {
+          hosts: ['tracker.example.com'],
+          fieldList: [{ key: 'ApiKey', label: 'API key', secret: true }],
+          fields: {},
+        },
+      };
+      setups.set('setup-1', pendingSetup({ mode: 'update', credentialId: 'credential-1' }));
+    });
+  }
+
+  it('warns that the keys go over plain HTTP when it updates a Credential', async () => {
+    answerRequirement({ plainHttpHosts: ['tracker.example.com'] });
+    openCustomConnectorUpdate();
+
+    expect(
+      await screen.findByText(
+        'This connector sends the keys to tracker.example.com over HTTP, without encryption.'
+      )
+    ).toBeInTheDocument();
+    // The saved Credential keeps its own hosts and key fields.
+    expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument();
+    // An update can be saved only after a change.
+    fireEvent.change(screen.getByPlaceholderText('Enter Credential name'), {
+      target: { value: 'Renamed key' },
+    });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  function failConnectorRead() {
+    const answer = mocks.get.getMockImplementation()!;
+    mocks.get.mockImplementation(async (url: string, config?: unknown) => {
+      if (url === '/connectors/custom/connector-1') throw new Error('Forbidden');
+      return answer(url, config);
+    });
+  }
+
+  // For example a Business User, who cannot read a connector.
+  it('says that it could not check for HTTP when it updates a Credential', async () => {
+    failConnectorRead();
+    openCustomConnectorUpdate();
+
+    expect(
+      await screen.findByText('Could not check whether the connector sends the keys over HTTP.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not read the hosts/)).not.toBeInTheDocument();
+  });
+
+  it.each(['active-manifest', 'draft-manifest'])(
+    'warns when only the %s of the connector uses plain HTTP',
+    async httpManifest => {
+      const answer = mocks.post.getMockImplementation()!;
+      mocks.post.mockImplementation(
+        async (url: string, body?: { credentialId?: string; manifest?: { name: string } }) => {
+          const response = (await answer(url, body)) as { data: Record<string, unknown> };
+          return body?.manifest?.name === httpManifest
+            ? { data: { ...response.data, plainHttpHosts: ['tracker.example.com'] } }
+            : response;
+        }
+      );
+      openCustomConnectorUpdate();
+
+      expect(await screen.findByText(/tracker\.example\.com over HTTP/)).toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    ['create', openCustomConnectorSetup],
+    ['update', openCustomConnectorUpdate],
+  ])(
+    'keeps the typed input of a %s when the network returns after a failed read',
+    async (_mode, open) => {
+      failConnectorRead();
+      open();
+      const name = await screen.findByPlaceholderText('Enter Credential name');
+      fireEvent.change(name, { target: { value: 'Typed name' } });
+
+      // From here each read stays open, as on a slow network.
+      mocks.get.mockImplementation(() => new Promise(() => undefined));
+      mocks.get.mockClear();
+      act(() => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      await waitFor(() => {
+        expect(mocks.get).toHaveBeenCalledWith('/credential-setup/setup-1', expect.anything());
+      });
+
+      // The same element: a form that opened again would be empty.
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Typed name');
+    }
+  );
+
+  it.each([
+    ['uses HTTPS only', { plainHttpHosts: [] }],
+    ['is read from an older server', {}],
+  ])('does not warn when the connector %s', async (_name, extra) => {
+    answerRequirement(extra);
+    openCustomConnectorSetup();
+
+    expect(await screen.findByLabelText('Client ID')).toBeInTheDocument();
+    expect(screen.queryByText(/without encryption/)).not.toBeInTheDocument();
   });
 
   it('creates a private Credential with the server provider and completes the exact request', async () => {

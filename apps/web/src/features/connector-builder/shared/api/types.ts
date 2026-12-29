@@ -81,6 +81,8 @@ export interface CredentialRequirementDto {
   selectionParameter?: string;
   /** The run error for each key parameter used where no request is built; absent from an older server. */
   misuse?: string[];
+  /** Absent from an older server. */
+  plainHttpHosts?: string[];
 }
 
 /** Why a listed Credential cannot be chosen for the manifest. */

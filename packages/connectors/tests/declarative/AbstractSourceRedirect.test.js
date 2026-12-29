@@ -126,6 +126,19 @@ describe('AbstractSource.urlFetchWithRetry — manual redirect + per-hop re-vali
     assert.strictEqual(calls, 1); // single pass; undici (not our loop) resolves any hops
   });
 
+  it('sends no dispatcher: only a declarative source has the connect-time check', async () => {
+    const src = makeTestSource();
+    const seen = [];
+    globalThis.fetch = async (url, options) => {
+      seen.push('dispatcher' in options);
+      return res(200, { body: '{}' });
+    };
+    await src.urlFetchWithRetry('https://api.ok/data', { method: 'GET' });
+    await src.urlFetchWithRetry('https://api.ok/data', { method: 'GET' }, async () => {});
+    await src.urlFetchJsonWithRetry('https://api.ok/data', { method: 'GET' });
+    assert.deepStrictEqual(seen, [false, false, false]);
+  });
+
   it('follows an allowed redirect, re-validating the resolved Location, and returns the final 200', async () => {
     const src = makeTestSource();
     const validated = [];
@@ -142,6 +155,40 @@ describe('AbstractSource.urlFetchWithRetry — manual redirect + per-hop re-vali
     const out = await src.urlFetchWithRetry('https://api.ok/data', { method: 'GET' }, validate);
     assert.strictEqual(out.status, 200);
     assert.deepStrictEqual(validated, ['https://api.ok/next']); // the hop was re-validated
+  });
+
+  it('gives the validator the address that redirected', async () => {
+    const src = makeTestSource();
+    const locations = ['/second', 'https://other.ok/third'];
+    globalThis.fetch = async () => {
+      const location = locations.shift();
+      return location ? res(302, { location }) : res(200);
+    };
+    const validated = [];
+    await src.urlFetchWithRetry('https://api.ok/first', { method: 'GET' }, (...args) => {
+      validated.push(args);
+    });
+    assert.deepStrictEqual(validated, [
+      ['https://api.ok/second', 'https://api.ok/first'],
+      ['https://other.ok/third', 'https://api.ok/second'],
+    ]);
+  });
+
+  it('does not retry a refused redirect', async () => {
+    const src = new RetryingSource();
+    let fetches = 0;
+    globalThis.fetch = async () => {
+      fetches++;
+      return res(302, { location: '/next' });
+    };
+    const refuse = async () => {
+      throw new Error('refused hop');
+    };
+    await assert.rejects(
+      () => src.urlFetchWithRetry('https://api.ok/data', { method: 'GET' }, refuse),
+      /refused hop/
+    );
+    assert.strictEqual(fetches, 1);
   });
 
   it('throws "too many redirects" past the hop cap (5)', async () => {

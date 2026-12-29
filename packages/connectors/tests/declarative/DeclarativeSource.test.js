@@ -10,6 +10,9 @@ import {
   UnlimitedRateLimiter,
 } from '../../src/Core/Declarative/rateLimiter.js';
 
+// Taken before any test runs: some tests leave their stub of `fetch` in place.
+const nativeFetch = globalThis.fetch;
+
 const MANIFEST = JSON.stringify({
   version: '1.0',
   name: 'Demo',
@@ -2829,5 +2832,156 @@ describe('DeclarativeSource with key parameters from a Credential', () => {
     assert.deepStrictEqual(await run(undefined, addLabel('{{ parameters.ApiKey }}')).rows, [
       { id: '1', label: KEY },
     ]);
+  });
+});
+
+describe('DeclarativeSource checks the address when the connection opens', () => {
+  // A developer's shell can hold the switch, which turns this check off.
+  const shellLocalEgress = process.env.OW_ALLOW_LOCAL_EGRESS;
+  beforeEach(() => {
+    globalThis.fetch = nativeFetch;
+    delete process.env.OW_ALLOW_LOCAL_EGRESS;
+  });
+  afterEach(() => {
+    globalThis.fetch = nativeFetch;
+    if (shellLocalEgress !== undefined) process.env.OW_ALLOW_LOCAL_EGRESS = shellLocalEgress;
+  });
+
+  const sourceWith = ({ authentication, node } = {}) =>
+    new DeclarativeSource(
+      makeSelectiveContext({}),
+      new ManifestParser().parse(
+        JSON.stringify({
+          version: '1.0',
+          name: 'Rebind',
+          baseUrl: 'https://rebind.test',
+          parameters: {},
+          authentication,
+          nodes: {
+            items: {
+              fields: { id: { type: 'string' } },
+              request: { method: 'GET', path: '/items' },
+              recordSelector: { recordPath: ['data'] },
+              ...node,
+            },
+          },
+        })
+      )
+    );
+  const fetchItems = source =>
+    source.fetchData({
+      nodeName: 'items',
+      fields: ['id'],
+      accountId: null,
+      startDate: null,
+      endDate: null,
+    });
+
+  it('sends each request through the dispatcher of its guard', async () => {
+    const source = sourceWith({
+      authentication: {
+        type: 'tokenExchange',
+        exchange: { url: 'https://rebind.test/token', body: {}, tokenPath: ['token'] },
+        inject: { into: 'header', name: 'Authorization', format: 'Bearer {{ auth.token }}' },
+      },
+    });
+    source.ssrfGuard.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+    const sent = [];
+    globalThis.fetch = async (url, options) => {
+      const { pathname } = new URL(url);
+      sent.push({ path: pathname, dispatcher: options.dispatcher });
+      if (pathname === '/items')
+        return new Response(null, { status: 302, headers: { location: '/moved' } });
+      return Response.json({ token: 'AT', data: [{ id: '1' }] });
+    };
+    assert.deepStrictEqual(await fetchItems(source), [{ id: '1' }]);
+    assert.deepStrictEqual(
+      sent.map(request => request.path),
+      ['/token', '/items', '/moved']
+    );
+    const dispatcher = await source.ssrfGuard.dispatcher();
+    assert.ok(dispatcher);
+    for (const request of sent) assert.strictEqual(request.dispatcher, dispatcher, request.path);
+  });
+
+  it('uses the dispatcher of its guard in both fetch methods, also without a validator', async () => {
+    const source = sourceWith();
+    const sent = [];
+    globalThis.fetch = async (url, options) => {
+      sent.push(options.dispatcher);
+      return Response.json({});
+    };
+    await source.urlFetchWithRetry('https://rebind.test/a');
+    await source.urlFetchJsonWithRetry('https://rebind.test/b');
+    const dispatcher = await source.ssrfGuard.dispatcher();
+    assert.ok(dispatcher);
+    assert.strictEqual(sent.length, 2);
+    for (const used of sent) assert.strictEqual(used, dispatcher);
+  });
+
+  /** Runs a node whose host is public for the check and loopback for the connection. */
+  const runRebound = async node => {
+    const source = sourceWith({ node });
+    source._delay = () => Promise.resolve();
+    let lookups = 0;
+    source.ssrfGuard.lookup = async () => {
+      lookups += 1;
+      return [{ address: lookups === 1 ? '93.184.216.34' : '127.0.0.1', family: 4 }];
+    };
+    await assert.rejects(
+      () => fetchItems(source),
+      /host "rebind\.test" resolves to blocked address "127\.0\.0\.1"/
+    );
+    return lookups;
+  };
+
+  it('does not retry a request that its guard refused at connect time', async () => {
+    assert.strictEqual(await runRebound(), 2);
+  });
+
+  // A refusal has no body, and an empty `messageContains` matches an empty body.
+  for (const action of ['RETRY', 'IGNORE']) {
+    it(`fails the run on a refusal that an errorHandler filter maps to ${action}`, async () => {
+      const errorHandler = { responseFilters: [{ messageContains: '', action }] };
+      assert.strictEqual(await runRebound({ errorHandler }), 2);
+    });
+  }
+});
+
+describe('DeclarativeSource at a plain HTTP address', () => {
+  afterEach(() => {
+    globalThis.fetch = nativeFetch;
+  });
+
+  const modelAt = baseUrl =>
+    new ManifestParser().parse(JSON.stringify({ ...JSON.parse(MANIFEST), baseUrl }));
+
+  it('sends the request to the http address that the manifest writes', async () => {
+    const source = new DeclarativeSource(makeContext(), modelAt('http://tracker.example.com'));
+    source.ssrfGuard.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+    const requested = [];
+    globalThis.fetch = async url => {
+      requested.push(new URL(url).origin);
+      return Response.json({ rows: [] });
+    };
+    await source.fetchData({
+      nodeName: 'rates',
+      fields: ['rate'],
+      accountId: null,
+      startDate: new Date('2026-01-02'),
+      endDate: new Date('2026-01-02'),
+    });
+    assert.deepStrictEqual(requested, ['http://tracker.example.com']);
+  });
+
+  // A run that a deploy interrupts resumes only when the hash of its manifest is the same.
+  it('keeps the resume hash of a manifest when the model gets plainHttpHosts', () => {
+    const { plainHttpHosts, ...before } = modelAt('https://api.example.com');
+    assert.deepStrictEqual(plainHttpHosts, []);
+    const hashOf = model =>
+      new DeclarativeSource(makeContext(), model)._nodeFingerprint(model.nodes.rates, null, {
+        parameters: {},
+      });
+    assert.strictEqual(hashOf({ ...before, plainHttpHosts }), hashOf(before));
   });
 });

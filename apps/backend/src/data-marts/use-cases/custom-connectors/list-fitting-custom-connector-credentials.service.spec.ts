@@ -124,6 +124,7 @@ describe('ListFittingCustomConnectorCredentialsService', () => {
 
     await expect(service.requirement(command({ manifest }))).resolves.toEqual({
       hosts: ['api.example.com'],
+      plainHttpHosts: [],
       fieldList: [{ key: 'ApiKey', label: 'Key', secret: true, required: true }],
       keyParameters: ['ApiKey'],
       misuse: [],

@@ -113,12 +113,14 @@ describe('ConnectorDefinitionMapper commands', () => {
         fieldList: [{ key: 'K', label: 'L', secret: true, required: false }],
         keyParameters: ['K'],
         misuse: ['M'],
+        plainHttpHosts: ['h'],
       })
     ).toEqual({
       hosts: ['h'],
       fieldList: [{ key: 'K', label: 'L', secret: true, required: false }],
       keyParameters: ['K'],
       misuse: ['M'],
+      plainHttpHosts: ['h'],
     });
   });
 });

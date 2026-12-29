@@ -936,6 +936,7 @@ describe('Custom Connector (e2e)', () => {
       expect(asEditor.status).toBe(201);
       expect(asEditor.body).toEqual({
         hosts: ['fit.example.com'],
+        plainHttpHosts: [],
         fieldList: [
           { key: 'Username', label: 'Username', secret: false, required: true },
           { key: 'Password', label: 'Password', secret: true, required: true },
@@ -944,6 +945,12 @@ describe('Custom Connector (e2e)', () => {
         misuse: [],
       });
       expect(asViewer.status).toBe(403);
+
+      const overHttp = await agent
+        .post('/api/connectors/custom/credential-requirement')
+        .set(EDITOR_AUTH_HEADER)
+        .send({ manifest: { ...FIT_MANIFEST, baseUrl: 'http://fit.example.com' } });
+      expect(overHttp.body.plainHttpHosts).toEqual(['fit.example.com']);
     });
 
     it('a Credential is created from the requirement field list as returned', async () => {

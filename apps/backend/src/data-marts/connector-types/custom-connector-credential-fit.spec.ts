@@ -14,6 +14,7 @@ const model = {
   keyParameters: ['ClientId', 'ClientSecret', 'GeneratedRefreshToken'],
   keyParameterBranches: null,
   keyParameterMisuse: [],
+  plainHttpHosts: [],
   parameters: {
     ClientId: { isRequired: true },
     ClientSecret: { isRequired: true },
@@ -35,6 +36,18 @@ function credential(
 }
 
 describe('fitCustomConnectorCredential', () => {
+  it('reports the plain HTTP hosts and leaves them out of the fit', () => {
+    const plain = { ...model, plainHttpHosts: ['api.acme.example'] };
+    const held = credential(model.allowedHosts, ['ClientId', 'ClientSecret']);
+
+    expect(customConnectorCredentialRequirement(plain).plainHttpHosts).toEqual([
+      'api.acme.example',
+    ]);
+    expect(fitCustomConnectorCredential(plain, held)).toEqual(
+      fitCustomConnectorCredential(model, held)
+    );
+  });
+
   it('fits when hosts and key parameters are covered', () => {
     expect(
       fitCustomConnectorCredential(
@@ -388,6 +401,7 @@ describe('customConnectorCredentialRequirement', () => {
 
     expect(requirement).toEqual({
       hosts: ['api.acme.example', 'oauth.acme.example'],
+      plainHttpHosts: [],
       fieldList: [
         { key: 'ClientId', label: 'Client ID', secret: false, required: true },
         { key: 'ClientSecret', label: 'ClientSecret', secret: true, required: true },

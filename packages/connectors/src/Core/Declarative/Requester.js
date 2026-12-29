@@ -93,7 +93,7 @@ export class Requester {
     if (specUrl) {
       // RequestPath: an absolute next-page URL from the paginator. Bypasses
       // baseUrl+path but is re-validated by the SAME SsrfGuard below (host
-      // allowlist + https + private-IP), so it cannot pivot off-host.
+      // allowlist + scheme + private-IP), so it cannot pivot off-host.
       urlObj = new URL(specUrl);
     } else {
       // An opaque path is a literal the upstream (or a prior render) already
@@ -114,7 +114,10 @@ export class Requester {
           : redactUrl(path).slice(0, 40);
         throw new Error(`Requester: rendered path must start with "/", got "${shown}"`);
       }
-      urlObj = new URL(this.baseUrl + path);
+      // The path brings its own slash. The base is trimmed here and not in the parsed manifest,
+      // whose hash decides whether an interrupted run resumes.
+      const base = path && this.baseUrl.endsWith('/') ? this.baseUrl.slice(0, -1) : this.baseUrl;
+      urlObj = new URL(base + path);
     }
     for (const [k, v] of Object.entries(req.query)) {
       if (followVerbatim && urlObj.searchParams.has(k)) continue;
@@ -122,6 +125,8 @@ export class Requester {
     }
     const finalUrl = urlObj.toString();
 
+    // The API chose this address, so it must not move the connector's keys to plain HTTP.
+    if (specUrl) this.ssrfGuard.assertNotDowngraded(finalUrl, this.baseUrl);
     await this.ssrfGuard.assertAllowed(finalUrl);
 
     const options = { method, headers: req.headers };
@@ -148,7 +153,7 @@ export class Requester {
     try {
       // Thread the SAME allowlist guard as a per-hop validator so a redirect
       // cannot pivot the request off the manifest-allowed host (SSRF).
-      const validate = nextUrl => this.ssrfGuard.assertAllowed(nextUrl);
+      const validate = (nextUrl, fromUrl) => this.ssrfGuard.assertRedirect(nextUrl, fromUrl);
       response = await this.httpClient.urlFetchWithRetry(finalUrl, options, validate);
     } catch (error) {
       if (error._declAction === 'IGNORE') {

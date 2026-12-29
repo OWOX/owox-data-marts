@@ -17,6 +17,7 @@ import {
 import { useBuilder } from '../../shared/model/hooks/useBuilder';
 import { InfoLabel } from './fields';
 import { AdvancedSettingsEditor } from './AdvancedSettingsEditor';
+import { ApiUrlField } from './ApiUrlField';
 
 export function GeneralEditor() {
   const { manifest, setPath, setLogo, state } = useBuilder();
@@ -93,19 +94,15 @@ export function GeneralEditor() {
                 placeholder='My Custom API'
               />
             </label>
-            <label className='flex flex-col'>
-              <InfoLabel hint='Root address every request starts from. Each node’s path is appended to it, so omit the trailing slash, e.g. https://api.example.com.'>
-                Base URL
-              </InfoLabel>
-              <Input
-                value={manifest.baseUrl}
-                onChange={e => {
-                  setPath(['baseUrl'], e.target.value);
-                }}
-                placeholder='https://api.example.com'
-                className='font-mono'
-              />
-            </label>
+            <ApiUrlField
+              label='Base URL'
+              hint='Root address every request starts from. Each node’s path is appended to it, e.g. https://api.example.com.'
+              value={manifest.baseUrl}
+              onChange={value => {
+                setPath(['baseUrl'], value);
+              }}
+              placeholder='https://api.example.com'
+            />
             <label className='flex flex-col'>
               <InfoLabel hint='Link to the source API’s official documentation. Shown only as a reference while editing — it does not affect how data is fetched.'>
                 Docs URL

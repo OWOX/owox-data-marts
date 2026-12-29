@@ -3,6 +3,8 @@ import { CopyableField } from '@owox/ui/components/common/copyable-field';
 import type { AxiosError } from 'axios';
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { PlainHttpNotice } from '../../features/connector-builder/shared/components/PlainHttpNotice';
+import { plainHttpKeysText } from '../../features/connector-builder/shared/model/apiScheme';
 import { CredentialForm } from '../../features/credentials/components/CredentialConfigSheet/CredentialForm';
 import { ReplaceSecretDialog } from '../../features/credentials/components/ReplaceSecretDialog';
 import { useCredentialPermissions } from '../../features/credentials/useCredentialPermissions';
@@ -165,9 +167,11 @@ function CredentialSetupContent({ setupId }: { setupId: string }) {
           <CancelSetup flow={flow} />
         </div>
       )}
-      {flow.customConnectorPrefillFailed && (
+      {flow.customConnectorReadFailed && (
         <p role='status' className='text-muted-foreground mb-4 text-sm'>
-          Could not read the hosts and key fields of the connector. Enter them below.
+          {setup.mode === 'update'
+            ? 'Could not check whether the connector sends the keys over HTTP.'
+            : 'Could not read the hosts and key fields of the connector. Enter them below.'}
         </p>
       )}
       {flow.actionError && !replacingSecret && !flow.verificationError && (
@@ -184,6 +188,11 @@ function CredentialSetupContent({ setupId }: { setupId: string }) {
             initialDefinitionId={setup.definitionId ?? undefined}
             initialTitle={setup.title ?? undefined}
             customConnectorPrefill={flow.customConnectorPrefill}
+            authenticationNote={
+              flow.plainHttpHosts.length > 0 && (
+                <PlainHttpNotice>{plainHttpKeysText(flow.plainHttpHosts)}</PlainHttpNotice>
+              )
+            }
             allowedDefinitionIds={setup.definitionId ? [setup.definitionId] : undefined}
             isSaving={flow.operation !== null}
             onSubmit={flow.save}

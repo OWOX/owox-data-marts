@@ -19,7 +19,10 @@ import {
   useGoogleOAuthSettings,
 } from './useCredentials';
 
-/** `connectorId` names the custom connector whose hosts and key fields a new Credential takes. */
+/**
+ * `connectorId` names the custom connector that the Credential is for: a new Credential takes its
+ * hosts and key fields, and both modes warn when it sends the keys over plain HTTP.
+ */
 export function useCredentialSetup(setupId: string, connectorId: string | null = null) {
   const projectId = useProjectId();
   const { user } = useAuth();
@@ -73,15 +76,12 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       : definitionsQuery.definitions.find(item => item.id === setup?.definitionId);
   const prefillQuery = useQuery({
     queryKey: ['credential-setup-prefill', projectId, setupId, connectorId],
-    queryFn: () => customConnectorPrefill(connectorId ?? ''),
-    enabled: Boolean(
-      connectorId &&
-      needsForm &&
-      setup.mode === 'create' &&
-      definition?.auth?.type === 'custom-connector'
-    ),
+    queryFn: () => readCustomConnector(connectorId ?? ''),
+    enabled: Boolean(connectorId && needsForm && definition?.auth?.type === 'custom-connector'),
     retry: false,
     staleTime: Infinity,
+    // After a failed read, a new one would show "Loading" and drop the form with its typed keys.
+    refetchOnReconnect: false,
   });
   const oauthSettingsQuery = useGoogleOAuthSettings(
     definition?.auth?.type === 'oauth' ? definition.auth.client : undefined
@@ -240,8 +240,9 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
       (needsOAuthSettings && oauthSettingsQuery.isPending) ||
       // Without the prefill, the form opens empty.
       prefillQuery.isLoading,
-    customConnectorPrefill: prefillQuery.data ?? undefined,
-    customConnectorPrefillFailed: prefillQuery.isError,
+    customConnectorPrefill: prefillQuery.data?.prefill,
+    plainHttpHosts: prefillQuery.data?.plainHttpHosts ?? [],
+    customConnectorReadFailed: prefillQuery.isError,
     // A temporary background error must not remove the form and its unsaved secrets.
     loadError:
       (query.isLoadingError ? query.error : null) ??
@@ -262,20 +263,31 @@ export function useCredentialSetup(setupId: string, connectorId: string | null =
   };
 }
 
-/** The hosts and key fields of the connector's newest draft, else of its active version. */
-async function customConnectorPrefill(connectorId: string) {
+/**
+ * What the connector's newest draft, else its active version, needs from a Credential, and the
+ * plain HTTP hosts of both: a test runs the draft, and a Data Mart runs the active version.
+ */
+async function readCustomConnector(connectorId: string) {
   const api = new ConnectorBuilderApiService();
-  // The page says when the prefill fails; a toast would repeat it.
+  // The page says when the read fails; a toast would repeat it.
   const quiet = { skipErrorToast: true };
   const connector = await api.getById(connectorId, quiet);
-  const version =
-    [...connector.versions].reverse().find(item => item.status === 'draft')?.version ??
-    connector.activeVersion;
-  if (!version) return null;
-  const { manifest } = await api.getVersion(connector.id, version, quiet);
-  const { hosts, fieldList, selectionParameter } = await api.credentialRequirement({ manifest });
-  // A selective authentication keys the branch a configuration picks, so the user lists its fields.
-  return fieldList.length > 0 && selectionParameter === undefined ? { hosts, fieldList } : null;
+  const draft = [...connector.versions].reverse().find(item => item.status === 'draft')?.version;
+  const versions = [draft, connector.activeVersion].filter(version => version != null);
+  if (versions.length === 0) return null;
+  const requirements = await Promise.all(
+    versions.map(async version => {
+      const { manifest } = await api.getVersion(connector.id, version, quiet);
+      return api.credentialRequirement({ manifest });
+    })
+  );
+  const { hosts, fieldList, selectionParameter } = requirements[0];
+  return {
+    // A selective authentication keys the branch a configuration picks, so the user lists its fields.
+    prefill:
+      fieldList.length > 0 && selectionParameter === undefined ? { hosts, fieldList } : undefined,
+    plainHttpHosts: [...new Set(requirements.flatMap(item => item.plainHttpHosts ?? []))],
+  };
 }
 
 function readSavedId(key: string): string | null {
