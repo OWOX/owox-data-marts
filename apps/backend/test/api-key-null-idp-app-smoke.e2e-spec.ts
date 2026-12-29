@@ -24,7 +24,7 @@ jest.setTimeout(180_000);
 
 /**
  * `owox serve` without an identity provider refuses a host name that is not in its settings, and
- * an API request without a token.
+ * a request without a token to an API route that needs one.
  */
 async function expectAddressAndTokenRules(origin: string): Promise<void> {
   const get = (path: string) => supertest.agent(origin).get(path);

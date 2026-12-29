@@ -51,15 +51,24 @@ test('no bundled source declares a parameter with the name of a storage setting'
   );
   assert.ok(settings.has('ProjectID'), 'found no storage settings in the bundle');
 
-  const taken = Object.keys(OWOX.Connectors).flatMap(name => {
+  // A connector with only a manifest has no class, and the parser checks its names at build time.
+  const connectors = Object.keys(OWOX.Connectors).filter(
+    name => OWOX.Connectors[name][`${name}Source`]
+  );
+  assert.ok(connectors.length >= 15, `found only ${connectors.length} sources in the bundle`);
+
+  const taken = connectors.flatMap(name => {
     const context = new OWOX.Core.AbstractContext({
       source: { name, config: {} },
       storage: { name: 'TestStorage', config: {} },
     });
     // Sources declare their parameters in the constructor.
     const { parameters } = new OWOX.Connectors[name][`${name}Source`](context);
-    const names = Object.keys(parameters);
-    assert.ok(names.length > 0, `${name} declares no parameters`);
+    // The engine adds the two retry settings to every source.
+    const names = Object.keys(parameters).filter(
+      parameter => !['MaxFetchRetries', 'InitialRetryDelay'].includes(parameter)
+    );
+    assert.ok(names.length > 0, `${name} declares no parameters of its own`);
     return names
       .filter(parameter => settings.has(parameter))
       .map(parameter => `${name}.${parameter}`);
