@@ -1023,7 +1023,8 @@ describe('UpdateDataStorageService - Athena Output Bucket', () => {
   const changed = { region: 'us-east-1', outputBucket: 'other-results' };
 
   it('asks for USE on the bound Credential when the bucket changes', async () => {
-    const { service, storage, storageCredentials, dataStorageRepository } = makeService();
+    const { service, storage, storageCredentials, dataStorageRepository, dataStorageAccessFacade } =
+      makeService();
     storage.type = DataStorageType.AWS_ATHENA;
     storage.config = { ...stored } as never;
     storageCredentials.assertCanUseCredential.mockRejectedValue(
@@ -1033,6 +1034,8 @@ describe('UpdateDataStorageService - Athena Output Bucket', () => {
     await expect(service.run(makeFullCommand({ config: changed }))).rejects.toThrow(
       new ForbiddenException('You cannot use this Credential.')
     );
+    // The access check writes a query result into the bucket.
+    expect(dataStorageAccessFacade.verifyAccess).not.toHaveBeenCalled();
     expect(dataStorageRepository.save).not.toHaveBeenCalled();
   });
 

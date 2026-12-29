@@ -232,6 +232,17 @@ describe('Looker Studio Connector (e2e)', () => {
         await postLooker(`/api/external/looker/${endpoint}`, { connectionConfig, request }).expect(
           200
         );
+        // A request without a Destination id, and one with a wrong key.
+        const malformed = await postLooker(`/api/external/looker/${endpoint}`, {
+          connectionConfig: { ...connectionConfig, destinationId: undefined },
+          request,
+        });
+        expect(malformed.status).toBeGreaterThanOrEqual(400);
+        const wrongKey = `${destinationSecretKey}-wrong`;
+        await postLooker(`/api/external/looker/${endpoint}`, {
+          connectionConfig: { ...connectionConfig, destinationSecretKey: wrongKey },
+          request,
+        });
       }
 
       const lines = levels.flatMap(spy => spy.mock.calls.map(call => inspect(call, { depth: 10 })));
