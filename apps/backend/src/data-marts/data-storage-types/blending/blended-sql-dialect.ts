@@ -27,6 +27,8 @@ export interface BlendedSqlDialect {
   buildArrayJsonRollup(fieldName: string, isJsonFragment: boolean): string;
   buildRowSurrogate(partitionByRefs: readonly string[]): string;
   clauseRenderer(): SqlClauseRenderer | null;
+  /** Redshift accepts one WITHIN GROUP order per SELECT, so each text roll-up needs its own. */
+  separateStringAggSelects?: boolean;
 }
 
 /**

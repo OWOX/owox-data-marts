@@ -435,32 +435,45 @@ export class BlendCteBuilder {
 
     const groupByKeys = [...parentJoinKeys];
 
-    const aggregatedParts = blendedFields.map(field => {
-      const fieldRef = this.dialect.quoteFieldRef(field.targetFieldName);
-      const aggregated = isArrayFieldType(field.targetFieldType)
-        ? this.dialect.buildArrayJsonRollup(fieldRef, false)
-        : this.dialect.buildAggregation(
-            preJoinAggregateFunctionFor(field.aggregateFunction, field.targetFieldType),
-            fieldRef
-          );
-      return `${aggregated} AS ${this.dialect.quoteIdentifier(field.outputAlias)}`;
-    });
-
-    const passthroughParts = passthroughFields.map(pt => {
-      const reAggFunc = reAggregateFunctionFor(pt.aggregateFunction);
-      const fieldRef = this.dialect.quoteIdentifier(pt.outputAlias);
-      const aggregated = isArrayFieldType(pt.targetFieldType)
-        ? this.dialect.buildArrayJsonRollup(fieldRef, true)
-        : this.dialect.buildAggregation(reAggFunc, fieldRef);
-      return `${aggregated} AS ${this.dialect.quoteIdentifier(pt.outputAlias)}`;
-    });
-
-    const selectItems = [
-      ...groupByKeys,
-      ...aggregatedParts,
-      ...passthroughParts,
-      ...(presenceAlias ? [`1 AS ${this.dialect.quoteIdentifier(presenceAlias)}`] : []),
+    const rollUps = [
+      ...blendedFields.map(field => ({
+        ref: this.dialect.quoteFieldRef(field.targetFieldName),
+        fn: preJoinAggregateFunctionFor(field.aggregateFunction, field.targetFieldType),
+        isArray: isArrayFieldType(field.targetFieldType),
+        isJsonFragment: false,
+        alias: field.outputAlias,
+      })),
+      ...passthroughFields.map(pt => ({
+        ref: this.dialect.quoteIdentifier(pt.outputAlias),
+        fn: reAggregateFunctionFor(pt.aggregateFunction),
+        isArray: isArrayFieldType(pt.targetFieldType),
+        isJsonFragment: true,
+        alias: pt.outputAlias,
+      })),
     ];
+    const rollUpParts = rollUps.map(r => {
+      const aggregated = r.isArray
+        ? this.dialect.buildArrayJsonRollup(r.ref, r.isJsonFragment)
+        : this.dialect.buildAggregation(r.fn, r.ref);
+      return {
+        sql: `${aggregated} AS ${this.dialect.quoteIdentifier(r.alias)}`,
+        alias: r.alias,
+        ownSelect: !!this.dialect.separateStringAggSelects && !r.isArray && r.fn === 'STRING_AGG',
+      };
+    });
+    const presenceParts = presenceAlias
+      ? [`1 AS ${this.dialect.quoteIdentifier(presenceAlias)}`]
+      : [];
+
+    const textParts = rollUpParts.filter(p => p.ownSelect);
+    if (textParts.length > 1) {
+      return this.buildSeparateStringAggCte(alias, sourceAlias, groupByKeys, textParts, [
+        ...rollUpParts.filter(p => !p.ownSelect).map(p => p.sql),
+        ...presenceParts,
+      ]);
+    }
+
+    const selectItems = [...groupByKeys, ...rollUpParts.map(p => p.sql), ...presenceParts];
 
     return (
       `  ${alias} AS (\n` +
@@ -468,6 +481,40 @@ export class BlendCteBuilder {
       `      ${selectItems.join(',\n      ')}\n` +
       `    FROM ${sourceAlias}\n` +
       `    GROUP BY ${groupByKeys.join(', ')}\n` +
+      `  )`
+    );
+  }
+
+  /**
+   * The dedup CTE with each text roll-up in its own grouped SELECT, joined back on the join key:
+   * a shared order would sort one field by another, so equal sets of values could split a group.
+   * A NULL key joins no parent row, so a plain equality loses nothing.
+   */
+  private buildSeparateStringAggCte(
+    alias: string,
+    sourceAlias: string,
+    groupByKeys: readonly string[],
+    textParts: readonly { sql: string; alias: string }[],
+    otherParts: readonly string[]
+  ): string {
+    const grouped = (parts: readonly string[]): string =>
+      `SELECT ${[...groupByKeys, ...parts].join(', ')} FROM ${sourceAlias} GROUP BY ${groupByKeys.join(', ')}`;
+    const base = this.dialect.quoteIdentifier('g');
+    const texts = textParts.map((t, i) => ({ ...t, ref: this.dialect.quoteIdentifier(`t${i}`) }));
+    const projection = [
+      `${base}.*`,
+      ...texts.map(t => `${t.ref}.${this.dialect.quoteIdentifier(t.alias)}`),
+    ];
+    const joins = texts.map(
+      t =>
+        `    LEFT JOIN (${grouped([t.sql])}) ${t.ref}\n` +
+        `      ON ${groupByKeys.map(k => `${base}.${k} = ${t.ref}.${k}`).join(' AND ')}\n`
+    );
+    return (
+      `  ${alias} AS (\n` +
+      `    SELECT ${projection.join(', ')}\n` +
+      `    FROM (${grouped(otherParts)}) ${base}\n` +
+      joins.join('') +
       `  )`
     );
   }

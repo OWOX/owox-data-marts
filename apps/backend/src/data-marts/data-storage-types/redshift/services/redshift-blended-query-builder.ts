@@ -8,6 +8,7 @@ import { RedshiftClauseRenderer } from './redshift-clause-renderer';
 export class RedshiftBlendedQueryBuilder extends AbstractBlendedQueryBuilder {
   readonly type = DataStorageType.AWS_REDSHIFT;
   protected readonly identifierQuoteChar = '"';
+  protected override readonly separateStringAggSelects = true;
 
   constructor(private readonly renderer: RedshiftClauseRenderer) {
     super();

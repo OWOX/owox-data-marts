@@ -220,6 +220,181 @@ describe('RedshiftBlendedQueryBuilder — row surrogate (__owox_rid) for value-s
   });
 });
 
+// Redshift: "within group ORDER BY clauses for aggregate functions must be the same".
+describe('RedshiftBlendedQueryBuilder — one WITHIN GROUP order per SELECT', () => {
+  let builder: RedshiftBlendedQueryBuilder;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [RedshiftBlendedQueryBuilder, RedshiftClauseRenderer],
+    }).compile();
+    builder = module.get(RedshiftBlendedQueryBuilder);
+  });
+
+  const listagg = (arg: string): string =>
+    `CASE WHEN COUNT(${arg}) = 0 THEN NULL ELSE LISTAGG(CAST(${arg} AS VARCHAR), ', ') WITHIN GROUP (ORDER BY ${arg}) END`;
+
+  // A SELECT's list comes before any subquery in its FROM, so each scope holds one SELECT's calls.
+  function withinGroupOrdersPerSelect(sql: string): string[][] {
+    return sql
+      .split(/\bSELECT\b/)
+      .map(scope => [
+        ...new Set([...scope.matchAll(/WITHIN GROUP \(ORDER BY ([^)]*)\)/g)].map(m => m[1])),
+      ]);
+  }
+
+  const ordersChain = makeChain({
+    relationship: makeRelationship({
+      targetAlias: 'orders',
+      joinConditions: [{ sourceFieldName: 'customer_id', targetFieldName: 'customer_id' }],
+    }),
+    targetTableReference: '"myschema"."orders"',
+    parentAlias: 'main',
+    blendedFields: [
+      {
+        targetFieldName: 'order_name',
+        outputAlias: 'orders__order_name',
+        isHidden: false,
+        aggregateFunction: 'STRING_AGG',
+      },
+      {
+        targetFieldName: 'status',
+        outputAlias: 'orders__status',
+        isHidden: false,
+        aggregateFunction: 'STRING_AGG',
+      },
+      {
+        targetFieldName: 'amount',
+        outputAlias: 'orders__amount',
+        isHidden: false,
+        aggregateFunction: 'MAX',
+      },
+    ],
+  });
+  const itemsChain = makeChain({
+    relationship: makeRelationship({
+      id: 'rel-items',
+      targetAlias: 'items',
+      joinConditions: [{ sourceFieldName: 'order_id', targetFieldName: 'order_id' }],
+    }),
+    targetTableReference: '"myschema"."items"',
+    parentAlias: 'orders',
+    blendedFields: [
+      {
+        targetFieldName: 'sku',
+        outputAlias: 'orders_items__sku',
+        isHidden: false,
+        aggregateFunction: 'STRING_AGG',
+      },
+    ],
+  });
+
+  it('rolls up each text field of one dedup CTE in its own SELECT, ordered by its own values', () => {
+    const { sql } = builder.buildBlendedQuery(
+      buildContext([ordersChain], ['orders__order_name', 'orders__status', 'orders__amount'])
+    );
+
+    expect(sql).toContain(
+      '  orders AS (\n' +
+        '    SELECT g.*, t0.orders__order_name, t1.orders__status\n' +
+        '    FROM (SELECT customer_id, MAX(amount) AS orders__amount FROM orders_raw GROUP BY customer_id) g\n' +
+        `    LEFT JOIN (SELECT customer_id, ${listagg('order_name')} AS orders__order_name FROM orders_raw GROUP BY customer_id) t0\n` +
+        '      ON g.customer_id = t0.customer_id\n' +
+        `    LEFT JOIN (SELECT customer_id, ${listagg('status')} AS orders__status FROM orders_raw GROUP BY customer_id) t1\n` +
+        '      ON g.customer_id = t1.customer_id\n' +
+        '  )'
+    );
+  });
+
+  it('rolls up a deeper text field passed through in its own SELECT too', () => {
+    const { sql } = builder.buildBlendedQuery(
+      buildContext(
+        [ordersChain, itemsChain],
+        ['orders__order_name', 'orders__status', 'orders_items__sku']
+      )
+    );
+
+    expect(sql).toContain(
+      `    LEFT JOIN (SELECT customer_id, ${listagg('orders_items__sku')} AS orders_items__sku FROM orders_joined GROUP BY customer_id) t2\n` +
+        '      ON g.customer_id = t2.customer_id\n'
+    );
+    // The deeper CTE holds one LISTAGG, so it keeps its one SELECT.
+    expect(sql).toContain(
+      '  orders_items AS (\n' +
+        '    SELECT\n' +
+        '      order_id,\n' +
+        `      ${listagg('sku')} AS orders_items__sku\n` +
+        '    FROM orders_items_raw\n'
+    );
+  });
+
+  it('keeps one order in every SELECT of a report that also aggregates text and percentiles', () => {
+    const fieldIndex = buildBlendedFieldIndex({
+      blendedFields: [
+        {
+          name: 'orders__order_name',
+          aliasPath: 'orders',
+          originalFieldName: 'order_name',
+          type: 'VARCHAR',
+        },
+        {
+          name: 'orders__status',
+          aliasPath: 'orders',
+          originalFieldName: 'status',
+          type: 'VARCHAR',
+        },
+        {
+          name: 'orders__amount',
+          aliasPath: 'orders',
+          originalFieldName: 'amount',
+          type: 'FLOAT8',
+        },
+        {
+          name: 'orders_items__sku',
+          aliasPath: 'orders.items',
+          originalFieldName: 'sku',
+          type: 'VARCHAR',
+        },
+      ],
+      availableSources: [
+        { aliasPath: 'orders', isIncluded: true },
+        { aliasPath: 'orders.items', isIncluded: true },
+      ],
+    } as never);
+
+    const { sql } = builder.buildBlendedQuery({
+      ...buildContext(
+        [ordersChain, itemsChain],
+        [
+          'region',
+          'orders__order_name',
+          'orders__status',
+          'orders_items__sku',
+          'orders__amount',
+          'campaign',
+        ]
+      ),
+      fieldIndex,
+      aggregations: [
+        { column: 'orders__status', function: 'STRING_AGG' },
+        { column: 'orders__amount', function: 'P50' },
+        { column: 'campaign', function: 'STRING_AGG' },
+      ] as AggregationRule[],
+    });
+
+    const orders = withinGroupOrdersPerSelect(sql);
+    // Not vacuous: the dedup CTE, two value sleeves and the deeper CTE each order something.
+    expect(orders.filter(o => o.length > 0).length).toBeGreaterThanOrEqual(4);
+    for (const selectOrders of orders) {
+      expect(selectOrders.length).toBeLessThanOrEqual(1);
+    }
+    // The report-level roll-up of a main column has no WITHIN GROUP at all.
+    expect(sql).toContain(
+      `LISTAGG(CAST(main.campaign AS VARCHAR), ', ') AS "campaign | STRINGAGG"`
+    );
+  });
+});
+
 describe('RedshiftBlendedQueryBuilder — output controls', () => {
   let builder: RedshiftBlendedQueryBuilder;
 

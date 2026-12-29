@@ -141,8 +141,11 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
         this.buildArrayJsonRollup(fieldName, isJsonFragment),
       buildRowSurrogate: partitionByRefs => this.buildRowSurrogate(partitionByRefs),
       clauseRenderer: () => this.clauseRenderer,
+      separateStringAggSelects: this.separateStringAggSelects,
     };
   }
+
+  protected readonly separateStringAggSelects: boolean = false;
 
   /**
    * The `_kept_groups` CTE plus the semi-join that restricts a Totals query to the rows of the
