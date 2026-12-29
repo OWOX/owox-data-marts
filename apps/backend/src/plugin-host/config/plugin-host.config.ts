@@ -24,6 +24,12 @@ const MAX_REDIRECT_HOPS = 5;
  */
 const MAX_RELEASE_PAGES = 1;
 
+/**
+ * How many releases a sync tries before it stops. Each one costs a few GitHub calls, and all
+ * projects of the deployment share its GitHub quota.
+ */
+export const MAX_RELEASES_TRIED = 10;
+
 @Injectable()
 export class PluginHostConfigService {
   constructor(

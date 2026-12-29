@@ -379,6 +379,21 @@ describe('SyncPluginReleasesService', () => {
       expect(result.report.rejections.map(r => r.tagName)).toContain('v2.0.0');
     });
 
+    it('tries only the ten newest releases when none is valid', async () => {
+      const s = setup();
+      s.githubApi.listReleases.mockResolvedValue(
+        Array.from({ length: 100 }, (_, minor) => release(`v1.${minor}.0`))
+      );
+      s.githubApi.resolveCommitSha.mockResolvedValue(null);
+
+      const result = await run(s);
+
+      expect(s.githubApi.resolveCommitSha).toHaveBeenCalledTimes(10);
+      expect(result.report.rejections.map(rejection => rejection.tagName)).toEqual(
+        Array.from({ length: 10 }, (_, index) => `v1.${99 - index}.0`)
+      );
+    });
+
     // Guards against a lexical sort sneaking back in.
     it('orders 1.10.0 above 1.9.0', async () => {
       const s = setup();

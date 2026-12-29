@@ -13,6 +13,7 @@ import {
   type StoredCredentialRequirement,
 } from '../../data-marts/credentials/credential.types';
 import type { ResolvedCredentialDefinition } from '../../data-marts/credentials/dto/credential-api.dto';
+import { MAX_RELEASES_TRIED } from '../config/plugin-host.config';
 import { GithubReadPolicy } from '../enums/github-read-policy.enum';
 import {
   GithubRepoNotAccessibleError,
@@ -49,7 +50,8 @@ export class ExternalCredentialDefinitionSyncService {
         const parsed = parseReleaseTag(release.tagName);
         return parsed.ok ? [{ release, semver: formatSemver(parsed.parts) }] : [];
       })
-      .sort((left, right) => compareSemver(right.semver, left.semver));
+      .sort((left, right) => compareSemver(right.semver, left.semver))
+      .slice(0, MAX_RELEASES_TRIED);
 
     const rejections: string[] = [];
     for (const candidate of releases) {

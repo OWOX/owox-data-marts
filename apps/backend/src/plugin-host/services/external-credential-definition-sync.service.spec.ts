@@ -326,6 +326,23 @@ describe('ExternalCredentialDefinitionSyncService', () => {
     expect(state.registry.register).toHaveBeenCalledTimes(1);
   });
 
+  it('tries only the ten newest releases when none is valid', async () => {
+    const state = setup();
+    state.github.listReleases.mockResolvedValue(
+      Array.from({ length: 100 }, (_, minor) => ({ ...release, tagName: `v1.${minor}.0` }))
+    );
+    state.github.getFileAtCommit.mockResolvedValue('{}');
+
+    await expect(state.service.syncLocator('@acme/credentials')).rejects.toThrow(
+      ExternalCredentialRequirementError
+    );
+
+    expect(state.github.resolveCommitSha.mock.calls.map(([, tag]) => tag)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `v1.${99 - index}.0`)
+    );
+    expect(state.github.getFileAtCommit).toHaveBeenCalledTimes(10);
+  });
+
   it('propagates transient GitHub failures instead of calling them manifest errors', async () => {
     const state = setup();
     const transient = new Error('GitHub unavailable');
