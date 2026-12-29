@@ -2,7 +2,7 @@
 
 > This document is intended for contributors and advanced users who want to work on the OWOX Data Marts CLI locally, customize its behavior, or understand its internal structure.
 >
-> If you're just looking to **get started quickly**, please refer to the [Quick Start guide](../../docs/getting-started/quick-start.md).
+> If you're just looking to **get started quickly**, please refer to the [Quick Start guide](https://www.owox.com/docs/getting-started/quick-start).
 
 A command-line interface for running OWOX Data Marts application. This CLI provides a simple way to start the pre-built OWOX Data Marts server with frontend and backend components.
 

@@ -360,7 +360,7 @@ const isDirectInvocation =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectInvocation) {
-  const coveragePath = fileURLToPath(new URL('../../../docs/api/coverage.md', import.meta.url));
+  const coveragePath = fileURLToPath(new URL('../../docs/api/coverage.md', import.meta.url));
   const totals = validateCoverageMatrix(fs.readFileSync(coveragePath, 'utf8'));
   console.log(
     `API coverage matrix valid: ${totals.endpoints} endpoints, ` +

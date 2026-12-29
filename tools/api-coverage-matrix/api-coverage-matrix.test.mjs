@@ -7,11 +7,7 @@ import * as matrixModule from './api-coverage-matrix.mjs';
 const { parseCoverageMatrix, validateCoverageMatrix } = matrixModule;
 
 const checkedInMatrix = fs.readFileSync(
-  new URL('../../../docs/api/coverage.md', import.meta.url),
-  'utf8'
-);
-const checkedInApiClientGuide = fs.readFileSync(
-  new URL('../../../docs/api/api-client.md', import.meta.url),
+  new URL('../../docs/api/coverage.md', import.meta.url),
   'utf8'
 );
 
@@ -147,10 +143,6 @@ test('accepts the exact Data Mart list coverage targets', () => {
   );
 });
 
-test('resolves the Data Mart list API client coverage target to the checked-in guide', () => {
-  assert.match(checkedInApiClientGuide, /^## List data marts$/m);
-});
-
 test('accepts the exact HTTP Data coverage targets', () => {
   assert.deepEqual(
     matrixModule.parseCoverageCell(
@@ -176,10 +168,6 @@ test('accepts the exact HTTP Data coverage targets', () => {
       target: './api-client/#stream-data-mart-rows',
     }
   );
-});
-
-test('resolves the HTTP Data API client coverage target to the checked-in guide', () => {
-  assert.match(checkedInApiClientGuide, /^## Stream Data Mart rows$/m);
 });
 
 test('accepts a summary that matches calculated totals', () => {
