@@ -34,7 +34,7 @@ Plug your sources into ready-to-prompt ontology models and get hallucination-fre
 
 ### [<img src="./docs/res/icons/data-sources.svg" width="32" height="24" align="texttop" alt="">](https://www.owox.com/docs/sources)Data sources
 
-[Shopify](./packages/connectors/src/Sources/Shopify/GETTING_STARTED.md), [Facebook Ads](./packages/connectors/src/Sources/FacebookMarketing/GETTING_STARTED.md), [Google Ads](./packages/connectors/src/Sources/GoogleAds/GETTING_STARTED.md), [TikTok Ads](./packages/connectors/src/Sources/TikTokAds/GETTING_STARTED.md), [LinkedIn Ads](./packages/connectors/src/Sources/LinkedInAds/GETTING_STARTED.md), [X Ads](./packages/connectors/src/Sources/XAds/GETTING_STARTED.md), [Microsoft Ads](./packages/connectors/src/Sources/MicrosoftAds/GETTING_STARTED.md), [see all](https://www.owox.com/docs/sources)
+[Shopify](https://www.owox.com/docs/sources/supported-sources/shopify), [Facebook Ads](https://www.owox.com/docs/sources/supported-sources/facebook-ads), [Google Ads](https://www.owox.com/docs/sources/supported-sources/google-ads), [TikTok Ads](https://www.owox.com/docs/sources/supported-sources/tiktok-ads), [LinkedIn Ads](https://www.owox.com/docs/sources/supported-sources/linkedin-ads), [X Ads](https://www.owox.com/docs/sources/supported-sources/x-ads), [Microsoft Ads](https://www.owox.com/docs/sources/supported-sources/microsoft-ads), [see all](https://www.owox.com/docs/sources)
 
 ### [<img src="./docs/res/icons/data-storages.svg" width="32" height="24" align="texttop" alt="">](https://www.owox.com/docs/storages)Data storages
 

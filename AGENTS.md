@@ -34,9 +34,9 @@ authoritative for this codebase.
 
 The user documentation is published at
 [www.owox.com/docs](https://www.owox.com/docs). Its text is kept outside this
-repository: the pages that used to live under `docs/` are removed, and the
-connector pages are not built from the files in
-`packages/connectors/src/Sources/<Name>/`. Four things stay here and change
+repository: the pages that used to live under `docs/` are removed, and a
+connector's `README.md` in `packages/connectors/src/Sources/<Name>/` only links
+to its page. Four things stay here and change
 with the code: the engineering documents (`docs/contributing/`,
 `docs/review-rules.md`, `docs/data-and-event-boundaries.md` and the
 `CONTRIBUTING.md` files), `docs/connectors/manifest-reference.llms.txt`,
