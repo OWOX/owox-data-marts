@@ -110,6 +110,7 @@ export class OwoxTokenFacade {
     return toPayload(response);
   }
 
+  /** Reads any signed token, the refresh cookie included. For a request token use parseAccessToken. */
   async parseToken(token: string): Promise<Payload | null> {
     return this.tokenService.parse(token);
   }
