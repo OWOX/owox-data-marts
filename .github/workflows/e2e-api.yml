@@ -48,6 +48,9 @@ jobs:
       # postinstall hooks must run for E2E tests to work.
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund --loglevel error
+        env:
+          # Search runs on the CPU. Without this, npm downloads 236 MB of CUDA files from nuget.org.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       # The suite boots the backend in-process, and the API key smoke specs also spawn the built
       # owox and owox-ctl CLIs; their prebuild steps build the backend and the packages it imports.

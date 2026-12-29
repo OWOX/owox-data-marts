@@ -42,6 +42,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund --loglevel error
+        env:
+          # Search runs on the CPU. Without this, npm downloads 236 MB of CUDA files from nuget.org.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       # The suite needs only the backend (with its own build:dep packages) and the web bundle.
       # NODE_ENV=development keeps React's development build, so specs that fail on console

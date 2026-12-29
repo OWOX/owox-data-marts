@@ -8,11 +8,12 @@ ARG version=unknown
 # from the registry. npm can take upwards of fifteen minutes to serve a freshly
 # published @owox/backend, and the build has no reason to wait for it. Third-party
 # dependencies still resolve from npm as usual.
+# ONNXRUNTIME_NODE_INSTALL=skip: search runs on the CPU, so the CUDA files from nuget.org are not needed.
 WORKDIR /opt/owox
 COPY docker-packages/image-package.json ./package.json
 COPY docker-packages/*.tgz ./packages/
 RUN npm install -g npm@11.21.0 --no-audit --no-fund \
-  && npm install --omit=dev --no-audit --no-fund \
+  && ONNXRUNTIME_NODE_INSTALL=skip npm install --omit=dev --no-audit --no-fund \
   && ln -s /opt/owox/node_modules/.bin/owox /usr/local/bin/owox \
   && installed="$(node -p "require('/opt/owox/node_modules/owox/package.json').version")" \
   && { [ "$version" = "unknown" ] || [ "$installed" = "$version" ] || \

@@ -48,6 +48,9 @@ jobs:
       # can't set --ignore-scripts because Astro uses postinstall
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund --loglevel error
+        env:
+          # Search runs on the CPU. Without this, npm downloads 236 MB of CUDA files from nuget.org.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Run unit tests
         run: npm test -w @owox/docs

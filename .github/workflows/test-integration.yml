@@ -106,6 +106,9 @@ jobs:
       # postinstall hooks must run for the app-booting suites to work.
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund --loglevel error
+        env:
+          # Search runs on the CPU. Without this, npm downloads 236 MB of CUDA files from nuget.org.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Build all workspace packages
         run: npm run build --workspaces --if-present
