@@ -3,6 +3,8 @@ import * as supertest from 'supertest';
 import { createTestApp, closeTestApp, AUTH_HEADER } from '@owox/test-utils';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
+import { NotificationType } from '../src/notifications/enums/notification-type.enum';
+import { ProjectNotificationSettingsService } from '../src/notifications/services/project-notification-settings.service';
 
 // ---------------------------------------------------------------------------
 // Mock: 3 project members with different roles
@@ -57,6 +59,8 @@ const mockIdpProjectionsFacade = {
 
 // ---------------------------------------------------------------------------
 const BASE_URL = `/api/projects/notification-settings`;
+// The project of the IDP provider without sign-in.
+const PROJECT_ID = '0';
 
 describe('Notification Settings — Multi-Member (e2e)', () => {
   let app: INestApplication;
@@ -247,13 +251,16 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
       const res = await agent
         .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
         .set(AUTH_HEADER)
-        .send({ receivers: ['user-admin', 'user-editor', 'user-other'] })
+        .send({ receivers: ['user-admin', 'user-editor', 'user-editor', 'user-other'] })
         .expect(200);
 
-      expect(res.body.receivers.map((r: Record<string, unknown>) => r.userId).sort()).toContain(
+      const stored = await app
+        .get(ProjectNotificationSettingsService)
+        .findByProjectIdAndType(PROJECT_ID, NotificationType.FAILED_RUNS_ALL_DM);
+      expect(stored?.receivers.sort()).toEqual(['user-admin', 'user-editor']);
+      expect(res.body.receivers.map((r: Record<string, unknown>) => r.userId)).toContain(
         'user-editor'
       );
-      expect(JSON.stringify(res.body)).not.toContain('user-other');
     });
 
     it('keeps the saved receivers when the member list cannot be read', async () => {

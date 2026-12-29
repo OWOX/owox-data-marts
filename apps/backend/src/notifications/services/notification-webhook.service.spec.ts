@@ -68,4 +68,24 @@ describe('NotificationWebhookService log', () => {
     }
     expect(testError ?? '').not.toContain(KEY);
   });
+
+  it.each([
+    [200, /^Sent /],
+    [400, /^Failed to send /],
+  ])('logs one result for a webhook that answers %i', async (status, expected) => {
+    const spies = (['log', 'error'] as const).map(level =>
+      jest.spyOn(Logger.prototype, level).mockImplementation()
+    );
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }));
+
+    await service.sendWebhook(queueItem, {
+      projectId: 'project-1',
+      notificationType: NotificationType.FAILED_RUNS_ALL_DM,
+      webhookUrl: 'https://8.8.8.8/hook',
+    } as ProjectNotificationSettings);
+
+    expect(spies.flatMap(spy => spy.mock.calls.map(([line]) => line))).toEqual([
+      expect.stringMatching(expected),
+    ]);
+  });
 });

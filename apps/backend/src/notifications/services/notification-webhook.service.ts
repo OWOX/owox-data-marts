@@ -50,9 +50,9 @@ export class NotificationWebhookService {
     const appUrl = this.configService.get<string>('APP_URL');
     const payload = handler.getWebhookPayload(queueItem, { appUrl });
 
-    await this.withRetry(() => this.fetchWebhook(settings.webhookUrl!, payload), label);
-
-    this.logger.log(`Sent ${label}`);
+    if (await this.withRetry(() => this.fetchWebhook(settings.webhookUrl!, payload), label)) {
+      this.logger.log(`Sent ${label}`);
+    }
   }
 
   private async fetchWebhook(url: string, payload: WebhookPayload): Promise<void> {
@@ -83,18 +83,19 @@ export class NotificationWebhookService {
     }
   }
 
-  private async withRetry(fn: () => Promise<void>, label: string): Promise<void> {
+  /** False when no attempt succeeded. */
+  private async withRetry(fn: () => Promise<void>, label: string): Promise<boolean> {
     for (let attempt = 1; attempt <= NotificationWebhookService.MAX_ATTEMPTS; attempt++) {
       try {
         await fn();
-        return;
+        return true;
       } catch (error) {
         const isLastAttempt = attempt === NotificationWebhookService.MAX_ATTEMPTS;
         const errorMessage = messageWithoutUrl(error);
 
         if (isLastAttempt || !this.isTransientError(error)) {
           this.logger.error(`Failed to send ${label} after ${attempt} attempt(s): ${errorMessage}`);
-          return;
+          return false;
         }
 
         const delay = NotificationWebhookService.RETRY_DELAYS_MS[attempt - 1] ?? 3000;
@@ -104,6 +105,7 @@ export class NotificationWebhookService {
         await this.sleep(delay);
       }
     }
+    return false;
   }
 
   private isTransientError(error: unknown): boolean {

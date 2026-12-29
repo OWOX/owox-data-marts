@@ -29,9 +29,11 @@ export class UpsertNotificationSettingService {
       command.projectId,
       command.notificationType
     );
-    const receivers = command.receivers?.filter(
-      id => membersMap.has(id) || saved?.receivers.includes(id)
-    );
+    const receivers =
+      command.receivers &&
+      [...new Set(command.receivers)].filter(
+        id => membersMap.has(id) || saved?.receivers.includes(id)
+      );
 
     const settings = await this.settingsService.upsert(
       command.projectId,
