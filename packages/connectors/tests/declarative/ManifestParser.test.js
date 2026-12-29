@@ -206,10 +206,8 @@ describe('ManifestParser', () => {
     );
   });
 
-  // A source's parameters and its storage's settings share one context, and the source's win:
-  // a parameter named DestinationTableName redirected every write of every Data Mart on the
-  // connector, and one named like a storage setting failed every run, while Test and Publish
-  // both passed.
+  // A source's parameters and its storage's settings share one context, and the storage's win:
+  // getParameter would return the storage's setting for a parameter with the same name.
   for (const name of [
     'DestinationTableName',
     'DestinationTableNameOverride',
