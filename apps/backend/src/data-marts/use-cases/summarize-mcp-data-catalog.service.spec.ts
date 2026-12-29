@@ -203,7 +203,10 @@ describe('SummarizeMcpDataCatalogService', () => {
     }
   });
 
-  it('lets other work run while it counts', async () => {
+  it('lets other work run while it counts for a long time', async () => {
+    // Each look at the clock is 6 ms later than the one before.
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => (now += 6));
     let turns = 0;
     let counting = true;
     const tick = () => {
@@ -212,10 +215,15 @@ describe('SummarizeMcpDataCatalogService', () => {
     };
     setImmediate(tick);
 
-    await countRelationships(50, [[0, 1]]);
-    counting = false;
+    try {
+      await countRelationships(50, [[0, 1]]);
+    } finally {
+      counting = false;
+      clock.mockRestore();
+    }
 
-    expect(turns).toBeGreaterThanOrEqual(50);
+    expect(turns).toBeGreaterThanOrEqual(10);
+    expect(turns).toBeLessThan(50);
   });
 
   it('counts the relationships of a large project with many paths in a short time', async () => {

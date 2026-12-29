@@ -168,4 +168,13 @@ describe.each(policies)('secret redaction for $label', policy => {
       [policy.replacement]: [policy.replacement, 1, true],
     });
   });
+
+  it('masks a value that is inside the start of a longer value', () => {
+    const redact = createSecretRedactor(['abcdef', 'xabcdefg'], {
+      replacement: '[REDACTED]',
+      minimumSubstringLength: 4,
+    });
+
+    expect(redact('abcdefg xabcdefg xabcdef')).toBe('[REDACTED]g [REDACTED] x[REDACTED]');
+  });
 });

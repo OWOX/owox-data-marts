@@ -31,7 +31,8 @@ export function createSecretRedactor(
 
   const searched = [...embedded, replacement];
   const searchedLength = searched.reduce((total, value) => total + value.length, 0);
-  // Above the limit no text is searched, so every text is masked as a whole.
+  // Above the limit no text is searched, so every text is masked as a whole. The keys of an object
+  // are texts too, so all of them become one key.
   const replaceEmbedded =
     embedded.size === 0
       ? (text: string) => text

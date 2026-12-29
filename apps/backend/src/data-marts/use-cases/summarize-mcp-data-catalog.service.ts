@@ -14,6 +14,7 @@ import { McpDataCatalogSummaryService } from '../services/mcp-data-catalog-summa
 
 const MAX_SUMMARY_DESCRIPTION_LENGTH = 300;
 const MAX_SUMMARY_DATA_MARTS = 10;
+const MAX_TURN_MS = 10;
 
 /** Relationships between the published Data Marts, as positions in the list of those Data Marts. */
 interface RelationshipGraph {
@@ -48,10 +49,14 @@ export class SummarizeMcpDataCatalogService {
 
     const graph = this.toRelationshipGraph(relationships, publishedIds);
     const summaries: McpDataCatalogSummaryItemDto[] = [];
+    let turnStarted = Date.now();
     for (const [index, item] of publishedDataMarts.entries()) {
       summaries.push(this.toSummaryItem(item, this.countReachableRelationships(index, graph)));
-      // Each count reads the relationships again, so let other requests run between two counts.
-      await setImmediate();
+      // Each count reads the relationships again, so let other requests run in between.
+      if (Date.now() - turnStarted > MAX_TURN_MS) {
+        await setImmediate();
+        turnStarted = Date.now();
+      }
     }
 
     return {
