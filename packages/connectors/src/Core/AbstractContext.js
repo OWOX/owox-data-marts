@@ -22,8 +22,13 @@ import {
 // log line, and real keys and tokens are longer.
 const MIN_REDACTED_SECRET_LENGTH = 6;
 
-// Set only by the host: a Data Mart's configuration must never pick the account a run acts as.
-const HOST_ONLY_PARAMETERS = new Set(['ImpersonateServiceAccount', 'DestinationDatasetExists']);
+// Set only by the host: a Data Mart's configuration must never pick the account a run acts as
+// or the table it writes to.
+const HOST_ONLY_PARAMETERS = new Set([
+  'ImpersonateServiceAccount',
+  'DestinationDatasetExists',
+  'DestinationTableNameOverride',
+]);
 
 export class AbstractContext {
   constructor({ source, storage, runConfig, env, keyParameters }) {

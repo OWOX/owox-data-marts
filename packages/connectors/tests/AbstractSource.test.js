@@ -3,10 +3,10 @@ import { describe, it, before, after } from 'node:test';
 import { AbstractSource } from '../src/Core/AbstractSource.js';
 import { AbstractContext } from '../src/Core/AbstractContext.js';
 
-function createContext(sourceConfig = {}) {
+function createContext(sourceConfig = {}, storageConfig = {}) {
   return new AbstractContext({
     source: { name: 'TestSource', config: sourceConfig },
-    storage: { name: 'TestStorage', config: {} },
+    storage: { name: 'TestStorage', config: storageConfig },
     runConfig: {},
     env: { datamartId: 'dm-1', runId: 'run-1' },
   });
@@ -137,9 +137,10 @@ describe('AbstractSource', () => {
     });
 
     it('honors DestinationTableNameOverride ("NodeA TableA, NodeB TableB" format)', () => {
-      const ctx = createContext({
-        DestinationTableNameOverride: { value: 'games switch_games, campaigns campaigns_tbl' },
-      });
+      const ctx = createContext(
+        {},
+        { DestinationTableNameOverride: { value: 'games switch_games, campaigns campaigns_tbl' } }
+      );
       const source = new AbstractSource(ctx);
       // override wins over the schema destinationName, matched per node
       assert.strictEqual(
@@ -150,7 +151,7 @@ describe('AbstractSource', () => {
     });
 
     it('falls back when the override has no entry for the node', () => {
-      const ctx = createContext({ DestinationTableNameOverride: { value: 'other other_tbl' } });
+      const ctx = createContext({}, { DestinationTableNameOverride: { value: 'other other_tbl' } });
       const source = new AbstractSource(ctx);
       assert.strictEqual(
         source.getDestinationName('games', { destinationName: 'games_table' }),

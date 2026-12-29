@@ -71,6 +71,17 @@ describe('settings of the Storage come before the source configuration', () => {
     });
   }
 
+  test('the table that a run writes to never comes from the source configuration', () => {
+    const context = createContext(
+      'GoogleBigQuery',
+      {},
+      valuesOf(['DestinationTableNameOverride'], 'orders other_table')
+    );
+    const source = new OWOX.Core.AbstractSource(context);
+
+    assert.equal(source.getDestinationName('orders', { destinationName: 'orders' }), 'orders');
+  });
+
   test('Databricks connects to the workspace of the Storage', async () => {
     const connections = [];
     globalThis.databricks = {
