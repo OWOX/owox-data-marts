@@ -10,14 +10,27 @@ import type {
 import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
 
 type MysqlExecResult = { affectedRows?: number };
+type MysqlExecute = (
+  sql: string,
+  params?: unknown[]
+) => Promise<[Array<Record<string, unknown>> | MysqlExecResult, unknown]>;
+type MysqlConnection = {
+  execute: MysqlExecute;
+  beginTransaction: () => Promise<void>;
+  commit: () => Promise<void>;
+  release: () => void;
+  destroy: () => void;
+};
 type MysqlPool = {
   query: (sql: string, params?: unknown[]) => Promise<[Array<Record<string, unknown>>, unknown]>;
-  execute: (
-    sql: string,
-    params?: unknown[]
-  ) => Promise<[Array<Record<string, unknown>> | MysqlExecResult, unknown]>;
+  execute: MysqlExecute;
+  getConnection: () => Promise<MysqlConnection>;
   end?: () => Promise<void>;
 };
+
+function isDuplicateEntry(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'ER_DUP_ENTRY';
+}
 
 export interface MysqlConnectionConfig {
   host: string;
@@ -163,10 +176,16 @@ export class MysqlDatabaseStore implements DatabaseStore {
 
     const userId = randomUUID();
     const now = new Date();
-    await pool.execute(
-      'INSERT INTO user (id, email, emailVerified, name, createdAt, updatedAt) VALUES (?, ?, 0, ?, ?, ?)',
-      [userId, email, name ?? '', now, now]
-    );
+    try {
+      await pool.execute(
+        'INSERT INTO user (id, email, emailVerified, name, createdAt, updatedAt) VALUES (?, ?, 0, ?, ?, ?)',
+        [userId, email, name ?? '', now, now]
+      );
+    } catch (error) {
+      const winner = isDuplicateEntry(error) ? await this.getUserByEmail(email) : null;
+      if (!winner) throw error;
+      return { userId: winner.id, created: false };
+    }
     return { userId, created: true };
   }
 
@@ -274,38 +293,42 @@ export class MysqlDatabaseStore implements DatabaseStore {
         'INSERT INTO organization (id, name, slug, metadata, createdAt) VALUES (?, ?, ?, ?, ?)',
         [org.id, org.name, org.slug, JSON.stringify({ isDefault: true, createdBy: userId }), now]
       );
-      await pool.execute(
-        'INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)',
-        [this.generateId(), org.id, userId, role, now]
-      );
-    } catch (err) {
-      const msg = String(err).toLowerCase();
-      if (msg.includes('duplicate') || msg.includes('unique')) {
-        await this.addUserToOrganization(org.id, userId, role);
-        return;
-      }
-      throw err;
+    } catch (error) {
+      if (!isDuplicateEntry(error)) throw error;
     }
+    await this.addUserToOrganization(org.id, userId, role);
   }
 
   async addUserToOrganization(orgId: string, userId: string, role: Role): Promise<void> {
     const pool = await this.getPool();
-    const [rows] = (await pool.execute(
-      'SELECT role FROM member WHERE userId = ? AND organizationId = ?',
-      [userId, orgId]
-    )) as [Array<Record<string, unknown>>, unknown];
-    if ((rows as Array<Record<string, unknown>>).length > 0) {
-      await pool.execute('UPDATE member SET role = ? WHERE userId = ? AND organizationId = ?', [
-        role,
-        userId,
-        orgId,
-      ]);
-    } else {
-      const now = new Date();
-      await pool.execute(
-        'INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)',
-        [this.generateId(), orgId, userId, role, now]
-      );
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      // `member` has no unique key, so parallel calls for one user must wait for each other here.
+      await connection.execute('SELECT id FROM user WHERE id = ? FOR UPDATE', [userId]);
+      const [rows] = (await connection.execute(
+        'SELECT role FROM member WHERE userId = ? AND organizationId = ?',
+        [userId, orgId]
+      )) as [Array<Record<string, unknown>>, unknown];
+      if ((rows as Array<Record<string, unknown>>).length > 0) {
+        await connection.execute(
+          'UPDATE member SET role = ? WHERE userId = ? AND organizationId = ?',
+          [role, userId, orgId]
+        );
+      } else {
+        const now = new Date();
+        await connection.execute(
+          'INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)',
+          [this.generateId(), orgId, userId, role, now]
+        );
+      }
+      await connection.commit();
+    } catch (error) {
+      // After a failover the server can be read-only, so a failed connection must not go back to the pool.
+      connection.destroy();
+      throw error;
+    } finally {
+      connection.release();
     }
   }
 

@@ -347,6 +347,44 @@ describeSqlite('BetterAuthProvider access', () => {
       return roles(send);
     }
 
+    // Better Auth reads NODE_ENV when it loads, so the test turns the limit on here.
+    async function startWithRateLimit() {
+      const { base } = await start();
+      (await provider['auth'].$context).rateLimit.enabled = true;
+      return base;
+    }
+
+    async function inviteMany(count: number) {
+      const links: string[] = [];
+      for (let i = 0; i < count; i++) links.push(await invite(`u${i}@test.io`, 'viewer'));
+      return links;
+    }
+
+    it('an admin invites more than five people in a minute', async () => {
+      await startWithRateLimit();
+
+      expect(new Set(await inviteMany(7)).size).toBe(7);
+    });
+
+    it('other requests for a magic link keep the limit', async () => {
+      const base = await startWithRateLimit();
+      await inviteMany(6);
+
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const res = await provider['auth'].handler(
+          new Request(`${base}/auth/better-auth/sign-in/magic-link`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: 'u1@test.io' }),
+          })
+        );
+        statuses.push(res.status);
+      }
+
+      expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    });
+
     it('invitations at the same moment return the link of each person', async () => {
       const { base } = await start();
 
