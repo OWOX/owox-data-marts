@@ -14,7 +14,7 @@ export class ConnectorDefinitionResponseApiDto {
   logo: string | null;
 
   @ApiProperty({
-    example: 'https://docs.owox.com/packages/connectors/src/sources/tik-tok-ads/readme/',
+    example: 'https://www.owox.com/docs/sources/supported-sources/tiktok-ads',
     nullable: true,
   })
   docUrl: string | null;

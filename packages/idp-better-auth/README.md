@@ -50,7 +50,7 @@ IDP_BETTER_AUTH_MYSQL_PORT=3306
 
 #### MySQL SSL
 
-`IDP_BETTER_AUTH_MYSQL_SSL` enables TLS for MySQL (mysql2). Supported formats:
+`IDP_BETTER_AUTH_MYSQL_SSL` enables TLS for MySQL (mysql2). Without TLS the provider still connects and writes a warning. Supported formats:
 
 - Boolean-like (strings)
   - `true` → `{}` (enable TLS with default options: `rejectUnauthorized: true`)

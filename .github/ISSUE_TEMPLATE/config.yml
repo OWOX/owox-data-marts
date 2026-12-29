@@ -7,7 +7,7 @@ contact_links:
     url: https://github.com/OWOX/owox-data-marts/discussions/categories/ideas
     about: Propose a source we do not support yet, or upvote an existing request.
   - name: 📚 Documentation
-    url: https://docs.owox.com/
+    url: https://www.owox.com/docs
     about: Setup guides, connector references, and deployment instructions.
   - name: 🔒 Report a security vulnerability
     url: https://hackerone.com/owox

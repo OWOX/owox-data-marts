@@ -1,5 +1,5 @@
 // A manifest parameter cannot take the name of a destination storage's setting: the two share
-// one context and the source's value wins. The parser keeps its own list of those names, so
+// one context and the storage's value wins. The parser keeps its own list of those names, so
 // this checks it against what every bundled storage declares, and fails the day a storage
 // gains a setting the list does not know.
 import { test, before } from 'node:test';

@@ -73,7 +73,7 @@ describe('Subscription notices', () => {
     expect(screen.queryByText('Credits per month')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Billing help' })).toHaveAttribute(
       'href',
-      'https://support.owox.com/hc/en-us/sections/12401110143892'
+      'https://www.owox.com/docs/project-settings/subscription-page-view-manage-and-upgrade-your-plan'
     );
   });
 

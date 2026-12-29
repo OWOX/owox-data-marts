@@ -6,7 +6,7 @@ Power self-service analytics from your infrastructure – with reusable Data Mar
 
 ## Learn More
 
-- [OWOX Data Marts Documentation](https://docs.owox.com/)
+- [OWOX Data Marts Documentation](https://www.owox.com/docs)
 - [Community Discussions](https://github.com/OWOX/owox-data-marts/discussions)
 - [Project Repository](https://github.com/OWOX/owox-data-marts)
 

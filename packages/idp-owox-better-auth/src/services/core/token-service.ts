@@ -27,7 +27,7 @@ interface JwksCacheEntry {
 }
 
 /**
- * Validates and parses JWT access tokens using an inline JWKS cache.
+ * Validates and parses the JWTs of Identity OWOX using an inline JWKS cache.
  */
 export class TokenService {
   private cacheEntry: JwksCacheEntry | null = null;
@@ -42,10 +42,21 @@ export class TokenService {
     return authorization.replace(/^Bearer\s+/i, '').trim();
   }
 
+  /** Reads any token that Identity OWOX signed, refresh and MCP tokens included. */
   async parse(token: string): Promise<Payload | null> {
     try {
-      const normalized = this.normalizeToken(token);
-      const { payload } = await this.verifyJwt(normalized);
+      const { payload } = await this.verifyJwt(this.normalizeToken(token));
+      return toPayload(payload);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reads a token that may call the web API. The MCP server checks its own tokens and their scopes. */
+  async parseAccessToken(token: string): Promise<Payload | null> {
+    try {
+      const { payload } = await this.verifyJwt(this.normalizeToken(token));
+      if (payload.tokenType !== 'access_token' || payload.authFlow === 'mcp') return null;
       return toPayload(payload);
     } catch {
       return null;

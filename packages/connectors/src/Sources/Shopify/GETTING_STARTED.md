@@ -3,7 +3,7 @@
 Before proceeding, please make sure that:
 
 - You have already created an **Admin API Access Token**, as described in [CREDENTIALS](CREDENTIALS.md).  
-- You [have run **OWOX Data Marts**](https://docs.owox.com/docs/getting-started/quick-start/) and created at least one storage in the **Storages** section.  
+- You [have run **OWOX Data Marts**](https://www.owox.com/docs/getting-started/quick-start) and created at least one storage in the **Storages** section.  
 
 ![Dialog for creating new storage in OWOX Data Marts. The left sidebar highlights the Storages section. A modal window titled New Storage displays options to choose the type of storage to create: Google BigQuery, AWS Athena, Snowflake, and AWS Redshift. The wider environment is a dark-themed application interface with navigation and action buttons. The emotional tone is neutral and instructional.](res/shopify_storage.png)
 

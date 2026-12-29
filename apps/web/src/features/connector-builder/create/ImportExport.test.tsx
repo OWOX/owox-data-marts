@@ -110,7 +110,7 @@ describe('Builder import and export', () => {
     expect(guide).toHaveTextContent('Guide for Connector Builder');
     expect(guide).toHaveAttribute(
       'href',
-      'https://docs.owox.com/docs/connectors/connector-builder/'
+      'https://www.owox.com/docs/sources/custom-connectors/connector-builder'
     );
     expect(guide).toHaveAttribute('target', '_blank');
   });

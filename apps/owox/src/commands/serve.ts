@@ -195,6 +195,7 @@ export default class Serve extends BaseCommand {
       createHealthProbe,
       isDuckDbStorageEnabled,
       isOwoxStorageEnabled,
+      registerHostCheck,
       registerPluginCollectionsBodyParser,
     } = await import('@owox/backend');
 
@@ -219,6 +220,7 @@ export default class Serve extends BaseCommand {
 
     const idpProvider = await IdpFactory.createFromEnvironment(this);
     await idpProvider.initialize();
+    if (idpProvider instanceof NullIdpProvider) registerHostCheck(expressApp);
     const idpProtocolMiddleware = new IdpProtocolMiddleware(idpProvider);
     idpProtocolMiddleware.register(expressApp);
     expressApp.set('idp', idpProvider);

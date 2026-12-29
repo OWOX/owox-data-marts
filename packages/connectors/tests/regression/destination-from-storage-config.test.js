@@ -1,8 +1,7 @@
-// A source's configuration and its storage's settings share one context, and getParameter reads
-// the source's first. The destination is wired into the storage config -- the host sends
-// DestinationTableNameOverride, the engine writes DestinationTableName per node -- so a key of
-// the same name in a Data Mart's configuration sent the write to another table. On main the
-// storage config was merged over the source config, so the wired destination always won.
+// A source's configuration and its storage's settings share one context. The destination is
+// wired into the storage config -- the host sends DestinationTableNameOverride, the engine
+// writes DestinationTableName per node -- so a key of the same name in a Data Mart's
+// configuration must not send the write to another table.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AbstractConnector } from '../../src/Core/AbstractConnector.js';

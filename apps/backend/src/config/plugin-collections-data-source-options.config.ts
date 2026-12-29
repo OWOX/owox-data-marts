@@ -1,6 +1,6 @@
 import { LoggerService } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { parseMysqlSslEnv } from '@owox/internal-helpers';
+import { parseMysqlSslEnv, warnMysqlWithoutTls } from '@owox/internal-helpers';
 import { DataSourceOptions } from 'typeorm';
 import { createLogger } from '../common/logger/logger.service';
 import {
@@ -56,6 +56,14 @@ export function createPluginCollectionsDataSourceOptions(config: ConfigService):
     const ssl = parseMysqlSslEnv(
       collectionValue(config, 'PLUGIN_COLLECTIONS_DB_MYSQL_SSL', 'DB_MYSQL_SSL')
     );
+    const hasOwnConnection =
+      optionalString(config, 'PLUGIN_COLLECTIONS_DB_MYSQL_SSL') ??
+      optionalString(config, 'PLUGIN_COLLECTIONS_DB_HOST');
+    warnMysqlWithoutTls(
+      ssl,
+      hasOwnConnection ? 'PLUGIN_COLLECTIONS_DB_MYSQL_SSL' : 'DB_MYSQL_SSL',
+      createLogger('PluginCollectionsDataSourceOptions')
+    );
     return {
       type: DbType.mysql,
       host: collectionValue(config, 'PLUGIN_COLLECTIONS_DB_HOST', 'DB_HOST'),
@@ -64,6 +72,8 @@ export function createPluginCollectionsDataSourceOptions(config: ConfigService):
       password: collectionValue(config, 'PLUGIN_COLLECTIONS_DB_PASSWORD', 'DB_PASSWORD'),
       database: collectionValue(config, 'PLUGIN_COLLECTIONS_DB_DATABASE', 'DB_DATABASE'),
       ...(ssl === undefined ? {} : { ssl }),
+      // TypeORM passes unknown driver options only through `extra`, and `mysql2` ignores this one with TLS.
+      extra: { allowPublicKeyRetrieval: true },
       ...baseOptions,
     };
   }

@@ -6,13 +6,13 @@ Use this guide to create a TikTok Ads Data Mart.
 
 Check these items before you create the Data Mart:
 
-- You have set up [OWOX Data Marts](https://docs.owox.com/docs/getting-started/quick-start/).
-- You have an [OWOX storage](https://docs.owox.com/docs/storages/manage-storages/#adding-a-new-storage), or you create one during setup.
+- You have set up [OWOX Data Marts](https://www.owox.com/docs/getting-started/quick-start).
+- You have an [OWOX storage](https://www.owox.com/docs/storages/storage-management#adding-a-new-storage), or you create one during setup.
 - You can access the target advertiser account in [TikTok Ads Manager](https://ads.tiktok.com/).
 - You know your numeric [Advertiser IDs](#set-up-the-connector).
 - You chose an authentication method in [Credentials](CREDENTIALS.md).
 
-For a general connector walkthrough, see [Connector-based Data Mart](https://docs.owox.com/docs/getting-started/setup-guide/connector-data-mart/).
+For a general connector walkthrough, see [Connector-based Data Mart](https://www.owox.com/docs/getting-started/setup-guide/connector-based-data-mart).
 
 ## Create the Data Mart
 
@@ -87,7 +87,7 @@ Add any metrics you need. The field selector locks the pinned fields, so you can
 
 The connector writes its tables into your storage. The field label depends on your storage, such
 as **Dataset** for BigQuery or **Database** for Amazon Redshift. For your storage, see
-[Supported Storages](https://docs.owox.com/docs/storages/supported-storages/).
+[Supported Storages](https://www.owox.com/docs/storages).
 
 For spend, impressions, clicks, and conversions, choose **Ad Performance** (`ad_insights`). Use
 **Ad Performance by Country** (`ad_insights_by_country`) when you also need a country breakdown.
@@ -95,7 +95,7 @@ For spend, impressions, clicks, and conversions, choose **Ad Performance** (`ad_
 For endpoint details, see [Endpoints and Fields](ENDPOINTS_AND_FIELDS.md).
 
 **Publish & Run Data Mart** stays inactive until your storage has valid settings. Open the
-storage, check its settings, then come back to this step. See [Storage Management](https://docs.owox.com/docs/storages/manage-storages/#adding-a-new-storage).
+storage, check its settings, then come back to this step. See [Storage Management](https://www.owox.com/docs/storages/storage-management#adding-a-new-storage).
 
 ![TikTok Ads Data Mart with the Publish & Run Data Mart button highlighted](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/e0a5b161-c80b-434b-ae8f-e2304e6be400/public)
 
@@ -132,7 +132,7 @@ Ads often point to short links. OWOX can follow each short link and store its ta
 
 Keep the source field and its parsed field selected and keep **Process Short Links** on. OWOX selects `landing_page_url` and `landing_page_url_parsed` by default. A parsed field holds the address the short link service points to, and the original value for other links. OWOX does not request that address, so redirects on the landing site itself are not followed.
 
-OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://docs.owox.com/docs/getting-started/deployment-guide/environment-variables/#connectors).
+OWOX resolves links from known short link services, such as Bitly (`bit.ly`) and TinyURL (`tinyurl.com`). Links on other domains stay unchanged. Your administrator adds your own short link domains to the `CONNECTOR_SHORT_LINK_DOMAINS` environment variable. In OWOX Cloud, contact support to add a domain. See [Environment Variables](https://www.owox.com/docs/getting-started/deployment-guide/environment-variables#connectors).
 
 OWOX sends one request per distinct link and remembers the answer for 30 days, including links that do not redirect. Later runs skip remembered links. If a Data Mart has more distinct links than the memory holds, OWOX requests the extra ones on each run.
 
@@ -140,7 +140,7 @@ OWOX re-imports **Ads** on every run, so existing rows get the parsed field on t
 
 ## Start a Manual Run
 
-**Publish & Run Data Mart** already started the first import. Without a trigger, the Data Mart does not run again. To import again, click **Manual Run** and choose a run type, or set a trigger. See [schedule connector runs](https://docs.owox.com/docs/getting-started/setup-guide/connector-triggers/).
+**Publish & Run Data Mart** already started the first import. Without a trigger, the Data Mart does not run again. To import again, click **Manual Run** and choose a run type, or set a trigger. See [schedule connector runs](https://www.owox.com/docs/getting-started/setup-guide/connector-trigger).
 
 ### Schedule Automatic Runs
 
@@ -195,7 +195,7 @@ fetched. See [Warnings and Errors](TROUBLESHOOTING.md#warnings-and-errors).
 ![Run history tab showing a successful TikTok Ads import](https://imagedelivery.net/zKr-4bdC5CBGL2DuuEmvYw/e5b8f672-074e-49b4-077f-d8665a6eb700/public)
 
 You can query the imported tables in the dataset you selected. You can also send the data to a
-destination. See [Destination Management](https://docs.owox.com/docs/destinations/manage-destinations/) and [Google Sheets](https://docs.owox.com/docs/destinations/supported-destinations/google-sheets/).
+destination. See [Destination Management](https://www.owox.com/docs/destinations/destination-management) and [Google Sheets](https://www.owox.com/docs/destinations/supported-destinations/google-sheets).
 
 ## Troubleshooting
 

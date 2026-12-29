@@ -42,7 +42,7 @@ describe('SourceFieldsTable — Dedup column', () => {
     const link = within(tooltips[0]).getByRole('link', { name: /Learn more/ });
     expect(link).toHaveAttribute(
       'href',
-      'https://docs.owox.com/docs/getting-started/setup-guide/joinable-data-marts/#dedup'
+      'https://www.owox.com/docs/getting-started/setup-guide/joinable-data-marts#dedup'
     );
     expect(link).toHaveAttribute('target', '_blank');
   });

@@ -19,6 +19,7 @@ import {
   OLD_ROW_TOKEN_FIELD,
   bindingIdKey,
   oldKeyIdsOf,
+  setAtPath,
 } from '../../connector-types/source-key-fields';
 import {
   UNKNOWN_ACCOUNT_ID,
@@ -252,7 +253,7 @@ function toConverted(
     const values = rowValues(oldRows.get(secretsId), source, false);
     if (typeof values === 'string') return values;
     for (const [path, value] of Object.entries(values)) {
-      if (path !== GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD) setAt(config, path.split('.'), value);
+      if (path !== GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD) setAtPath(config, path, value);
     }
     rotated = base = values[GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD];
   }
@@ -264,7 +265,8 @@ function toConverted(
     // As the run injects the row: through the variant's OAuth mapping, else as stored.
     const mapping = bundled && variantOf(bundled, reference.path)?.oauthParams?.mapping;
     const { [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: token, ...stored } = values;
-    const target = objectAt(config, reference.path)!;
+    const target = objectAt(config, reference.path);
+    if (!target) return 'its stored values replace the part that names its old key';
     delete target._source_credential_id;
     Object.assign(
       target,
@@ -548,18 +550,11 @@ function mappedValue(spec: unknown, values: Config): unknown {
   return values[spec.key] ?? '';
 }
 
-function setAt(config: Config, path: readonly string[], value: unknown): void {
-  let current = config;
-  for (const key of path.slice(0, -1)) {
-    if (!isRecord(current[key])) current[key] = {};
-    current = current[key] as Config;
-  }
-  current[path[path.length - 1]] = value;
-}
-
 function objectAt(config: Config, path: readonly string[]): Config | undefined {
   let current: unknown = config;
-  for (const key of path) current = isRecord(current) ? current[key] : undefined;
+  for (const key of path) {
+    current = isRecord(current) && Object.hasOwn(current, key) ? current[key] : undefined;
+  }
   return isRecord(current) ? current : undefined;
 }
 

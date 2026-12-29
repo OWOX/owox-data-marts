@@ -1,5 +1,9 @@
-import { describe, expect, it } from '@jest/globals';
-import { MysqlDatabaseStore } from './MysqlDatabaseStore.js';
+import { describe, expect, it, jest } from '@jest/globals';
+
+const createPool = jest.fn((_config: unknown) => ({ query: async () => [[], undefined] }));
+jest.unstable_mockModule('mysql2/promise', () => ({ default: { createPool } }));
+
+const { MysqlDatabaseStore } = await import('./MysqlDatabaseStore.js');
 
 type Answer = Array<Record<string, unknown>> | Error;
 
@@ -21,7 +25,7 @@ function memberRow(role: string): unknown[] {
   return [expect.any(String), 'org', 'user', role, expect.any(Date)];
 }
 
-/** Answers are used in order for each statement; a statement without an answer gives no rows. */
+/** Answers are used in order for each statement; without an answer only the locked user read gives a row. */
 function createStore(answers: Record<string, Answer[]> = {}) {
   const poolCalls: string[] = [];
   const connectionCalls: string[] = [];
@@ -29,7 +33,8 @@ function createStore(answers: Record<string, Answer[]> = {}) {
 
   const answer = async (calls: string[], call: string) => {
     calls.push(call);
-    const next = answers[call]?.shift() ?? [];
+    const next =
+      answers[call]?.shift() ?? (call === 'SELECT user FOR UPDATE' ? [{ id: 'user' }] : []);
     if (next instanceof Error) throw next;
     return [next, undefined];
   };
@@ -113,6 +118,16 @@ describe('MysqlDatabaseStore.addUserToOrganization', () => {
     expect(params['UPDATE member']).toEqual(['viewer', 'user', 'org']);
   });
 
+  it('writes no membership when the user no longer exists', async () => {
+    const { store, connectionCalls } = createStore({ 'SELECT user FOR UPDATE': [[]] });
+
+    await expect(store.addUserToOrganization('org', 'user', 'viewer')).rejects.toThrow(
+      'no longer exists'
+    );
+
+    expect(connectionCalls).toEqual(['begin', 'SELECT user FOR UPDATE', 'destroy', 'release']);
+  });
+
   it.each([
     ['write', 'INSERT member', ['begin', 'SELECT user FOR UPDATE', 'SELECT member']],
     ['start of the transaction', 'begin', []],
@@ -154,5 +169,24 @@ describe('MysqlDatabaseStore.createDefaultOrganizationForUser', () => {
 
     expect(poolCalls).toEqual(['INSERT organization']);
     expect(connectionCalls).toEqual([]);
+  });
+});
+
+describe('MysqlDatabaseStore pool', () => {
+  it.each([undefined, {}])('allows public key retrieval with ssl %j', async ssl => {
+    createPool.mockClear();
+    const store = new MysqlDatabaseStore({
+      host: 'db',
+      user: 'u',
+      password: 'p',
+      database: 'd',
+      ssl,
+    });
+
+    await store.isHealthy();
+
+    expect(createPool).toHaveBeenCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: true })
+    );
   });
 });

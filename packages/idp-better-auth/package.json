@@ -42,7 +42,7 @@
     "cookie-parser": "^1.4.7",
     "env-paths": "^3.0.0",
     "jsonwebtoken": "^9.0.0",
-    "mysql2": "^3.14.3"
+    "mysql2": "^3.26.0"
   },
   "devDependencies": {
     "@owox/eslint-config": "*",

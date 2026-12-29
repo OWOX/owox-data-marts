@@ -284,9 +284,8 @@ function assertRegex(where, pattern) {
 
 /**
  * Names a manifest parameter cannot take. A source's parameters and its storage's settings
- * share one context, and the source's value wins: a parameter named DestinationTableName sent
- * every write of every Data Mart on the connector to another table, and one named like a
- * storage setting either read that setting or failed every run. The host sets Fields,
+ * share one context, and the storage's value wins: getParameter would return the storage's
+ * setting for a parameter with the same name. The host sets Fields,
  * LastRequestedDate and DestinationTableNameOverride on every run, and the engine writes
  * DestinationTableName. The rest are what the storages declare; a test keeps this list in step
  * with them.

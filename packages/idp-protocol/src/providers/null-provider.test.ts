@@ -62,6 +62,22 @@ describe('NullIdpProvider user provisioning settings', () => {
   });
 });
 
+describe('NullIdpProvider tokens', () => {
+  it.each(['', '   '])('gives no user to a request without a token (%j)', async token => {
+    const provider = new NullIdpProvider();
+
+    await expect(provider.parseToken(token)).resolves.toBeNull();
+    await expect(provider.introspectToken(token)).resolves.toBeNull();
+  });
+
+  it.each(['Bearer accessToken', 'any-token'])('gives the only user to %s', async token => {
+    const provider = new NullIdpProvider();
+
+    await expect(provider.parseToken(token)).resolves.toMatchObject({ roles: ['admin'] });
+    await expect(provider.introspectToken(token)).resolves.toMatchObject({ roles: ['admin'] });
+  });
+});
+
 describe('NullIdpProvider project member API keys', () => {
   it('issues a development API-key access token with authFlow and apiKeyId claims', async () => {
     const provider = new NullIdpProvider();

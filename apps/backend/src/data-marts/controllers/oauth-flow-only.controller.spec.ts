@@ -72,7 +72,7 @@ type ControllerWithHandler = Type;
 const SWAGGER_OPERATION_METADATA = 'swagger/apiOperation';
 
 // Keep this behavior inventory semantically aligned with the independently maintained
-// Support Matrix exclusion inventory in apps/docs/scripts/api-coverage-matrix.test.mjs.
+// Support Matrix exclusion inventory in tools/api-coverage-matrix/api-coverage-matrix.test.mjs.
 const oauthFlowOnlyRoutes: Array<{
   controller: ControllerWithHandler;
   handlerName: string;

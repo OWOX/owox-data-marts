@@ -98,9 +98,8 @@ export class DeclarativeSource extends AbstractSource {
 
     this.parameters = model.parameters || {};
     // The storage's settings share this context, and the manifest is written by whoever
-    // authors the connector: a parameter with a storage setting's name would read that
-    // setting, credentials included, and the value a Data Mart gives it would redirect
-    // where the storage writes.
+    // authors the connector: getParameter would return the storage's setting, credentials
+    // included, for a parameter with the same name.
     for (const name of Object.keys(this.parameters)) {
       if (context.storageConfig?.[name] !== undefined) {
         throw new Error(
@@ -722,7 +721,7 @@ export class DeclarativeSource extends AbstractSource {
   _baseScope() {
     const parameters = {};
     for (const [name] of Object.entries(this.parameters)) {
-      // The source's own settings only: getParameter falls back to the storage's.
+      // The source's own settings only: getParameter reads the storage's first.
       const p = this.context.sourceConfig[name];
       // The context turns a `date` parameter into a Date at UTC midnight, which a template
       // would render as "Mon Jan 15 2024 00:00:00 GMT…"; the request gets the date entered.

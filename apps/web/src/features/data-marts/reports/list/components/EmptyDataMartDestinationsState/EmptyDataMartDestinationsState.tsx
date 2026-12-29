@@ -141,7 +141,7 @@ export function EmptyDataMartDestinationsState({
               <InviteTeammatesCard
                 hint='— Ask colleagues to configure Google Sheets destination'
                 docsLabel='Learn more about Google Sheets destination'
-                docsHref='https://docs.owox.com/docs/destinations/supported-destinations/google-sheets/?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
+                docsHref='https://www.owox.com/docs/destinations/supported-destinations/google-sheets?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
               />
             </TabsContent>
 
@@ -169,7 +169,7 @@ export function EmptyDataMartDestinationsState({
               <InviteTeammatesCard
                 hint='— Ask colleagues to configure Microsoft Excel destination'
                 docsLabel='Learn more about Microsoft Excel destination'
-                docsHref='https://docs.owox.com/docs/destinations/supported-destinations/microsoft-excel/?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
+                docsHref='https://www.owox.com/docs/destinations/supported-destinations/microsoft-excel?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
               />
             </TabsContent>
 
@@ -193,7 +193,7 @@ export function EmptyDataMartDestinationsState({
                 onDocsClick={() => {
                   trackMcpPromoClicked({ ...PROMO_CTX, action: 'docs' });
                 }}
-                docsHref='https://docs.owox.com/docs/getting-started/setup-guide/mcp/?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
+                docsHref='https://www.owox.com/docs/getting-started/setup-guide/mcp-server?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
               />
             </TabsContent>
           </div>
@@ -226,7 +226,7 @@ export function EmptyDataMartDestinationsState({
       <InviteTeammatesCard
         hint='— Not sure which destination to connect? Ask someone with access to help you'
         docsLabel='Learn more about Google Sheets destination'
-        docsHref='https://docs.owox.com/docs/destinations/supported-destinations/google-sheets/?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
+        docsHref='https://www.owox.com/docs/destinations/supported-destinations/google-sheets?utm_source=owox_data_marts&utm_medium=dm_page_destinations_tab&utm_campaign=empty_state'
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator } from '@playwright/test';
-import { ApiHelpers, resetDatabase } from './api-helpers';
+import { ApiHelpers, resetDatabase, sendApiToken } from './api-helpers';
 import { RadixHelpers } from '../helpers/radix';
 
 // The What's new card loads this feed from the live owox.com site and opens over the page. Every
@@ -12,7 +12,15 @@ export const test = base.extend<{
   apiHelpers: ApiHelpers;
   radix: RadixHelpers;
   emptyReleaseFeed: undefined;
+  apiToken: undefined;
 }>({
+  apiToken: [
+    async ({ context }, use) => {
+      sendApiToken(context.request);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   emptyReleaseFeed: [
     async ({ context }, use) => {
       await context.route(RELEASE_FEED_URL, route => route.fulfill({ json: { releases: [] } }));

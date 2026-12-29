@@ -22,20 +22,13 @@ import {
 // log line, and real keys and tokens are longer.
 const MIN_REDACTED_SECRET_LENGTH = 6;
 
-// The host and the engine wire these into the storage config; a Data Mart's configuration must not redirect the write.
-const STORAGE_WIRED_PARAMETERS = new Set([
-  'DestinationTableName',
+// Set only by the host: a Data Mart's configuration must never pick the account a run acts as
+// or the table it writes to.
+const HOST_ONLY_PARAMETERS = new Set([
+  'ImpersonateServiceAccount',
+  'DestinationDatasetExists',
   'DestinationTableNameOverride',
-  'DatabasePath',
-  'DestinationSchemaName',
-  'DestinationDatasetID',
-  'DestinationDatasetName',
-  'DestinationProjectID',
-  'ProjectID',
 ]);
-
-// Set only by the host: a Data Mart's configuration must never pick the account a run acts as.
-const HOST_ONLY_PARAMETERS = new Set(['ImpersonateServiceAccount', 'DestinationDatasetExists']);
 
 export class AbstractContext {
   constructor({ source, storage, runConfig, env, keyParameters }) {
@@ -92,13 +85,13 @@ export class AbstractContext {
         isRequired,
       };
 
-      // Find existing config entry (could be in either config since the parameter
-      // value may have been provided externally regardless of who registered it).
+      // A storage setting never comes from the Data Mart's configuration, even when the
+      // Storage has no value for it.
       const existingConfig =
-        this.sourceConfig[cleanName] !== undefined
-          ? this.sourceConfig
-          : this.storageConfig[cleanName] !== undefined
-            ? this.storageConfig
+        this.storageConfig[cleanName] !== undefined
+          ? this.storageConfig
+          : owner === PARAMETER_OWNER.SOURCE && this.sourceConfig[cleanName] !== undefined
+            ? this.sourceConfig
             : null;
 
       if (existingConfig) {
@@ -314,16 +307,13 @@ export class AbstractContext {
   }
 
   /**
-   * Look up a parameter by name. Checks sourceConfig first, then storageConfig, except for the
-   * destination, which the storage config holds.
+   * Look up a parameter by name. Checks storageConfig first, then sourceConfig: a Data Mart's
+   * configuration must not redirect the storage's connection or the write.
    */
   getParameter(name) {
     if (HOST_ONLY_PARAMETERS.has(name)) return this.storageConfig[name] ?? null;
-    if (STORAGE_WIRED_PARAMETERS.has(name) && this.storageConfig[name] !== undefined) {
-      return this.storageConfig[name];
-    }
-    if (this.sourceConfig[name] !== undefined) return this.sourceConfig[name];
     if (this.storageConfig[name] !== undefined) return this.storageConfig[name];
+    if (this.sourceConfig[name] !== undefined) return this.sourceConfig[name];
     return null;
   }
 
