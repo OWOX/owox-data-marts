@@ -350,10 +350,8 @@ export function collectPrimaryKeyCalculatedFieldNames(
 
 /**
  * Characters a calculated field's name may not hold, because the name is emitted as an output
- * identifier and quoted by the storage's escaper: `.` splits into qualifiers, a backtick and `"`
- * are quote characters the escaper has to escape, `\` is a BigQuery escape sequence so `a\b` would name a
- * different column with nothing on screen to say so, and control characters survive no dialect's
- * quoting.
+ * identifier and quoted by the storage's escaper: `.` splits into qualifiers, a backtick, `"` and
+ * `\` are characters the escaper has to escape, and control characters survive no dialect's quoting.
  *
  * A PHYSICAL column is not held to this — its name comes from the warehouse, not from a person, and
  * refusing one would block the save of a schema OWOX did not author.

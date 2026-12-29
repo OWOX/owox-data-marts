@@ -239,10 +239,13 @@ describe('Looker Studio Connector (e2e)', () => {
         });
         expect(malformed.status).toBeGreaterThanOrEqual(400);
         const wrongKey = `${destinationSecretKey}-wrong`;
-        await postLooker(`/api/external/looker/${endpoint}`, {
+        const refused = await postLooker(`/api/external/looker/${endpoint}`, {
           connectionConfig: { ...connectionConfig, destinationSecretKey: wrongKey },
           request,
         });
+        // The configuration of a Destination without reports is an empty list, not an error.
+        expect(refused.status).toBe(endpoint === 'get-config' ? 200 : 400);
+        expect(JSON.stringify(refused.body)).not.toContain(reportId);
       }
 
       const lines = levels.flatMap(spy => spy.mock.calls.map(call => inspect(call, { depth: 10 })));
