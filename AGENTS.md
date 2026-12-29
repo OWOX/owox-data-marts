@@ -38,9 +38,10 @@ repository, so an edit under `docs/` does not reach the site, and the connector
 pages are no longer built from the files in
 `packages/connectors/src/Sources/<Name>/`. Three things stay here and change
 with the code: the engineering documents (`docs/contributing/`,
-`docs/review-rules.md`, `docs/data-and-event-boundaries.md`),
-`docs/connectors/manifest-reference.llms.txt`, and the `README.md` files of the
-repository, the apps and the packages.
+`docs/review-rules.md`, `docs/data-and-event-boundaries.md` and the
+`CONTRIBUTING.md` files), `docs/connectors/manifest-reference.llms.txt`, and the
+`README.md` files of the repository, the apps and the packages, connectors
+excepted.
 
 When a change alters what a user, operator or API caller sees, configures or
 calls, its documentation page changes too:
