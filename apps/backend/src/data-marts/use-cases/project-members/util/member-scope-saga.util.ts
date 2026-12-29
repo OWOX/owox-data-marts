@@ -1,4 +1,6 @@
 import { InternalServerErrorException, Logger } from '@nestjs/common';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isLockConflict } from '../../../../common/typeorm/query-error.utils';
 import { ProjectRole } from '../../../enums/project-role.enum';
 import { RoleScope } from '../../../enums/role-scope.enum';
 import { ContextAccessService } from '../../../services/context/context-access.service';
@@ -58,6 +60,8 @@ export async function validateContextIdsIfAny(
   await contextService.validateContextIds(contextIds, projectId);
 }
 
+const LOCAL_WRITE_ATTEMPTS = 5;
+
 export interface ApplyLocalMemberScopeArgs {
   contextAccessService: ContextAccessService;
   logger: Logger;
@@ -94,11 +98,20 @@ export async function applyLocalMemberScope(args: ApplyLocalMemberScopeArgs): Pr
   } = args;
 
   try {
-    await contextAccessService.updateMember(userId, projectId, {
-      role,
-      roleScope: effectiveScope,
-      contextIds,
-    });
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await contextAccessService.updateMember(userId, projectId, {
+          role,
+          roleScope: effectiveScope,
+          contextIds,
+        });
+        return;
+      } catch (err) {
+        // New members have no rows yet, so parallel writes lock the same gap and MySQL stops one.
+        if (attempt === LOCAL_WRITE_ATTEMPTS || !isLockConflict(err)) throw err;
+        await sleep(Math.random() * 50 * attempt);
+      }
+    }
   } catch (err) {
     // Operator log keeps the full stack and the originating saga step so
     // postmortems can trace which approve/invite call left half-state behind.

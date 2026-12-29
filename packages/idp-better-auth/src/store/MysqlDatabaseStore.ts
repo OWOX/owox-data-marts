@@ -306,7 +306,10 @@ export class MysqlDatabaseStore implements DatabaseStore {
     try {
       await connection.beginTransaction();
       // `member` has no unique key, so parallel calls for one user must wait for each other here.
-      await connection.execute('SELECT id FROM user WHERE id = ? FOR UPDATE', [userId]);
+      const [users] = (await connection.execute('SELECT id FROM user WHERE id = ? FOR UPDATE', [
+        userId,
+      ])) as [Array<Record<string, unknown>>, unknown];
+      if (users.length === 0) throw new Error(`User ${userId} no longer exists`);
       const [rows] = (await connection.execute(
         'SELECT role FROM member WHERE userId = ? AND organizationId = ?',
         [userId, orgId]
@@ -325,7 +328,8 @@ export class MysqlDatabaseStore implements DatabaseStore {
       }
       await connection.commit();
     } catch (error) {
-      // After a failover the server can be read-only, so a failed connection must not go back to the pool.
+      // Closing the connection also rolls back. After a failover the server can be read-only, so a
+      // failed connection must not go back to the pool.
       connection.destroy();
       throw error;
     } finally {
