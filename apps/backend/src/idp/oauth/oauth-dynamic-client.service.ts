@@ -1,17 +1,20 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { McpScope } from '@owox/idp-protocol';
+import { z } from 'zod';
 import { OAuthClientRegistry } from './oauth-client.registry';
 import { OAuthConfigService } from './oauth-config.service';
 
-export interface OAuthDynamicClientRegistrationRequest {
-  redirect_uris?: string[];
-  client_name?: string;
-  grant_types?: string[];
-  response_types?: string[];
-  token_endpoint_auth_method?: string;
-  scope?: string;
-}
+const registrationRequestSchema = z.object({
+  redirect_uris: z.array(z.string()).nullish(),
+  client_name: z.string().nullish(),
+  grant_types: z.array(z.string()).nullish(),
+  response_types: z.array(z.string()).nullish(),
+  token_endpoint_auth_method: z.string().nullish(),
+  scope: z.string().nullish(),
+});
+
+export type OAuthDynamicClientRegistrationRequest = z.infer<typeof registrationRequestSchema>;
 
 export interface OAuthDynamicClientRegistrationResponse {
   client_id: string;
@@ -36,12 +39,19 @@ export class OAuthDynamicClientService {
   ) {}
 
   async register(
-    request: OAuthDynamicClientRegistrationRequest,
+    body: OAuthDynamicClientRegistrationRequest,
     resource: string
   ): Promise<OAuthDynamicClientRegistrationResponse> {
     if (!this.config.isDynamicClientRegistrationEnabled) {
       throw new BadRequestException('Dynamic Client Registration is disabled');
     }
+
+    const parsed = registrationRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      throw new BadRequestException(`${issue.path.join('.') || 'body'}: ${issue.message}`);
+    }
+    const request = parsed.data;
 
     const redirectUris = request.redirect_uris ?? [];
     if (redirectUris.length === 0) {
@@ -50,11 +60,8 @@ export class OAuthDynamicClientService {
     if (redirectUris.length > this.config.maxRedirectUris) {
       throw new BadRequestException('too many redirect_uris');
     }
-    const clientName: unknown = request.client_name ?? '';
-    if (typeof clientName !== 'string') {
-      throw new BadRequestException('client_name must be a string');
-    }
-    if (clientName.length > MAX_CLIENT_NAME_LENGTH) {
+    const clientName = request.client_name ?? undefined;
+    if (clientName && clientName.length > MAX_CLIENT_NAME_LENGTH) {
       throw new BadRequestException(
         `client_name must be at most ${MAX_CLIENT_NAME_LENGTH} characters`
       );
@@ -82,7 +89,7 @@ export class OAuthDynamicClientService {
     const clientId = `mcp_dyn_${randomUUID().replaceAll('-', '')}`;
     const client = await this.clientRegistry.register({
       clientId,
-      clientName: request.client_name,
+      clientName,
       resource,
       redirectUris,
       scopes,
@@ -102,7 +109,7 @@ export class OAuthDynamicClientService {
   }
 
   private parseScope(scope: string): McpScope[] {
-    const scopes = scope.split(/\s+/).filter(Boolean);
+    const scopes = [...new Set(scope.split(/\s+/).filter(Boolean))];
     if (scopes.length === 0) {
       throw new BadRequestException('scope must not be empty');
     }
@@ -114,10 +121,7 @@ export class OAuthDynamicClientService {
     return scopes as McpScope[];
   }
 
-  private assertRedirectUriAllowed(raw: unknown): void {
-    if (typeof raw !== 'string') {
-      throw new BadRequestException('redirect_uri must be a valid URL');
-    }
+  private assertRedirectUriAllowed(raw: string): void {
     if (raw.length > MAX_REDIRECT_URI_LENGTH) {
       throw new BadRequestException(
         `redirect_uri must be at most ${MAX_REDIRECT_URI_LENGTH} characters`
