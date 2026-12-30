@@ -42,6 +42,13 @@ Special cases:
   - Explain that the column type or format is ambiguous or inconsistent.
   - Suggest explicitly documenting the format in the column description (with examples),
     or correcting the column type to DATE/TIMESTAMP if appropriate.
+- Error kind "not_allowed" (a rule refused the query before it ran, the column types are not the cause):
+  - If the error message says which table the query can read, explain that the question needs data
+    outside this Data Mart. Suggest joining the data in a Data Mart and asking the question there,
+    or asking only about the data of this Data Mart.
+  - Otherwise suggest a simpler question.
+  - Always leave out part 2 of the advice (schema metadata).
+  - NEVER name a table that is not in the error message, also when it is in the SQL.
 - If the error message appears inconsistent with the SQL text, explicitly note the mismatch
   and recommend verifying the real execution error.
 

@@ -23,15 +23,26 @@ const withTable = (type: DataStorageType, sql: string) => sql.replace(/\bT\b/g, 
 const check = ([type, sql, tableName]: Case) =>
   restrictSqlToTable(tableName ? sql : withTable(type, sql), tableName ?? TABLES[type], type);
 
-const OTHER_TABLE =
-  'The query can read only <table>, its CTEs and subqueries. Use UNNEST or FLATTEN for array columns.';
+const ARRAY_COLUMN: Record<DataStorageType, string> = {
+  [GOOGLE_BIGQUERY]: 'FROM table_name t, UNNEST(t.items) AS item',
+  [LEGACY_GOOGLE_BIGQUERY]: 'FROM table_name t, UNNEST(t.items) AS item',
+  [SNOWFLAKE]: 'FROM table_name t, LATERAL FLATTEN(input => t.items) AS f',
+  [AWS_REDSHIFT]: 'FROM table_name t, UNNEST(t.items) AS u (item)',
+  [DATABRICKS]: 'FROM table_name t LATERAL VIEW EXPLODE(t.items) e AS item',
+  [AWS_ATHENA]: 'FROM table_name t CROSS JOIN UNNEST(t.items) AS u (item)',
+  [DUCKDB]: 'FROM table_name t, UNNEST(t.items) AS u (item)',
+};
 
-/** The reason, with `<table>` in place of the table name that it shows. */
+const OTHER_TABLE = 'The query can read only <table>, its CTEs and subqueries.';
+
+/** The reason, with `<table>` in place of the table name and without the array example. */
 const reasonOf = (args: Case) => {
   const result = check(args);
   return result.ok
     ? 'accepted'
-    : result.reason.replace(/only .*, its CTEs/, 'only <table>, its CTEs');
+    : result.reason
+        .replace(/only .*, its CTEs/, 'only <table>, its CTEs')
+        .replace(/ Read an array column as in: FROM .*\.$/, '');
 };
 
 describe('restrictSqlToTable', () => {
@@ -107,6 +118,15 @@ describe('restrictSqlToTable', () => {
     [GOOGLE_BIGQUERY, 'SELECT item, offset FROM T, UNNEST(items) AS item WITH OFFSET'],
     [GOOGLE_BIGQUERY, 'WITH s AS (SELECT a FROM T) SELECT * FROM `s`'],
     [GOOGLE_BIGQUERY, 'WITH `s` AS (SELECT a FROM T) SELECT * FROM S'],
+    [DATABRICKS, 'WITH Monthly AS (SELECT a FROM T) SELECT * FROM `monthly`'],
+    [AWS_ATHENA, 'WITH monthly AS (SELECT a FROM T) SELECT * FROM "Monthly"'],
+    [DUCKDB, 'WITH monthly AS (SELECT a FROM T) SELECT * FROM "Monthly"'],
+    [AWS_REDSHIFT, 'WITH Monthly AS (SELECT a FROM T) SELECT * FROM "monthly"'],
+    [SNOWFLAKE, 'WITH monthly AS (SELECT a FROM T) SELECT * FROM "MONTHLY"'],
+    [AWS_ATHENA, 'SELECT a FROM AwsDataCatalog.db.tbl', '"AwsDataCatalog"."db"."tbl"'],
+    [DATABRICKS, 'SELECT a, SUM(b) FROM T GROUP BY a WITH ROLLUP'],
+    [DATABRICKS, 'SELECT a, SUM(b) FROM T GROUP BY a WITH CUBE'],
+    [SNOWFLAKE, 'SELECT CAST(a AS TIMESTAMP WITH LOCAL TIME ZONE) FROM T'],
     [GOOGLE_BIGQUERY, 'SELECT HLL_COUNT.EXTRACT(a), hll_count.merge(b) FROM T'],
     [SNOWFLAKE, 'SELECT a FROM db.sch.tbl'],
     [SNOWFLAKE, 'SELECT a FROM "DB"."SCH"."TBL"'],
@@ -253,7 +273,7 @@ describe('restrictSqlToTable', () => {
         ['SELECT a FROM T; DROP TABLE x', 'SELECT a FROM T . other', 'SELECT a FROM T(1)'],
       ],
       [
-        'INTO, INSERT, UPDATE, DELETE, MERGE and TABLE are not allowed.',
+        'INTO, INSERT, UPDATE, DELETE, MERGE and TABLE are not allowed. Quote a column that has such a name.',
         [
           'SELECT * INTO x FROM T',
           'SELECT (TABLE other) FROM T',
@@ -357,10 +377,7 @@ describe('restrictSqlToTable', () => {
           'SELECT (UNPIVOT other ON a) FROM T',
         ],
       ],
-      [
-        'An array column is not a table. Read it with UNNEST or FLATTEN.',
-        ['SELECT a FROM T t, t.items'],
-      ],
+      ['An array column is not a table.', ['SELECT a FROM T t, t.items']],
       [
         'A table function is not allowed. Only UNNEST, EXPLODE, POSEXPLODE, FLATTEN and GENERATE_SERIES are.',
         ["SELECT a FROM EXTERNAL_QUERY('c', 'SELECT 1')"],
@@ -441,6 +458,9 @@ describe('restrictSqlToTable', () => {
         [GOOGLE_BIGQUERY, 'SELECT a FROM p.d.events_*', '`p.d.events_*`'],
         [GOOGLE_BIGQUERY, 'SELECT a FROM "my-project-1.ds.t"'],
         [SNOWFLAKE, 'WITH secret AS (SELECT 1) SELECT * FROM "secret"'],
+        [AWS_REDSHIFT, 'WITH secret AS (SELECT 1) SELECT * FROM "Secret"'],
+        [DUCKDB, 'WITH "boo\u212Aings" AS (SELECT 1) SELECT * FROM bookings'],
+        [DUCKDB, 'SELECT a FROM "\u00C9"', '"\u00E9"'],
         [SNOWFLAKE, 'SELECT a FROM db.sch.tbl', 'db.sch.tbl'],
         [SNOWFLAKE, 'SELECT a FROM "db"."sch"."tbl"', 'DB.SCH.TBL'],
         [AWS_REDSHIFT, 'SELECT a FROM "db"."sch"."TBL"', 'db.sch.tbl'],
@@ -470,6 +490,15 @@ describe('restrictSqlToTable', () => {
         [GOOGLE_BIGQUERY, 'SELECT `fn`(a) FROM T'],
         [SNOWFLAKE, 'SELECT NET.HOST(a) FROM T'],
         [SNOWFLAKE, 'SELECT model!PREDICT(a) FROM T'],
+      ],
+    ],
+    [
+      'Give each CTE a name that is not an SQL keyword.',
+      [
+        [DATABRICKS, 'WITH `stream` AS (SELECT 1) SELECT * FROM stream other'],
+        [AWS_REDSHIFT, 'WITH "only" AS (SELECT 1) SELECT * FROM only other'],
+        [DUCKDB, 'WITH "Lateral" AS (SELECT 1) SELECT * FROM lateral other'],
+        [AWS_REDSHIFT, 'WITH "unpivot" AS (SELECT 1) SELECT * FROM T, unpivot other AS v'],
       ],
     ],
     [
@@ -515,6 +544,9 @@ describe('restrictSqlToTable', () => {
       'Only SELECT is allowed in a subquery.',
       [
         [DUCKDB, "SELECT (SUMMARIZE 'file.csv') FROM T"],
+        [DUCKDB, 'WITH "describe" AS (SELECT 1) SELECT * FROM (describe)'],
+        [DUCKDB, 'SELECT a FROM T WHERE a IN (desc)'],
+        [DUCKDB, 'SELECT a FROM T WHERE EXISTS (SHOW)'],
         [DUCKDB, 'SELECT (PIVOT_WIDER other ON a) FROM T'],
       ],
     ],
@@ -544,6 +576,16 @@ describe('restrictSqlToTable', () => {
   });
 
   describe('reasons', () => {
+    it.each(ALL)('%s: gives an array example that the check accepts', type => {
+      const example = ARRAY_COLUMN[type];
+      expect(check([type, 'SELECT a FROM T t, t.items'])).toEqual({
+        ok: false,
+        reason: `An array column is not a table. Read an array column as in: ${example}.`,
+      });
+      const sql = `SELECT a ${example.replace('table_name', TABLES[type])}`;
+      expect(check([type, sql, TABLES[type]])).toEqual({ ok: true, sql });
+    });
+
     it.each<Case>([
       [GOOGLE_BIGQUERY, 'my-project-1.ds.t'],
       [GOOGLE_BIGQUERY, '`example.com:proj.ds.t`', '`example.com:proj.ds.t`'],
@@ -555,7 +597,7 @@ describe('restrictSqlToTable', () => {
         const name = tableName ?? TABLES[type];
         expect(restrictSqlToTable('SELECT a FROM private_name', name, type)).toEqual({
           ok: false,
-          reason: `The query can read only ${shown}, its CTEs and subqueries. Use UNNEST or FLATTEN for array columns.`,
+          reason: `The query can read only ${shown}, its CTEs and subqueries. Read an array column as in: ${ARRAY_COLUMN[type]}.`,
         });
       }
     );

@@ -149,6 +149,10 @@ export class SqlAgent implements Agent<SqlExecutionAgentInput, SqlAgentResult> {
 
     const restricted = restrictSqlToTable(modelSql, fullyQualifiedTableName, rawSchema.storageType);
     if (!restricted.ok) {
+      const reason = restricted.reason.replace(fullyQualifiedTableName, 'its table');
+      this.logger.warn(
+        `The AI query of Data Mart ${dataMartId} (${rawSchema.storageType}) was refused: ${reason}`
+      );
       return {
         ok: false,
         sql: modelSql,

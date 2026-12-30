@@ -1,8 +1,8 @@
 import { scanSql, type SqlToken } from '../../calculated-fields/sql-token-scanner';
 import { DataStorageType, isBigQuery } from '../../data-storage-types/enums/data-storage-type.enum';
 import { escapeSnowflakeIdentifier } from '../../data-storage-types/snowflake/utils/snowflake-identifier.utils';
-import { DATA_MART_TABLE_MACRO } from '../../services/data-mart-sql-table.service';
 import {
+  DATA_MART_TABLE_MACRO,
   REFERENCE_MARKER,
   sqlLexingOptionsFor,
 } from '../../sql-references/data-mart-sql-reference';
@@ -33,11 +33,12 @@ const SET_OPERATIONS = new Set(['union', 'except', 'intersect', 'minus']);
 const FORBIDDEN_WORDS = new Set(['into', 'insert', 'update', 'delete', 'merge', 'table']);
 /** After `(select` they show that `select` is a table name, as in `FROM (select TABLESAMPLE …)`. */
 const TABLE_SUFFIXES = new Set(['tablesample', 'pivot', 'unpivot']);
-const WORDS_AFTER_WITH = new Set(['offset', 'ordinality', 'time']);
+const WORDS_AFTER_WITH = new Set(['offset', 'ordinality', 'time', 'local', 'rollup', 'cube']);
 /** Words that change the meaning of the name after them, so a CTE cannot have such a name. */
 const SOURCE_PREFIXES = new Set([
   'stream',
   'only',
+  'unpivot',
   'lateral',
   'values',
   'table',
@@ -48,6 +49,15 @@ const SOURCE_PREFIXES = new Set([
 const STATEMENTS_IN_PARENTHESES =
   /^(pivot|unpivot|pivot_wider|pivot_longer|desc|describe|summarize|show|explain|call|graph)$/;
 
+const ARRAY_COLUMN_SOURCE: Record<DataStorageType, string> = {
+  [DataStorageType.GOOGLE_BIGQUERY]: ', UNNEST(t.items) AS item',
+  [DataStorageType.LEGACY_GOOGLE_BIGQUERY]: ', UNNEST(t.items) AS item',
+  [DataStorageType.SNOWFLAKE]: ', LATERAL FLATTEN(input => t.items) AS f',
+  [DataStorageType.DATABRICKS]: ' LATERAL VIEW EXPLODE(t.items) e AS item',
+  [DataStorageType.AWS_ATHENA]: ' CROSS JOIN UNNEST(t.items) AS u (item)',
+  [DataStorageType.AWS_REDSHIFT]: ', UNNEST(t.items) AS u (item)',
+  [DataStorageType.DUCKDB]: ', UNNEST(t.items) AS u (item)',
+};
 const ARRAY_SOURCES = new Set(['unnest', 'explode', 'posexplode', 'flatten', 'generate_series']);
 const FUNCTIONS_WITH_FROM = new Set(['extract', 'trim', 'substring', 'substr', 'overlay']);
 const BIGQUERY_FUNCTION_PREFIXES = new Set(['safe', 'net', 'hll_count']);
@@ -80,7 +90,11 @@ export function restrictSqlToTable(
 }
 
 export function otherTableReason(tableName: string, storageType: DataStorageType): string {
-  return `The query can read only ${nameInReports(tableName, storageType)}, its CTEs and subqueries. Use UNNEST or FLATTEN for array columns.`;
+  return `The query can read only ${nameInReports(tableName, storageType)}, its CTEs and subqueries. ${readArrayColumn(storageType)}`;
+}
+
+function readArrayColumn(storageType: DataStorageType): string {
+  return `Read an array column as in: FROM table_name t${ARRAY_COLUMN_SOURCE[storageType]}.`;
 }
 
 function refuse(reason: string): never {
@@ -201,7 +215,7 @@ class SingleTableQueryReader {
       this.index++;
       if (this.keyword() === 'recursive') refuse('WITH RECURSIVE is not allowed.');
       const name = this.token();
-      if (!isName(name) || SOURCE_PREFIXES.has(this.keyword())) {
+      if (!isName(name) || SOURCE_PREFIXES.has(namePart(name).text.toLowerCase())) {
         refuse('Give each CTE a name that is not an SQL keyword.');
       }
       this.index++;
@@ -395,7 +409,7 @@ class SingleTableQueryReader {
       return 'A CTE can be read only after its definition ends, and it cannot read itself.';
     }
     if (name.length > 1 && this.aliases.has(this.nameKey(name[0]))) {
-      return 'An array column is not a table. Read it with UNNEST or FLATTEN.';
+      return `An array column is not a table. ${readArrayColumn(this.storageType)}`;
     }
     return otherTableReason(this.tableName, this.storageType);
   }
@@ -473,7 +487,9 @@ class SingleTableQueryReader {
     if (keyword === 'select') refuse('Put each subquery in its own brackets.');
     if (keyword === 'using' && !isPunct(this.token(1), '(')) refuse('USING needs a column list.');
     if (FORBIDDEN_WORDS.has(keyword)) {
-      refuse('INTO, INSERT, UPDATE, DELETE, MERGE and TABLE are not allowed.');
+      refuse(
+        'INTO, INSERT, UPDATE, DELETE, MERGE and TABLE are not allowed. Quote a column that has such a name.'
+      );
     }
     if (!isPunct(this.token(1), '(')) {
       this.index++;
@@ -541,7 +557,15 @@ class SingleTableQueryReader {
     if (keyword === 'with') refuse(NESTED_WITH);
     if (keyword === 'from') refuse(FROM_POSITION);
     const next = this.token(1);
-    if (STATEMENTS_IN_PARENTHESES.test(keyword) && (isName(next) || next?.kind === 'string')) {
+    // DuckDB reads `(describe)` as a list of all tables.
+    const isWholeStatement =
+      this.storageType === DataStorageType.DUCKDB &&
+      /^(desc|describe|show)$/.test(keyword) &&
+      isPunct(next, ')');
+    if (
+      isWholeStatement ||
+      (STATEMENTS_IN_PARENTHESES.test(keyword) && (isName(next) || next?.kind === 'string'))
+    ) {
       refuse('Only SELECT is allowed in a subquery.');
     }
   }
@@ -579,10 +603,8 @@ class SingleTableQueryReader {
     return true;
   }
 
-  private nameKey({ kind, value }: SqlToken): string {
-    // A BigQuery name without a dataset is never a table, so its quotes do not matter.
-    if (isBigQuery(this.storageType)) return value.replaceAll('`', '').toLowerCase();
-    return kind === 'word' ? value.toLowerCase() : value;
+  private nameKey(token: SqlToken): string {
+    return foldName(namePart(token), this.storageType);
   }
 
   private token(offset = 0): SqlToken | undefined {
@@ -607,6 +629,12 @@ function isName(token: SqlToken | undefined): token is NameToken {
   return token?.kind === 'word' || token?.kind === 'quotedIdentifier';
 }
 
+function namePart({ kind, value }: SqlToken): NamePart {
+  return kind === 'quotedIdentifier'
+    ? { text: unquote(value), quoted: true }
+    : { text: value, quoted: false };
+}
+
 /** The parts between dots. Undefined when a quoted part has other text directly next to it. */
 function sqlNameParts(name: readonly SqlToken[]): NamePart[] | undefined {
   const groups: SqlToken[][] = [[]];
@@ -621,8 +649,8 @@ function sqlNameParts(name: readonly SqlToken[]): NamePart[] | undefined {
   );
   if (!isValid) return undefined;
   return groups.map(group =>
-    group[0].kind === 'quotedIdentifier'
-      ? { text: unquote(group[0].value), quoted: true }
+    group.length === 1
+      ? namePart(group[0])
       : { text: group.map(token => token.value).join(''), quoted: false }
   );
 }
@@ -642,13 +670,18 @@ function unquote(value: string): string {
 }
 
 function isSamePart(sql: NamePart, table: NamePart, storageType: DataStorageType): boolean {
-  if (!sql.quoted && !table.quoted) return sql.text.toLowerCase() === table.text.toLowerCase();
-  const isSnowflake = storageType === DataStorageType.SNOWFLAKE;
-  // Outside Snowflake, reports quote every part of the name as it is.
-  if (sql.quoted && !isSnowflake && sql.text === table.text) return true;
-  const fold = ({ text, quoted }: NamePart) => {
-    if (quoted) return text;
-    return isSnowflake ? text.toUpperCase() : text.toLowerCase();
-  };
-  return fold(sql) === fold(table);
+  // On Redshift, reports quote every part of the name as it is.
+  const isCopy = storageType === DataStorageType.AWS_REDSHIFT && sql.quoted;
+  return (
+    (isCopy && sql.text === table.text) ||
+    foldName(sql, storageType) === foldName(table, storageType)
+  );
+}
+
+/** Equal results mean the same name. Only Snowflake and Redshift can keep the case of a quoted name. */
+function foldName({ text, quoted }: NamePart, storageType: DataStorageType): string {
+  if (storageType === DataStorageType.SNOWFLAKE) return quoted ? text : text.toUpperCase();
+  if (quoted && storageType === DataStorageType.AWS_REDSHIFT) return text;
+  // ASCII only, because DuckDB does not fold other letters.
+  return text.replace(/[A-Z]/g, letter => letter.toLowerCase());
 }

@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { SqlRunCommand } from '../dto/domain/sql-run.command';
 import { DataMart } from '../entities/data-mart.entity';
 import { SqlRunService } from '../use-cases/sql-run.service';
+import { DATA_MART_TABLE_MACRO } from '../sql-references/data-mart-sql-reference';
 import { DataMartTableReferenceService } from './data-mart-table-reference.service';
 
-export const DATA_MART_TABLE_MACRO = '${DATA_MART_TABLE}';
 const DEFAULT_SQL_RUN_BATCH_SIZE = 500;
 
 interface ExecuteSqlToTableOptions {

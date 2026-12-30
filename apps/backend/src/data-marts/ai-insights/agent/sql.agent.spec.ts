@@ -96,6 +96,12 @@ describe('SqlAgent', () => {
     expect(result.status).toBe(SqlExecutionStatus.OK);
     expect(test.dryRunSqls()).toEqual([ALLOWED_SQL]);
     expect(test.runSqls()).toEqual([ALLOWED_SQL]);
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      expect.stringMatching(
+        /^The AI query of Data Mart data-mart-1 \(GOOGLE_BIGQUERY\) was refused: /
+      ),
+    ]);
+    expect(warn.mock.calls[0][0]).not.toContain(TABLE);
     expect(test.repairAgent.run.mock.calls[0][0].attempts).toEqual([
       {
         sql: OTHER_TABLE_SQL,

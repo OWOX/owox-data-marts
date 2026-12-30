@@ -27,6 +27,9 @@ const ID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 /** Cheap pre-check: every reference contains this marker, so text without it has none. */
 export const REFERENCE_MARKER = '](dm:';
 
+/** Stands for the table name of the Data Mart in SQL. */
+export const DATA_MART_TABLE_MACRO = '${DATA_MART_TABLE}';
+
 // A title may hold any character except a line break; `\`, `[` and `]` are backslash-escaped. The
 // id is optional so that text without one is read once, not again from every `\[` inside it.
 const referencePattern = () =>
