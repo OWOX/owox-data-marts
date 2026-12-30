@@ -21,9 +21,8 @@ import { buildBlendedFieldIndex } from 'src/data-marts/services/blended-field-in
  *      (`'2024-01-01'`) in comparisons against DATE/TIMESTAMP/TIMESTAMPTZ/TIME/TIMETZ
  *      columns without a CAST? (PostgreSQL "unknown-literal" coercion path.)
  *
- *   2. standard_conforming_strings: is the session setting `on` or `off`?  If `off`
- *      the escaper would need to double backslashes (C-escape mode). The answer
- *      is probed live and reported; if `off`, DONE_WITH_CONCERNS is raised.
+ *   2. String literals: Redshift reads a backslash as an escape character, so the
+ *      renderer doubles it.
  *
  * Required environment variables (SERVERLESS connection):
  *   AWS_ACCESS_KEY_ID       — IAM access key with redshift-data:* + redshift-serverless:GetCredentials
@@ -135,13 +134,13 @@ describeIfCredentials('Redshift Integration Tests', () => {
 // Rows 1,6: today at 13:45 for relative_date non-midnight timestamp check.
 // Row 3: O'Brien for single-quote round-trip safety.
 // Row 4: 100% for wildcard-literal (STRPOS, not LIKE) safety.
-// Row 5: a\b for standard_conforming_strings backslash probe.
+// Row 5: a\b for backslash round-trip safety.
 
 const MATRIX_TABLE_SUFFIX = `rs_matrix_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const MATRIX_FQN = `public.${MATRIX_TABLE_SUFFIX}`;
 
 describeIfCredentials(
-  'Redshift — date/time coercion, standard_conforming_strings, operator matrix',
+  'Redshift — date/time coercion, backslash and apostrophe values, operator matrix',
   () => {
     let adapter: RedshiftApiAdapter;
 
@@ -203,7 +202,7 @@ describeIfCredentials(
         )
       `);
 
-      // Insert seed rows. Row 5 (a\b) uses a backslash to probe standard_conforming_strings.
+      // Insert seed rows. CHR(39) and CHR(92) give an apostrophe and a backslash without escapes.
       await execDdl(`
         INSERT INTO public."${MATRIX_TABLE_SUFFIX}"
           (id, name, amount, status, date_col, ts_col, tstz_col, time_col, timetz_col)
@@ -218,7 +217,7 @@ describeIfCredentials(
             CAST(DATEADD(day, -1, CURRENT_DATE) AS TIMESTAMP),
             CAST(DATEADD(day, -1, CURRENT_DATE) AS TIMESTAMPTZ),
             '09:00:00', '09:00:00+00'),
-          (3, 'O''Brien', 30.00, 'active',
+          (3, 'O' || CHR(39) || 'Brien', 30.00, 'active',
             DATEADD(day, -40, CURRENT_DATE),
             CAST(DATEADD(day, -40, CURRENT_DATE) AS TIMESTAMP),
             CAST(DATEADD(day, -40, CURRENT_DATE) AS TIMESTAMPTZ),
@@ -228,7 +227,7 @@ describeIfCredentials(
             CAST(DATEADD(day, -400, CURRENT_DATE) AS TIMESTAMP),
             CAST(DATEADD(day, -400, CURRENT_DATE) AS TIMESTAMPTZ),
             '23:59:00', '23:59:00+00'),
-          (5, 'a\\b',    50.00, 'active',
+          (5, 'a' || CHR(92) || 'b', 50.00, 'active',
             DATEADD(month, 13, CURRENT_DATE),
             CAST(DATEADD(month, 13, CURRENT_DATE) AS TIMESTAMP),
             CAST(DATEADD(month, 13, CURRENT_DATE) AS TIMESTAMPTZ),
@@ -253,28 +252,21 @@ describeIfCredentials(
     }, 60000);
 
     // -------------------------------------------------------------------------
-    // Design decision 1: standard_conforming_strings probe
+    // Design decision 1: string literals
     // -------------------------------------------------------------------------
 
-    // PROBE standard_conforming_strings: Redshift does not expose this GUC via
-    // SHOW or current_setting() — both return "unrecognized configuration parameter".
-    // The backslash round-trip test below is the authoritative proof that backslash
-    // is treated as a literal (i.e. standard_conforming_strings is effectively "on").
-
-    it('PROBE backslash round-trip: eq "a\\\\b" executes without error', async () => {
-      // Row 5 has name='a\b' (one backslash). If standard_conforming_strings=on,
-      // the renderer's `'a\b'` matches literally and row 5 is returned.
-      // If off, `'a\b'` = 'ab' and no match. Either way: no SQL error.
+    it('backslash round-trip: eq "a\\b" matches the seeded backslash row', async () => {
       const rows = await runFilter({
         filters: [{ column: 'name', operator: 'eq', value: 'a\\b' }],
       });
-      console.log(
-        `[DESIGN DECISION] backslash eq match count: ${rows.length} ` +
-          `(1=standard_conforming_strings:on, 0=off)`
-      );
-      // Asserts the seeded `a\b` row matched: backslash is literal (standard_conforming_strings
-      // effectively ON), so `'`→`''` escaping is airtight. FAILS if a future cluster has scs=off.
-      expect(rows.length).toBe(1);
+      expect(ids(rows)).toEqual(['5']);
+    });
+
+    it('a value with a backslash before an apostrophe matches as text', async () => {
+      const rows = await runFilter({
+        filters: [{ column: 'name', operator: 'eq', value: String.raw`it\'s` }],
+      });
+      expect(rows).toEqual([]);
     });
 
     // -------------------------------------------------------------------------
@@ -614,7 +606,7 @@ describeIfCredentials(
       expect(ids(rows)).toEqual(['4']);
     });
 
-    it('SAFETY eq "O\'Brien" → row 3 (single-quote doubling round-trip)', async () => {
+    it('SAFETY eq "O\'Brien" → row 3 (single-quote round-trip)', async () => {
       const rows = await runFilter({
         filters: [{ column: 'name', operator: 'eq', value: "O'Brien" }],
       });
@@ -811,17 +803,11 @@ describeIfCredentials(
             .sort();
 
         // active → alpha, O'Brien, a\b, gamma (ids 1,3,5,6).
-        // NOTE: Redshift LISTAGG truncates the 'a\b' member at the backslash (emitting 'a').
-        // The backslash-safety row is tested separately in the operator-matrix probe; here we
-        // assert the 3 unambiguous members are present and the 4th is either 'a\b' or 'a'.
         const active = byStatus.get('active')!;
         expect(active).toBeDefined();
         // Key lowercased: 'name | stringagg'
         const activeMembers = splitSorted(active['name | stringagg'] as string | null);
-        expect(activeMembers).toContain("O'Brien");
-        expect(activeMembers).toContain('alpha');
-        expect(activeMembers).toContain('gamma');
-        expect(activeMembers).toHaveLength(4);
+        expect(activeMembers).toEqual(["O'Brien", String.raw`a\b`, 'alpha', 'gamma'].sort());
 
         // inactive → beta, 100% (ids 2,4)
         const inactive = byStatus.get('inactive')!;

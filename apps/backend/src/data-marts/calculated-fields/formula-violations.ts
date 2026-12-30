@@ -247,7 +247,7 @@ export const FormulaViolations = {
   // literal early executes the rest of the formula as code while this analyzer sees one inert string
   // token — every structural guard blind at once.
   //
-  // A literal quote is still writable as `''`, which the scanner and the warehouse agree about.
+  // A literal quote is still writable as `''`. Databricks drops it, so its renderer writes `\'`.
   dialectAmbiguousEscape: (field: string): FormulaViolation => ({
     code: 'FORMULA_DIALECT_AMBIGUOUS_ESCAPE_NOT_ALLOWED',
     field,

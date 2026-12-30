@@ -2,15 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { RenderedClause, SqlClauseRenderer } from '../../utils/sql-clause-renderer';
 import { FilterRule } from '../../../dto/schemas/filter-config.schema';
 import { DateTruncUnit } from '../../../dto/schemas/date-trunc-config.schema';
-import { escapeRedshiftIdentifier } from '../utils/redshift-identifier.utils';
+import {
+  escapeRedshiftIdentifier,
+  escapeRedshiftStringLiteral,
+} from '../utils/redshift-identifier.utils';
 import { RedshiftFieldType } from '../enums/redshift-field-type.enum';
 
 /**
  * Formats a value as a Redshift SQL literal. This is the ONLY barrier between user
  * filter input and executed SQL — the Redshift Data API path has no bound-param
- * channel, so the renderer inlines literals and escaping must be airtight. Single
- * quotes are doubled (standard SQL). Assumes `standard_conforming_strings = on`
- * (backslash is an ordinary character) — verified by the integration suite.
+ * channel, so the renderer inlines literals and escaping must be airtight. Redshift
+ * reads a backslash as an escape character and `''` as one apostrophe (measured).
  */
 function formatRedshiftLiteral(value: string | number | boolean | null): string {
   if (value === null) return 'NULL';
@@ -23,7 +25,7 @@ function formatRedshiftLiteral(value: string | number | boolean | null): string 
     return String(value);
   }
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
-  return `'${value.split("'").join("''")}'`;
+  return `'${escapeRedshiftStringLiteral(value)}'`;
 }
 
 /**
@@ -128,7 +130,7 @@ export class RedshiftClauseRenderer extends SqlClauseRenderer {
 
   // Redshift TRIM strips only the space character by default; BTRIM with an explicit
   // set makes tab/CR/LF-only cells blank too, matching the other dialects (#6779).
-  // CHR() instead of escape literals — Redshift string literals don't interpret \t.
+  // CHR() keeps backslash escapes out of the literal.
   protected override blankTrimmedExpression(columnRef: string): string {
     return `BTRIM(${columnRef}, ' ' || CHR(9) || CHR(10) || CHR(13))`;
   }

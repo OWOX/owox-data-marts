@@ -13,8 +13,9 @@ function quoteIdentifier(value) {
   return `"${stripQuotes(value).replace(/"/g, '""')}"`;
 }
 
+// Redshift reads a backslash in a string literal as an escape character.
 function escapeSqlLiteral(value) {
-  return String(value).replace(/'/g, "''");
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "''");
 }
 
 function createSnapshotTableNames(tableName) {
@@ -239,8 +240,10 @@ var AwsRedshiftStorage = class AwsRedshiftStorage extends AbstractStorage {
     // Strip surrounding double-quotes that may be present in config values.
     // Prefer exact matching first because quoted Redshift identifiers can be
     // case-sensitive; fall back to LOWER() for clusters that fold identifiers.
-    const rawSchema = stripQuotes(this.context.getParameter('Schema')?.value);
-    const rawTable = stripQuotes(this.context.getParameter('DestinationTableName')?.value);
+    const rawSchema = escapeSqlLiteral(stripQuotes(this.context.getParameter('Schema')?.value));
+    const rawTable = escapeSqlLiteral(
+      stripQuotes(this.context.getParameter('DestinationTableName')?.value)
+    );
 
     const exactSql = `SELECT column_name, data_type
       FROM information_schema.columns
@@ -898,14 +901,14 @@ var AwsRedshiftStorage = class AwsRedshiftStorage extends AbstractStorage {
 
   //---- escapeDescription ------------------------------------------
   /**
-   * Escape single quotes for safe COMMENT ON usage
+   * Escape backslashes and single quotes for safe COMMENT ON usage
    */
   escapeDescription(description) {
     if (!description) {
       return description;
     }
 
-    return String(description).replace(/'/g, "''");
+    return escapeSqlLiteral(description);
   }
   //----------------------------------------------------------------
 
@@ -1058,9 +1061,7 @@ var AwsRedshiftStorage = class AwsRedshiftStorage extends AbstractStorage {
               }
             }
 
-            // Escape single quotes in strings
-            const stringValue = String(value).replace(/'/g, "''");
-            return `'${stringValue}'`;
+            return `'${escapeSqlLiteral(value)}'`;
           })
           .join(', ');
 

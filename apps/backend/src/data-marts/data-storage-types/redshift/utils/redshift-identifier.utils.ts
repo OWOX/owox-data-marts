@@ -13,3 +13,9 @@ import { createIdentifierEscaper } from '../../utils/identifier-escaper.utils';
  * escapeRedshiftIdentifier('table"with"quotes') // => "table""with""quotes"
  */
 export const escapeRedshiftIdentifier = createIdentifierEscaper({ quoteChar: '"' });
+
+/** Returns the text between the quotes of a string literal. */
+export function escapeRedshiftStringLiteral(value: string): string {
+  // Redshift reads a backslash as an escape character, so double it before the quotes.
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "''");
+}

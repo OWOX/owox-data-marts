@@ -252,6 +252,16 @@ describe('an aggregate-level calculated field of a joined Data Mart — every di
       expect(sql).toContain(' * 1.0 / NULLIF(COALESCE(');
     });
 
+    it('writes an apostrophe of the formula text in the spelling of the warehouse', () => {
+      const formula = `COUNT(NULLIF({{ref path="user" field="activated_at"}}, 'it''s'))`;
+      const { sql } = d.builder().buildBlendedQuery({
+        ...buildContext([userChain(['activated_at'])], ['createdAt']),
+        calculatedFields: [userMetric('user__activated', formula)],
+      });
+
+      expect(sql).toContain(d.name === 'Databricks' ? String.raw`'it\'s'` : `'it''s'`);
+    });
+
     // A filtered and sorted FLOAT ratio: HAVING and ORDER BY compare one spliced expression.
     it('filters and sorts a joined metric by its sleeve pulls', () => {
       const formula =

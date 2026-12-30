@@ -20,7 +20,7 @@ describe('DatabricksClauseRenderer', () => {
 
   it('renders IN / NOT IN with inlined escaped literals and no params', () => {
     const out = r.renderWhere([{ column: 'channel', operator: 'in', value: ['fb', "O'Brien", 5] }]);
-    expect(out.sql).toBe("\nWHERE `channel` IN ('fb', 'O''Brien', 5)");
+    expect(out.sql).toBe("\nWHERE `channel` IN ('fb', 'O\\'Brien', 5)");
     expect(out.params).toEqual([]);
     expect(where(r, { column: 'channel', operator: 'not_in', value: ['fb', 'google'] })).toBe(
       "\nWHERE (`channel` IS NULL OR `channel` NOT IN ('fb', 'google'))"
@@ -40,16 +40,19 @@ describe('DatabricksClauseRenderer', () => {
 
   it('escapes single quotes AND backslashes (Spark treats \\ as an escape char)', () => {
     expect(where(r, { column: 'name', operator: 'eq', value: "O'Brien" })).toBe(
-      "\nWHERE `name` = 'O''Brien'"
+      "\nWHERE `name` = 'O\\'Brien'"
     );
     expect(where(r, { column: 'path', operator: 'eq', value: 'a\\b' })).toBe(
       "\nWHERE `path` = 'a\\\\b'"
+    );
+    expect(where(r, { column: 'name', operator: 'eq', value: String.raw`a\' b` })).toBe(
+      `\nWHERE \`name\` = ${String.raw`'a\\\' b'`}`
     );
   });
 
   it('inlines a malicious filter VALUE as a single escaped literal (no breakout)', () => {
     expect(where(r, { column: 'name', operator: 'eq', value: "x' OR '1'='1" })).toBe(
-      "\nWHERE `name` = 'x'' OR ''1''=''1'"
+      "\nWHERE `name` = 'x\\' OR \\'1\\'=\\'1'"
     );
   });
 

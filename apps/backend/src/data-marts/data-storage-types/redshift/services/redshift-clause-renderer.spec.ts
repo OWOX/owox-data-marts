@@ -304,9 +304,18 @@ describe('RedshiftClauseRenderer', () => {
         `\nWHERE "a" = ''`
       );
     });
-    it('treats backslash as an ordinary character (standard_conforming_strings = on)', () => {
-      expect(r.renderWhere([{ column: 'a', operator: 'eq', value: 'C:\\path' }]).sql).toBe(
-        `\nWHERE "a" = 'C:\\path'`
+    it.each([
+      [String.raw`C:\path`, String.raw`'C:\\path'`],
+      [String.raw`a\' b`, String.raw`'a\\'' b'`],
+      ['ends with \\', String.raw`'ends with \\'`],
+    ])('doubles a backslash: %s', (value, literal) => {
+      expect(r.renderWhere([{ column: 'a', operator: 'eq', value }]).sql).toBe(
+        `\nWHERE "a" = ${literal}`
+      );
+    });
+    it('keeps a regex metacharacter through the string literal', () => {
+      expect(r.renderWhere([{ column: 'a', operator: 'regex', value: String.raw`\d+` }]).sql).toBe(
+        `\nWHERE "a" ~ ${String.raw`'\\d+'`}`
       );
     });
   });

@@ -561,12 +561,13 @@ export abstract class AbstractBlendedQueryBuilder implements BlendedQueryBuilder
       plan.distinct || isDistinctCountingFormulaFunction(plan.call.fn) || rolledUp.length === 0;
     const rawAlias = this.quoteIdentifier(`${plan.ownerCteName}_raw`);
     const dedupAlias = this.quoteIdentifier(plan.ownerCteName);
+    const warehouseFormula = this.clauseRenderer?.formulaText(metric.formula) ?? metric.formula;
     return {
       isIdentity,
       // `trimStart` only: a trailing line comment inside the argument is terminated by the newline
       // the slice ends with, and trimming that away would comment out the slot's own `AS _val`.
       valueSql: renderFormula(
-        metric.formula.slice(plan.valueStart, plan.call.argEnd).trimStart(),
+        warehouseFormula.slice(plan.valueStart, plan.call.argEnd).trimStart(),
         ref => {
           const column = isIdentity ? undefined : identityOf(ref);
           return column === undefined
