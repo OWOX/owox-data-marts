@@ -170,6 +170,89 @@ describe('OAuthRegistrationController', () => {
     expect(result.scope).toBe('mcp:read mcp:write');
   });
 
+  it('accepts the longest redirect URI and client name, and refuses longer ones', async () => {
+    const { controller, registry } = makeController();
+    const registerSpy = jest.spyOn(registry, 'register');
+    const redirectUri = (length: number) => 'http://127.0.0.1:1/'.padEnd(length, 'a');
+    const register = (uriLength: number, nameLength: number) =>
+      controller.register(
+        { redirect_uris: [redirectUri(uriLength)], client_name: 'n'.repeat(nameLength) },
+        makeRequest()
+      );
+
+    await expect(register(2048, 255)).resolves.toMatchObject({ client_name: 'n'.repeat(255) });
+    await expect(register(2049, 255)).rejects.toThrow(
+      'redirect_uri must be at most 2048 characters'
+    );
+    await expect(register(2048, 256)).rejects.toThrow('client_name must be at most 255 characters');
+    expect(registerSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['redirect_uris', { redirect_uris: 5 }],
+    ['redirect_uris', { redirect_uris: {} }],
+    ['redirect_uris.0', { redirect_uris: [null] }],
+    ['client_name', { client_name: ['name'] }],
+    ['grant_types', { grant_types: 'authorization_code' }],
+    ['response_types', { response_types: {} }],
+    ['token_endpoint_auth_method', { token_endpoint_auth_method: 1 }],
+    ['scope', { scope: ['mcp:read'] }],
+  ])('refuses a wrong type of %s: %j', async (field, fields) => {
+    const { controller, registry } = makeController();
+    const registerSpy = jest.spyOn(registry, 'register');
+    const body = { redirect_uris: ['http://127.0.0.1:1/'], ...fields };
+
+    const result = controller.register(
+      body as unknown as Parameters<typeof controller.register>[0],
+      makeRequest()
+    );
+
+    await expect(result).rejects.toThrow(BadRequestException);
+    await expect(result).rejects.toThrow(`${field}: `);
+    expect(registerSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request without a body', async () => {
+    const { controller } = makeController();
+
+    await expect(controller.register(undefined as never, makeRequest())).rejects.toThrow(
+      BadRequestException
+    );
+  });
+
+  it('reads an optional field with null as a missing one', async () => {
+    const { controller } = makeController();
+
+    await expect(
+      controller.register(
+        {
+          redirect_uris: ['http://127.0.0.1:1/'],
+          client_name: null,
+          grant_types: null,
+          response_types: null,
+          token_endpoint_auth_method: null,
+          scope: null,
+        },
+        makeRequest()
+      )
+    ).resolves.toMatchObject({ grant_types: ['authorization_code'], scope: 'mcp:read mcp:write' });
+  });
+
+  it('saves a repeated scope once', async () => {
+    const { controller, registry } = makeController();
+    const registerSpy = jest.spyOn(registry, 'register');
+
+    const result = await controller.register(
+      { redirect_uris: ['http://127.0.0.1:1/'], scope: 'mcp:read '.repeat(1000) + 'mcp:write' },
+      makeRequest()
+    );
+
+    expect(result.scope).toBe('mcp:read mcp:write');
+    expect(registerSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: ['mcp:read', 'mcp:write'] })
+    );
+  });
+
   it('rejects non-loopback http redirect URIs', async () => {
     const { controller } = makeController();
 

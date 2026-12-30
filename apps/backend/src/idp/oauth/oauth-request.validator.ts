@@ -145,7 +145,9 @@ export class OAuthRequestValidator {
   private async getClient(clientId: string): Promise<OAuthRegisteredClient> {
     const client = await this.clientRegistry.get(clientId);
     if (!client) {
-      throw new BadRequestException('unknown client_id');
+      throw new BadRequestException(
+        'unknown client_id. Remove the connector in your assistant and add it again.'
+      );
     }
     return client;
   }
