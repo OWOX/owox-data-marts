@@ -509,4 +509,20 @@ describe('buildMcpToolCallEvent', () => {
     });
     expect(ev.payload['mcp_tool_status']).toBe('error');
   });
+
+  it('masks many values in a large _meta in a short time', () => {
+    const token = Array.from({ length: 6000 }, (_, index) =>
+      String.fromCharCode(0x4e00 + index).repeat(4)
+    );
+    const text = '\u4e00\u4e01'.repeat(100_000);
+
+    const started = Date.now();
+    const ev = buildMcpToolCallEvent(
+      baseParams({ meta: { x: { note: `Value ${token[5999]} ${text}`, token } } })
+    );
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(ev.payload['meta_x']).toContain('Value [REDACTED] \u4e00\u4e01');
+    expect(JSON.stringify(ev)).not.toContain(token[5999]);
+  });
 });

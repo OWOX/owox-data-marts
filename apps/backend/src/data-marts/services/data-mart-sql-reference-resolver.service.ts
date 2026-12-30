@@ -25,9 +25,10 @@ import {
   DataMartSqlReferenceErrorCode,
   DataMartSqlReferenceException,
 } from '../sql-references/data-mart-sql-reference.errors';
+import { insideRanges } from '../sql-references/sql-lexing';
 import {
   containsWithKeyword,
-  hasAliasAt,
+  haveAliases,
   isRecursiveQuery,
   renderDerivedTable,
   toSingleStatement,
@@ -217,7 +218,8 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
 
   /**
    * `sql` with its references resolved. `path` holds the Data Marts being expanded, outermost
-   * first; `memo` holds each SQL Data Mart's expansion, shared by every reference to it.
+   * first; `memo` holds each SQL Data Mart's expansion and each rendered source, shared by every
+   * reference to it.
    *
    * References are expanded one at a time, depth first. So a memo entry is either finished or
    * belongs to a Data Mart on `path`, which is reported as a cycle before the memo is read. Expanded
@@ -246,14 +248,14 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
 
     // Decided up front from the original text, so the inserted SQL cannot shift them.
     const masked = maskDataMartReferences(sql, references);
-    const cteBodies =
-      scope.storage.type === DataStorageType.AWS_REDSHIFT ? topLevelCteBodies(masked, options) : [];
+    const isInsideCte = insideRanges(
+      scope.storage.type === DataStorageType.AWS_REDSHIFT ? topLevelCteBodies(masked, options) : []
+    );
+    const hasAlias = haveAliases(masked, references, options);
     const aliasesUsed = new Map<string, number>();
-    const placements = references.map(reference => ({
-      insideCte: cteBodies.some(([from, to]) => reference.start >= from && reference.start < to),
-      alias: hasAliasAt(masked, reference.end, options)
-        ? null
-        : nextAlias(reference.id, aliasesUsed),
+    const placements = references.map((reference, index) => ({
+      insideCte: isInsideCte(reference.start),
+      alias: hasAlias[index] ? null : nextAlias(reference.id, aliasesUsed),
     }));
 
     let length = sql.length;
@@ -267,7 +269,13 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
         );
       }
       const { insideCte, alias } = placements[index];
-      const source = await this.sourceFor(target, scope, [...path, target.id], memo, insideCte);
+      const memoKey = `${target.id} ${insideCte}`;
+      let pending = memo.get(memoKey);
+      if (!pending) {
+        pending = this.sourceFor(target, scope, [...path, target.id], memo, insideCte);
+        memo.set(memoKey, pending);
+      }
+      const source = await pending;
       const rendered = alias ? `${source} AS ${alias}` : source;
       // Checked as each reference is written in, so an oversized query is never built.
       length += rendered.length;

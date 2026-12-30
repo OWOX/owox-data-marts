@@ -1,3 +1,4 @@
+import type { SqlToken } from '../calculated-fields/sql-token-scanner';
 import { sanitizeSqlComment } from '../data-storage-types/blending/sql-comment.utils';
 import { isPunct, isWord, lexSql, matchingParen, type SqlLexingOptions } from './sql-lexing';
 
@@ -110,12 +111,30 @@ const NOT_AN_ALIAS = new Set([
 ]);
 
 /**
- * Whether the text after `offset` in `sql` starts with an alias (`AS x`, or a bare `x` that is
- * not a keyword). `sql` should have its references masked so their titles do not confuse the lexer.
+ * For each reference, given in order, whether the text after it in `sql` starts with an alias
+ * (`AS x`, or a bare `x` that is not a keyword). `sql` should have its references masked so their
+ * titles do not confuse the lexer.
  */
-export function hasAliasAt(sql: string, offset: number, options: SqlLexingOptions = {}): boolean {
-  const next = lexSql(sql.slice(offset), options).tokens[0];
-  if (!next) return false;
+export function haveAliases(
+  sql: string,
+  references: ReadonlyArray<{ start: number; end: number }>,
+  options: SqlLexingOptions = {}
+): boolean[] {
+  const result: boolean[] = [];
+  let aliasFollows = false;
+  let textEnd = sql.length;
+  // From the end: only spaces and comments up to the next reference leave the answer to the text
+  // after that one, so each part of `sql` is read once.
+  for (let index = references.length - 1; index >= 0; index--) {
+    const next = lexSql(sql.slice(references[index].end, textEnd), options).tokens[0];
+    if (next) aliasFollows = isAlias(next);
+    result[index] = aliasFollows;
+    textEnd = references[index].start;
+  }
+  return result;
+}
+
+function isAlias(next: SqlToken): boolean {
   if (next.kind === 'quotedIdentifier') return true;
   if (next.kind !== 'word') return false; // `,`, `)`, `;` or the end of the statement
   const word = next.value.toLowerCase();

@@ -1,6 +1,6 @@
 import {
   containsWithKeyword,
-  hasAliasAt,
+  haveAliases,
   isRecursiveQuery,
   renderDerivedTable,
   toSingleStatement,
@@ -65,21 +65,36 @@ describe('topLevelCteBodies', () => {
   });
 });
 
-describe('hasAliasAt', () => {
-  const at = (sql: string) => hasAliasAt(sql, sql.indexOf('|') + 1);
+describe('haveAliases', () => {
+  // `|` stands for a reference, blanked out as the callers do.
+  const aliases = (sql: string) =>
+    haveAliases(
+      sql.replaceAll('|', ' '),
+      [...sql.matchAll(/\|/g)].map(({ index }) => ({ start: index, end: index + 1 }))
+    );
 
   it.each([
-    ['FROM t| AS o WHERE', true],
-    ['FROM t| o WHERE', true],
-    ['FROM t| `o` WHERE', true],
-    ['FROM t| WHERE x', false],
-    ['FROM t| JOIN u ON', false],
-    ['FROM t|, u', false],
-    ['(SELECT * FROM t|)', false],
-    ['FROM t|', false],
-    ['FROM t| -- note\n  GROUP BY 1', false],
+    ['FROM | AS o WHERE', true],
+    ['FROM | o WHERE', true],
+    ['FROM | `o` WHERE', true],
+    ['FROM | WHERE x', false],
+    ['FROM | JOIN u ON', false],
+    ['FROM |, u', false],
+    ['(SELECT * FROM |)', false],
+    ['FROM |', false],
+    ['FROM | -- note\n  GROUP BY 1', false],
   ])('%s → %s', (sql, expected) => {
-    expect(at(sql)).toBe(expected);
+    expect(aliases(sql)).toEqual([expected]);
+  });
+
+  it('answers for each reference', () => {
+    expect(aliases('FROM | AS a JOIN | ON x, | /* no alias */ , | -- note\n | b')).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
   });
 });
 

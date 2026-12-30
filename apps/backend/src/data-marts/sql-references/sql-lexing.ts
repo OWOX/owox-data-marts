@@ -34,9 +34,15 @@ export function lexSql(sql: string, options: SqlLexingOptions = {}): LexedSql {
   return { tokens, nonCode };
 }
 
-/** Replaces `[start, end)` with spaces, keeping every other offset where it was. */
-export function blank(text: string, start: number, end: number): string {
-  return text.slice(0, start) + ' '.repeat(end - start) + text.slice(end);
+/** Tells whether an offset is inside one of the ordered `ranges`. Ask for offsets in order. */
+export function insideRanges(
+  ranges: ReadonlyArray<readonly [number, number]>
+): (offset: number) => boolean {
+  let next = 0;
+  return offset => {
+    while (next < ranges.length && ranges[next][1] <= offset) next++;
+    return next < ranges.length && offset >= ranges[next][0];
+  };
 }
 
 export function isWord(token: SqlToken | undefined, word: string): boolean {
