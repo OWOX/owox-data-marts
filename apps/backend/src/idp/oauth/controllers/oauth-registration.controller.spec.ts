@@ -188,6 +188,19 @@ describe('OAuthRegistrationController', () => {
     expect(registerSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a redirect URI or a client name that is not a text', async () => {
+    const { controller } = makeController();
+    const register = (body: unknown) =>
+      controller.register(body as Parameters<typeof controller.register>[0], makeRequest());
+
+    await expect(register({ redirect_uris: [null] })).rejects.toThrow(
+      'redirect_uri must be a valid URL'
+    );
+    await expect(
+      register({ redirect_uris: ['http://127.0.0.1:1/'], client_name: ['name'] })
+    ).rejects.toThrow('client_name must be a string');
+  });
+
   it('rejects non-loopback http redirect URIs', async () => {
     const { controller } = makeController();
 

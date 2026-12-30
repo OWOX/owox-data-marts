@@ -50,7 +50,11 @@ export class OAuthDynamicClientService {
     if (redirectUris.length > this.config.maxRedirectUris) {
       throw new BadRequestException('too many redirect_uris');
     }
-    if ((request.client_name?.length ?? 0) > MAX_CLIENT_NAME_LENGTH) {
+    const clientName: unknown = request.client_name ?? '';
+    if (typeof clientName !== 'string') {
+      throw new BadRequestException('client_name must be a string');
+    }
+    if (clientName.length > MAX_CLIENT_NAME_LENGTH) {
       throw new BadRequestException(
         `client_name must be at most ${MAX_CLIENT_NAME_LENGTH} characters`
       );
@@ -110,7 +114,10 @@ export class OAuthDynamicClientService {
     return scopes as McpScope[];
   }
 
-  private assertRedirectUriAllowed(raw: string): void {
+  private assertRedirectUriAllowed(raw: unknown): void {
+    if (typeof raw !== 'string') {
+      throw new BadRequestException('redirect_uri must be a valid URL');
+    }
     if (raw.length > MAX_REDIRECT_URI_LENGTH) {
       throw new BadRequestException(
         `redirect_uri must be at most ${MAX_REDIRECT_URI_LENGTH} characters`

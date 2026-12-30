@@ -68,11 +68,12 @@ export class OAuthClientRegistry {
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async deleteUnusedClients(): Promise<void> {
     try {
-      await this.repository.delete({
+      const { affected } = await this.repository.delete({
         status: 'pending',
         userId: IsNull(),
         createdAt: LessThan(new Date(Date.now() - UNUSED_CLIENT_LIFETIME_MS)),
       });
+      if (affected) this.logger.log(`Deleted ${affected} unused MCP clients`);
     } catch (error) {
       this.logger.error(`Failed to delete unused MCP clients: ${castError(error).message}`);
     }
