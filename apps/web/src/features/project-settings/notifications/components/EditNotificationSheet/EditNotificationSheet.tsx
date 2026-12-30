@@ -75,7 +75,8 @@ export function EditNotificationSheet({
       await onSave(setting.notificationType, {
         enabled,
         receivers: selectedUserIds,
-        webhookUrl: webhookUrl || null,
+        // Only a changed URL: the saved one can be masked, or come from before the current rules.
+        webhookUrl: webhookUrl === (setting.webhookUrl ?? '') ? undefined : webhookUrl || null,
         groupingDelayCron,
       });
       toast.success('Settings saved', {

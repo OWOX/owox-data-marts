@@ -69,7 +69,7 @@ export class GetNotificationSettingsService {
     }
 
     return {
-      settings: this.mapper.toResponseList(settings, userMap),
+      settings: this.mapper.toResponseList(settings, userMap, command.canEdit),
     };
   }
 }

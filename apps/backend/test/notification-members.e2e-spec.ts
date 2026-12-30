@@ -3,7 +3,8 @@ import * as supertest from 'supertest';
 import { createTestApp, closeTestApp, AUTH_HEADER } from '@owox/test-utils';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
-import { IdpProjectionsService } from '../src/idp/services/idp-projections.service';
+import { NotificationType } from '../src/notifications/enums/notification-type.enum';
+import { ProjectNotificationSettingsService } from '../src/notifications/services/project-notification-settings.service';
 
 // ---------------------------------------------------------------------------
 // Mock: 3 project members with different roles
@@ -41,22 +42,25 @@ const ALL_MEMBERS = [ADMIN, EDITOR, VIEWER];
 const mockIdpProjectionsFacade = {
   // Flow: returns 3 members — admin, editor, viewer
   getProjectMembers: jest.fn().mockResolvedValue(ALL_MEMBERS),
+  getProjectMembersOrThrow: jest.fn().mockResolvedValue(ALL_MEMBERS),
   // Flow: queries local DB for user projections (seeded in beforeAll)
-  getUserProjectionList: jest.fn().mockResolvedValue({
-    projections: ALL_MEMBERS.map(m => ({
+  getUserProjectionList: jest.fn(async (userIds: string[]) => ({
+    projections: ALL_MEMBERS.filter(m => userIds.includes(m.userId)).map(m => ({
       userId: m.userId,
       email: m.email,
       fullName: m.displayName,
       avatar: m.avatarUrl,
       hasNotificationsEnabled: m.hasNotificationsEnabled,
     })),
-  }),
+  })),
   getProjectProjection: jest.fn().mockResolvedValue(undefined),
   getUserProjection: jest.fn().mockResolvedValue(undefined),
 };
 
 // ---------------------------------------------------------------------------
 const BASE_URL = `/api/projects/notification-settings`;
+// The project of the IDP provider without sign-in.
+const PROJECT_ID = '0';
 
 describe('Notification Settings — Multi-Member (e2e)', () => {
   let app: INestApplication;
@@ -68,23 +72,6 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
     ]);
     app = testApp.app;
     agent = testApp.agent;
-
-    // Seed user_projections so UpsertNotificationSettingService (which uses
-    // IdpProjectionsService directly, not the facade) can find users in local DB.
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const backendRoot = require.resolve('@owox/backend/package.json');
-    const backendDir = require('path').dirname(backendRoot);
-    const { DataSource } = require(require.resolve('typeorm', { paths: [backendDir] }));
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    const dataSource = app.get(DataSource);
-
-    for (const m of ALL_MEMBERS) {
-      await dataSource.query(
-        `INSERT INTO user_projection (userId, email, fullName, avatar, createdAt, modifiedAt)
-         VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`,
-        [m.userId, m.email, m.displayName, m.avatarUrl ?? null]
-      );
-    }
   }, 120_000);
 
   afterAll(async () => {
@@ -94,15 +81,7 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIdpProjectionsFacade.getProjectMembers.mockResolvedValue(ALL_MEMBERS);
-    mockIdpProjectionsFacade.getUserProjectionList.mockResolvedValue({
-      projections: ALL_MEMBERS.map(m => ({
-        userId: m.userId,
-        email: m.email,
-        fullName: m.displayName,
-        avatar: m.avatarUrl,
-        hasNotificationsEnabled: m.hasNotificationsEnabled,
-      })),
-    });
+    mockIdpProjectionsFacade.getProjectMembersOrThrow.mockResolvedValue(ALL_MEMBERS);
   });
 
   // -------------------------------------------------------------------------
@@ -211,7 +190,6 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
     });
 
     // Flow: Auth → upsert({ receivers: [admin, editor] })
-    //   → UpsertNotificationSettingService reads members via IdpProjectionsService (not the facade)
     //   → editor has notifications turned off → 200 { receivers: [admin: true, editor: false] }
     it("keeps each receiver's notification preference in the save response", async () => {
       const editorOff = new ProjectMemberDto(
@@ -223,25 +201,86 @@ describe('Notification Settings — Multi-Member (e2e)', () => {
         false,
         false
       );
-      const spy = jest
-        .spyOn(IdpProjectionsService.prototype, 'getProjectMembers')
-        .mockResolvedValue([ADMIN, editorOff]);
+      mockIdpProjectionsFacade.getProjectMembersOrThrow.mockResolvedValue([ADMIN, editorOff]);
 
-      try {
-        const res = await agent
+      const res = await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(AUTH_HEADER)
+        .send({ receivers: ['user-admin', 'user-editor'] });
+
+      expect(res.status).toBe(200);
+      const byId = new Map(
+        res.body.receivers.map((r: Record<string, unknown>) => [r.userId, r])
+      ) as Map<string, Record<string, unknown>>;
+      expect(byId.get('user-admin')?.hasNotificationsEnabled).toBe(true);
+      expect(byId.get('user-editor')?.hasNotificationsEnabled).toBe(false);
+    });
+
+    it('subscribes a saved receiver again when they return after a save without them', async () => {
+      const save = () =>
+        agent
           .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
           .set(AUTH_HEADER)
-          .send({ receivers: ['user-admin', 'user-editor'] });
+          .send({ receivers: ['user-admin', 'user-editor'] })
+          .expect(200);
+      await save();
+      mockIdpProjectionsFacade.getProjectMembersOrThrow.mockResolvedValue([ADMIN, VIEWER]);
 
-        expect(res.status).toBe(200);
-        const byId = new Map(
-          res.body.receivers.map((r: Record<string, unknown>) => [r.userId, r])
-        ) as Map<string, Record<string, unknown>>;
-        expect(byId.get('user-admin')?.hasNotificationsEnabled).toBe(true);
-        expect(byId.get('user-editor')?.hasNotificationsEnabled).toBe(false);
-      } finally {
-        spy.mockRestore();
-      }
+      const withoutEditor = await save();
+      expect(withoutEditor.body.receivers.map((r: Record<string, unknown>) => r.userId)).toEqual([
+        'user-admin',
+      ]);
+
+      const res = await agent.get(BASE_URL).set(AUTH_HEADER).expect(200);
+      const setting = res.body.settings.find(
+        (s: Record<string, unknown>) => s.notificationType === 'FAILED_RUNS_ALL_DM'
+      );
+      expect(setting.receivers.map((r: Record<string, unknown>) => r.userId)).toContain(
+        'user-editor'
+      );
+    });
+
+    it('keeps the saved receivers when the member list is empty', async () => {
+      await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(AUTH_HEADER)
+        .send({ receivers: ['user-admin', 'user-editor'] })
+        .expect(200);
+      mockIdpProjectionsFacade.getProjectMembersOrThrow.mockResolvedValue([]);
+
+      const res = await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(AUTH_HEADER)
+        .send({ receivers: ['user-admin', 'user-editor', 'user-editor', 'user-other'] })
+        .expect(200);
+
+      const stored = await app
+        .get(ProjectNotificationSettingsService)
+        .findByProjectIdAndType(PROJECT_ID, NotificationType.FAILED_RUNS_ALL_DM);
+      expect(stored?.receivers.sort()).toEqual(['user-admin', 'user-editor']);
+      expect(res.body.receivers.map((r: Record<string, unknown>) => r.userId)).toContain(
+        'user-editor'
+      );
+    });
+
+    it('keeps the saved receivers when the member list cannot be read', async () => {
+      const receiversNow = async (): Promise<unknown[]> => {
+        const res = await agent.get(BASE_URL).set(AUTH_HEADER).expect(200);
+        return res.body.settings
+          .find((s: Record<string, unknown>) => s.notificationType === 'FAILED_RUNS_ALL_DM')
+          .receivers.map((r: Record<string, unknown>) => r.userId);
+      };
+      const before = await receiversNow();
+      expect(before).toContain('user-editor');
+      mockIdpProjectionsFacade.getProjectMembersOrThrow.mockRejectedValue(new Error('IDP is down'));
+
+      const res = await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(AUTH_HEADER)
+        .send({ receivers: ['user-admin'] });
+
+      expect(res.status).toBe(500);
+      expect(await receiversNow()).toEqual(before);
     });
 
     // MNOTIF-06

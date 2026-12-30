@@ -21,7 +21,11 @@ export class NotificationSettingsItemResponseApiDto {
   @ApiProperty({ type: [ReceiverInfoApiDto] })
   receivers: ReceiverInfoApiDto[];
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    description: 'Masked for members who cannot edit notification settings',
+  })
   webhookUrl?: string | null;
 
   @ApiProperty()

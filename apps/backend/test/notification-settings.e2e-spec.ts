@@ -203,16 +203,20 @@ describe('Notification Settings (e2e)', () => {
 
     // NOTIF-10
     // Flow: Auth → class-validator validates UpdateNotificationSettingApiDto
-    //   → @IsUrl({ require_tld: false }) rejects value without protocol scheme
+    //   → @IsUrl rejects a value without http:// or https://, as no webhook can be sent to it
     //   → 400
-    it('returns 400 for invalid webhook URL', async () => {
-      const res = await agent
-        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
-        .set(AUTH_HEADER)
-        .send({ webhookUrl: '://missing-scheme' });
+    it.each(['://missing-scheme', 'hooks.example.com/test', 'ftp://hooks.example.com/test'])(
+      'returns 400 for the webhook URL %s',
+      async webhookUrl => {
+        const res = await agent
+          .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+          .set(AUTH_HEADER)
+          .send({ webhookUrl });
 
-      expect(res.status).toBe(400);
-    });
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toContain('http:// or https://');
+      }
+    );
 
     // NOTIF-11
     // Flow: Auth → class-validator validates UpdateNotificationSettingApiDto

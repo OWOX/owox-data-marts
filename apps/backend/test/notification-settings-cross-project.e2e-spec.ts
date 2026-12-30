@@ -1,9 +1,12 @@
-import { INestApplication } from '@nestjs/common';
+import { inspect } from 'node:util';
+import { INestApplication, Logger } from '@nestjs/common';
 import * as supertest from 'supertest';
 import { createTestApp, closeTestApp } from '@owox/test-utils';
 import { NullIdpProvider, Payload } from '@owox/idp-protocol';
 import { IdpProjectionsFacade } from '../src/idp/facades/idp-projections.facade';
 import { ProjectMemberDto } from '../src/idp/dto/domain/project-member.dto';
+import { NotificationType } from '../src/notifications/enums/notification-type.enum';
+import { ProjectNotificationSettingsService } from '../src/notifications/services/project-notification-settings.service';
 
 // ---------------------------------------------------------------------------
 // Two distinct tenants, each with a valid token. We override the express-app
@@ -27,6 +30,8 @@ const TENANT_B: Payload = {
 
 const TOKENS: Record<string, Payload> = {
   'token-a': TENANT_A,
+  'token-a-view-only': { ...TENANT_A, viewOnly: true },
+  'token-a-viewer': { ...TENANT_A, userId: 'user-a-viewer', roles: ['viewer'] },
   'token-b': TENANT_B,
 };
 
@@ -67,12 +72,15 @@ const MEMBER_B = new ProjectMemberDto(
   false
 );
 
+const membersOf = async (projectId: string): Promise<ProjectMemberDto[]> => {
+  if (projectId === TENANT_A.projectId) return [MEMBER_A];
+  if (projectId === TENANT_B.projectId) return [MEMBER_B];
+  return [];
+};
+
 const mockIdpProjectionsFacade = {
-  getProjectMembers: jest.fn(async (projectId: string) => {
-    if (projectId === TENANT_A.projectId) return [MEMBER_A];
-    if (projectId === TENANT_B.projectId) return [MEMBER_B];
-    return [];
-  }),
+  getProjectMembers: jest.fn(membersOf),
+  getProjectMembersOrThrow: jest.fn(membersOf),
   getUserProjectionList: jest.fn(async (userIds: string[]) => ({
     projections: userIds.map(id => {
       const tenant = id === TENANT_A.userId ? TENANT_A : id === TENANT_B.userId ? TENANT_B : null;
@@ -112,23 +120,6 @@ describe('Notification Settings — multi-tenant isolation (e2e)', () => {
       'idp',
       provider
     );
-
-    // Seed user projections so UpsertNotificationSettingService can enrich
-    // receivers via IdpProjectionsService.getUserProjectionList (which reads
-    // local DB, not the facade we mocked above).
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const backendRoot = require.resolve('@owox/backend/package.json');
-    const backendDir = require('path').dirname(backendRoot);
-    const { DataSource } = require(require.resolve('typeorm', { paths: [backendDir] }));
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    const dataSource = app.get(DataSource);
-    for (const t of [TENANT_A, TENANT_B]) {
-      await dataSource.query(
-        `INSERT INTO user_projection (userId, email, fullName, avatar, createdAt, modifiedAt)
-         VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`,
-        [t.userId, t.email, t.fullName, null]
-      );
-    }
   }, 120_000);
 
   afterAll(async () => {
@@ -182,6 +173,93 @@ describe('Notification Settings — multi-tenant isolation (e2e)', () => {
       expect(failedB.webhookUrl).toBeNull();
       expect(failedB.enabled).toBe(true); // tenant B still has default
     });
+
+    it('saves and returns only receivers from the calling tenant', async () => {
+      const put = await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(headerForTenant('token-a'))
+        .send({ receivers: [TENANT_A.userId, TENANT_B.userId] });
+
+      expect(put.status).toBe(200);
+      expect(put.body.receivers.map((r: Record<string, unknown>) => r.userId)).toEqual([
+        TENANT_A.userId,
+      ]);
+      expect(JSON.stringify(put.body)).not.toContain(TENANT_B.email);
+      const stored = await app
+        .get(ProjectNotificationSettingsService)
+        .findByProjectIdAndType(TENANT_A.projectId, NotificationType.FAILED_RUNS_ALL_DM);
+      expect(stored?.receivers).toEqual([TENANT_A.userId]);
+    });
+
+    it('does not return a stored receiver who is outside the project', async () => {
+      const settings = app.get(ProjectNotificationSettingsService);
+      const stored = await settings.findByProjectIdAndType(
+        TENANT_A.projectId,
+        NotificationType.FAILED_RUNS_ALL_DM
+      );
+      await settings.updateReceivers(stored!.id, [TENANT_A.userId, TENANT_B.userId]);
+
+      const put = await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(headerForTenant('token-a'))
+        .send({ enabled: true });
+
+      expect(put.status).toBe(200);
+      expect(JSON.stringify(put.body)).not.toContain(TENANT_B.email);
+    });
+
+    it('masks the webhook URL for a session that cannot edit the settings', async () => {
+      const webhookUrl = 'https://hooks.example.com/services/key-1';
+      await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(headerForTenant('token-a'))
+        .send({ webhookUrl })
+        .expect(200);
+      const urlFor = async (token: string): Promise<unknown> => {
+        const res = await agent.get(BASE_URL).set(headerForTenant(token)).expect(200);
+        return res.body.settings.find(
+          (s: Record<string, unknown>) => s.notificationType === 'FAILED_RUNS_ALL_DM'
+        ).webhookUrl;
+      };
+
+      expect(await urlFor('token-a')).toBe(webhookUrl);
+      expect(await urlFor('token-a-view-only')).toBe('**********');
+      const masked = await urlFor('token-a-viewer');
+      expect(masked).toBe('**********');
+
+      // A screen that was open before a role change must not save the mask over the URL.
+      await agent
+        .put(`${BASE_URL}/FAILED_RUNS_ALL_DM`)
+        .set(headerForTenant('token-a'))
+        .send({ webhookUrl: masked })
+        .expect(400);
+      expect(await urlFor('token-a')).toBe(webhookUrl);
+    });
+
+    it.each(['hooks.example.com/services/key-2', 'https://localhost/services/key-2'])(
+      'does not log or return the URL of a failed webhook test: %s',
+      async webhookUrl => {
+        const spies = (['log', 'warn', 'error'] as const).map(level =>
+          jest.spyOn(Logger.prototype, level).mockImplementation()
+        );
+
+        const res = await agent
+          .post(`${BASE_URL}/FAILED_RUNS_ALL_DM/test-webhook`)
+          .set(headerForTenant('token-a'))
+          .send({ webhookUrl });
+        const log = inspect(
+          spies.flatMap(spy => spy.mock.calls),
+          { depth: null }
+        );
+        spies.forEach(spy => spy.mockRestore());
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toContain('Unsafe URL');
+        expect(JSON.stringify(res.body)).not.toContain('key-2');
+        expect(log).toContain('Handled HTTP 400');
+        expect(log).not.toContain('key-2');
+      }
+    );
 
     it('GET /members returns the calling tenant only', async () => {
       const resA = await agent.get(`${BASE_URL}/members`).set(headerForTenant('token-a'));
@@ -239,7 +317,7 @@ describe('Notification Settings — multi-tenant isolation (e2e)', () => {
           roles: TENANT_A.roles,
         });
         await expect(
-          service.run(new GetNotificationSettingsCommand(TENANT_B.projectId))
+          service.run(new GetNotificationSettingsCommand(TENANT_B.projectId, true))
         ).rejects.toMatchObject({ status: 403 });
       });
     });
