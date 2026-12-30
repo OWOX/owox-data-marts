@@ -35,6 +35,12 @@ export interface GetProjectMembersOptions {
    * @default true
    */
   forceFresh?: boolean;
+
+  /**
+   * If false, a failed read of fresh data throws instead of returning stored members.
+   * @default true
+   */
+  allowStale?: boolean;
 }
 
 /**

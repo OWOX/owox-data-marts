@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   ApproveMembershipRequestResult,
   CreateNewProjectResult,
+  GetProjectMembersOptions,
   Project,
   ProjectMemberInvitation,
   ProjectMembershipRequest,
@@ -61,9 +62,13 @@ export class IdpProjectionsFacade {
    * of degrading to `[]`. Use on write paths that filter or validate
    * against the returned list (e.g. setContextMembers admin-strip /
    * membership check), where a silently-empty list would corrupt state.
+   * The provider can still return stored members; `allowStale: false` turns that off.
    */
-  public async getProjectMembersOrThrow(projectId: string): Promise<ProjectMemberDto[]> {
-    return this.idpProjectionsService.getProjectMembersOrThrow(projectId);
+  public async getProjectMembersOrThrow(
+    projectId: string,
+    options?: GetProjectMembersOptions
+  ): Promise<ProjectMemberDto[]> {
+    return this.idpProjectionsService.getProjectMembersOrThrow(projectId, options);
   }
 
   /**
