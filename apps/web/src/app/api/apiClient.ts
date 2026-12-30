@@ -137,9 +137,29 @@ function assertConnectSession(request: ExtendedInternalAxiosRequestConfig, token
   throw error;
 }
 
+/**
+ * An ID from the address bar is a part of the request path, and the browser resolves dot segments
+ * in it. No object has such an ID, so the page gets a 404 and no request is sent.
+ */
+function assertNoDotSegments(config: ExtendedInternalAxiosRequestConfig) {
+  // The browser drops tabs, line breaks and the spaces at the end, and reads `\` as `/` and `%2e`
+  // as a dot.
+  const path = (config.url ?? '').split(/[?#]/, 1)[0].replace(/[^!-\uffff]/g, '');
+  if (!path.split(/[/\\]/).some(segment => /^(\.|%2e){1,2}$/i.test(segment))) return;
+  const message = 'The link has an ID that is not valid';
+  throw new AxiosError(message, AxiosError.ERR_BAD_REQUEST, config, null, {
+    status: 404,
+    statusText: 'Not Found',
+    data: { statusCode: 404, message },
+    headers: {},
+    config,
+  });
+}
+
 // Request interceptor to add auth headers
 apiClient.interceptors.request.use(
   (config: ExtendedInternalAxiosRequestConfig) => {
+    assertNoDotSegments(config);
     if (config.skipAuthHeader) {
       return config;
     }

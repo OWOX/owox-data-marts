@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useParams } from 'react-router';
 import {
   SidebarInset,
   SidebarProvider,
@@ -31,6 +31,7 @@ import { SidebarProjectMenu } from '../components/AppSidebar/ProjectMenu';
 import { CloudProjectListRefresh } from '../features/project-settings/management/CloudProjectCreationProvider';
 import { WhatsNewAnnouncer } from '../features/whats-new';
 import { LayoutTriggerContext } from './LayoutTriggerContext';
+import NotFound from '../pages/NotFound';
 
 // Constants
 const SIDEBAR_STATE_KEY = 'sidebar_state';
@@ -113,6 +114,10 @@ function MainLayoutContent({
   const { isLoading, progress } = useLoading();
   const hasEmptyProjectRoles = Array.isArray(user?.roles) && user.roles.length === 0;
   const Guards = accountOnly ? AccountAuthGuards : ProjectAuthGuards;
+  // The router decodes an ID, and the pages put it into a request path, so it must be one segment.
+  const hasValidIds = Object.entries(useParams()).every(
+    ([name, value = '']) => name === '*' || !/[/\\?#]/.test(value)
+  );
 
   return (
     <>
@@ -137,7 +142,7 @@ function MainLayoutContent({
             <WhatsNewAnnouncer />
             <SidebarInset className='min-w-0'>
               {showTrigger && <SidebarTrigger />}
-              <Outlet />
+              {hasValidIds ? <Outlet /> : <NotFound />}
             </SidebarInset>
           </>
         )}
