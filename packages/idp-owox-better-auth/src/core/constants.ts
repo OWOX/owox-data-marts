@@ -60,9 +60,12 @@ export const DEFAULT_APPROVAL_TITLE_LOOKUP_TIMEOUT_MS = 3000;
  */
 export const INVITE_PROJECT_MEMBER_TIMEOUT_MS = 10000;
 
+/** Sign-in page message for an unverified email. The sign-up link on that page verifies it. */
+export const UNVERIFIED_EMAIL_MESSAGE =
+  'Your email address is not verified. Select Create your account and enter the same email.';
+
 /** Error messages for session and user resolution. */
 export const SESSION_ERROR_MESSAGES = {
-  NOT_FOUND: 'No session found for user info',
   RESOLVE_FAILED: 'Failed to resolve session from Better Auth token',
   USER_ACCOUNT_NOT_FOUND: 'User or account not found for session',
   GET_SESSION_FAILED: 'Failed to get Better Auth session',

@@ -7,7 +7,6 @@ import { buildUserInfoPayload } from '../../mappers/user-info-payload-builder.js
 import type { DatabaseStore } from '../../store/database-store.js';
 import { AuthSession } from '../../types/auth-session.js';
 import { convertExpressHeaders } from '../../utils/express-compat.js';
-import { getStateManager } from '../../utils/request-utils.js';
 import { UserAccountResolver } from '../core/user-account-resolver.js';
 import { PlatformAuthFlowClient, type UserInfoPayload } from './platform-auth-flow-client.js';
 
@@ -26,50 +25,12 @@ export class BetterAuthSessionService {
     private readonly userAccountResolver: UserAccountResolver
   ) {}
 
-  async buildUserInfoPayload(req: Request): Promise<UserInfoPayload> {
-    const stateManager = getStateManager(req);
-    const session = await this.getSession(req);
-    if (session?.user) {
-      const userAccountPair = await this.userAccountResolver.resolveByUserId(session.user.id);
-
-      if (!userAccountPair) {
-        throw new SessionException(
-          `${SESSION_ERROR_MESSAGES.USER_ACCOUNT_NOT_FOUND} ${session.user.id}`,
-          {
-            context: { userId: session.user.id },
-          }
-        );
-      }
-
-      const { user, account } = userAccountPair;
-
-      return buildUserInfoPayload({
-        state: stateManager.extract(),
-        user,
-        account,
-      });
-    }
-    throw new SessionException(SESSION_ERROR_MESSAGES.NOT_FOUND);
-  }
-
-  async completeAuthFlow(req: Request): Promise<{ code: string; payload: UserInfoPayload }> {
-    const payload = await this.buildUserInfoPayload(req);
-    this.logger.info('Sending auth flow payload', {
-      hasState: Boolean(payload.state),
-      signinProvider: payload.userInfo.signinProvider,
-      userId: payload.userInfo.uid,
-    });
-    const result = await this.platformAuthFlowClient.completeAuthFlow(payload);
-    this.logger.info('OWOX client completed auth flow', { hasCode: Boolean(result.code) });
-    return { code: result.code, payload };
-  }
-
   async completeAuthFlowWithSessionToken(
     sessionToken: string,
     state: string,
     callbackProviderId?: string
   ): Promise<{ code: string; payload: UserInfoPayload }> {
-    const { payload } = await this.resolveIdentityFromSessionToken(
+    const payload = await this.resolveIdentityFromSessionToken(
       sessionToken,
       state,
       callbackProviderId
@@ -83,15 +44,10 @@ export class BetterAuthSessionService {
     state: string,
     provider: string
   ): Promise<UserInfoPayload> {
-    const { payload, emailVerified } = await this.resolveIdentityFromSessionToken(
-      sessionToken,
-      state,
-      provider
-    );
+    const payload = await this.resolveIdentityFromSessionToken(sessionToken, state, provider);
     if (payload.userInfo.signinProvider !== provider) {
       throw new SessionException('The signed-in account does not match the sign-in method');
     }
-    if (!emailVerified) throw new UnverifiedEmailException();
     return payload;
   }
 
@@ -99,7 +55,7 @@ export class BetterAuthSessionService {
     sessionToken: string,
     state: string,
     callbackProviderId?: string
-  ): Promise<{ payload: UserInfoPayload; emailVerified: boolean }> {
+  ): Promise<UserInfoPayload> {
     const encodedToken = encodeURIComponent(sessionToken);
     let session: Awaited<ReturnType<typeof this.auth.api.getSession>> | null = null;
 
@@ -131,15 +87,16 @@ export class BetterAuthSessionService {
       );
     }
 
+    // Identity trusts this email, so the mailbox must be proven first.
+    if (!session.user.emailVerified) throw new UnverifiedEmailException();
+
     const { user, account } = userAccountPair;
 
-    const payload: UserInfoPayload = buildUserInfoPayload({
+    return buildUserInfoPayload({
       state,
       user,
       account,
     });
-
-    return { payload, emailVerified: session.user.emailVerified };
   }
 
   private resolveSessionCookieNames(): string[] {

@@ -40,7 +40,12 @@ import { PageController } from './controllers/page-controller.js';
 import { PasswordFlowController } from './controllers/password-flow-controller.js';
 import { GoogleSheetsExtensionAuthController } from './controllers/google-sheets-auth.controller.js';
 import { ExtensionAuthController } from './controllers/extension-auth.controller.js';
-import { AUTH_BASE_PATH, CORE_REFRESH_TOKEN_COOKIE, SOURCE } from './core/constants.js';
+import {
+  AUTH_BASE_PATH,
+  CORE_REFRESH_TOKEN_COOKIE,
+  SOURCE,
+  UNVERIFIED_EMAIL_MESSAGE,
+} from './core/constants.js';
 import {
   AuthenticationException,
   BaseException,
@@ -534,7 +539,7 @@ export class OwoxBetterAuthIdp implements IdpProvider {
           : '';
         message = `This account has no OWOX project.${explanation} Sign in with a different account or ask a project admin for access.`;
       } else if (error instanceof UnverifiedEmailException) {
-        message = 'Verify your email address, then try signing in again.';
+        message = UNVERIFIED_EMAIL_MESSAGE;
       } else if (error instanceof ForbiddenException) {
         message =
           'This account cannot access the selected project. Ask your admin for access or sign in with a different account.';

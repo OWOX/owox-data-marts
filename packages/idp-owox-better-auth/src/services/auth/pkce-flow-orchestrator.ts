@@ -1,8 +1,16 @@
 import { ProtocolRoute } from '@owox/idp-protocol';
 import type { Request, Response } from 'express';
 import type { IdpOwoxConfig } from '../../config/index.js';
-import { CORE_REFRESH_TOKEN_COOKIE, SOURCE } from '../../core/constants.js';
-import { AuthenticationException, isStateExpiredError } from '../../core/exceptions.js';
+import {
+  CORE_REFRESH_TOKEN_COOKIE,
+  SOURCE,
+  UNVERIFIED_EMAIL_MESSAGE,
+} from '../../core/constants.js';
+import {
+  AuthenticationException,
+  isStateExpiredError,
+  UnverifiedEmailException,
+} from '../../core/exceptions.js';
 import { createServiceLogger } from '../../core/logger.js';
 import type { OwoxTokenFacade } from '../../facades/owox-token-facade.js';
 import { buildUserInfoPayload } from '../../mappers/user-info-payload-builder.js';
@@ -203,6 +211,9 @@ export class PkceFlowOrchestrator {
       clearAuthFlowStateCookie(res, req);
       clearBetterAuthCookies(res, req);
       clearVerifiedSocialIntent(req, res);
+      if (error instanceof UnverifiedEmailException) {
+        return this.signInErrorUrl(UNVERIFIED_EMAIL_MESSAGE);
+      }
       return null;
     }
     return null;
