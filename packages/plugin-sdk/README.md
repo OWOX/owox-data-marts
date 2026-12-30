@@ -245,6 +245,11 @@ const response = await github.asFetch()('https://api.github.com/user');
 const user = await response.json();
 ```
 
+A refusal by OWOX, before the request goes to the provider, is not a `Response`: the call throws a
+`PluginTransportError`. When OWOX cannot check the member's current role, `payload.status` is `503`
+and `payload.apiCode` is `IDP_UNAVAILABLE`. The host repeats the call once, so a plugin that gets
+this error can ask the member to try again later.
+
 The logical `ai` handle exposes only the model capabilities declared in the manifest. They
 implement the Vercel AI SDK provider v4 contract, so the plugin chooses a capability while the
 project maintainer chooses the underlying provider and provider model:

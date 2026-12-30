@@ -20,6 +20,8 @@ import { createCredential } from './fixtures/storage-credentials';
 const ALICE_TOKEN = 'alice-token';
 const BOB_TOKEN = 'bob-token';
 const PLUGIN_TOKEN = 'plugin-token';
+// Signed for the plugin of a member who has left the project since.
+const REMOVED_MEMBER_PLUGIN_TOKEN = 'removed-member-plugin-token';
 const ALICE = { projectId: 'project-1', userId: 'alice' };
 
 /**
@@ -60,7 +62,8 @@ describe('Plugin installation Credential selections over HTTP (e2e)', () => {
         useValue: {
           getProvider: () => ({
             introspectToken: async (token: string) => payload(token),
-            parseToken: async (token: string) => payload(token),
+            parseToken: async (token: string) =>
+              payload(token === REMOVED_MEMBER_PLUGIN_TOKEN ? PLUGIN_TOKEN : token),
           }),
         },
       },
@@ -190,6 +193,27 @@ describe('Plugin installation Credential selections over HTTP (e2e)', () => {
 
     expect(response.status).toBe(401);
   });
+
+  it.each(['fetch', 'ai/generate', 'ai/embed', 'ai/decide', 'ai/stream'])(
+    'refuses %s through a Credential once the member has left the project',
+    async operation => {
+      const body = {
+        'ai/generate': { version: 1, model: 'fast', options: {} },
+        'ai/stream': { version: 1, model: 'fast', options: {} },
+        'ai/embed': { version: 1, model: 'embedding', options: {} },
+        'ai/decide': { version: 1, model: 'decision', options: {} },
+      }[operation] ?? { url: 'https://api.example.com', method: 'GET' };
+      const call = (token: string) =>
+        agent
+          .post(`/api/plugins/runtime/credentials/ai/${operation}`)
+          .set('x-owox-authorization', token)
+          .send(body);
+
+      expect((await call(REMOVED_MEMBER_PLUGIN_TOKEN)).status).toBe(401);
+      // The active member passes the guard: this plugin id has no version, so the handler answers.
+      expect((await call(PLUGIN_TOKEN)).status).toBe(404);
+    }
+  );
 
   // Last: it removes the installation the other cases read.
   it('answers 404 once the plugin is uninstalled', async () => {

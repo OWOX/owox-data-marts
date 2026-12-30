@@ -174,13 +174,31 @@ describe('ctx.actions', () => {
     }
   );
 
-  it('polls again after a poll times out in the host', async () => {
+  it.each([
+    [
+      'times out in the host',
+      () =>
+        Promise.reject(
+          new PluginTransportError({ code: 'TIMEOUT', message: 'The host did not answer' })
+        ),
+    ],
+    [
+      'finds that OWOX cannot check the current role',
+      () =>
+        Promise.resolve(
+          failed({
+            code: 'HTTP_ERROR',
+            status: 503,
+            message: 'Unavailable',
+            apiCode: 'IDP_UNAVAILABLE',
+          })
+        ),
+    ],
+  ])('polls again after a poll %s', async (_name, poll) => {
     const send = vi
       .fn()
       .mockResolvedValueOnce(STARTED)
-      .mockRejectedValueOnce(
-        new PluginTransportError({ code: 'TIMEOUT', message: 'The host did not answer' })
-      )
+      .mockImplementationOnce(poll)
       .mockResolvedValueOnce(ok(execution({ status: 'SUCCEEDED', result: 'done' })));
 
     await expect(createPluginActions({ send }).invoke('update-document')).resolves.toBe('done');

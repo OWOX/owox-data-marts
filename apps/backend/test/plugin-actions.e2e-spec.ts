@@ -461,6 +461,22 @@ describe('Plugin backend actions (e2e)', () => {
       });
     });
 
+    it('refuses the result to a member who has left the project', async () => {
+      const execution = await seedExecution(randomUUID(), {
+        status: PluginActionExecutionStatus.SUCCEEDED,
+        result: { rows: 3 },
+        finishedAt: new Date(),
+      });
+      const idp = app.getHttpAdapter().getInstance().get('idp') as IdpProvider;
+      const introspect = jest.spyOn(idp, 'introspectToken').mockResolvedValue(null);
+      try {
+        await read(execution.id).expect(401);
+        await cancel(execution.id).expect(401);
+      } finally {
+        introspect.mockRestore();
+      }
+    });
+
     it('holds a poll open until the execution finishes', async () => {
       const execution = await seedExecution(randomUUID());
       setTimeout(() => {

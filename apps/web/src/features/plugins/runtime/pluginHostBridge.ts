@@ -76,6 +76,7 @@ const MAX_CREDENTIAL_BODY_BASE64_LENGTH = 1_500_000;
 const MAX_CREDENTIAL_AI_BODY_LENGTH = 2 * 1024 * 1024;
 /** Re-mint before the token lapses, so a long session never trips over an expiry. */
 const REFRESH_MARGIN_MS = 60_000;
+const IDP_RETRY_DELAY_MS = 1_000;
 /** Everything else the backend returns is host detail the plugin has no use for. */
 const FORWARDED_RESPONSE_HEADERS = ['content-type', 'x-owox-run-id', 'x-owox-total-row-count'];
 
@@ -277,7 +278,7 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
     // Deliberately bare fetch, not the app's shared axios client: that one attaches the
     // *member* token and drives the global refresh-and-logout flow, so a plugin-triggered
     // 401 would sign the real user out with full member authority already on the wire.
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithIdpRetry(signal, url.toString(), {
       method: request.method,
       // The server may hold the execution already; aborting would lose the id it answers with.
       signal: isInvokeStart(request) ? undefined : signal,
@@ -330,7 +331,7 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
     retryOnUnauthorized = true
   ): Promise<PluginResponse> {
     const path = `/api/plugins/runtime/credentials/${encodeURIComponent(request.handle)}/fetch`;
-    const response = await fetch(new URL(path, apiOrigin).toString(), {
+    const response = await fetchWithIdpRetry(signal, new URL(path, apiOrigin).toString(), {
       method: 'POST',
       signal,
       redirect: 'error',
@@ -370,7 +371,7 @@ export function createPluginHostBridge(options: PluginHostBridgeOptions): Plugin
     retryOnUnauthorized = true
   ): Promise<PluginResponse> {
     const path = `/api/plugins/runtime/credentials/${encodeURIComponent(request.handle)}/ai/${request.operation}`;
-    const response = await fetch(new URL(path, apiOrigin).toString(), {
+    const response = await fetchWithIdpRetry(signal, new URL(path, apiOrigin).toString(), {
       method: 'POST',
       signal,
       redirect: 'error',
@@ -646,6 +647,30 @@ function isInvokeStart(request: Extract<PluginRequest, { kind: 'api' }>): boolea
     request.cancelOnClose === true &&
     EXECUTION_START_PATH.test(request.path)
   );
+}
+
+/**
+ * Repeats a request once when OWOX could not check the member's current role.
+ *
+ * Safe for every method: the API answers `IDP_UNAVAILABLE` before the handler runs.
+ */
+async function fetchWithIdpRetry(
+  signal: AbortSignal,
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.status !== 503) return response;
+
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+  if (!isRecord(body) || body.code !== 'IDP_UNAVAILABLE') return response;
+
+  await new Promise(resolve => setTimeout(resolve, IDP_RETRY_DELAY_MS));
+  signal.throwIfAborted();
+  return fetch(url, init);
 }
 
 function pickHeaders(response: Response): Record<string, string> {
