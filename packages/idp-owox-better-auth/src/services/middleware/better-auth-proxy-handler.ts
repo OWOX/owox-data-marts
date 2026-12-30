@@ -61,6 +61,9 @@ export class BetterAuthProxyHandler {
         if (redirected) {
           return;
         }
+        if (response.status === 429) {
+          this.logger.warn('The request limit refused a request', { path: req.path });
+        }
 
         response.headers.forEach((value: string, key: string) => {
           res.set(key, value);

@@ -11,7 +11,7 @@ import {
 import { MagicLinkService } from '../services/auth/magic-link-service.js';
 import type { MagicLinkEmailService } from '../services/email/magic-link-email-service.js';
 import type { MagicLinkEmailPayload } from '../types/index.js';
-import { MAGIC_LINK_INTENT } from '../core/constants.js';
+import { CLIENT_IP_HEADER, MAGIC_LINK_INTENT } from '../core/constants.js';
 import { BetterAuthSessionService } from '../services/auth/better-auth-session-service.js';
 import type { PlatformAuthFlowClient } from '../services/auth/platform-auth-flow-client.js';
 import { createBetterAuthConfig } from '../config/idp-better-auth-config.js';
@@ -106,6 +106,9 @@ try {
 }
 const describeSqlite = sqliteAvailable ? describe : describe.skip;
 describeSqlite('Microsoft callback with the installed Better Auth version', () => {
+  // All tests of this file share the counters of the request limit, so each one has its own address.
+  let clientIp = '';
+  let testNumber = 0;
   let auth: Awaited<ReturnType<typeof createBetterAuthConfig>>;
   let store: SqliteDatabaseStore;
   let db: InstanceType<typeof Database>;
@@ -114,6 +117,7 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
   let mail: MagicLinkService;
   let messages: MagicLinkEmailPayload[];
   beforeEach(async () => {
+    clientIp = `192.0.2.${++testNumber}`;
     store = new SqliteDatabaseStore(':memory:');
     db = (await store.getAdapter()) as InstanceType<typeof Database>;
     messages = [];
@@ -173,7 +177,12 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     const start = await auth.handler(
       new Request(path + (link ? '/link-social' : '/sign-in/social'), {
         method: 'POST',
-        headers: { origin: base, 'content-type': 'application/json', cookie },
+        headers: {
+          origin: base,
+          'content-type': 'application/json',
+          cookie,
+          [CLIENT_IP_HEADER]: clientIp,
+        },
         body: JSON.stringify({
           provider,
           callbackURL: base + '/done',
@@ -190,7 +199,9 @@ describeSqlite('Microsoft callback with the installed Better Auth version', () =
     const target = new URL(path + '/callback/' + provider);
     target.searchParams.set('state', state);
     target.searchParams.set('code', JSON.stringify({ ...claims, ...overrides }));
-    const result = await auth.handler(new Request(target, { headers: { cookie: cookies } }));
+    const result = await auth.handler(
+      new Request(target, { headers: { cookie: cookies, [CLIENT_IP_HEADER]: clientIp } })
+    );
     expect(result.status).toBe(302);
     return result;
   }

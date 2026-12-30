@@ -176,6 +176,37 @@ describe('BetterAuthProxyHandler', () => {
     expect(redirectUrl.searchParams.get('ignored')).toBeNull();
   });
 
+  it('passes the wait answer on and writes one warning without the email', async () => {
+    const handler = new BetterAuthProxyHandler(auth, mockPkceFlowOrchestrator);
+    const warn = jest.spyOn(handler['logger'], 'warn');
+    (auth.handler as unknown as jest.Mock).mockImplementation(
+      async () => new Response('{}', { status: 429, headers: { 'X-Retry-After': '7' } })
+    );
+    let middleware: (req: ExpressRequest, res: ExpressResponse, next: () => void) => Promise<void>;
+    handler.setupBetterAuthHandler({
+      use: (value: typeof middleware) => {
+        middleware = value;
+      },
+    } as never);
+    const res = buildRes();
+
+    const req = Object.assign(buildReq('application/json'), {
+      method: 'POST',
+      protocol: 'https',
+      originalUrl: `${BETTER_AUTH_BASE_PATH}/sign-in/email`,
+      get: () => 'app.example.com',
+      body: { email: 'user@example.com' },
+    });
+
+    await middleware!(req, res, () => undefined);
+
+    expect(res.status).toHaveBeenCalledWith(429);
+    expect(res.set).toHaveBeenCalledWith('x-retry-after', '7');
+    expect(warn.mock.calls).toEqual([
+      ['The request limit refused a request', { path: `${BETTER_AUTH_BASE_PATH}/sign-in/email` }],
+    ]);
+  });
+
   it('preserves raw error value and strips error_description on redirect', () => {
     const handler = new BetterAuthProxyHandler(auth, mockPkceFlowOrchestrator);
     const req = buildReq(undefined, `${BETTER_AUTH_BASE_PATH}/error`, {

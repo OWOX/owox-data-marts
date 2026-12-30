@@ -317,7 +317,7 @@ describe('PkceFlowOrchestrator', () => {
 
     expect(url?.pathname).toBe(`${AUTH_BASE_PATH}${ProtocolRoute.SIGN_IN}`);
     expect(url?.searchParams.get('error')).toBe(
-      'Your email address is not verified. Select Create your account and enter the same email.'
+      'Your email address is not verified. Select Create your account, enter the same email and set a new password.'
     );
     const cleared = (res.clearCookie as jest.Mock).mock.calls.map(call => call[0]);
     expect(cleared).toEqual(

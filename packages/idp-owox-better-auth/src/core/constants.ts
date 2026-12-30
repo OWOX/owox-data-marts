@@ -62,7 +62,7 @@ export const INVITE_PROJECT_MEMBER_TIMEOUT_MS = 10000;
 
 /** Sign-in page message for an unverified email. The sign-up link on that page verifies it. */
 export const UNVERIFIED_EMAIL_MESSAGE =
-  'Your email address is not verified. Select Create your account and enter the same email.';
+  'Your email address is not verified. Select Create your account, enter the same email and set a new password.';
 
 /** Error messages for session and user resolution. */
 export const SESSION_ERROR_MESSAGES = {
