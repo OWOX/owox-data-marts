@@ -1,6 +1,6 @@
 import { LogLevel } from '@owox/internal-helpers';
 import { betterAuth } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { magicLink } from 'better-auth/plugins';
 import {
   AUTH_BASE_PATH,
@@ -46,6 +46,21 @@ export function forceRevokeOtherSessionsOnChangePassword(ctx: {
     };
   }
   return undefined;
+}
+
+const RETURN_ADDRESS_NAMES = ['callbackURL', 'errorCallbackURL', 'newUserCallbackURL'];
+
+/** Refuses a path such as `/.//host`: Better Auth shortens it to `//host`, which is another website. */
+export function refuseReturnAddressOutsideSite(ctx: { query?: unknown; body?: unknown }): void {
+  // Remove when Better Auth refuses such a path: https://github.com/better-auth/better-auth/pull/13530
+  for (const source of [ctx.query, ctx.body] as (Record<string, unknown> | undefined)[]) {
+    for (const name of RETURN_ADDRESS_NAMES) {
+      const value = source?.[name];
+      if (typeof value !== 'string' || !value.startsWith('/')) continue;
+      if (!URL.parse(value, 'http://localhost')?.pathname.startsWith('//')) continue;
+      throw new APIError('FORBIDDEN', { code: 'INVALID_CALLBACK_URL', message: `Invalid ${name}` });
+    }
+  }
 }
 
 export async function createBetterAuthConfig(
@@ -112,7 +127,10 @@ export async function createBetterAuthConfig(
       // change always invalidates the user's other sessions while Better Auth
       // issues a fresh session for the current one. Logic extracted to
       // forceRevokeOtherSessionsOnChangePassword for unit testing.
-      before: createAuthMiddleware(async ctx => forceRevokeOtherSessionsOnChangePassword(ctx)),
+      before: createAuthMiddleware(async ctx => {
+        refuseReturnAddressOutsideSite(ctx);
+        return forceRevokeOtherSessionsOnChangePassword(ctx);
+      }),
     },
     databaseHooks: {
       session: {

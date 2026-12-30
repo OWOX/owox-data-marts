@@ -158,6 +158,7 @@ describeSqlite('BetterAuthProvider access', () => {
     it.each([
       '/sign-up/email',
       '/sign-in/magic-link',
+      '/sign-in/social',
       '/organization/update-member-role',
       '/update-user',
     ])('does not expose %s', async path => {
@@ -171,6 +172,18 @@ describeSqlite('BetterAuthProvider access', () => {
 
       expect(res.status).toBe(404);
       expect(db.prepare('SELECT COUNT(*) AS n FROM user').get()).toEqual({ n: 0 });
+    });
+
+    it('does not send a visitor to another website from a sign-in link', async () => {
+      const { base } = await start();
+      const query = `?token=x&callbackURL=${encodeURIComponent('/.//evil.test')}`;
+
+      const verifyEmail = await client(base)(`/auth/better-auth/verify-email${query}`);
+      expect(verifyEmail).toMatchObject({ status: 404, location: null });
+
+      const magicLink = await client(base)(`/auth/better-auth/magic-link/verify${query}`);
+      expect(magicLink.status).toBe(302);
+      expect(new URL(magicLink.location!, base).origin).toBe(base);
     });
 
     it('does not expose the member list to a member', async () => {
