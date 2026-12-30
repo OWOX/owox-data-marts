@@ -41,6 +41,7 @@ export class ResolveJoinPathsService {
         includeDraftTargets: command.includeDraftTargets,
         scope: { columnNames: command.columnNames, aliasPaths: command.aliasPaths },
         scopeInFullMode: true,
+        omitInaccessibleDetails: true,
       }
     );
     schema.joinPathMode ??= 'full';

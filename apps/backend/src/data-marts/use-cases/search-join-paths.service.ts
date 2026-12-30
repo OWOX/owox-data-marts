@@ -42,6 +42,7 @@ export class SearchJoinPathsService {
         cursor: command.cursor,
         limit: command.limit,
         includeDraftTargets: command.includeDraftTargets,
+        omitInaccessibleDetails: true,
       }
     );
   }

@@ -7,7 +7,6 @@ import {
   type BigQueryOAuthCredentials,
 } from '../../data-storage-types/bigquery/schemas/bigquery-credentials.schema';
 import type { DataStorageCredentials } from '../../data-storage-types/data-storage-credentials.type';
-import type { CredentialIdentity } from '../../entities/credential-identity.type';
 import { DataStorageCredential } from '../../entities/data-storage-credential.entity';
 import { DataStorage } from '../../entities/data-storage.entity';
 import { StorageCredentialType } from '../../enums/storage-credential-type.enum';
@@ -53,11 +52,6 @@ export class LegacyStorageCredentialReader {
     }
 
     return credential.credentials as DataStorageCredentials;
-  }
-
-  /** The identity object the old row of an unbound Storage carries. */
-  oldKeyIdentity(storage: DataStorage): CredentialIdentity | null {
-    return storage.credential?.identity ?? null;
   }
 
   /** The account each listed Storage's old key row names; a Storage without a row is absent. */

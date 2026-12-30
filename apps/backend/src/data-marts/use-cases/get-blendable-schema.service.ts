@@ -36,7 +36,11 @@ export class GetBlendableSchemaService {
       command.dataMartId,
       command.projectId,
       { userId: command.userId, roles: command.roles },
-      { includeDraftTargets: command.includeDraftTargets, lazyRootLevel: command.lazyJoinPaths }
+      {
+        includeDraftTargets: command.includeDraftTargets,
+        lazyRootLevel: command.lazyJoinPaths,
+        omitInaccessibleDetails: true,
+      }
     );
   }
 }

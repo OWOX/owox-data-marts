@@ -20,11 +20,8 @@ import { DataDestinationResponseApiDto } from '../dto/presentation/data-destinat
 import { UpdateDataDestinationService } from '../use-cases/update-data-destination.service';
 import { GetDataDestinationService } from '../use-cases/get-data-destination.service';
 import { ListDataDestinationsService } from '../use-cases/list-data-destinations.service';
-import { ListDataDestinationsByTypeService } from '../use-cases/list-data-destinations-by-type.service';
 import { ResolveExcelDestinationService } from '../use-cases/resolve-excel-destination.service';
 import { ResolveExcelDestinationCommand } from '../dto/domain/resolve-excel-destination.command';
-import { DataDestinationByTypeResponseApiDto } from '../dto/presentation/data-destination-by-type-response-api.dto';
-import { DataDestinationType } from '../data-destination-types/enums/data-destination-type.enum';
 import {
   Auth,
   AuthContext,
@@ -43,7 +40,6 @@ import {
   GetDataDestinationImpactSpec,
   GetDataDestinationSpec,
   ListDataDestinationsSpec,
-  ListDataDestinationsByTypeSpec,
   RotateSecretKeySpec,
   UpdateDataDestinationSpec,
   OAuthSettingsSpec,
@@ -77,7 +73,6 @@ export class DataDestinationController {
     private readonly rotateSecretKeyService: RotateSecretKeyService,
     private readonly mapper: DataDestinationMapper,
     private readonly googleOAuthFlowService: GoogleOAuthFlowService,
-    private readonly listByTypeService: ListDataDestinationsByTypeService,
     private readonly resolveExcelService: ResolveExcelDestinationService,
     private readonly updateAvailabilityService: UpdateAvailabilityService,
     private readonly createGoogleSheetDocumentService: CreateGoogleSheetDocumentService
@@ -123,18 +118,6 @@ export class DataDestinationController {
     );
     const dataDestinationDto = await this.resolveExcelService.run(command);
     return await this.mapper.toApiResponse(dataDestinationDto);
-  }
-
-  @Auth(Role.viewer(Strategy.PARSE))
-  @Get('by-type/:type')
-  @ListDataDestinationsByTypeSpec()
-  async getByType(
-    @AuthContext() context: AuthorizationContext,
-    @Param('type', new ParseEnumPipe(DataDestinationType)) type: DataDestinationType
-  ): Promise<DataDestinationByTypeResponseApiDto[]> {
-    const command = this.mapper.toByTypeCommand(context, type);
-    const items = await this.listByTypeService.run(command);
-    return this.mapper.toByTypeResponse(items);
   }
 
   @Auth(Role.viewer(Strategy.INTROSPECT))

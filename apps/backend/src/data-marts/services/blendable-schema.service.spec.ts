@@ -3574,6 +3574,160 @@ describe('BlendableSchemaService', () => {
     });
   });
 
+  describe('details of a joined Data Mart that the member cannot use', () => {
+    // main → open → closed → below, and main → closed2; the member cannot use closed and closed2.
+    const useTree = async (limit: number, blendedFieldsConfig?: object) => {
+      const mart = (id: string, name = id) =>
+        makeDataMart({
+          id,
+          title: `Title of ${name}`,
+          description: `Text of ${name}`,
+          schema: makeSchema([
+            { name: 'id', type: 'STRING', isPrimaryKey: true, description: `Text of ${name}.id` },
+            { name: 'parent', type: 'STRING' },
+            { name: 'secret', type: 'STRING', isHiddenForReporting: true },
+          ] as never),
+        });
+      const main = { ...mart('main'), blendedFieldsConfig } as DataMart;
+      const join = (source: string, target: string) =>
+        makeRelationship({
+          id: `${source}-${target}`,
+          targetAlias: target,
+          description: `Join of ${source} and ${target}`,
+          // Not the primary key of the source, so the join multiplies its rows.
+          joinConditions: [{ sourceFieldName: 'parent', targetFieldName: 'id' }],
+          sourceDataMart: mart(source),
+          targetDataMart: mart(target),
+        });
+      dataMartService.getByIdAndProjectId.mockResolvedValue(main);
+      relationshipService.findByStorageId.mockResolvedValue([
+        join('main', 'open'),
+        join('open', 'closed'),
+        join('closed', 'below'),
+        join('main', 'closed2'),
+      ]);
+      accessDecisionService.canAccessMany.mockImplementation(
+        async (_userId, _roles, _type, ids) =>
+          new Map(ids.map(id => [id, !id.startsWith('closed')] as const))
+      );
+      const module = await Test.createTestingModule({
+        providers: [
+          BlendableSchemaService,
+          { provide: DataMartRelationshipService, useValue: relationshipService },
+          { provide: DataMartService, useValue: dataMartService },
+          { provide: AccessDecisionService, useValue: accessDecisionService },
+          { provide: JOIN_PATH_LIMIT, useValue: limit },
+          {
+            provide: FORMULA_FUNCTION_DIALECT_RESOLVER,
+            useFactory: createFormulaFunctionDialectRegistry,
+          },
+        ],
+      }).compile();
+      return module.get(BlendableSchemaService);
+    };
+    const details = { omitInaccessibleDetails: true };
+    const compute = (tree: BlendableSchemaService, options: object = details) =>
+      tree.computeBlendableSchema('main', 'project-1', defaultAccessor, options);
+    const textsOf = (sources: AvailableSourceDto[]) =>
+      Object.fromEntries(sources.map(s => [s.aliasPath, [s.description, s.joinDescription]]));
+
+    it('omits the texts of its owner and keeps the texts of a Data Mart that the member can use', async () => {
+      const schema = await compute(await useTree(MAX_JOIN_PATHS));
+
+      expect(textsOf(schema.availableSources)).toEqual({
+        open: ['Text of open', 'Join of main and open'],
+        'open.closed': [undefined, 'Join of open and closed'],
+        'open.closed.below': [undefined, undefined],
+        closed2: [undefined, 'Join of main and closed2'],
+      });
+      expect(
+        schema.blendedFields.filter(f => f.description).map(f => [f.name, f.description])
+      ).toEqual([['open__id', 'Text of open.id']]);
+      expect(schema.blendedFields.map(f => f.name)).toContain('open_closed__id');
+    });
+
+    it('keeps the join text that the main Data Mart has', async () => {
+      const tree = await useTree(MAX_JOIN_PATHS, {
+        sources: [
+          { path: 'open.closed.below', alias: 'Below', description: 'Text of the main one' },
+        ],
+      });
+
+      const schema = await compute(tree);
+
+      expect(textsOf(schema.availableSources)['open.closed.below']).toEqual([
+        undefined,
+        'Text of the main one',
+      ]);
+    });
+
+    it('omits its key columns and keeps those of a Data Mart that the member can use', async () => {
+      const schema = await compute(await useTree(MAX_JOIN_PATHS));
+
+      expect(
+        schema.availableSources.map(s => [
+          s.aliasPath,
+          s.uniqueCountKeyFields,
+          s.mainGrainKeyFields,
+        ])
+      ).toEqual([
+        ['open', ['id'], ['parent']],
+        ['open.closed', [], ['parent']],
+        ['open.closed.below', [], ['parent']],
+        ['closed2', [], ['parent']],
+      ]);
+    });
+
+    it('keeps every detail for a reader that does not ask to omit them', async () => {
+      const schema = await compute(await useTree(MAX_JOIN_PATHS), {});
+
+      expect(textsOf(schema.availableSources)['open.closed.below']).toEqual([
+        'Text of below',
+        'Join of closed and below',
+      ]);
+      expect(schema.availableSources.every(s => s.uniqueCountKeyFields.length === 1)).toBe(true);
+    });
+
+    it('omits the names that it hides for every reader, and keeps those of Join Settings', async () => {
+      const tree = await useTree(MAX_JOIN_PATHS, {
+        sources: [{ path: 'closed2', alias: 'Closed', fields: { parent: { isHidden: true } } }],
+      });
+
+      for (const options of [details, {}]) {
+        const { hiddenFieldNames } = await compute(tree, options);
+        expect(hiddenFieldNames).toEqual(['secret', 'open__secret', 'closed2__parent']);
+      }
+    });
+
+    it.each([0, MAX_JOIN_PATHS])('does so in each operation (join path limit %d)', async limit => {
+      const tree = await useTree(limit);
+      const answers = [
+        await compute(tree, { ...details, lazyRootLevel: true }),
+        await compute(tree, {
+          ...details,
+          scope: { columnNames: ['open_closed__id'], aliasPaths: ['closed2', 'open.closed.below'] },
+          scopeInFullMode: true,
+        }),
+        ...(await Promise.all(
+          ['', 'open', 'open.closed'].map(path =>
+            tree.getJoinPathChildren('main', 'project-1', defaultAccessor, { ...details, path })
+          )
+        )),
+        await tree.searchJoinPaths('main', 'project-1', defaultAccessor, {
+          ...details,
+          query: 'closed',
+        }),
+      ];
+
+      for (const answer of answers) {
+        expect(JSON.stringify(answer)).not.toMatch(
+          /Text of (closed|below)|Join of closed|closed2?__secret|below__secret/
+        );
+      }
+      expect(JSON.stringify(answers)).toContain('Title of closed2');
+    });
+  });
+
   describe('joined calculated fields', () => {
     const mart = (id: string, fields: object[], overrides: Partial<DataMart> = {}) =>
       makeDataMart({

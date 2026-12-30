@@ -18,7 +18,7 @@ means the dimension has not been evaluated and does not imply a gap.
 
 | API-key endpoints | Fully covered | OpenAPI covered | API client covered | Unassessed |
 | ----------------: | ------------: | ---------------: | -----------------: | ---------: |
-|               145 |  16/145 (11%) |    16/145 (11%) |       16/145 (11%) |        129 |
+|               143 |  16/143 (11%) |    16/143 (11%) |       16/143 (11%) |        127 |
 
 Fully covered means both OpenAPI and API client coverage are complete. All
 percentages use the complete endpoint inventory below as their denominator.
@@ -77,7 +77,6 @@ as API-client coverage.
 | --- | --- | --- |
 | `GET /api/data-destinations` | Unassessed | Unassessed |
 | `POST /api/data-destinations` | Unassessed | Unassessed |
-| `GET /api/data-destinations/by-type/{type}` | Unassessed | Unassessed |
 | `DELETE /api/data-destinations/{id}` | Unassessed | Unassessed |
 | `GET /api/data-destinations/{id}` | Unassessed | Unassessed |
 | `PUT /api/data-destinations/{id}` | Unassessed | Unassessed |
@@ -137,7 +136,6 @@ as API-client coverage.
 | --- | --- | --- |
 | `GET /api/data-storages` | Unassessed | Unassessed |
 | `POST /api/data-storages` | Unassessed | Unassessed |
-| `GET /api/data-storages/by-type/{type}` | Unassessed | Unassessed |
 | `POST /api/data-storages/{dataStorageId}/publish-drafts-triggers` | Unassessed | Unassessed |
 | `DELETE /api/data-storages/{dataStorageId}/publish-drafts-triggers/{triggerId}` | Unassessed | Unassessed |
 | `GET /api/data-storages/{dataStorageId}/publish-drafts-triggers/{triggerId}` | Unassessed | Unassessed |

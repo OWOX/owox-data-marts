@@ -48,7 +48,6 @@ jest.mock('../use-cases/create-data-destination.service', () => ({}));
 jest.mock('../use-cases/update-data-destination.service', () => ({}));
 jest.mock('../use-cases/get-data-destination.service', () => ({}));
 jest.mock('../use-cases/list-data-destinations.service', () => ({}));
-jest.mock('../use-cases/list-data-destinations-by-type.service', () => ({}));
 jest.mock('../use-cases/delete-data-destination.service', () => ({}));
 jest.mock('../use-cases/get-data-destination-impact.service', () => ({}));
 jest.mock('../use-cases/rotate-secret-key.service', () => ({}));

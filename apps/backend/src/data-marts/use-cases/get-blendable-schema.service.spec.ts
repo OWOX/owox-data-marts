@@ -50,7 +50,7 @@ describe('GetBlendableSchemaService', () => {
         userId: 'user-1',
         roles: ['viewer'],
       },
-      { includeDraftTargets: true, lazyRootLevel: false }
+      { includeDraftTargets: true, lazyRootLevel: false, omitInaccessibleDetails: true }
     );
     expect(result).toBe(blendableSchema);
   });
@@ -64,7 +64,7 @@ describe('GetBlendableSchemaService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { includeDraftTargets: false, lazyRootLevel: false }
+      { includeDraftTargets: false, lazyRootLevel: false, omitInaccessibleDetails: true }
     );
   });
 
@@ -79,7 +79,7 @@ describe('GetBlendableSchemaService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { includeDraftTargets: false, lazyRootLevel: true }
+      { includeDraftTargets: false, lazyRootLevel: true, omitInaccessibleDetails: true }
     );
   });
 

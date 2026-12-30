@@ -41,7 +41,7 @@ describe('GetJoinPathChildrenService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { path: 'a.b', includeDraftTargets: true }
+      { path: 'a.b', includeDraftTargets: true, omitInaccessibleDetails: true }
     );
   });
 

@@ -32,12 +32,9 @@ import { GetDataStorageService } from '../use-cases/get-data-storage.service';
 import { ListDataStoragesService } from '../use-cases/list-data-storages.service';
 import { UpdateDataStorageService } from '../use-cases/update-data-storage.service';
 import { ValidateDataStorageAccessService } from '../use-cases/validate-data-storage-access.service';
-import { ListDataStoragesByTypeService } from '../use-cases/list-data-storages-by-type.service';
 import { ListStorageResourcesService } from '../use-cases/list-storage-resources.service';
 import { UpdateAvailabilityService } from '../use-cases/update-availability.service';
 import { UpdateStorageAvailabilityApiDto } from '../dto/presentation/update-availability-api.dto';
-import { DataStorageByTypeResponseApiDto } from '../dto/presentation/data-storage-by-type-response-api.dto';
-import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { OwnerFilter } from '../enums/owner-filter.enum';
 import {
   CreateDataStorageSpec,
@@ -48,7 +45,6 @@ import {
   GetOwoxStorageUsageSpec,
   GetDataStorageSpec,
   ListDataStoragesSpec,
-  ListDataStoragesByTypeSpec,
   ListStorageResourcesSpec,
   UpdateDataStorageSpec,
   ValidateDataStorageAccessSpec,
@@ -69,7 +65,6 @@ export class DataStorageController {
     private readonly deleteService: DeleteDataStorageService,
     private readonly validateAccessService: ValidateDataStorageAccessService,
     private readonly mapper: DataStorageMapper,
-    private readonly listByTypeService: ListDataStoragesByTypeService,
     private readonly listStorageResourcesService: ListStorageResourcesService,
     private readonly updateAvailabilityService: UpdateAvailabilityService,
     private readonly getOwoxStorageUsageService: GetOwoxStorageUsageService,
@@ -126,18 +121,6 @@ export class DataStorageController {
     const command = this.mapper.toCreateOwoxStorageCommand(context, dto);
     const dataStorageDto = await this.createOwoxStorageService.run(command);
     return this.mapper.toApiResponse(dataStorageDto);
-  }
-
-  @Auth(Role.viewer(Strategy.PARSE))
-  @Get('by-type/:type')
-  @ListDataStoragesByTypeSpec()
-  async getByType(
-    @AuthContext() context: AuthorizationContext,
-    @Param('type', new ParseEnumPipe(DataStorageType)) type: DataStorageType
-  ): Promise<DataStorageByTypeResponseApiDto[]> {
-    const command = this.mapper.toByTypeCommand(context, type);
-    const items = await this.listByTypeService.run(command);
-    return this.mapper.toByTypeResponse(items);
   }
 
   // --- Parameterized :id routes ---

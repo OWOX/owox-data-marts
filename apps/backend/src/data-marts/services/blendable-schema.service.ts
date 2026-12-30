@@ -215,6 +215,39 @@ function setUnavailableReasons(fields: readonly BlendedFieldDto[], tree: JoinedF
   }
 }
 
+/** The hidden names of a join. Those that its Data Mart hides are only for members who can use it. */
+function visibleHiddenNames({ source, hiddenNames, joinHiddenNames }: Hop): string[] {
+  return source.isAccessibleForReporting ? hiddenNames : joinHiddenNames;
+}
+
+/**
+ * The report form shows the columns that a report already has, so a source that the member cannot
+ * use keeps its title and field names. A text or a key column stays only when its owner is the main
+ * Data Mart or one that the member can use. `hops` holds every join above each of its joins.
+ */
+function omitInaccessibleDetails(hops: readonly Hop[]): void {
+  const access = new Map(
+    hops.map(({ source }) => [source.aliasPath, source.isAccessibleForReporting])
+  );
+  const canUseParentOf = (path: string) =>
+    parentPathOf(path) === '' || access.get(parentPathOf(path)) === true;
+  for (const { source, fields, hasMainJoinDescription } of hops) {
+    if (source.isAccessibleForReporting) continue;
+    source.description = undefined;
+    source.uniqueCountKeyFields = [];
+    if (!hasMainJoinDescription && !canUseParentOf(source.aliasPath)) {
+      source.joinDescription = undefined;
+    }
+    // These columns are named on the parent of the join that multiplies.
+    if (!canUseParentOf(source.mainGrainMultipliedAt ?? '')) source.mainGrainKeyFields = [];
+    for (const field of fields) field.description = '';
+  }
+}
+
+function parentPathOf(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf('.'), 0));
+}
+
 @Injectable()
 export class BlendableSchemaService {
   constructor(
@@ -253,6 +286,8 @@ export class BlendableSchemaService {
       lazyRootLevel?: boolean;
       /** Above the join path limit, the scope also gets every column `columns=**` reads, up to the cap. */
       wildcardColumns?: boolean;
+      /** For an API answer to the member: see `omitInaccessibleDetails`. */
+      omitInaccessibleDetails?: boolean;
     } = {}
   ): Promise<BlendableSchemaDto> {
     const { dataMart, graph, root } = await this.loadJoinGraph(
@@ -296,22 +331,21 @@ export class BlendableSchemaService {
     }
     if (scope) scope = withJoinedFormulaReferences(graph, root, scope).scope;
 
-    const {
-      result: blendedFields,
-      availableSources,
-      hiddenFieldNames: hiddenBlendedFieldNames,
-    } = this.walk(graph, root, scope);
+    const hops = this.walk(graph, root, scope);
+    const blendedFields = hops.flatMap(hop => hop.fields);
+    const availableSources = hops.map(hop => hop.source);
 
     await this.applyReportingAccess(availableSources, projectId, accessor);
+    if (options.omitInaccessibleDetails) omitInaccessibleDetails(hops);
 
     let issueSources = availableSources;
     let issueFields = blendedFields;
     if (options.includeDraftTargets === true) {
       // Only tells draft targets from published ones: its hidden names are the same as above.
       const published = this.walk({ ...graph, includeDraftTargets: false }, root, scope);
-      const publishedPaths = new Set(published.availableSources.map(source => source.aliasPath));
+      const publishedPaths = new Set(published.map(hop => hop.source.aliasPath));
       issueSources = availableSources.filter(source => publishedPaths.has(source.aliasPath));
-      issueFields = published.result;
+      issueFields = published.flatMap(hop => hop.fields);
     }
 
     // Draft fields may be returned for relationship editing, but formulas remain report-safe: the
@@ -336,7 +370,14 @@ export class BlendableSchemaService {
     // The formula-scoped walk above only feeds the issues; the client gets the first level.
     const rootLevel =
       lazy && rootLevelOnly
-        ? await this.levelOf(graph, root, joinPathChildren(graph, root, '')!, projectId, accessor)
+        ? await this.levelOf(
+            graph,
+            root,
+            joinPathChildren(graph, root, '')!,
+            projectId,
+            accessor,
+            options.omitInaccessibleDetails
+          )
         : undefined;
 
     const schema: BlendableSchemaDto = {
@@ -373,7 +414,7 @@ export class BlendableSchemaService {
       // dotted path (`metrics.cost`), a joined one is prefixed (`orders__internal_id`).
       hiddenFieldNames: [
         ...collectHiddenForReportingPaths(rawSchemaFields),
-        ...(rootLevel?.hiddenFieldNames ?? hiddenBlendedFieldNames),
+        ...(rootLevel?.hiddenFieldNames ?? hops.flatMap(visibleHiddenNames)),
       ],
     };
     if (lazy) schema.joinPathMode = 'lazy';
@@ -391,6 +432,8 @@ export class BlendableSchemaService {
       includeDraftTargets?: boolean;
       /** A path through a join the caller may not report on answers like an unknown path. */
       omitInaccessible?: boolean;
+      /** For an API answer to the member: see `omitInaccessibleDetails`. */
+      omitInaccessibleDetails?: boolean;
     }
   ): Promise<JoinPathLevelDto> {
     const { graph, root } = await this.loadJoinGraph(
@@ -408,7 +451,7 @@ export class BlendableSchemaService {
       }
     }
 
-    return this.levelOf(graph, root, level, projectId, accessor);
+    return this.levelOf(graph, root, level, projectId, accessor, options.omitInaccessibleDetails);
   }
 
   private async levelOf(
@@ -416,7 +459,8 @@ export class BlendableSchemaService {
     root: HopState,
     level: { chain: Hop[]; children: Hop[] },
     projectId: string,
-    accessor: BlendableSchemaAccessor
+    accessor: BlendableSchemaAccessor,
+    omitDetails = false
   ): Promise<JoinPathLevelDto> {
     const dto = new JoinPathLevelDto();
     dto.availableSources = await this.lazySources(
@@ -426,7 +470,8 @@ export class BlendableSchemaService {
       accessor
     );
     dto.blendedFields = level.children.flatMap(hop => hop.fields);
-    dto.hiddenFieldNames = level.children.flatMap(hop => hop.hiddenNames);
+    dto.hiddenFieldNames = level.children.flatMap(visibleHiddenNames);
+    if (omitDetails) omitInaccessibleDetails([...level.chain, ...level.children]);
     await this.setLazyUnavailableReasons(
       graph,
       root,
@@ -443,7 +488,14 @@ export class BlendableSchemaService {
     dataMartId: string,
     projectId: string,
     accessor: BlendableSchemaAccessor,
-    options: { query: string; cursor?: string; limit?: number; includeDraftTargets?: boolean }
+    options: {
+      query: string;
+      cursor?: string;
+      limit?: number;
+      includeDraftTargets?: boolean;
+      /** For an API answer to the member: see `omitInaccessibleDetails`. */
+      omitInaccessibleDetails?: boolean;
+    }
   ): Promise<JoinPathSearchDto> {
     const query = options.query.trim();
     if (query.length < 2) {
@@ -470,6 +522,9 @@ export class BlendableSchemaService {
       projectId,
       accessor
     );
+    if (options.omitInaccessibleDetails) {
+      omitInaccessibleDetails(page.matches.flatMap(match => match.chain));
+    }
 
     await this.setLazyUnavailableReasons(
       graph,
@@ -635,8 +690,7 @@ export class BlendableSchemaService {
     const accessibleByAliasPath = new Map<string, boolean>();
     const sortedByDepth = [...availableSources].sort((a, b) => a.depth - b.depth);
     for (const source of sortedByDepth) {
-      const lastDot = source.aliasPath.lastIndexOf('.');
-      const parentPath = lastDot === -1 ? '' : source.aliasPath.slice(0, lastDot);
+      const parentPath = parentPathOf(source.aliasPath);
       const parentAccessible =
         parentPath === '' ? true : (accessibleByAliasPath.get(parentPath) ?? false);
       const directOk = directAccess.get(source.dataMartId) ?? false;
@@ -647,42 +701,28 @@ export class BlendableSchemaService {
     }
   }
 
-  private walk(graph: JoinGraph, root: HopState, scope: BlendableSchemaScope | undefined) {
-    const out = {
-      result: [] as BlendedFieldDto[],
-      availableSources: [] as AvailableSourceDto[],
-      hiddenFieldNames: [] as string[],
-    };
+  private walk(graph: JoinGraph, root: HopState, scope: BlendableSchemaScope | undefined): Hop[] {
     if (!scope) {
-      this.collectBlendedFields(graph, root, out);
-      return out;
+      const hops: Hop[] = [];
+      this.collectBlendedFields(graph, root, hops);
+      return hops;
     }
     const names = new Set(scope.columnNames);
-    for (const { hop } of resolveScope(graph, root, scope)) {
-      out.availableSources.push(hop.source);
-      out.result.push(...hop.fields.filter(field => names.has(field.name)));
-      out.hiddenFieldNames.push(...hop.hiddenNames.filter(name => names.has(name)));
-    }
-    return out;
+    const isNamed = (name: string) => names.has(name);
+    return resolveScope(graph, root, scope).map(({ hop }) => ({
+      ...hop,
+      fields: hop.fields.filter(field => isNamed(field.name)),
+      hiddenNames: hop.hiddenNames.filter(isNamed),
+      joinHiddenNames: hop.joinHiddenNames.filter(isNamed),
+    }));
   }
 
-  private collectBlendedFields(
-    graph: JoinGraph,
-    state: HopState,
-    out: {
-      result: BlendedFieldDto[];
-      availableSources: AvailableSourceDto[];
-      /** Joined column names withheld from `result` because someone hid them — see `hiddenFieldNames`. */
-      hiddenFieldNames: string[];
-    }
-  ): void {
+  private collectBlendedFields(graph: JoinGraph, state: HopState, hops: Hop[]): void {
     for (const rel of traversableRelationships(graph, state)) {
       const hop = buildHop(graph, state, rel);
-      out.availableSources.push(hop.source);
-      if (out.availableSources.length > this.joinPathLimit) throwTooManyJoinPathsError();
-      out.hiddenFieldNames.push(...hop.hiddenNames);
-      out.result.push(...hop.fields);
-      this.collectBlendedFields(graph, hop.next, out);
+      hops.push(hop);
+      if (hops.length > this.joinPathLimit) throwTooManyJoinPathsError();
+      this.collectBlendedFields(graph, hop.next, hops);
     }
   }
 }

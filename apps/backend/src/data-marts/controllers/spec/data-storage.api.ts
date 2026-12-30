@@ -13,22 +13,12 @@ import { CreateOwoxStorageApiDto } from '../../dto/presentation/create-owox-stor
 import { DataStorageAccessValidationResponseApiDto } from '../../dto/presentation/data-storage-access-validation-response-api.dto';
 import { DataStorageListResponseApiDto } from '../../dto/presentation/data-storage-list-response-api.dto';
 import { DataStorageResponseApiDto } from '../../dto/presentation/data-storage-response-api.dto';
-import { DataStorageByTypeResponseApiDto } from '../../dto/presentation/data-storage-by-type-response-api.dto';
 import { UpdateDataStorageApiDto } from '../../dto/presentation/update-data-storage-api.dto';
 import { UpdateStorageAvailabilityApiDto } from '../../dto/presentation/update-availability-api.dto';
-import { DataStorageType } from '../../data-storage-types/enums/data-storage-type.enum';
 import { OwnerFilter } from '../../enums/owner-filter.enum';
 import { ListStorageResourcesResponseDto } from '../../dto/presentation/storage-resources/list-storage-resources-response.dto';
 import { OwoxStorageUsageResponseApiDto } from '../../dto/presentation/owox-storage-usage-response-api.dto';
 import { StorageResourceLevel } from '../../dto/domain/list-storage-resources.command';
-
-export function ListDataStoragesByTypeSpec() {
-  return applyDecorators(
-    ApiOperation({ summary: 'List Data Storages by type (for credential copy)' }),
-    ApiParam({ name: 'type', description: 'Data Storage type', enum: DataStorageType }),
-    ApiOkResponse({ type: [DataStorageByTypeResponseApiDto] })
-  );
-}
 
 export function CreateDataStorageSpec() {
   return applyDecorators(

@@ -45,6 +45,7 @@ describe('ResolveJoinPathsService', () => {
         includeDraftTargets: true,
         scope: { columnNames: ['a__f0'], aliasPaths: ['a'] },
         scopeInFullMode: true,
+        omitInaccessibleDetails: true,
       }
     );
   });

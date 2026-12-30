@@ -338,29 +338,6 @@ describe('DataStorageMapper', () => {
     });
   });
 
-  describe('toByTypeCommand', () => {
-    const context = { projectId: 'proj-1', userId: 'user-1', roles: ['editor'] };
-
-    it.each([
-      ['a member', undefined, false],
-      ['a plugin', 'plugin', true],
-    ])('carries the member and whether %s calls', (_who, authFlow, isPluginCall) => {
-      const command = new DataStorageMapper(
-        clsWith(authFlow),
-        configWith(),
-        noManaged
-      ).toByTypeCommand(context as AuthorizationContext, DataStorageType.SNOWFLAKE);
-
-      expect(command).toEqual({
-        projectId: 'proj-1',
-        type: DataStorageType.SNOWFLAKE,
-        userId: 'user-1',
-        roles: ['editor'],
-        isPluginCall,
-      });
-    });
-  });
-
   describe('toApiResponse databasePath', () => {
     it('computes <DUCKDB_DATA_DIR>/<id>.duckdb for a DuckDB storage', async () => {
       const duckDb = { ...storage, id: 'abc-123', type: DataStorageType.DUCKDB } as DataStorage;

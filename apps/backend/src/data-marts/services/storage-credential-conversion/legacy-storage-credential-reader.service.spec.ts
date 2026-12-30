@@ -135,18 +135,6 @@ describe('LegacyStorageCredentialReader', () => {
     );
   });
 
-  it('reads the old key identity of an unbound Storage', async () => {
-    const { storageId } = await givenStorage();
-    const keyless = await givenStorage(false);
-
-    expect(reader.oldKeyIdentity(await storages.findOneByOrFail({ id: storageId }))).toEqual({
-      accessKeyId: 'AKIA1',
-    });
-    expect(
-      reader.oldKeyIdentity(await storages.findOneByOrFail({ id: keyless.storageId }))
-    ).toBeNull();
-  });
-
   it('names the account of each listed Storage of the project by its old key identity', async () => {
     const given = async (identity: CredentialIdentity | null, projectId = 'project-1') => {
       const row = await rows.save(

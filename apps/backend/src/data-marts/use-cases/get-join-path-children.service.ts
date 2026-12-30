@@ -37,7 +37,11 @@ export class GetJoinPathChildrenService {
       command.dataMartId,
       command.projectId,
       accessor,
-      { path: command.path, includeDraftTargets: command.includeDraftTargets }
+      {
+        path: command.path,
+        includeDraftTargets: command.includeDraftTargets,
+        omitInaccessibleDetails: true,
+      }
     );
   }
 }

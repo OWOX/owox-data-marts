@@ -226,29 +226,6 @@ describe('DataDestinationMapper - a Google Chat Destination inside a report', ()
   });
 });
 
-describe('DataDestinationMapper.toByTypeCommand', () => {
-  const context = { projectId: 'proj-1', userId: 'user-1', roles: ['editor'] } as never;
-
-  it.each([
-    ['a member', undefined, false],
-    ['a plugin', 'plugin', true],
-  ])('carries the project and whether %s calls', (_who, authFlow, isPluginCall) => {
-    const cls = { isActive: () => true, get: () => ({ authFlow }) };
-    const mapper = new DataDestinationMapper(
-      null as never,
-      null as never,
-      cls as never,
-      null as never
-    );
-
-    expect(mapper.toByTypeCommand(context, DataDestinationType.GOOGLE_SHEETS)).toEqual({
-      projectId: 'proj-1',
-      type: DataDestinationType.GOOGLE_SHEETS,
-      isPluginCall,
-    });
-  });
-});
-
 describe('DataDestinationMapper - commands carry the Credential fields', () => {
   const context = { projectId: 'proj-1', userId: 'user-1', roles: ['editor'] } as never;
   const mapperFor = (authFlow?: string) =>

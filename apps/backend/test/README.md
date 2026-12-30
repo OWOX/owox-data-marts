@@ -16,8 +16,8 @@ test/
 │                                      #   publish (DRAFT->PUBLISHED), delete, validation
 ├── data-mart-extended.e2e-spec.ts     # Filter by connector, batch health status, clone definition
 ├── data-mart-runs.e2e-spec.ts         # Manual runs: trigger, cancel, get, list, pagination, 404
-├── data-destination.e2e-spec.ts       # DataDestination CRUD: create, get, list, list-by-type,
-│                                      #   update, rotate secret key, delete, validation
+├── data-destination.e2e-spec.ts       # DataDestination CRUD: create, get, list, update,
+│                                      #   rotate secret key, delete, validation
 ├── report.e2e-spec.ts                 # Report CRUD: create, get, list by DataMart, list all,
 │                                      #   update, fire-and-forget run, delete, validation
 ├── scheduled-trigger.e2e-spec.ts      # Scheduled trigger CRUD + cross-DataMart isolation

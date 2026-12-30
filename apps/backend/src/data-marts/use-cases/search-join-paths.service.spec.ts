@@ -41,7 +41,13 @@ describe('SearchJoinPathsService', () => {
       'dm-1',
       'proj-1',
       { userId: 'user-1', roles: ['viewer'] },
-      { query: 'cost', cursor: 'cur', limit: 5, includeDraftTargets: true }
+      {
+        query: 'cost',
+        cursor: 'cur',
+        limit: 5,
+        includeDraftTargets: true,
+        omitInaccessibleDetails: true,
+      }
     );
   });
 
