@@ -163,6 +163,7 @@ export class AiInsightsOrchestratorService {
         plan: planResult.plan,
         schemaSummary: triage.schemaSummary,
         rawSchema: narrowedMetadata,
+        fullyQualifiedTableName: prefetchedContext.result.fullyQualifiedTableName,
       },
       shared
     );

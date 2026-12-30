@@ -1,4 +1,4 @@
-import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
+import { DataStorageType, isBigQuery } from '../data-storage-types/enums/data-storage-type.enum';
 import { insideRanges, lexSql, type SqlLexingOptions } from './sql-lexing';
 
 /**
@@ -25,7 +25,10 @@ export interface DataMartSqlReference {
 const ID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 /** Cheap pre-check: every reference contains this marker, so text without it has none. */
-const REFERENCE_MARKER = '](dm:';
+export const REFERENCE_MARKER = '](dm:';
+
+/** Stands for the table name of the Data Mart in SQL. */
+export const DATA_MART_TABLE_MACRO = '${DATA_MART_TABLE}';
 
 // A title may hold any character except a line break; `\`, `[` and `]` are backslash-escaped. The
 // id is optional so that text without one is read once, not again from every `\[` inside it.
@@ -36,9 +39,7 @@ export type ParseDataMartReferencesOptions = SqlLexingOptions;
 
 /** Lexing rules for SQL written for `storageType`. */
 export function sqlLexingOptionsFor(storageType: DataStorageType): SqlLexingOptions {
-  const bigQuery =
-    storageType === DataStorageType.GOOGLE_BIGQUERY ||
-    storageType === DataStorageType.LEGACY_GOOGLE_BIGQUERY;
+  const bigQuery = isBigQuery(storageType);
   const snowflake = storageType === DataStorageType.SNOWFLAKE;
   const duckDb = storageType === DataStorageType.DUCKDB;
   return {

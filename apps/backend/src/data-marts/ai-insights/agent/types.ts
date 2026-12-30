@@ -449,6 +449,11 @@ export interface SqlAgentInput {
   conversationContext?: AgentConversationContext;
 }
 
+export interface SqlExecutionAgentInput extends SqlAgentInput {
+  rawSchema: GetMetadataOutput;
+  fullyQualifiedTableName: string;
+}
+
 export function isSqlExecutionErrorStatus(status: SqlExecutionStatus) {
   return status === SqlExecutionStatus.SQL_ERROR;
 }

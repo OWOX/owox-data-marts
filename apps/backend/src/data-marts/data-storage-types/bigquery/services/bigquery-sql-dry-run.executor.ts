@@ -14,6 +14,7 @@ import { SqlDryRunExecutor } from '../../interfaces/sql-dry-run-executor.interfa
 import { OwoxStorageStatementException } from '../../../owox-storage/owox-storage.exceptions';
 import { withoutServiceAccount } from '../../../owox-storage/without-service-account';
 import { castError } from '@owox/internal-helpers';
+import { BigQueryTableReference } from '../adapters/bigquery-api.adapter';
 import { BigQueryApiAdapterFactory } from '../adapters/bigquery-api-adapter.factory';
 import { BigQueryFieldType, parseBigQueryFieldType } from '../enums/bigquery-field-type.enum';
 
@@ -28,6 +29,14 @@ export function bigQueryColumnTypes(schema: TableSchema | undefined): ReadonlyMa
     }
   }
   return types;
+}
+
+/** BigQuery cuts or omits a list of about 50 tables, so only a shorter one is complete. */
+const MAX_COMPLETE_TABLE_LIST = 49;
+
+function completeTableList(references: BigQueryTableReference[]): string[] | undefined {
+  if (references.length === 0 || references.length > MAX_COMPLETE_TABLE_LIST) return undefined;
+  return references.map(ref => `${ref.projectId}.${ref.datasetId}.${ref.tableId}`);
 }
 
 @Injectable()
@@ -66,7 +75,8 @@ export class BigquerySqlDryRunExecutor implements SqlDryRunExecutor {
       }
       return SqlDryRunResult.success(
         result.totalBytesProcessed,
-        bigQueryColumnTypes(result.schema)
+        bigQueryColumnTypes(result.schema),
+        completeTableList([...result.referencedTables, ...result.referencedViews])
       );
     } catch (error) {
       if (isBigQueryManagedCredentials(dataStorageCredentials)) {

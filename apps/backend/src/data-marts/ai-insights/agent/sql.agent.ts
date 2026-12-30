@@ -12,9 +12,9 @@ import {
   QueryRepairAction,
   QueryRepairAttempt,
   QueryRepairResponse,
-  SqlAgentInput,
   SqlAgentResult,
   SqlErrorAdvisorResponse,
+  SqlExecutionAgentInput,
   SqlExecutionStatus,
 } from './types';
 import { SqlBuilderAgent } from './sql-builder.agent';
@@ -24,10 +24,18 @@ import { SqlDryRunCommand } from '../../dto/domain/sql-dry-run.command';
 import { ErrorTracker } from '../error.tracker';
 import { SqlErrorAdvisorAgent } from './sql-error-advisor.agent';
 import { QueryRepairAgent } from './query-repair.agent';
-import { castError, isReadonlyQuery } from '@owox/internal-helpers';
+import { otherTableReason, restrictSqlToTable } from '../utils/restrict-sql-to-table';
+import { castError } from '@owox/internal-helpers';
+
+type SqlValidation = { sql: string } & (
+  | { ok: true; bytes?: number }
+  | { ok: false; error: SqlStepError }
+);
+
+type DataMartTablesLoader = () => Promise<readonly string[] | undefined>;
 
 @Injectable()
-export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
+export class SqlAgent implements Agent<SqlExecutionAgentInput, SqlAgentResult> {
   readonly name = 'SqlAgent';
   private readonly logger = new Logger(SqlAgent.name);
 
@@ -39,16 +47,21 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
     private readonly sqlErrorAdvisorAgent: SqlErrorAdvisorAgent
   ) {}
 
-  async run(input: SqlAgentInput, shared: SharedAgentContext): Promise<SqlAgentResult> {
+  async run(input: SqlExecutionAgentInput, shared: SharedAgentContext): Promise<SqlAgentResult> {
     const policy: ErrorPolicy = { maxErrorsTotal: 4, stopOnRepeatedSameError: true };
     const tracker = new ErrorTracker(policy);
 
     const attempts: QueryRepairAttempt[] = [];
 
+    let dataMartTables: ReturnType<DataMartTablesLoader> | undefined;
+    const loadDataMartTables: DataMartTablesLoader = () =>
+      (dataMartTables ??= this.loadDataMartTables(input, shared));
+
     let sql = (await this.sqlBuilderAgent.run(input, shared)).sql;
 
     while (true) {
-      const validation = await this.validateSql(shared, sql);
+      const validation = await this.validateSql(input, shared, sql, loadDataMartTables);
+      sql = validation.sql;
 
       if (validation.ok) {
         const queryExecution = await this.executeSql(shared, sql);
@@ -126,10 +139,27 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
   }
 
   private async validateSql(
+    input: SqlExecutionAgentInput,
     shared: SharedAgentContext,
-    sql: string
-  ): Promise<{ ok: true; bytes?: number } | { ok: false; error: SqlStepError }> {
+    modelSql: string,
+    loadDataMartTables: DataMartTablesLoader
+  ): Promise<SqlValidation> {
     const { projectId, dataMartId, budgets } = shared;
+    const { fullyQualifiedTableName, rawSchema } = input;
+
+    const restricted = restrictSqlToTable(modelSql, fullyQualifiedTableName, rawSchema.storageType);
+    if (!restricted.ok) {
+      const reason = restricted.reason.replace(fullyQualifiedTableName, 'its table');
+      this.logger.warn(
+        `The AI query of Data Mart ${dataMartId} (${rawSchema.storageType}) was refused: ${reason}`
+      );
+      return {
+        ok: false,
+        sql: modelSql,
+        error: { kind: SqlErrorKind.NOT_ALLOWED, message: restricted.reason },
+      };
+    }
+    const { sql } = restricted;
 
     const dry = await this.sqlDryRunService.run(new SqlDryRunCommand(dataMartId, projectId, sql));
     const overBudget =
@@ -140,6 +170,7 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
     if (!dry.isValid) {
       return {
         ok: false,
+        sql,
         error: {
           kind: SqlErrorKind.DRY_RUN_ERROR,
           message: dry.error ?? 'Dry-run failed',
@@ -148,9 +179,29 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
       };
     }
 
+    const allowedTables = dry.referencedTables && (await loadDataMartTables());
+    const extraTables = allowedTables
+      ? dry.referencedTables?.filter(table => !allowedTables.includes(table))
+      : undefined;
+    if (extraTables?.length) {
+      this.logger.warn(
+        `The AI query of Data Mart ${dataMartId} was refused: it reads ${extraTables.length} table(s) outside the Data Mart`
+      );
+      return {
+        ok: false,
+        sql,
+        error: {
+          kind: SqlErrorKind.NOT_ALLOWED,
+          message: otherTableReason(fullyQualifiedTableName, rawSchema.storageType),
+          bytes: dry.bytes,
+        },
+      };
+    }
+
     if (overBudget) {
       return {
         ok: false,
+        sql,
         error: {
           kind: SqlErrorKind.OVER_BUDGET,
           message: `Estimated bytes ${dry.bytes} exceed budget ${budgets.maxBytesProcessed}`,
@@ -159,7 +210,21 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
       };
     }
 
-    return { ok: true, bytes: dry.bytes };
+    return { ok: true, sql, bytes: dry.bytes };
+  }
+
+  private async loadDataMartTables(
+    { fullyQualifiedTableName }: SqlExecutionAgentInput,
+    { projectId, dataMartId }: SharedAgentContext
+  ): Promise<readonly string[] | undefined> {
+    const sql = `SELECT * FROM \`${fullyQualifiedTableName.replaceAll('`', '')}\``;
+    const dry = await this.sqlDryRunService.run(new SqlDryRunCommand(dataMartId, projectId, sql));
+    if (!dry.referencedTables) {
+      this.logger.warn(
+        `The tables of Data Mart ${dataMartId} are unknown, so its AI query runs without the table comparison`
+      );
+    }
+    return dry.referencedTables;
   }
 
   private async executeSql(
@@ -167,10 +232,6 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
     sql: string
   ): Promise<{ ok: true; rows: QueryRow[] } | { ok: false; error: Error }> {
     const { projectId, dataMartId, budgets } = shared;
-
-    if (!isReadonlyQuery(sql)) {
-      return { ok: false, error: new Error('Only readonly queries are allowed') };
-    }
 
     try {
       const rows: QueryRow[] = [];
@@ -201,7 +262,7 @@ export class SqlAgent implements Agent<SqlAgentInput, SqlAgentResult> {
 
   private async failResultWithAdvisor(
     shared: SharedAgentContext,
-    input: SqlAgentInput,
+    input: SqlExecutionAgentInput,
     sql: string,
     error: SqlStepError
   ): Promise<SqlAgentResult> {

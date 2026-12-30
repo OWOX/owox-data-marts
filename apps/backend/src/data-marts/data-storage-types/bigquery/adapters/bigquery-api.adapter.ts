@@ -304,6 +304,7 @@ export class BigQueryApiAdapter {
     schema?: TableSchema;
     location?: string;
     referencedTables: BigQueryTableReference[];
+    referencedViews: BigQueryTableReference[];
     statementType: string;
   }> {
     const queryConfig: Query = {
@@ -323,6 +324,9 @@ export class BigQueryApiAdapter {
       schema: job.metadata.statistics.query.schema ?? undefined,
       location: this.location,
       referencedTables: this.parseReferencedTables(job.metadata.statistics.query.referencedTables),
+      referencedViews: this.parseReferencedTables(
+        job.metadata.statistics.query.referencedLogicalViews
+      ),
       statementType: job.metadata.statistics.query.statementType,
     };
   }
