@@ -353,9 +353,7 @@ export class IdentityOwoxClient {
       userId,
       projectId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/users/${encodeURIComponent(
-      userId
-    )}/projects/${encodeURIComponent(projectId)}`;
+    const url = `${this.clientBackchannelPrefix}/idp/users/${pathSegment(userId)}/projects/${pathSegment(projectId)}`;
 
     try {
       const { data } = await this.http.get<Project>(url, { headers: authHeader });
@@ -471,7 +469,7 @@ export class IdentityOwoxClient {
 
     try {
       const { data } = await this.http.get<unknown>(
-        `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/members`,
+        `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/members`,
         { headers: authHeader }
       );
       return OwoxProjectMembersResponseSchema.parse(data);
@@ -501,7 +499,7 @@ export class IdentityOwoxClient {
     const context = { projectId, role, actorUserId };
     const authHeader = await this.getC2cAuthHeader('invite project member', context);
 
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/members`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/members`;
     const body = { biUserId: actorUserId, inviteeEmail: email, role };
     // The Identity API waits for the legacy invite itself; giving up first would report
     // an invite that still completes upstream as failed, and no invitation email would follow.
@@ -525,7 +523,7 @@ export class IdentityOwoxClient {
       userId,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/members/${userId}`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/members/${pathSegment(userId)}`;
     const body = { biUserId: actorUserId };
 
     try {
@@ -557,7 +555,7 @@ export class IdentityOwoxClient {
       newRole,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/members/${userId}/role`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/members/${pathSegment(userId)}/role`;
     const body = { biUserId: actorUserId, role: newRole };
 
     try {
@@ -583,7 +581,7 @@ export class IdentityOwoxClient {
       projectId,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/user-provisioning-settings`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/user-provisioning-settings`;
 
     try {
       const { data } = await this.http.get<unknown>(url, {
@@ -614,7 +612,7 @@ export class IdentityOwoxClient {
       actorUserId,
       settings,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/user-provisioning-settings`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/user-provisioning-settings`;
     const parsedSettings = OwoxUpdateUserProvisioningSettingsRequestSchema.parse(settings);
     const body = { biUserId: actorUserId, ...parsedSettings };
 
@@ -644,7 +642,7 @@ export class IdentityOwoxClient {
       projectId,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/membership-requests`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/membership-requests`;
     try {
       const { data } = await this.http.get<unknown>(url, {
         headers: authHeader,
@@ -679,7 +677,7 @@ export class IdentityOwoxClient {
       role,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/membership-requests/${requestId}/approve`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/membership-requests/${pathSegment(requestId)}/approve`;
     const body = { biUserId: actorUserId, role };
     try {
       const { data } = await this.http.post<unknown>(url, body, { headers: authHeader });
@@ -707,7 +705,7 @@ export class IdentityOwoxClient {
       requestId,
       actorUserId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/membership-requests/${requestId}/decline`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/membership-requests/${pathSegment(requestId)}/decline`;
     const body = { biUserId: actorUserId };
     try {
       await this.http.post(url, body, { headers: authHeader });
@@ -731,7 +729,7 @@ export class IdentityOwoxClient {
       userUid,
       projectId,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/user-provisioning/request-access-context`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/user-provisioning/request-access-context`;
 
     try {
       const { data } = await this.http.get<unknown>(url, {
@@ -763,7 +761,7 @@ export class IdentityOwoxClient {
       projectId,
       role,
     });
-    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${projectId}/user-provisioning/request-access`;
+    const url = `${this.clientBackchannelPrefix}/idp/bi-project/${pathSegment(projectId)}/user-provisioning/request-access`;
     const body = OwoxRequestProjectAccessRequestSchema.parse({ biUserId: userUid, role });
 
     try {
@@ -894,6 +892,12 @@ export class IdentityOwoxClient {
 
     this.handleAxiosError(error, context, 'Failed to exchange MCP OAuth token');
   }
+}
+
+// URL parsers drop a dot segment even when it is encoded, so such an id cannot be sent.
+function pathSegment(id: string): string {
+  if (/^\.{0,2}$/.test(id)) throw new IdpNotFoundException('Upstream resource not found');
+  return encodeURIComponent(id);
 }
 
 // The raw AxiosError holds request headers and bodies, so logs get only this summary.
