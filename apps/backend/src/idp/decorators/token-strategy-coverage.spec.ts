@@ -62,7 +62,8 @@ describe('token strategy coverage', () => {
         'data-quality.controller.ts:getSummaries',
         // Signs the caller's own identity for the support chat.
         'intercom.controller.ts:issueJwt',
-        // The plugin's own token and its active installation are checked on each call.
+        // Each call checks the active installation. The role is as old as the runtime token,
+        // also for the calls through a Credential.
         'plugin-credential-runtime.controller.ts:fetch',
         'plugin-credential-runtime.controller.ts:generate',
         'plugin-credential-runtime.controller.ts:embed',
