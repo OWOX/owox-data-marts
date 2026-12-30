@@ -22,6 +22,16 @@ export interface IdpFactoryOptions {
   provider: IdpProviderType;
 }
 
+// Values that the guides, the README files and .env.example gave as examples. They are public, so
+// they cannot sign a session.
+const EXAMPLE_SECRETS = new Set([
+  '<random-secret-of-at-least-32-characters>',
+  'pw/1VHJStJeLThUeFtHoRlKSdRHHIYKPMnYMSO+86bA=',
+  'your-super-secret-key-at-least-32-characters-long',
+  'your-super-secret-key-min-32-chars-long',
+  'your_secret_key',
+]);
+
 /**
  * Factory for creating IDP providers based on configuration
  */
@@ -101,6 +111,12 @@ export class IdpFactory {
   private static async createBetterAuthProvider(command: BaseCommand): Promise<BetterAuthProvider> {
     if (!process.env.IDP_BETTER_AUTH_SECRET) {
       command.error('IDP_BETTER_AUTH_SECRET is not set');
+    }
+
+    if (EXAMPLE_SECRETS.has(process.env.IDP_BETTER_AUTH_SECRET.trim())) {
+      command.error(
+        'IDP_BETTER_AUTH_SECRET has an example value from the documentation. Set your own value, for example the output of `openssl rand -base64 32`, and start the application again. All members then sign in again.'
+      );
     }
 
     // Database configuration

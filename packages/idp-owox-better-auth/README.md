@@ -39,7 +39,8 @@ IDP_OWOX_JWT_ISSUER=https://idp.example.com
 # IDP_OWOX_EXTENSION_ALLOWED_ORIGINS=https://addin.example.com
 
 # Better Auth IDP
-IDP_BETTER_AUTH_SECRET=your-super-secret-key-at-least-32-characters-long
+# Generate your own value: openssl rand -base64 32
+IDP_BETTER_AUTH_SECRET=
 IDP_BETTER_AUTH_MAGIC_LINK_TTL=3600
 IDP_BETTER_AUTH_PROVIDERS=google,email,microsoft
 
