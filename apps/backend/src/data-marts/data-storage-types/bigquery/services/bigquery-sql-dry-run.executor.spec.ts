@@ -59,6 +59,7 @@ describe('BigquerySqlDryRunExecutor', () => {
         totalBytesProcessed: 10,
         schema: { fields: [{ name: 'flag', type: 'BOOL' }] },
         referencedTables: [],
+        referencedViews: [],
       }),
     };
     const factory = { create: jest.fn().mockReturnValue(adapter) };
@@ -103,7 +104,12 @@ describe('BigquerySqlDryRunExecutor (OWOX Storage)', () => {
   });
 
   it('keeps a SELECT on a managed storage successful', async () => {
-    executeDryRunQuery.mockResolvedValue({ totalBytesProcessed: 42, statementType: 'SELECT' });
+    executeDryRunQuery.mockResolvedValue({
+      totalBytesProcessed: 42,
+      statementType: 'SELECT',
+      referencedTables: [],
+      referencedViews: [],
+    });
 
     const result = await executor.execute(managed, config, 'SELECT 1');
 
@@ -126,10 +132,55 @@ describe('BigquerySqlDryRunExecutor (OWOX Storage)', () => {
   });
 
   it('leaves a non-SELECT on a non-managed storage unchanged', async () => {
-    executeDryRunQuery.mockResolvedValue({ totalBytesProcessed: 0, statementType: 'DELETE' });
+    executeDryRunQuery.mockResolvedValue({
+      totalBytesProcessed: 0,
+      statementType: 'DELETE',
+      referencedTables: [],
+      referencedViews: [],
+    });
 
     const result = await executor.execute(plain, config, 'DELETE FROM t WHERE true');
 
     expect(result.isValid).toBe(true);
+  });
+
+  it.each([
+    [1, 1, ['p.ds.t0', 'p.ds.v0']],
+    [0, 0, undefined],
+    [49, 1, undefined],
+  ])(
+    'reports the tables of a query with %i tables and %i views',
+    async (tables, views, expected) => {
+      const refs = (count: number, prefix: string) =>
+        Array.from({ length: count }, (_, i) => ({
+          projectId: 'p',
+          datasetId: 'ds',
+          tableId: `${prefix}${i}`,
+        }));
+      executeDryRunQuery.mockResolvedValue({
+        totalBytesProcessed: 0,
+        statementType: 'SELECT',
+        referencedTables: refs(tables, 't'),
+        referencedViews: refs(views, 'v'),
+      });
+
+      const result = await executor.execute(plain, config, 'SELECT 1');
+
+      expect(result.isValid).toBe(true);
+      expect(result.referencedTables).toEqual(expected);
+    }
+  );
+
+  it('reports 49 tables, the longest complete list', async () => {
+    executeDryRunQuery.mockResolvedValue({
+      totalBytesProcessed: 0,
+      statementType: 'SELECT',
+      referencedTables: Array(49).fill({ projectId: 'p', datasetId: 'ds', tableId: 't' }),
+      referencedViews: [],
+    });
+
+    const result = await executor.execute(plain, config, 'SELECT 1');
+
+    expect(result.referencedTables).toHaveLength(49);
   });
 });

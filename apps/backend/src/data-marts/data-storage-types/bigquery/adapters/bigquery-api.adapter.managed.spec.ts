@@ -276,6 +276,18 @@ describe('BigQueryApiAdapter (OWOX Storage)', () => {
     expect(result.statementType).toBe('CREATE_VIEW');
   });
 
+  it('executeDryRunQuery returns logical views apart from tables', async () => {
+    const table = { projectId: 'p', datasetId: 'ds', tableId: 't' };
+    const view = { projectId: 'p', datasetId: 'ds', tableId: 'v' };
+    const query = { referencedTables: [table], referencedLogicalViews: [view] };
+    createQueryJob.mockResolvedValue([{ metadata: { statistics: { query } } }]);
+
+    const result = await new BigQueryApiAdapter(managed, config).executeDryRunQuery('x');
+
+    expect(result.referencedTables).toEqual([table]);
+    expect(result.referencedViews).toEqual([view]);
+  });
+
   it('reads the shard metadata without a dry run or a byte cap', async () => {
     await new BigQueryApiAdapter(managed, config).getMaxShardLastModified('p', 'ds', 'events_');
 

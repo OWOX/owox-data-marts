@@ -14,6 +14,7 @@ const BIGQUERY_SQL_BUILDER_SYSTEM_PROMPT = `
 BigQuery nested/STRUCT SQL rules:
 - Access nested fields as a path: parent.child or \`parent\`.\`child\`.
 - NEVER quote dotted paths as one identifier: \`parent.child\` is treated as a flat column name.
+- These quoting rules are for columns only. Copy the table name with its backticks.
 
 CTE scope and lineage rules:
 - After each CTE boundary, only columns projected by that CTE are available downstream.
@@ -25,6 +26,7 @@ CTE scope and lineage rules:
 const BIGQUERY_QUERY_REPAIR_SYSTEM_PROMPT = `
 BigQuery repair rules for nested/STRUCT fields:
 - Fix invalid dotted-identifier quoting: replace \`parent.child\` with parent.child (or \`parent\`.\`child\`).
+- This rule is for columns only. Copy the table name with its backticks.
 - Repair CTE-scope errors by using names available in the current CTE output only.
 - If an upstream CTE flattened nested fields via aliases (for example parent_child), use those aliases downstream.
 - Do not re-introduce original struct paths downstream when they are no longer present in the CTE output.

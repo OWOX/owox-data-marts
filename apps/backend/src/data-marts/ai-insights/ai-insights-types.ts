@@ -134,6 +134,7 @@ export enum SqlErrorKind {
   DRY_RUN_ERROR = 'dry_run_error',
   OVER_BUDGET = 'over_budget',
   EXECUTE_ERROR = 'execute_error',
+  NOT_ALLOWED = 'not_allowed',
 }
 
 export type SqlStepError = {

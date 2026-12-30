@@ -4,7 +4,7 @@ import { DataMart } from '../entities/data-mart.entity';
 import { SqlRunService } from '../use-cases/sql-run.service';
 import { DataMartTableReferenceService } from './data-mart-table-reference.service';
 
-const DATA_MART_TABLE_MACRO = '${DATA_MART_TABLE}';
+export const DATA_MART_TABLE_MACRO = '${DATA_MART_TABLE}';
 const DEFAULT_SQL_RUN_BATCH_SIZE = 500;
 
 interface ExecuteSqlToTableOptions {

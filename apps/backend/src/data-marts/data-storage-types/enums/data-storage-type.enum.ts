@@ -29,6 +29,12 @@ export function toHumanReadable(type: DataStorageType): string {
   }
 }
 
+export function isBigQuery(type: DataStorageType): boolean {
+  return (
+    type === DataStorageType.GOOGLE_BIGQUERY || type === DataStorageType.LEGACY_GOOGLE_BIGQUERY
+  );
+}
+
 /** A DuckDB storage is a local file and takes no Credential; every other storage needs one. */
 export function usesStoredCredentials(type: DataStorageType): boolean {
   return type !== DataStorageType.DUCKDB;
