@@ -1,5 +1,11 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiBody, ApiOkResponse, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiOkResponse,
+  ApiOperation,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import {
   OwoxStorageAccessRequestApiDto,
   OwoxStorageAccessResponseApiDto,
@@ -7,8 +13,13 @@ import {
 
 export function GetOwoxStorageAccessSpec() {
   return applyDecorators(
-    ApiOperation({ summary: 'Get the users who can manage every OWOX Storage of a project' }),
+    ApiOperation({
+      summary: 'Get the users who can manage every OWOX Storage of a project',
+      description: 'An unknown project id gets the same answer as a project with no OWOX Storage.',
+    }),
     ApiBody({ type: OwoxStorageAccessRequestApiDto }),
-    ApiOkResponse({ type: OwoxStorageAccessResponseApiDto })
+    ApiOkResponse({ type: OwoxStorageAccessResponseApiDto }),
+    ApiBadRequestResponse({ description: 'Request failed validation' }),
+    ApiUnauthorizedResponse({ description: 'Internal service account token is missing or invalid' })
   );
 }

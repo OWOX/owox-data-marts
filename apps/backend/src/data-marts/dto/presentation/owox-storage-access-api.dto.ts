@@ -7,16 +7,16 @@ export class OwoxStorageAccessRequestApiDto {
   @IsNotEmpty()
   projectId: string;
 
-  @ApiProperty({ type: [String], maxItems: 1000 })
+  @ApiProperty({ type: [String], maxItems: 100 })
   @IsArray()
-  @ArrayMaxSize(1000)
+  @ArrayMaxSize(100)
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   userIds: string[];
 }
 
 export class OwoxStorageAccessResponseApiDto {
-  @ApiProperty({ description: 'True also for an OWOX Storage whose data is deleted.' })
+  @ApiProperty({ description: 'True also while a deleted OWOX Storage can still be restored.' })
   hasOwoxStorage: boolean;
 
   @ApiProperty({

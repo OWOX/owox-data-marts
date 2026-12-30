@@ -57,7 +57,7 @@ describe('OwoxStorageAccessController', () => {
     );
   });
 
-  it.each([0, 1000])('accepts %i user ids', async count => {
+  it.each([0, 100])('accepts %i user ids', async count => {
     const access = { hasOwoxStorage: false, fullAccessUserIds: [] };
     useCase.run.mockResolvedValue(access);
 
@@ -75,7 +75,7 @@ describe('OwoxStorageAccessController', () => {
     ['user ids that are not an array', { projectId: 'project-1', userIds: 'user-1' }],
     ['an empty user id', { projectId: 'project-1', userIds: [''] }],
     ['a user id that is not a string', { projectId: 'project-1', userIds: [null] }],
-    ['1001 user ids', { projectId: 'project-1', userIds: Array(1001).fill('user-1') }],
+    ['101 user ids', { projectId: 'project-1', userIds: Array(101).fill('user-1') }],
   ])('rejects %s', async (_, body) => {
     await post(body).expect(400);
 

@@ -91,7 +91,9 @@ describe('GetOwoxStorageAccessService', () => {
 
     await run(['user-1']);
 
-    expect(idpProjectionsFacade.getProjectMembersOrThrow).toHaveBeenCalledWith(projectId);
+    expect(idpProjectionsFacade.getProjectMembersOrThrow).toHaveBeenCalledWith(projectId, {
+      allowStale: false,
+    });
     expect(accessDecisionService.canAccessMany.mock.calls).toEqual([
       [
         'user-1',
@@ -147,14 +149,16 @@ describe('GetOwoxStorageAccessService', () => {
     expect(accessDecisionService.canAccessMany).toHaveBeenCalledTimes(1);
   });
 
-  it('reports the OWOX Storage when no user ids are given', async () => {
-    const { run } = setup({
+  it('reports the OWOX Storage and does not read the members when no user ids are given', async () => {
+    const { run, idpProjectionsFacade } = setup({
       storageIds: ['storage-us'],
       members: [member('user-1')],
       editable: { 'user-1': ['storage-us'] },
     });
 
     await expect(run([])).resolves.toEqual({ hasOwoxStorage: true, fullAccessUserIds: [] });
+
+    expect(idpProjectionsFacade.getProjectMembersOrThrow).not.toHaveBeenCalled();
   });
 
   it('fails when the member list cannot be read', async () => {

@@ -19,12 +19,17 @@ export class GetOwoxStorageAccessService {
 
   async run(command: GetOwoxStorageAccessCommand): Promise<OwoxStorageAccess> {
     const storages = await this.managedStorages.findByProject(command.projectId);
-    if (storages.length === 0) return { hasOwoxStorage: false, fullAccessUserIds: [] };
+    const hasOwoxStorage = storages.length > 0;
+    if (!hasOwoxStorage || command.userIds.length === 0) {
+      return { hasOwoxStorage, fullAccessUserIds: [] };
+    }
 
     const storageIds = storages.map(storage => storage.storageId);
     const requestedIds = new Set(command.userIds);
-    // Strict read: with no member list at all, the caller must get an error, not an empty answer.
-    const members = await this.idpProjectionsFacade.getProjectMembersOrThrow(command.projectId);
+    // Stored members can have old roles, so a failed read of the current list must fail the request.
+    const members = await this.idpProjectionsFacade.getProjectMembersOrThrow(command.projectId, {
+      allowStale: false,
+    });
 
     const fullAccessUserIds: string[] = [];
     for (const member of members.filter(m => !m.isOutbound && requestedIds.has(m.userId))) {
@@ -39,6 +44,6 @@ export class GetOwoxStorageAccessService {
       if (storageIds.every(id => canEdit.get(id))) fullAccessUserIds.push(member.userId);
     }
 
-    return { hasOwoxStorage: true, fullAccessUserIds };
+    return { hasOwoxStorage, fullAccessUserIds };
   }
 }
