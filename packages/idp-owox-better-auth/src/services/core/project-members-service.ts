@@ -49,8 +49,9 @@ export class ProjectMembersService {
    * Returns ALL members including those marked as outbound.
    *
    * Algorithm:
-   * 1. If forceFresh=true → always fetch from OWOX Client
-   * 2. If forceFresh=false/undefined:
+   * 1. If forceFresh=true/undefined → fetch from OWOX Client; on failure return stored members,
+   *    or, with allowStale=false, throw the error
+   * 2. If forceFresh=false:
    *    - Check project sync info (expires_at from project table)
    *    - If data is fresh → return stored members
    *    - If data is stale → try to refresh from OWOX Client:
