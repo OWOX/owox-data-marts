@@ -141,7 +141,11 @@ export class PageService {
   registerRoutes(express: Express): void {
     try {
       express.get('/auth/setup-password', this.setupPasswordPage.bind(this));
-      express.post('/auth/set-password', this.setPassword.bind(this));
+      express.post(
+        '/auth/set-password',
+        this.authenticationService.ownPagesOnlyMiddleware,
+        this.setPassword.bind(this)
+      );
       // Links created before the role was saved with the invitation have this path segment.
       express.get('/auth/magic-link-success/:role', this.magicLinkSuccess.bind(this));
       express.get('/auth/magic-link-success', this.magicLinkSuccess.bind(this));
@@ -166,21 +170,25 @@ export class PageService {
       );
       express.post(
         '/auth/add-user',
+        this.authenticationService.ownPagesOnlyMiddleware,
         this.authenticationService.requireAuthMiddleware.bind(this.authenticationService),
         this.adminAddUser.bind(this)
       );
       express.post(
         '/auth/delete-user/:id',
+        this.authenticationService.ownPagesOnlyMiddleware,
         this.authenticationService.requireAuthMiddleware.bind(this.authenticationService),
         this.adminDeleteUser.bind(this)
       );
       express.post(
         '/auth/generate-magic-link',
+        this.authenticationService.ownPagesOnlyMiddleware,
         this.authenticationService.requireAuthMiddleware.bind(this.authenticationService),
         this.adminGenerateMagicLink.bind(this)
       );
       express.post(
         '/auth/reset-password/:id',
+        this.authenticationService.ownPagesOnlyMiddleware,
         this.authenticationService.requireAuthMiddleware.bind(this.authenticationService),
         this.adminResetUserPassword.bind(this)
       );

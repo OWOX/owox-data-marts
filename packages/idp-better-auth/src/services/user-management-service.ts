@@ -223,7 +223,7 @@ export class UserManagementService {
 
   /**
    * Reset user password (admin-only operation)
-   * Clears existing password, revokes sessions, and generates new magic link
+   * Clears existing password, revokes sessions and earlier magic links, and generates new magic link
    *
    * Session handling:
    * - Resetting another user's password revokes ALL of that user's sessions.
@@ -258,6 +258,7 @@ export class UserManagementService {
 
       // Old sessions must be gone before the account has no password.
       await revokeSessions();
+      await this.store.revokeMagicLinks(user.email);
 
       // Generate the magic link before clearing the password so a failure here
       // can't leave the user password-less and without a way back in.

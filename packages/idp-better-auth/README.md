@@ -159,7 +159,7 @@ Admins can reset user passwords through the Admin Dashboard:
 1. Navigate to `/auth/dashboard`
 2. Click on a user to view their details
 3. Click **Reset Password** (for users with password) or **Generate Magic Link** (for users without password)
-4. Copy the generated magic link and share it securely via email
+4. Copy the generated magic link and share it securely via email. Earlier links of this person stop working
 
 > **Note**: If you need to reset the password for the only admin account, you'll need to create a new admin first using the `IDP_BETTER_AUTH_PRIMARY_ADMIN_EMAIL` environment variable (see below).
 
@@ -227,7 +227,9 @@ owox idp add-user user@example.com
 | `IDP_BETTER_AUTH_TRUSTED_ORIGINS`     |    No    |         `IDP_BETTER_AUTH_BASE_URL`          | Trusted origins for auth service            |
 | `IDP_BETTER_AUTH_PRIMARY_ADMIN_EMAIL` |    No    |                      –                      | Email for automatic primary admin creation  |
 
-`IDP_BETTER_AUTH_TRUSTED_ORIGINS` does not apply to the sign-in form: over HTTPS, only the `/auth/sign-in` page of the deployment can submit it.
+`IDP_BETTER_AUTH_TRUSTED_ORIGINS` does not apply to the sign-in form, the password form and the admin actions: over HTTPS, only the pages of the deployment can submit them.
+
+`TRUST_PROXY_HOPS` decides which client address the sign-in limit counts. Set it to `0` for a server without a reverse proxy: if the number is too large, a client can choose its own address, and the limit does not work.
 
 ## Troubleshooting
 

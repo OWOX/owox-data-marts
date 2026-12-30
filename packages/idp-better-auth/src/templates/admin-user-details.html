@@ -243,11 +243,11 @@
     async function handlePasswordAction() {
       const hasPassword = '{{HAS_PASSWORD}}' === 'true';
 
-      if (hasPassword) {
-        // Reset password flow
-        if (!confirm('Are you sure you want to reset the password for {{USER_EMAIL}}? This will sign them out and generate a new magic link.')) {
-          return;
-        }
+      const question = hasPassword
+        ? 'Are you sure you want to reset the password for {{USER_EMAIL}}? This will sign them out and generate a new magic link.'
+        : 'Generate a new magic link for {{USER_EMAIL}}?';
+      if (!confirm(question + ' Earlier links of this person stop working.')) {
+        return;
       }
 
       // Disable button

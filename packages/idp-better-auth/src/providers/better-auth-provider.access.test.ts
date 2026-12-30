@@ -39,6 +39,10 @@ const describeSqlite = sqliteAvailable ? describe : describe.skip;
 describeSqlite('BetterAuthProvider access', () => {
   const PASSWORD = 'Passw0rd1';
 
+  let lastAddress = 0;
+  /** The library counts requests for each address in one map for all tests, so each client has its own. */
+  const newAddress = () => `198.51.100.${++lastAddress}`;
+
   let server: Server;
   let provider: Provider;
 
@@ -50,6 +54,7 @@ describeSqlite('BetterAuthProvider access', () => {
 
   async function start(options: { primaryAdminEmail?: string } = {}) {
     const app = express();
+    app.set('trust proxy', 1);
     await new Promise<void>(resolve => {
       server = app.listen(0, '127.0.0.1', () => resolve());
     });
@@ -68,16 +73,18 @@ describeSqlite('BetterAuthProvider access', () => {
     return { provider, db, base };
   }
 
-  function client(base: string) {
+  function client(base: string, address = newAddress()) {
     const cookies = new Map<string, string>();
-    return async (path: string, body?: unknown) => {
+    return async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
       const res = await fetch(new URL(path, base), {
         method: body === undefined ? 'GET' : 'POST',
         redirect: 'manual',
         headers: {
           Origin: base,
           'Content-Type': 'application/json',
+          'X-Forwarded-For': address,
           Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
+          ...headers,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -194,6 +201,7 @@ describeSqlite('BetterAuthProvider access', () => {
               method: 'POST',
               headers: {
                 Host: 'x.test/auth/better-auth/sign-in/magic-link?z=',
+                'X-Forwarded-For': newAddress(),
                 'Content-Type': 'application/json',
               },
             },
@@ -250,6 +258,7 @@ describeSqlite('BetterAuthProvider access', () => {
         redirect: 'manual',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Forwarded-For': newAddress(),
           ...(site ? { 'Sec-Fetch-Site': site } : {}),
         },
         body: new URLSearchParams({
@@ -276,6 +285,187 @@ describeSqlite('BetterAuthProvider access', () => {
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/oauth/authorize?a=1');
       expect(res.headers.getSetCookie().join()).toContain('refreshToken=');
+    });
+  });
+
+  describe('sign-in limit', () => {
+    const FORM = '/auth/api/sign-in';
+    const API = '/auth/better-auth/sign-in/email';
+    const LIMIT_TEXT = 'Too many attempts. Wait a few seconds and try again.';
+
+    type Send = ReturnType<typeof client>;
+
+    async function startWithBoss() {
+      const { base } = await start();
+      await addAccount({ email: 'boss@test.io', name: 'Boss', role: 'admin', verified: true });
+      return base;
+    }
+
+    function wrongPassword(send: Send, path: string, headers?: Record<string, string>) {
+      return send(path, { email: 'boss@test.io', password: 'WrongPassw0rd' }, headers);
+    }
+
+    const errorText = ({ location }: { location: string | null }) =>
+      new URL(location!, 'http://localhost').searchParams.get('error');
+
+    it('the form tells a person to wait after three attempts, and another address can sign in', async () => {
+      const base = await startWithBoss();
+      const user = client(base);
+
+      const texts: unknown[] = [];
+      for (let i = 0; i < 4; i++) texts.push(errorText(await wrongPassword(user, FORM)));
+
+      const wrong = 'Invalid email or password. Please try again.';
+      expect(texts).toEqual([wrong, wrong, wrong, LIMIT_TEXT]);
+      const other = await client(base)(FORM, { email: 'boss@test.io', password: PASSWORD });
+      expect(other.location).toBe('/');
+    });
+
+    it('the form and the API have one counter for an address, and the form keeps the redirect', async () => {
+      const base = await startWithBoss();
+      const user = client(base);
+
+      const statuses: number[] = [];
+      for (let i = 0; i < 3; i++) statuses.push((await wrongPassword(user, API)).status);
+      statuses.push((await wrongPassword(user, API)).status);
+
+      expect(statuses).toEqual([401, 401, 401, 429]);
+      const refused = await user(FORM, {
+        email: 'boss@test.io',
+        password: PASSWORD,
+        redirect: '/oauth/authorize?client_id=mcp&state=1',
+      });
+      expect(errorText(refused)).toBe(LIMIT_TEXT);
+      expect(new URL(refused.location!, base).searchParams.get('redirect')).toBe(
+        '/oauth/authorize?client_id=mcp&state=1'
+      );
+    });
+
+    it.each([FORM, API])('%s takes the address only from Express', async path => {
+      const base = await startWithBoss();
+      const address = newAddress();
+      const user = client(base, address);
+
+      let last: Awaited<ReturnType<Send>>;
+      for (let i = 0; i < 4; i++) {
+        last = await wrongPassword(user, path, {
+          'X-Forwarded-For': `203.0.113.${i}, ${address}`,
+          'X-Owox-Client-Ip': `203.0.113.${i}`,
+        });
+      }
+
+      if (path === API) expect(last!.status).toBe(429);
+      else expect(errorText(last!)).toBe(LIMIT_TEXT);
+    });
+
+    it('two forms of one address have one counter', async () => {
+      const base = await startWithBoss();
+      const address = newAddress();
+
+      for (const form of [address, `::ffff:${address}`, `${address}:51234`]) {
+        expect((await wrongPassword(client(base, form), API)).status).toBe(401);
+      }
+
+      expect((await wrongPassword(client(base, address), API)).status).toBe(429);
+    });
+
+    it('a session does not save the client address', async () => {
+      const { db, base } = await start();
+      await addAccount({ email: 'boss@test.io', name: 'Boss', role: 'admin', verified: true });
+
+      const res = await client(base)(FORM, { email: 'boss@test.io', password: PASSWORD });
+
+      expect(res.location).toBe('/');
+      expect(db.prepare('SELECT ipAddress FROM session').all()).toEqual([{ ipAddress: '' }]);
+    });
+
+    it('many people behind one address can open their links and use their sessions', async () => {
+      const { base } = await start();
+      const address = newAddress();
+      const invited = [];
+      for (let i = 0; i < 20; i++) {
+        const email = `u${i}@test.io`;
+        const { magicLink } = await provider.inviteMember('0', email, 'viewer', 'admin-id');
+        invited.push(magicLink!);
+      }
+
+      for (const link of invited) {
+        const user = client(base, address);
+        expect((await openLink(user, link)).location).toBe('/auth/setup-password');
+        for (let i = 0; i < 4; i++) {
+          expect((await user('/auth/better-auth/get-session')).status).toBe(200);
+          expect((await user('/auth/access-token', {})).status).toBe(200);
+        }
+      }
+    });
+  });
+
+  describe('forms and admin actions', () => {
+    async function startWithAdmin() {
+      const { db, base } = await start();
+      await addAccount({ email: 'boss@test.io', name: 'Boss', role: 'admin', verified: true });
+      const userId = await addAccount({
+        email: 'user@test.io',
+        name: 'User',
+        role: 'viewer',
+        verified: true,
+      });
+      const boss = client(base);
+      expect((await signIn(boss, 'boss@test.io')).status).toBe(200);
+      const saved = () =>
+        ['user', 'account', 'session', 'verification'].map(table =>
+          db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()
+        );
+      return { base, boss, userId, saved };
+    }
+
+    it.each([
+      ['cross-site', '/auth/set-password'],
+      ['same-site', '/auth/set-password'],
+      ['same-site', '/auth/add-user'],
+      ['same-site', '/auth/generate-magic-link'],
+      ['same-site', '/auth/reset-password/:id'],
+      ['same-site', '/auth/delete-user/:id'],
+    ])('a %s request to %s changes nothing', async (site, path) => {
+      const { boss, userId, saved } = await startWithAdmin();
+      const before = saved();
+
+      const res = await boss(
+        path.replace(':id', userId),
+        { email: 'new@test.io', role: 'viewer', password: 'x1', confirmPassword: 'x1' },
+        { 'Sec-Fetch-Site': site }
+      );
+
+      expect(res.status).toBe(403);
+      expect(saved()).toEqual(before);
+    });
+
+    it.each(['same-origin', 'none'])('a %s request resets a password', async site => {
+      const { boss, userId } = await startWithAdmin();
+
+      const res = await boss(`/auth/reset-password/${userId}`, {}, { 'Sec-Fetch-Site': site });
+
+      expect(res.status).toBe(200);
+    });
+
+    it('a person who opens the link from an email sets a password and signs in', async () => {
+      const { base } = await startWithAdmin();
+      const { magicLink } = await provider.inviteMember('0', 'new@test.io', 'viewer', 'admin-id');
+      const invited = client(base);
+      const link = new URL(magicLink!);
+      const page = await invited(`${link.pathname}${link.search}`, undefined, {
+        'Sec-Fetch-Site': 'cross-site',
+      });
+      expect(page.status).toBe(200);
+      expect((await openLink(invited, magicLink!)).location).toBe('/auth/setup-password');
+
+      const password = { password: PASSWORD, confirmPassword: PASSWORD };
+      const res = await invited('/auth/set-password', password, {
+        'Sec-Fetch-Site': 'same-origin',
+      });
+
+      expect(res.status).toBe(200);
+      expect((await signIn(client(base), 'new@test.io')).status).toBe(200);
     });
   });
 
@@ -347,13 +537,6 @@ describeSqlite('BetterAuthProvider access', () => {
       return roles(send);
     }
 
-    // Better Auth reads NODE_ENV when it loads, so the test turns the limit on here.
-    async function startWithRateLimit() {
-      const { base } = await start();
-      (await provider['auth'].$context).rateLimit.enabled = true;
-      return base;
-    }
-
     async function inviteMany(count: number) {
       const links: string[] = [];
       for (let i = 0; i < count; i++) links.push(await invite(`u${i}@test.io`, 'viewer'));
@@ -361,13 +544,13 @@ describeSqlite('BetterAuthProvider access', () => {
     }
 
     it('an admin invites more than five people in a minute', async () => {
-      await startWithRateLimit();
+      await start();
 
       expect(new Set(await inviteMany(7)).size).toBe(7);
     });
 
     it('other requests for a magic link keep the limit', async () => {
-      const base = await startWithRateLimit();
+      const { base } = await start();
       await inviteMany(6);
 
       const statuses: number[] = [];
@@ -375,7 +558,7 @@ describeSqlite('BetterAuthProvider access', () => {
         const res = await provider['auth'].handler(
           new Request(`${base}/auth/better-auth/sign-in/magic-link`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-owox-client-ip': '192.0.2.1' },
             body: JSON.stringify({ email: 'u1@test.io' }),
           })
         );
@@ -419,7 +602,7 @@ describeSqlite('BetterAuthProvider access', () => {
       expect(await openedRoles(base, invitation)).toEqual(['viewer']);
     });
 
-    it('two password resets of one person at the same moment return two working links', async () => {
+    it('two password resets of one person at the same moment leave a working link', async () => {
       const { base } = await start();
       const boss = await signInAdmin(base);
       const userId = await addAccount({
@@ -435,9 +618,40 @@ describeSqlite('BetterAuthProvider access', () => {
       ]);
 
       expect(first).not.toBe(second);
-      expect(await openedRoles(base, first)).toEqual(['editor']);
-      expect(await openedRoles(base, second)).toEqual(['editor']);
+      const opened = [];
+      for (const link of [first, second]) opened.push(await openLink(client(base), link));
+      expect(opened.map(({ location }) => location)).toContain('/auth/setup-password');
     });
+
+    it.each(['a password reset', 'a removal and a new invitation'])(
+      'after %s only the newest link of the person works',
+      async action => {
+        const { base } = await start();
+        const boss = await signInAdmin(base);
+        const { userId, magicLink } = await provider.inviteMember(
+          '0',
+          'User_1@Test.io',
+          'editor',
+          'admin-id'
+        );
+        const second = await invite('user_1@test.io', 'editor');
+        const otherPerson = await invite('userx1@test.io', 'viewer');
+
+        let newest: string;
+        if (action === 'a password reset') {
+          newest = await resetPassword(boss, userId!);
+        } else {
+          await provider.removeMember('0', userId!, 'admin-id');
+          newest = await invite('user_1@test.io', 'editor');
+        }
+
+        for (const link of [magicLink!, second]) {
+          expect((await openLink(client(base), link)).location).toMatch(/^\/auth\/sign-in\?error=/);
+        }
+        expect(await openedRoles(base, newest)).toEqual(['editor']);
+        expect(await openedRoles(base, otherPerson)).toEqual(['viewer']);
+      }
+    );
 
     const NEW_PASSWORD = 'NewPassw0rd1';
 
@@ -621,7 +835,7 @@ describeSqlite('BetterAuthProvider access', () => {
 
       const res = await fetch(`${base}/auth/better-auth/sign-in/email`, {
         method: 'POST',
-        headers: { Origin: base },
+        headers: { Origin: base, 'X-Forwarded-For': newAddress() },
       });
 
       expect(res.status).toBe(400);
@@ -793,6 +1007,24 @@ describeSqlite('BetterAuthProvider access', () => {
       expect(decodeURI((await openLink(user, magicLink!)).location!)).toBe(
         '/auth/sign-in?error=This magic link no longer works. Ask an admin for a new one.'
       );
+
+      expect((await user('/auth/access-token', {})).status).toBe(401);
+      expect(db.prepare('SELECT * FROM user').all()).toEqual([]);
+    });
+
+    it('a link that stays after a removal creates no user', async () => {
+      const { db, base } = await start();
+      const { userId, magicLink } = await provider.inviteMember(
+        '0',
+        'user@test.io',
+        'editor',
+        'admin-id'
+      );
+      jest.spyOn(provider['store'], 'revokeMagicLinks').mockRejectedValueOnce(new Error('locked'));
+      await provider.removeMember('0', userId!, 'admin-id');
+      const user = client(base);
+
+      await openLink(user, magicLink!);
 
       expect((await user('/auth/access-token', {})).status).toBe(401);
       expect(db.prepare('SELECT * FROM user').all()).toEqual([]);

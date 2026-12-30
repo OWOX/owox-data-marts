@@ -7,6 +7,11 @@ export const USER_ROLE_SQL = `
   WHERE m.userId = ? AND m.organizationId = ? AND u.emailVerified = 1
   LIMIT 1`;
 
+/** What Better Auth saves in `verification.value` for a magic link of this email. */
+export function magicLinkValue(email: string): string {
+  return JSON.stringify({ type: 'magic-link', email: email.toLowerCase() });
+}
+
 export interface DatabaseStore {
   // Generic health/maintenance
   isHealthy(): Promise<boolean>;
@@ -34,6 +39,8 @@ export interface DatabaseStore {
    * acting session must stay valid while all other sessions are invalidated.
    */
   revokeOtherUserSessions(userId: string, exceptSessionToken: string): Promise<void>;
+  /** Deletes the magic links of this email that nobody opened. */
+  revokeMagicLinks(email: string): Promise<void>;
   /** An unverified account cannot sign in, but it can have a session from before version 0.50.0. */
   revokeUnverifiedUserSessions(): Promise<void>;
 
