@@ -11,7 +11,8 @@ Create or update your `.env` file with the required settings:
 ```env
 # Required
 IDP_PROVIDER=better-auth
-IDP_BETTER_AUTH_SECRET=your-super-secret-key-at-least-32-characters-long
+# Generate your own value: openssl rand -base64 32
+IDP_BETTER_AUTH_SECRET=
 
 # Database (SQLite - recommended for getting started)
 IDP_BETTER_AUTH_DATABASE_TYPE=sqlite
@@ -38,7 +39,8 @@ If you prefer MySQL instead of SQLite:
 
 ```env
 IDP_PROVIDER=better-auth
-IDP_BETTER_AUTH_SECRET=your-super-secret-key-at-least-32-characters-long
+# Generate your own value: openssl rand -base64 32
+IDP_BETTER_AUTH_SECRET=
 
 IDP_BETTER_AUTH_DATABASE_TYPE=mysql
 IDP_BETTER_AUTH_MYSQL_HOST=localhost
@@ -232,6 +234,10 @@ owox idp add-user user@example.com
 ### "IDP_BETTER_AUTH_SECRET is not set" Error
 
 Make sure your `.env` file contains a valid `IDP_BETTER_AUTH_SECRET` with at least 32 characters.
+
+### "IDP_BETTER_AUTH_SECRET has an example value from the documentation" Error
+
+The value was printed in a guide, so other people know it. Set your own value (`openssl rand -base64 32`) and start the application again. All members then sign in again. Their passwords do not change.
 
 ### Database Connection Issues
 
