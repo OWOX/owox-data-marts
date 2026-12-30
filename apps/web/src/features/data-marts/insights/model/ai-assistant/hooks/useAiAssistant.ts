@@ -272,6 +272,8 @@ export function useAiAssistant({
             setIsHeavyProcessing(false);
           });
           activeTriggerRef.current = null;
+          // The run can be complete although its result did not load: the session has the answer.
+          await refreshSession().catch(() => undefined);
           return;
         }
       }

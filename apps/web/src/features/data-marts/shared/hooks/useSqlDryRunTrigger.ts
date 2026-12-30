@@ -4,6 +4,8 @@ import { dataMartService } from '../services/data-mart.service';
 
 interface SqlValidationResult {
   isValid: boolean;
+  /** The check did not finish, so the SQL can still be valid. */
+  checkFailed?: boolean;
   error?: string;
   bytes?: number;
 }
@@ -40,10 +42,14 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
 
   const setErrorResult = useCallback((error: unknown): void => {
     // Extract backend error message from axios response (e.g. "You do not have permission to edit this DataMart")
-    const axiosError = error as { response?: { data?: { message?: string } } };
+    const axiosError = error as {
+      response?: { status?: number; data?: { message?: string } };
+    };
     const backendMessage = axiosError.response?.data?.message;
+    const status = axiosError.response?.status;
     setResult({
       isValid: false,
+      checkFailed: status === undefined || status >= 500,
       error: backendMessage ?? (error instanceof Error ? error.message : 'Validation failed'),
     });
     setIsLoading(false);

@@ -692,7 +692,8 @@ function SourceEditSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sqlTrimmed, isOpen]);
 
-  const isSqlKnownInvalid = validation.result !== null && !validation.result.isValid;
+  const isSqlKnownInvalid =
+    validation.result !== null && !validation.result.isValid && !validation.result.checkFailed;
   const canSave =
     !isSaving &&
     sqlTrimmed.length > 0 &&

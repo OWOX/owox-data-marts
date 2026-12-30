@@ -5,7 +5,11 @@ import { InsightSourcesPanel } from './InsightSourcesPanel';
 
 const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
-  state: { sources: undefined as unknown[] | undefined, isLoading: false },
+  state: {
+    sources: undefined as unknown[] | undefined,
+    isLoading: false,
+    validation: null as { isValid: boolean; checkFailed?: boolean } | null,
+  },
 }));
 
 vi.mock('react-hot-toast', () => {
@@ -17,7 +21,7 @@ vi.mock('@monaco-editor/react', () => ({ Editor: () => <div>SQL editor</div> }))
 vi.mock('../../shared/hooks/useSqlDryRunTrigger', () => ({
   useSqlDryRunTrigger: () => ({
     isLoading: false,
-    result: null,
+    result: mocks.state.validation,
     validateSql: vi.fn(),
     cancel: vi.fn().mockResolvedValue(undefined),
   }),
@@ -68,6 +72,20 @@ describe('InsightSourcesPanel sheet link', () => {
     vi.clearAllMocks();
     mocks.state.sources = [source('s1', 'Orders')];
     mocks.state.isLoading = false;
+    mocks.state.validation = null;
+  });
+
+  it.each([
+    ['blocks', false],
+    ['allows', true],
+  ])('%s Save when checkFailed is %s', async (_, checkFailed) => {
+    mocks.state.validation = { isValid: false, checkFailed };
+    renderPanel('/ui/p1/data-marts/dm1/insights/i1?source=s1');
+
+    const save = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Update Data Artifact',
+    });
+    expect(save.disabled).toBe(!checkFailed);
   });
 
   it('opens the sheet for the source in the URL and offers its link', async () => {

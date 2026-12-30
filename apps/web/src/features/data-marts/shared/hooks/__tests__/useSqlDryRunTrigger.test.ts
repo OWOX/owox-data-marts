@@ -73,6 +73,24 @@ describe('useSqlDryRunTrigger', () => {
     });
   });
 
+  it.each([
+    [503, true],
+    [undefined, true],
+    [400, false],
+    [403, false],
+  ])('on HTTP status %s sets checkFailed to %s', async (status, checkFailed) => {
+    (dataMartService.createSqlDryRunTrigger as any).mockRejectedValue({
+      response: status && { status, data: { message: 'Refused' } },
+    });
+    const { result: hook } = renderHook(() => useSqlDryRunTrigger('dm-5'));
+
+    await act(async () => {
+      await hook.current.validateSql('SELECT 5');
+    });
+
+    expect(hook.current.result).toMatchObject({ isValid: false, checkFailed });
+  });
+
   it('cancels an ongoing validation and calls abort on the service', async () => {
     (dataMartService.createSqlDryRunTrigger as any).mockResolvedValue({ triggerId: 't3' });
     // Keep returning PROCESSING so it continues polling until cancellation

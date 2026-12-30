@@ -117,6 +117,13 @@ export function insightsReducer(state: InsightsState, action: InsightsAction): I
         executionTriggerId: null,
         error: null,
       };
+    case InsightsActionType.RUN_INSIGHT_ERROR:
+      return {
+        ...state,
+        executionStatus: RequestStatus.ERROR,
+        executionTriggerId: null,
+        error: action.payload,
+      };
     case InsightsActionType.CLEAR_ERROR:
       return {
         ...state,

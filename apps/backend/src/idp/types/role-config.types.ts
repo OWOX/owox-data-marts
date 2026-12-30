@@ -10,7 +10,7 @@ import { Role as RoleType } from '@owox/idp-protocol';
  * INTROSPECT - Introspect with the IDP to get the user information.
  * PARSE - Parse the token (JWT) to get the user information.
  * The roles in the token stay valid until it expires, so do not use PARSE for a route that
- * queries a warehouse.
+ * queries a warehouse or returns the result of such a query.
  */
 export enum Strategy {
   INTROSPECT = 'introspect',
