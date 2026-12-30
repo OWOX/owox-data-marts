@@ -28,7 +28,7 @@ export abstract class UiTriggerController<UiResponseType> {
     return { status };
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get('/:triggerId')
   public async getTriggerResponse(
     @Param('triggerId') triggerId: string,

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import apiClient from '../app/api/apiClient.ts';
-import { type AxiosRequestConfig } from 'axios';
+import { type AxiosError, type AxiosRequestConfig } from 'axios';
 
 /**
  * Generic API Service for handling common HTTP operations
@@ -31,6 +31,23 @@ export class ApiService {
     const url = this.createUrl(endpoint);
     const response = await apiClient.get<T>(url, { ...config, params });
     return response.data;
+  }
+
+  /**
+   * Gets the result of a finished trigger, and repeats the request once on a 503.
+   * The server keeps the result until it returns it, so a short outage must not lose a finished run.
+   * @param endpoint API endpoint (will be appended to baseUrl)
+   * @param config Additional axios config
+   * @returns Promise with the trigger result
+   */
+  protected async getTriggerResult<T>(endpoint: string, config?: AxiosRequestConfig): Promise<T> {
+    try {
+      return await this.get<T>(endpoint, undefined, config);
+    } catch (error) {
+      if ((error as AxiosError | undefined)?.response?.status !== 503) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return this.get<T>(endpoint, undefined, config);
+    }
   }
 
   /**

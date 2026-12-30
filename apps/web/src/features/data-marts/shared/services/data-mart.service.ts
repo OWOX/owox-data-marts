@@ -395,9 +395,8 @@ export class DataMartService extends ApiService {
     id: string,
     triggerId: string
   ): Promise<SqlValidationResponseDto> {
-    return this.get<SqlValidationResponseDto>(
+    return this.getTriggerResult<SqlValidationResponseDto>(
       `/${id}/sql-dry-run-triggers/${triggerId}`,
-      undefined,
       { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
     );
   }
@@ -435,9 +434,8 @@ export class DataMartService extends ApiService {
     id: string,
     triggerId: string
   ): Promise<{ success: boolean; error?: string; code?: string }> {
-    return this.get<{ success: boolean; error?: string; code?: string }>(
+    return this.getTriggerResult<{ success: boolean; error?: string; code?: string }>(
       `/${id}/schema-actualize-triggers/${triggerId}`,
-      undefined,
       { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
     );
   }
@@ -596,9 +594,8 @@ export class DataMartService extends ApiService {
     id: string,
     triggerId: string
   ): Promise<AiHelperTriggerResponseDto> {
-    return this.get<AiHelperTriggerResponseDto>(
+    return this.getTriggerResult<AiHelperTriggerResponseDto>(
       `/${id}/ai-helper/triggers/${triggerId}`,
-      undefined,
       { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
     );
   }

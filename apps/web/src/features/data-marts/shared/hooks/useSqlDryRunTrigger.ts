@@ -4,6 +4,8 @@ import { dataMartService } from '../services/data-mart.service';
 
 interface SqlValidationResult {
   isValid: boolean;
+  /** The check did not finish, so the SQL can still be valid. */
+  checkFailed?: boolean;
   error?: string;
   bytes?: number;
 }
@@ -34,16 +36,23 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
     abortController: null,
   });
 
+  // Each cancel starts a new generation, so a slow request cannot write over a newer one.
+  const generationRef = useRef(0);
+
   const isCurrentTrigger = useCallback((triggerId: string): boolean => {
     return validationStateRef.current.triggerId === triggerId;
   }, []);
 
   const setErrorResult = useCallback((error: unknown): void => {
     // Extract backend error message from axios response (e.g. "You do not have permission to edit this DataMart")
-    const axiosError = error as { response?: { data?: { message?: string } } };
+    const axiosError = error as {
+      response?: { status?: number; data?: { message?: string } };
+    };
     const backendMessage = axiosError.response?.data?.message;
+    const status = axiosError.response?.status;
     setResult({
       isValid: false,
+      checkFailed: status === undefined || status === 408 || status >= 500,
       error: backendMessage ?? (error instanceof Error ? error.message : 'Validation failed'),
     });
     setIsLoading(false);
@@ -53,6 +62,8 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
    * Cancels the current validation
    */
   const cancel = useCallback(async (): Promise<void> => {
+    generationRef.current += 1;
+    setIsLoading(false);
     const { triggerId, abortController } = validationStateRef.current;
 
     if (!triggerId) return;
@@ -61,7 +72,6 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
 
     validationStateRef.current = { triggerId: null, abortController: null };
     setResult(null);
-    setIsLoading(false);
 
     try {
       await dataMartService.abortSqlDryRunTrigger(dataMartId, triggerId);
@@ -81,6 +91,7 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
               dataMartId,
               triggerId
             );
+            if (!isCurrentTrigger(triggerId)) return;
 
             setResult({
               isValid: response.isValid,
@@ -95,6 +106,7 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
 
           await new Promise(resolve => setTimeout(resolve, POLLING_INTERVAL));
         } catch (error) {
+          if (!isCurrentTrigger(triggerId)) return;
           setErrorResult(error);
           validationStateRef.current = { triggerId: null, abortController: null };
           return;
@@ -109,20 +121,27 @@ export function useSqlDryRunTrigger(dataMartId: string): UseSqlDryRunTriggerRetu
    */
   const validateSql = useCallback(
     async (sql: string): Promise<void> => {
-      await cancel();
+      const cancelled = cancel();
+      const generation = generationRef.current;
+      await cancelled;
+      if (generation !== generationRef.current) return;
 
       setIsLoading(true);
       setResult(null);
 
       try {
         const { triggerId } = await dataMartService.createSqlDryRunTrigger(dataMartId, sql);
+        if (generation !== generationRef.current) {
+          await dataMartService.abortSqlDryRunTrigger(dataMartId, triggerId).catch(() => undefined);
+          return;
+        }
         const abortController = new AbortController();
 
         validationStateRef.current = { triggerId, abortController };
 
         await pollTriggerStatus(triggerId, abortController.signal);
       } catch (error) {
-        setErrorResult(error);
+        if (generation === generationRef.current) setErrorResult(error);
       }
     },
     [dataMartId, cancel, pollTriggerStatus, setErrorResult]

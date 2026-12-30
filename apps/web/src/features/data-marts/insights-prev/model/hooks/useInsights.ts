@@ -268,8 +268,8 @@ export function useInsights() {
           payload: { triggerId: active.id },
         });
       }
-    } catch (error) {
-      dispatch({ type: InsightsActionType.RUN_INSIGHT_ERROR, payload: extractApiError(error) });
+    } catch {
+      // Only a failed start ends the run state: the member can start a run while this list loads.
     }
   }, [state.activeInsight, state.executionTriggerId, dataMart.id, dispatch]);
 

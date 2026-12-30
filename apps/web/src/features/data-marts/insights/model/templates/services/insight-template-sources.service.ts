@@ -81,9 +81,8 @@ export class InsightTemplateSourcesService extends ApiService {
     artifactId: string,
     triggerId: string
   ): Promise<InsightArtifactSqlPreviewTriggerResponseDto> {
-    return this.get<InsightArtifactSqlPreviewTriggerResponseDto>(
+    return this.getTriggerResult<InsightArtifactSqlPreviewTriggerResponseDto>(
       `/${dataMartId}/insight-artifacts/${artifactId}/sql-preview-triggers/${triggerId}`,
-      undefined,
       { skipErrorToast: true } as AxiosRequestConfig
     );
   }

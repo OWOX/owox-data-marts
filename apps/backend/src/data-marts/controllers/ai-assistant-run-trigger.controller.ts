@@ -20,7 +20,7 @@ export class AiAssistantRunTriggerController extends UiTriggerController<AiRunTr
     super(triggerService);
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get()
   async listAiAssistantTriggers(
     @AuthContext() context: AuthorizationContext,

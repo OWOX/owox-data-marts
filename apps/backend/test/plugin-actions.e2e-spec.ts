@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import type { IdpProvider } from '@owox/idp-protocol';
 import { AUTH_HEADER, closeTestApp, createTestApp } from '@owox/test-utils';
 import { randomUUID } from 'node:crypto';
 import { PluginActionExecution } from 'src/plugin-host/entities/plugin-action-execution.entity';
@@ -188,6 +189,27 @@ describe('Plugin backend actions (e2e)', () => {
       .expect(404);
 
     expect(res.body.code).toBe('ACTION_NOT_DECLARED');
+  });
+
+  it('refuses a start for a removed member and stores the current role for a demoted one', async () => {
+    const idp = app.getHttpAdapter().getInstance().get('idp') as IdpProvider;
+    const payload = await idp.introspectToken(primary.runtimeToken);
+    const introspect = jest.spyOn(idp, 'introspectToken').mockResolvedValue(null);
+    const start = () =>
+      agent
+        .post(startPath('list-documents'))
+        .set('x-owox-authorization', primary.runtimeToken)
+        .send({});
+    try {
+      await start().expect(401);
+
+      introspect.mockResolvedValue({ ...payload!, roles: ['viewer'] });
+      const started = await start().expect(202);
+      const row = await executions.findOneByOrFail({ id: started.body.id });
+      expect(row.role).toBe('viewer');
+    } finally {
+      introspect.mockRestore();
+    }
   });
 
   it('refuses input above 256 KiB with its code', async () => {

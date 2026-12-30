@@ -73,6 +73,92 @@ describe('useSqlDryRunTrigger', () => {
     });
   });
 
+  it.each([
+    [503, true],
+    [undefined, true],
+    [408, true],
+    [400, false],
+    [403, false],
+  ])('on HTTP status %s sets checkFailed to %s', async (status, checkFailed) => {
+    (dataMartService.createSqlDryRunTrigger as any).mockRejectedValue({
+      response: status && { status, data: { message: 'Refused' } },
+    });
+    const { result: hook } = renderHook(() => useSqlDryRunTrigger('dm-5'));
+
+    await act(async () => {
+      await hook.current.validateSql('SELECT 5');
+    });
+
+    expect(hook.current.result).toMatchObject({ isValid: false, checkFailed });
+  });
+
+  it('ignores the late failure of an older check', async () => {
+    let failFirst: (error: unknown) => void = () => undefined;
+    (dataMartService.createSqlDryRunTrigger as any)
+      .mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject)))
+      .mockResolvedValueOnce({ triggerId: 't6' });
+    (dataMartService.getSqlDryRunTriggerStatus as any).mockResolvedValue(TaskStatus.SUCCESS);
+    (dataMartService.getSqlDryRunTriggerResponse as any).mockResolvedValue({
+      isValid: false,
+      error: 'Syntax error',
+    });
+    const { result: hook } = renderHook(() => useSqlDryRunTrigger('dm-6'));
+
+    await act(async () => {
+      const first = hook.current.validateSql('SELECT 6');
+      await Promise.resolve();
+      await hook.current.validateSql('SELEC 6');
+      failFirst({ response: { status: 503 } });
+      await first;
+    });
+
+    expect(hook.current.result).toMatchObject({ isValid: false, error: 'Syntax error' });
+    expect(hook.current.result?.checkFailed).toBeUndefined();
+  });
+
+  it('stops loading and aborts the check when a cancel comes before the trigger exists', async () => {
+    let create: (value: unknown) => void = () => undefined;
+    (dataMartService.createSqlDryRunTrigger as any).mockReturnValue(
+      new Promise(resolve => (create = resolve))
+    );
+    const { result: hook } = renderHook(() => useSqlDryRunTrigger('dm-7'));
+
+    await act(async () => {
+      const check = hook.current.validateSql('SELECT 7');
+      await Promise.resolve();
+      await hook.current.cancel();
+      create({ triggerId: 't7' });
+      await check;
+    });
+
+    expect(hook.current.isLoading).toBe(false);
+    expect(dataMartService.abortSqlDryRunTrigger).toHaveBeenCalledWith('dm-7', 't7');
+    expect(dataMartService.getSqlDryRunTriggerStatus).not.toHaveBeenCalled();
+  });
+
+  it('ignores a failed poll of an older check', async () => {
+    let failPoll: (error: unknown) => void = () => undefined;
+    (dataMartService.createSqlDryRunTrigger as any)
+      .mockResolvedValueOnce({ triggerId: 't8' })
+      .mockResolvedValueOnce({ triggerId: 't9' });
+    (dataMartService.getSqlDryRunTriggerStatus as any)
+      .mockReturnValueOnce(new Promise((_, reject) => (failPoll = reject)))
+      .mockResolvedValue(TaskStatus.SUCCESS);
+    (dataMartService.getSqlDryRunTriggerResponse as any).mockResolvedValue({ isValid: false });
+    const { result: hook } = renderHook(() => useSqlDryRunTrigger('dm-8'));
+
+    await act(async () => {
+      const first = hook.current.validateSql('SELECT 8');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await hook.current.validateSql('SELEC 8');
+      failPoll({ response: { status: 503 } });
+      await first;
+    });
+
+    expect(hook.current.result?.isValid).toBe(false);
+    expect(hook.current.result?.checkFailed).toBeUndefined();
+  });
+
   it('cancels an ongoing validation and calls abort on the service', async () => {
     (dataMartService.createSqlDryRunTrigger as any).mockResolvedValue({ triggerId: 't3' });
     // Keep returning PROCESSING so it continues polling until cancellation

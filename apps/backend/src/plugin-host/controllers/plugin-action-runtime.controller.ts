@@ -38,7 +38,6 @@ import { requestAbortSignal } from '../utils/request-abort-signal.util';
 
 @ApiTags('Plugin Actions')
 @Controller('plugins/runtime')
-@Auth(Role.viewer(Strategy.PARSE))
 @RequirePluginAuth()
 @UseFilters(PluginHostExceptionFilter)
 export class PluginActionRuntimeController {
@@ -50,6 +49,8 @@ export class PluginActionRuntimeController {
     private readonly mapper: PluginPresentationMapper
   ) {}
 
+  // The execution keeps this role until it ends, so it must be the current one.
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Post('actions/:action/executions')
   @HttpCode(202)
   @ApiBody({ type: StartPluginActionExecutionApiDto })
@@ -71,6 +72,7 @@ export class PluginActionRuntimeController {
   }
 
   // Before 'executions/:id': Nest matches routes in declaration order.
+  @Auth(Role.viewer(Strategy.PARSE))
   @Get('executions/current')
   @ApiQuery({
     name: 'capabilities',
@@ -94,6 +96,7 @@ export class PluginActionRuntimeController {
     return this.mapper.toActionWorkerContextResponse(current);
   }
 
+  @Auth(Role.viewer(Strategy.PARSE))
   @Get('executions/:id')
   @ApiOkResponse({ type: PluginActionExecutionApiDto })
   async get(
@@ -118,6 +121,7 @@ export class PluginActionRuntimeController {
     }
   }
 
+  @Auth(Role.viewer(Strategy.PARSE))
   @Post('executions/:id/cancel')
   @HttpCode(200)
   @ApiOkResponse({ type: PluginActionExecutionApiDto })

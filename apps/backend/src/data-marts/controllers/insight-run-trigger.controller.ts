@@ -22,7 +22,7 @@ export class InsightRunTriggerController extends UiTriggerController<InsightRunR
   }
 
   @CreateInsightRunTriggerSpec()
-  @Auth(Role.editor(Strategy.PARSE))
+  @Auth(Role.editor(Strategy.INTROSPECT))
   @Post()
   async createTrigger(
     @AuthContext() context: AuthorizationContext,
@@ -50,7 +50,7 @@ export class InsightRunTriggerController extends UiTriggerController<InsightRunR
     return { triggerId };
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get()
   @ListInsightRunTriggersSpec()
   async listInsightTriggers(

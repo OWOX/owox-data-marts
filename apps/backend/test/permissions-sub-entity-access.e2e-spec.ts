@@ -13,6 +13,8 @@ import type { IdpProvider, Payload } from '@owox/idp-protocol';
 
 const EDITOR_AUTH_HEADER = { 'x-owox-authorization': 'editor-token' };
 const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
+const REMOVED_AUTH_HEADER = { 'x-owox-authorization': 'removed-token' };
+const DEMOTED_AUTH_HEADER = { 'x-owox-authorization': 'demoted-token' };
 
 const ADMIN_PAYLOAD: Payload = {
   userId: '0',
@@ -42,6 +44,13 @@ function resolvePayload(token: string): Payload {
   return ADMIN_PAYLOAD;
 }
 
+// parseToken keeps the old roles of these two tokens, introspectToken knows the current ones
+function introspectPayload(token: string): Payload | null {
+  if (token === 'removed-token') return null;
+  if (token === 'demoted-token') return { ...ADMIN_PAYLOAD, roles: ['viewer'] };
+  return resolvePayload(token);
+}
+
 /**
  * Permissions Model: Sub-entity access control.
  *
@@ -67,7 +76,7 @@ describe('Permissions Model Sub-Entity Access Control (e2e)', () => {
     const idpProvider = expressApp.get('idp') as IdpProvider;
     jest
       .spyOn(idpProvider, 'introspectToken')
-      .mockImplementation(async token => resolvePayload(token));
+      .mockImplementation(async token => introspectPayload(token));
     jest.spyOn(idpProvider, 'parseToken').mockImplementation(async token => resolvePayload(token));
 
     const facade = app.get(IdpProjectionsFacade);
@@ -630,6 +639,108 @@ describe('Permissions Model Sub-Entity Access Control (e2e)', () => {
         .set(EDITOR_AUTH_HEADER)
         .send({ sql: 'SELECT 1' });
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe('Trigger controllers — the current role decides, not the role in the token', () => {
+    const uuid = '00000000-0000-0000-0000-000000000000';
+    const martUrl = () => `/api/data-marts/${dataMartId}`;
+
+    // Rows hold functions: dataMartId is set after it.each builds them
+    type Row = [string, () => { url: string; body: object }];
+    const triggerPosts: Row[] = [
+      [
+        'SQL dry run',
+        () => ({ url: `${martUrl()}/sql-dry-run-triggers`, body: { sql: 'SELECT 1' } }),
+      ],
+      [
+        'SQL preview',
+        () => ({
+          url: `${martUrl()}/insight-artifacts/${uuid}/sql-preview-triggers`,
+          body: { sql: 'SELECT 1' },
+        }),
+      ],
+      ['insight run', () => ({ url: `${martUrl()}/insights/${uuid}/run-triggers`, body: {} })],
+      [
+        'insight template run',
+        () => ({
+          url: `${martUrl()}/insight-templates/${uuid}/run-triggers`,
+          body: { type: 'manual' },
+        }),
+      ],
+    ];
+    const posts: Row[] = [
+      ...triggerPosts,
+      [
+        'data last updated refresh',
+        () => ({
+          url: '/api/data-marts/data-last-updated/refresh',
+          body: { ids: [dataMartId] },
+        }),
+      ],
+    ];
+
+    beforeAll(async () => {
+      await agent
+        .put(`${martUrl()}/availability`)
+        .set(AUTH_HEADER)
+        .send({ availableForReporting: true, availableForMaintenance: true });
+    });
+
+    it.each(posts)('POST %s → 401 for a removed member', async (_, request) => {
+      const { url, body } = request();
+      const res = await agent.post(url).set(REMOVED_AUTH_HEADER).send(body);
+      expect(res.status).toBe(401);
+    });
+
+    it.each(triggerPosts)('POST %s → 403 for a demoted member', async (_, request) => {
+      const { url, body } = request();
+      const res = await agent.post(url).set(DEMOTED_AUTH_HEADER).send(body);
+      expect(res.status).toBe(403);
+    });
+
+    it.each([
+      ['insight run', () => `${martUrl()}/insights/${uuid}/run-triggers`],
+      ['insight template run', () => `${martUrl()}/insight-templates/${uuid}/run-triggers`],
+      ['AI assistant run', () => `${martUrl()}/ai-assistant/run-triggers?sessionId=${uuid}`],
+    ])('GET %s list → 401 for a removed member', async (_, url) => {
+      const res = await agent.get(url()).set(REMOVED_AUTH_HEADER);
+      expect(res.status).toBe(401);
+    });
+
+    it.each([
+      [
+        'SQL dry run',
+        () => ({ url: `${martUrl()}/sql-dry-run-triggers`, body: { sql: 'SELECT 1' } }),
+      ],
+      ['insight run', () => ({ url: `${martUrl()}/insights/${uuid}/run-triggers`, body: {} })],
+    ])('GET %s trigger result → 401 for a removed member', async (_, request) => {
+      const { url, body } = request();
+      const created = await agent.post(url).set(AUTH_HEADER).send(body);
+      expect(created.status).toBe(201);
+
+      const res = await agent.get(`${url}/${created.body.triggerId}`).set(REMOVED_AUTH_HEADER);
+      expect(res.status).toBe(401);
+    });
+
+    it('GET AI helper trigger result → 401 for a removed member', async () => {
+      const res = await agent
+        .get(`${martUrl()}/ai-helper/triggers/${uuid}`)
+        .set(REMOVED_AUTH_HEADER);
+      expect(res.status).toBe(401);
+    });
+
+    it('GET report generated SQL → 401 for a removed member', async () => {
+      const res = await agent.get(`/api/reports/${uuid}/generated-sql`).set(REMOVED_AUTH_HEADER);
+      expect(res.status).toBe(401);
+    });
+
+    it('POST SQL dry run → 201 for an active editor while shared for maintenance', async () => {
+      const res = await agent
+        .post(`${martUrl()}/sql-dry-run-triggers`)
+        .set(EDITOR_AUTH_HEADER)
+        .send({ sql: 'SELECT 1' });
+      expect(res.status).toBe(201);
     });
   });
 });

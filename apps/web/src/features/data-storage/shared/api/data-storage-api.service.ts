@@ -168,9 +168,8 @@ export class DataStorageApiService extends ApiService {
     id: string,
     triggerId: string
   ): Promise<PublishDataStorageDraftsResponseDto> {
-    return this.get<PublishDataStorageDraftsResponseDto>(
+    return this.getTriggerResult<PublishDataStorageDraftsResponseDto>(
       `/${id}/publish-drafts-triggers/${triggerId}`,
-      undefined,
       { skipLoadingIndicator: true, skipErrorToast: true } as AxiosRequestConfig
     );
   }
