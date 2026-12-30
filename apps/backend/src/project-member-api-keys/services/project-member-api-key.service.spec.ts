@@ -9,6 +9,7 @@ describe('ProjectMemberApiKeyService', () => {
     ({
       create: jest.fn(data => data),
       save: jest.fn(entity => Promise.resolve({ ...entity })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       find: jest.fn(),
       findOne: jest.fn(),
     }) as unknown as jest.Mocked<Repository<ProjectMemberApiKey>>;
@@ -131,10 +132,9 @@ describe('ProjectMemberApiKeyService', () => {
       apiKeyId: 'pmk_1234567890123456789012',
       projectId: 'project-1',
       userId: 'user-1',
-      name: 'old name',
+      name: 'new name',
     } as ProjectMemberApiKey;
     repository.findOne.mockResolvedValue(existing);
-    repository.save.mockImplementation(entity => Promise.resolve(entity));
 
     const updated = await service.updateName(
       'project-1',
@@ -150,7 +150,10 @@ describe('ProjectMemberApiKeyService', () => {
         apiKeyId: 'pmk_1234567890123456789012',
       },
     });
-    expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ name: 'new name' }));
+    expect(repository.update).toHaveBeenCalledWith(
+      { projectId: 'project-1', userId: 'user-1', apiKeyId: 'pmk_1234567890123456789012' },
+      { name: 'new name' }
+    );
     expect(updated?.name).toBe('new name');
     expect(updated).not.toHaveProperty('keyHash');
   });
@@ -163,20 +166,22 @@ describe('ProjectMemberApiKeyService', () => {
       service.updateName('project-1', 'user-1', 'pmk_1234567890123456789012', 'new name')
     ).resolves.toBeNull();
 
-    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.update).toHaveBeenCalledWith(
+      { projectId: 'project-1', userId: 'user-1', apiKeyId: 'pmk_1234567890123456789012' },
+      { name: 'new name' }
+    );
   });
 
   it('scopes revocation by project id and user id', async () => {
     const { service, repository } = createService();
+    const revokedAt = new Date('2026-01-02T03:04:05.000Z');
     const existing = {
       apiKeyId: 'pmk_1234567890123456789012',
       projectId: 'project-1',
       userId: 'user-1',
-      revokedAt: null,
+      revokedAt,
     } as ProjectMemberApiKey;
-    const revokedAt = new Date('2026-01-02T03:04:05.000Z');
     repository.findOne.mockResolvedValue(existing);
-    repository.save.mockImplementation(entity => Promise.resolve(entity));
 
     const revoked = await service.revoke(
       'project-1',
@@ -192,7 +197,10 @@ describe('ProjectMemberApiKeyService', () => {
         apiKeyId: 'pmk_1234567890123456789012',
       },
     });
-    expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ revokedAt }));
+    expect(repository.update).toHaveBeenCalledWith(
+      { projectId: 'project-1', userId: 'user-1', apiKeyId: 'pmk_1234567890123456789012' },
+      { revokedAt }
+    );
     expect(revoked?.revokedAt).toBe(revokedAt);
     expect(revoked).not.toHaveProperty('keyHash');
   });
@@ -248,24 +256,15 @@ describe('ProjectMemberApiKeyService', () => {
     expect(result).not.toHaveProperty('keyHashParams');
   });
 
-  it('marks successful API key authentication time', async () => {
+  it('marks successful API key authentication time on a key that is not revoked', async () => {
     const { service, repository } = createService();
     const authenticatedAt = new Date('2026-01-02T03:04:05.000Z');
-    const row = {
-      apiKeyId: 'pmk_1234567890123456789012',
-      lastAuthenticatedAt: null,
-    } as ProjectMemberApiKey;
-    repository.findOne.mockResolvedValue(row);
-    repository.save.mockImplementation(entity => Promise.resolve(entity));
 
-    const updated = await service.markAuthenticated('pmk_1234567890123456789012', authenticatedAt);
+    await service.markAuthenticated('pmk_1234567890123456789012', authenticatedAt);
 
-    expect(repository.findOne).toHaveBeenCalledWith({
-      where: { apiKeyId: 'pmk_1234567890123456789012' },
-    });
-    expect(repository.save).toHaveBeenCalledWith(
-      expect.objectContaining({ lastAuthenticatedAt: authenticatedAt })
+    expect(repository.update).toHaveBeenCalledWith(
+      { apiKeyId: 'pmk_1234567890123456789012', revokedAt: IsNull() },
+      { lastAuthenticatedAt: authenticatedAt }
     );
-    expect(updated?.lastAuthenticatedAt).toBe(authenticatedAt);
   });
 });

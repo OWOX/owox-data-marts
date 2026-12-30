@@ -19,7 +19,7 @@ describe('ExchangeProjectMemberApiKeyService', () => {
   const createService = () => {
     const projectMemberApiKeyService = {
       verifyCredential: jest.fn(),
-      markAuthenticated: jest.fn(),
+      markAuthenticated: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<ProjectMemberApiKeyService>;
 
     const idpProvider = {
@@ -100,6 +100,19 @@ describe('ExchangeProjectMemberApiKeyService', () => {
     );
 
     expect(projectMemberApiKeyService.markAuthenticated).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key that is revoked while its token is issued', async () => {
+    const { service, projectMemberApiKeyService, idpProvider } = createService();
+    projectMemberApiKeyService.verifyCredential.mockResolvedValue(createVerifiedKey());
+    idpProvider.issueAccessTokenForProjectMemberApiKey.mockResolvedValue({
+      accessToken: 'regular-odm-access-token',
+    });
+    projectMemberApiKeyService.markAuthenticated.mockResolvedValue(false);
+
+    await expect(service.run({ apiKeyId, apiKeySecret })).rejects.toBeInstanceOf(
+      AuthenticationError
+    );
   });
 
   it('does not exchange revoked keys', async () => {

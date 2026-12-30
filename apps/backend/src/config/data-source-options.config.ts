@@ -20,6 +20,7 @@ const REDACTED_PARAMETER_TABLES = [
   'plugin_action_schedule',
   'credential',
   'mcp_dashboard_definition',
+  'project_member_api_key',
 ];
 
 /**

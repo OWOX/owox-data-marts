@@ -1,3 +1,4 @@
+import { Semaphore } from '../../utils/semaphore.js';
 import type { BlobStore } from './types.js';
 
 export interface SaveableFile {
@@ -22,23 +23,6 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-/** Minimal concurrency limiter so a burst of offloads can't accumulate unbounded in-flight uploads. */
-class Semaphore {
-  private active = 0;
-  private readonly queue: Array<() => void> = [];
-  constructor(private readonly max: number) {}
-  async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) await new Promise<void>(resolve => this.queue.push(resolve));
-    this.active++;
-    try {
-      return await fn();
-    } finally {
-      this.active--;
-      this.queue.shift()?.();
-    }
-  }
-}
-
 /**
  * GCS-backed {@link BlobStore}. `@google-cloud/storage` is an optional dependency,
  * loaded lazily via {@link BucketFactory} (default = dynamic import) so base installs
@@ -49,6 +33,7 @@ class Semaphore {
  */
 export class GcsBlobStore implements BlobStore {
   private bucketPromise?: Promise<BucketLike>;
+  /** A burst of offloads must not start an unlimited number of uploads. */
   private readonly semaphore = new Semaphore(MAX_CONCURRENT_PUTS);
 
   constructor(

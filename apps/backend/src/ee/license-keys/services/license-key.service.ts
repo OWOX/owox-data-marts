@@ -73,9 +73,9 @@ export class LicenseKeyService {
   }
 
   public async rename(projectId: string, licenseKeyId: string, name: string): Promise<LicenseKey> {
-    const record = await this.getOwned(projectId, licenseKeyId);
-    record.name = name;
-    return this.repository.save(record);
+    // Only the name, as a save of the full row can undo a revocation made meanwhile.
+    await this.repository.update({ licenseKeyId, projectId }, { name });
+    return this.getOwned(projectId, licenseKeyId);
   }
 
   public async revoke(projectId: string, licenseKeyId: string): Promise<void> {
@@ -83,8 +83,7 @@ export class LicenseKeyService {
     if (record.revokedAt) {
       return;
     }
-    record.revokedAt = new Date();
-    await this.repository.save(record);
+    await this.repository.update({ licenseKeyId, projectId }, { revokedAt: new Date() });
   }
 
   /**
