@@ -308,7 +308,10 @@ export class LookerStudioConnectorApiDataService {
     cachedReader: CachedReaderData,
     isSampleExtraction = false
   ): Promise<StreamingContext> {
-    this.logger.log('Preparing streaming context');
+    this.logger.log('Preparing streaming context', {
+      reportId: report.id,
+      fields: request.request.fields.map(field => field.name),
+    });
     this.logger.debug(`Using ${cachedReader.fromCache ? 'cached' : 'fresh'} reader for streaming`);
 
     const { filteredHeaders, fieldIndexMap } = await this.prepareHeadersAndMapping(

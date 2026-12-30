@@ -145,6 +145,9 @@ describe('LookerStudioConnectorApiDataService', () => {
 
       const context = await service.prepareStreamingContext(request, report, cachedReader, false);
 
+      expect((service as any).logger.log.mock.calls).toEqual([
+        ['Preparing streaming context', { reportId: report.id, fields: ['field1', 'field2'] }],
+      ]);
       expect(context.schema).toHaveLength(2);
       expect(context.schema[0].name).toBe('field1');
       expect(context.schema[1].name).toBe('field2');

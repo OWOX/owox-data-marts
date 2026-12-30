@@ -300,7 +300,8 @@ describe('BigQueryBlendedQueryBuilder — field names with a backslash or a back
     for (const name of ['`key\\\\`', '`id\\`x`', '`name\\\\`', '`order\\\\`', '`native\\\\`']) {
       expect(sql).toContain(name);
     }
-    // Without the escaped names, no quote and no backslash is left.
+    // No name ends early at a doubled backtick, and nothing is left outside the quoted names.
+    expect(sql).not.toContain('``');
     expect(sql.replace(/`(?:\\.|[^\\`])*`/g, '')).not.toMatch(/[`\\]/);
   });
 });
