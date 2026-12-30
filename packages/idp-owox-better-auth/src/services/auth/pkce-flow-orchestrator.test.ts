@@ -8,7 +8,7 @@ import { PkceFlowOrchestrator } from '../auth/pkce-flow-orchestrator.js';
 import type { PlatformAuthFlowClient } from '../auth/platform-auth-flow-client.js';
 import type { IdpOwoxConfig } from '../../config/idp-owox-config.js';
 import { AUTH_BASE_PATH, SOURCE } from '../../core/constants.js';
-import { AuthenticationException } from '../../core/exceptions.js';
+import { AuthenticationException, UnverifiedEmailException } from '../../core/exceptions.js';
 import type { OwoxTokenFacade } from '../../facades/owox-token-facade.js';
 import type { DatabaseAccount, DatabaseUser } from '../../types/database-models.js';
 import { UserContextService } from '../core/user-context-service.js';
@@ -299,6 +299,30 @@ describe('PkceFlowOrchestrator', () => {
 
     expect(url?.pathname).toBe(`${AUTH_BASE_PATH}${ProtocolRoute.SIGN_IN}`);
     expect(res.clearCookie).toHaveBeenCalled();
+  });
+
+  it('asks to verify the email when social sign-in gives an unverified one', async () => {
+    const req = createReq({ cookies: { 'idp-owox-state': 'state-2' } });
+    const res = createRes();
+    betterAuthSessionService.completeAuthFlowWithSessionToken.mockRejectedValue(
+      new UnverifiedEmailException()
+    );
+
+    const url = await service.completeWithSocialSessionToken(
+      'session-token',
+      { source: SOURCE.PLATFORM },
+      req,
+      res
+    );
+
+    expect(url?.pathname).toBe(`${AUTH_BASE_PATH}${ProtocolRoute.SIGN_IN}`);
+    expect(url?.searchParams.get('error')).toBe(
+      'Your email address is not verified. Select Create your account, enter the same email and set a new password.'
+    );
+    const cleared = (res.clearCookie as jest.Mock).mock.calls.map(call => call[0]);
+    expect(cleared).toEqual(
+      expect.arrayContaining(['idp-owox-state', 'better-auth.session_token'])
+    );
   });
 
   it('keeps an OAuth continuation when the state cookie is missing after social sign-in', async () => {

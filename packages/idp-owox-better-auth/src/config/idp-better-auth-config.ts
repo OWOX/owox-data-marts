@@ -6,6 +6,7 @@ import {
   AUTH_BASE_PATH,
   BETTER_AUTH_BASE_PATH,
   BETTER_AUTH_SESSION_COOKIE,
+  CLIENT_IP_HEADER,
 } from '../core/constants.js';
 import { createServiceLogger } from '../core/logger.js';
 import { GoogleProvider } from '../social/google-provider.js';
@@ -114,6 +115,12 @@ export async function createBetterAuthConfig(
       before: createAuthMiddleware(async ctx => forceRevokeOtherSessionsOnChangePassword(ctx)),
     },
     databaseHooks: {
+      session: {
+        create: {
+          // Expired session rows stay in the database, so they hold no client address.
+          before: async () => ({ data: { ipAddress: '' } }),
+        },
+      },
       user: {
         create: {
           before: async (user: Record<string, unknown>) => {
@@ -150,7 +157,20 @@ export async function createBetterAuthConfig(
         },
       },
     },
+    rateLimit: {
+      // The library turns the limit on by itself only when NODE_ENV is production.
+      enabled: true,
+      // ponytail: each instance counts alone. Use shared storage if the sum over instances is too high.
+      storage: 'memory',
+      customRules: {
+        // These requests check no password, and a whole office can share one address.
+        '/sign-in/social': { window: 10, max: 100 },
+        '/magic-link/verify': { window: 10, max: 100 },
+        '/sign-in/magic-link': { window: 60, max: 20 },
+      },
+    },
     advanced: {
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       cookies: {
         session_token: {
           name: BETTER_AUTH_SESSION_COOKIE,

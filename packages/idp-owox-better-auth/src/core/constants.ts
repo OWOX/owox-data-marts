@@ -7,6 +7,9 @@ export const BETTER_AUTH_CSRF_COOKIE = 'better-auth.csrf_token';
 /** Cookie name for Better Auth OAuth state. */
 export const BETTER_AUTH_STATE_COOKIE = 'better-auth.state';
 
+/** Internal request header that gives Better Auth the client address. */
+export const CLIENT_IP_HEADER = 'x-owox-client-ip';
+
 /** Base path for IDP auth routes. */
 export const AUTH_BASE_PATH = '/auth';
 /** Base path for Better Auth routes. */
@@ -57,9 +60,12 @@ export const DEFAULT_APPROVAL_TITLE_LOOKUP_TIMEOUT_MS = 3000;
  */
 export const INVITE_PROJECT_MEMBER_TIMEOUT_MS = 10000;
 
+/** Sign-in page message for an unverified email. The sign-up link on that page verifies it. */
+export const UNVERIFIED_EMAIL_MESSAGE =
+  'Your email address is not verified. Select Create your account, enter the same email and set a new password.';
+
 /** Error messages for session and user resolution. */
 export const SESSION_ERROR_MESSAGES = {
-  NOT_FOUND: 'No session found for user info',
   RESOLVE_FAILED: 'Failed to resolve session from Better Auth token',
   USER_ACCOUNT_NOT_FOUND: 'User or account not found for session',
   GET_SESSION_FAILED: 'Failed to get Better Auth session',

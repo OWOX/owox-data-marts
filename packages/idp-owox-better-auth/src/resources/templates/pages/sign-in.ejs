@@ -265,7 +265,9 @@
       }
 
       let message = 'We couldn’t sign you in. Check your email and password.';
-      if (contentType.includes('application/json')) {
+      if (response.status === 429) {
+        message = signInLimitMessage;
+      } else if (contentType.includes('application/json')) {
         const data = await response.json().catch(() => null);
         if (data?.error) {
           message = data.error;

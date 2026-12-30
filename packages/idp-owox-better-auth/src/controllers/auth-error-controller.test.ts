@@ -47,6 +47,17 @@ describe('AuthErrorController.errorPage', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
   });
 
+  it('tells a person with an existing account which method to use', async () => {
+    const res = createResponseMock();
+
+    await controller.errorPage(
+      { query: { error: 'account_not_linked' } } as unknown as Request,
+      res
+    );
+
+    expect(String(res.body)).toContain('Sign in with the method that you used before.');
+  });
+
   it('renders known message for standardized Better Auth callback code', async () => {
     const req = {
       query: {

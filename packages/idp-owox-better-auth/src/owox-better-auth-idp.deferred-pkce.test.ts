@@ -797,7 +797,8 @@ describe('OwoxBetterAuthIdp Cloud sign-in', () => {
       },
       {
         error: new UnverifiedEmailException(),
-        message: 'Verify your email address, then try signing in again.',
+        message:
+          'Your email address is not verified. Select Create your account, enter the same email and set a new password.',
       },
     ])('renders a specific sign-in message for $error.name', async ({ error, message }) => {
       const { provider } = createCallbackProvider({

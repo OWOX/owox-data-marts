@@ -30,6 +30,17 @@ describe('express-compat', () => {
     expect(headers.has('x-empty')).toBe(false);
   });
 
+  it('gives the client address that Express resolved', () => {
+    const headers = { 'x-owox-client-ip': '192.0.2.1' };
+
+    expect(
+      convertExpressHeaders(createRequest({ headers, ip: '203.0.113.1' })).get('x-owox-client-ip')
+    ).toBe('203.0.113.1');
+    expect(
+      convertExpressHeaders(createRequest({ headers, ip: undefined })).has('x-owox-client-ip')
+    ).toBe(false);
+  });
+
   it('converts GET request without body', async () => {
     const req = createRequest({ protocol: 'https', originalUrl: '/path?x=1' });
 

@@ -198,6 +198,30 @@ describe('MagicLinkService', () => {
     expect(emailService.send).not.toHaveBeenCalled();
   });
 
+  it('requests a link with only the content type and the client address', async () => {
+    handlerMock.mockImplementation(async () => Response.json({ status: true }));
+
+    await expect(
+      service.requestMagicLink('user@example.com', MAGIC_LINK_INTENT.SIGNUP, '203.0.113.1')
+    ).resolves.toEqual({ sent: true });
+
+    const { headers } = handlerMock.mock.calls[0]![0] as Request;
+    expect(Object.fromEntries(headers)).toEqual({
+      'content-type': 'application/json',
+      'x-owox-client-ip': '203.0.113.1',
+    });
+  });
+
+  it('returns rate_limited with the wait time when the handler limits the client', async () => {
+    handlerMock.mockImplementation(
+      async () => new Response(null, { status: 429, headers: { 'X-Retry-After': '42' } })
+    );
+
+    await expect(
+      service.requestMagicLink('user@example.com', MAGIC_LINK_INTENT.SIGNUP, '203.0.113.1')
+    ).resolves.toEqual({ sent: false, reason: 'rate_limited', waitSeconds: 42 });
+  });
+
   it('returns rate_limited when active verification exists', async () => {
     store.findActiveMagicLink.mockResolvedValue({
       id: 'v1',

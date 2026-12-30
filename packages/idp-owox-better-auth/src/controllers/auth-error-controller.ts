@@ -35,6 +35,8 @@ const KNOWN_AUTH_ERROR_MESSAGES: Record<string, string> = {
   signup_disabled: 'Sign up is currently disabled.',
   account_already_linked_to_different_user:
     'This social account is already linked to another user.',
+  account_not_linked:
+    'An account with this email already exists. Sign in with the method that you used before.',
   unable_to_link_account: 'Unable to link this social account. Please try again.',
   unable_to_get_user_info: 'Unable to get account data from the identity provider.',
   email_doesnt_match: 'The returned email does not match the expected account.',

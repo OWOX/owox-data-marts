@@ -1,5 +1,6 @@
 import type { Logger } from '@owox/internal-helpers';
 import type { Request as ExpressRequest } from 'express';
+import { CLIENT_IP_HEADER } from '../core/constants.js';
 
 /**
  * Converts Express request headers into a Fetch API Headers object.
@@ -14,6 +15,9 @@ export function convertExpressHeaders(req: ExpressRequest): Headers {
       headers.set(key, String(value));
     }
   }
+  // Express knows which proxies to trust, so a value from the client is always replaced.
+  headers.delete(CLIENT_IP_HEADER);
+  if (req.ip) headers.set(CLIENT_IP_HEADER, req.ip);
   return headers;
 }
 

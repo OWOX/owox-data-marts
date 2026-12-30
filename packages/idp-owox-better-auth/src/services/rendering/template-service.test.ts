@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import vm from 'node:vm';
 import { TemplateService } from './template-service.js';
 
 describe('TemplateService', () => {
@@ -100,5 +101,63 @@ describe('TemplateService', () => {
     expect(html).toContain('value="owox_cloud_us"');
     expect(html).not.toContain('OWOX Cloud');
     expect(html).not.toContain('owox-cloud-modal');
+  });
+
+  describe('when the server limits sign-in attempts', () => {
+    const limitText = 'Too many sign-in attempts. Wait a few seconds and try again.';
+
+    /** Runs the scripts of the sign-in page with a minimal page around them. */
+    function openSignInPage(autoSubmitProvider?: string) {
+      const html = TemplateService.renderSignIn({
+        providers: { email: true, google: true, microsoft: true },
+        errorMessage: undefined,
+        infoMessage: undefined,
+        autoSubmitProvider,
+      });
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+        .map(match => match[1]!)
+        .filter(script => script.includes('submitSocial'));
+      const elements = new Map<string, Record<string, unknown>>();
+      const element = (id: string) => {
+        if (!elements.has(id)) {
+          elements.set(id, {
+            classList: { add() {}, remove() {}, toggle() {} },
+            addEventListener() {},
+            email: { value: 'user@owox.com' },
+            password: { value: 'Passw0rd1' },
+          });
+        }
+        return elements.get(id)!;
+      };
+      let reloads = 0;
+      const page = vm.createContext({
+        URLSearchParams,
+        console,
+        document: { getElementById: element, querySelectorAll: () => [] },
+        window: { location: { search: '', reload: () => reloads++ } },
+        localStorage: { getItem: () => null, setItem() {} },
+        fetch: async () => Response.json({ message: 'Too many requests.' }, { status: 429 }),
+      });
+      vm.runInContext(scripts.join('\n'), page);
+      return { page, element, reloads: () => reloads };
+    }
+
+    it('tells the user to wait after too many password attempts', async () => {
+      const { page, element } = openSignInPage();
+
+      await vm.runInContext('submitEmailSignIn({ preventDefault() {} })', page);
+
+      expect(element('email-signin-status').textContent).toBe(limitText);
+      expect(element('email-signin-submit').disabled).toBe(false);
+    });
+
+    it('tells the user to wait instead of a reload when social sign-in continues by itself', async () => {
+      const { element, reloads } = openSignInPage('google');
+
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(element('social-auth-status').textContent).toBe(limitText);
+      expect(reloads()).toBe(0);
+    });
   });
 });

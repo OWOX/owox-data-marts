@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Request } from 'express';
 import { createBetterAuthConfig } from '../../config/idp-better-auth-config.js';
 import { BETTER_AUTH_SESSION_COOKIE, SESSION_ERROR_MESSAGES } from '../../core/constants.js';
 import { SessionException, UnverifiedEmailException } from '../../core/exceptions.js';
@@ -85,7 +84,7 @@ describe('BetterAuthSessionService', () => {
         const cookie = headers.get('cookie');
         if (cookie === `__Secure-${BETTER_AUTH_SESSION_COOKIE}=session-token`) {
           return {
-            user: { id: 'u1', email: 'user@test.com', name: 'User Test' },
+            user: { id: 'u1', email: 'user@test.com', name: 'User Test', emailVerified: true },
             session: { id: 's1', userId: 'u1', token: 'session-token', expiresAt: '2030-01-01' },
           };
         }
@@ -120,7 +119,7 @@ describe('BetterAuthSessionService', () => {
         }
         if (cookie === `__Secure-${BETTER_AUTH_SESSION_COOKIE}=session-token`) {
           return {
-            user: { id: 'u2', email: 'second@test.com', name: 'Second User' },
+            user: { id: 'u2', email: 'second@test.com', name: 'Second User', emailVerified: true },
             session: { id: 's2', userId: 'u2', token: 'session-token', expiresAt: '2030-01-01' },
           };
         }
@@ -162,7 +161,7 @@ describe('BetterAuthSessionService', () => {
     it('passes callbackProviderId as preferredLoginMethod to resolver', async () => {
       (auth.api.getSession as unknown as jest.Mock).mockImplementation(() =>
         Promise.resolve({
-          user: { id: 'u1', email: 'user@test.com', name: 'User Test' },
+          user: { id: 'u1', email: 'user@test.com', name: 'User Test', emailVerified: true },
           session: { id: 's1', userId: 'u1', token: 'session-token', expiresAt: '2030-01-01' },
         })
       );
@@ -179,10 +178,26 @@ describe('BetterAuthSessionService', () => {
       expect(userAccountResolver.resolveByUserId).toHaveBeenCalledWith('u1', 'github');
     });
 
+    it('sends no unverified email to Identity', async () => {
+      getSessionMock.mockImplementation(async () => ({
+        user: { id: 'u1', email: 'user@test.com', name: 'User Test', emailVerified: false },
+        session: { id: 's1', userId: 'u1', token: 'session-token', expiresAt: '2030-01-01' },
+      }));
+      userAccountResolver.resolveByUserId.mockResolvedValue({
+        user: mockUser,
+        account: mockAccount,
+      });
+
+      await expect(
+        service.completeAuthFlowWithSessionToken('session-token', 'state-1', 'google')
+      ).rejects.toThrow(UnverifiedEmailException);
+      expect(platformAuthFlowClient.completeAuthFlow).not.toHaveBeenCalled();
+    });
+
     it('throws when user or account not found', async () => {
       (auth.api.getSession as unknown as jest.Mock).mockImplementation(() =>
         Promise.resolve({
-          user: { id: 'u1', email: 'user@test.com', name: 'User Test' },
+          user: { id: 'u1', email: 'user@test.com', name: 'User Test', emailVerified: true },
           session: { id: 's1', userId: 'u1', token: 'session-token', expiresAt: '2030-01-01' },
         })
       );
@@ -234,42 +249,5 @@ describe('BetterAuthSessionService', () => {
         ).rejects.toThrow(exception);
       }
     );
-  });
-
-  describe('buildUserInfoPayload', () => {
-    it('throws when no session found', async () => {
-      const mockReq = {
-        headers: {},
-      } as unknown as Request;
-
-      (auth.api.getSession as unknown as jest.Mock).mockImplementation(() => Promise.resolve(null));
-
-      await expect(service.buildUserInfoPayload(mockReq)).rejects.toThrow(SessionException);
-      await expect(service.buildUserInfoPayload(mockReq)).rejects.toThrow(
-        SESSION_ERROR_MESSAGES.NOT_FOUND
-      );
-    });
-
-    it('throws when UserAccountResolver returns null', async () => {
-      const mockReq = {
-        headers: {
-          cookie: `${BETTER_AUTH_SESSION_COOKIE}=valid-session`,
-        },
-      } as unknown as Request;
-
-      (auth.api.getSession as unknown as jest.Mock).mockImplementation(() =>
-        Promise.resolve({
-          user: { id: 'u1', email: 'user@test.com', name: 'User Test' },
-          session: { id: 's1', userId: 'u1', token: 'valid-session', expiresAt: '2030-01-01' },
-        })
-      );
-
-      userAccountResolver.resolveByUserId.mockResolvedValue(null);
-
-      await expect(service.buildUserInfoPayload(mockReq)).rejects.toThrow(SessionException);
-      await expect(service.buildUserInfoPayload(mockReq)).rejects.toThrow(
-        `${SESSION_ERROR_MESSAGES.USER_ACCOUNT_NOT_FOUND} u1`
-      );
-    });
   });
 });
