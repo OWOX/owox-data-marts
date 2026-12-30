@@ -107,7 +107,7 @@ export class AiHelperTriggerController extends UiTriggerController<AiHelperUiRes
   }
 
   @GetAiHelperTriggerResponseSpec()
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get('/:triggerId')
   public override async getTriggerResponse(
     @Param('triggerId') triggerId: string,

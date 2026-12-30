@@ -45,7 +45,7 @@ export class SqlDryRunTriggerController extends UiTriggerController<SqlDryRunRes
    * @returns Object with the created trigger ID
    */
   @CreateSqlDryRunTriggerSpec()
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Post()
   async createSqlDryRunTrigger(
     @AuthContext() context: AuthorizationContext,
@@ -95,7 +95,7 @@ export class SqlDryRunTriggerController extends UiTriggerController<SqlDryRunRes
   }
 
   @GetSqlDryRunTriggerResponseSpec()
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get('/:triggerId')
   public override async getTriggerResponse(
     @Param('triggerId') triggerId: string,

@@ -162,7 +162,7 @@ export class ReportController {
     return this.mapper.toOutputSchemaResponse(headers);
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get(':id/generated-sql')
   @GetReportGeneratedSqlSpec()
   async getGeneratedSql(

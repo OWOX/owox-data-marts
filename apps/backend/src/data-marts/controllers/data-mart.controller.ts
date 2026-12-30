@@ -468,7 +468,7 @@ export class DataMartController {
     return this.mapper.toRunDetailResponse(runDto, context.projectId);
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Post('data-last-updated/refresh')
   @HttpCode(200)
   @RefreshDataMartDataLastUpdatedSpec()
