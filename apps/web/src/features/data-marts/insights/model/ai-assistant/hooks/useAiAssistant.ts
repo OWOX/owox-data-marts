@@ -194,9 +194,15 @@ export function useAiAssistant({
       return;
     }
 
-    await loadSessionById(sessionId);
+    const loaded = await aiAssistantService.getSession(dataMartId, sessionId);
+    // The user can open another chat while this one loads.
+    if (activeSessionIdRef.current === sessionId) {
+      safeSetState(() => {
+        updateFromSession(loaded);
+      });
+    }
     await refreshSessionList();
-  }, [dataMartId, loadSessionById, refreshSessionList]);
+  }, [dataMartId, refreshSessionList, safeSetState, updateFromSession]);
 
   const abortActiveTrigger = useCallback(async (): Promise<void> => {
     const activeTrigger = activeTriggerRef.current;
