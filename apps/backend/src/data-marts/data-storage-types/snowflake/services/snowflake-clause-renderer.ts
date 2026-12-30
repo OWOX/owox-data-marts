@@ -16,8 +16,7 @@ const escapeColumnIdentifier = createIdentifierEscaper({ quoteChar: '"' });
  * Formats a value as a Snowflake SQL literal. The Snowflake renderer inlines every
  * value (params: []), so this escaping is the ONLY injection barrier. Snowflake
  * interprets backslash escape sequences in single-quoted string literals, so a literal
- * backslash must be doubled BEFORE single quotes are doubled (BigQuery-style, NOT
- * Redshift's quote-only escaping).
+ * backslash must be doubled BEFORE single quotes are doubled (BigQuery-style).
  */
 function formatSnowflakeLiteral(value: string | number | boolean | null): string {
   if (value === null) return 'NULL';

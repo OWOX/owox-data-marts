@@ -20,6 +20,11 @@ function quoteIdentifier(identifier) {
   return `\`${identifier}\``;
 }
 
+// Databricks joins two adjacent literals, so '' drops an apostrophe. Use a backslash.
+function escapeSqlLiteral(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 function createSnapshotStagingTableName(tableName) {
   const bareTableName = String(tableName).replace(/^`|`$/g, '');
   const token = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -657,9 +662,7 @@ var DatabricksStorage = class DatabricksStorage extends AbstractStorage {
         }
 
         if (typeof value === 'string') {
-          // Escape single quotes
-          value = value.replace(/'/g, "''");
-          return `'${value}'`;
+          return `'${escapeSqlLiteral(value)}'`;
         }
 
         if (typeof value === 'boolean') {
@@ -674,8 +677,7 @@ var DatabricksStorage = class DatabricksStorage extends AbstractStorage {
 
         // Handle arrays and objects - serialize to JSON
         if (typeof value === 'object') {
-          const jsonString = JSON.stringify(value).replace(/'/g, "''");
-          return `'${jsonString}'`;
+          return `'${escapeSqlLiteral(JSON.stringify(value))}'`;
         }
 
         return value;
@@ -867,7 +869,7 @@ WHEN NOT MATCHED THEN
       .replace(/\r\n/g, ' ') // Replace Windows line breaks with space
       .replace(/\n/g, ' ') // Replace Unix line breaks with space
       .replace(/\r/g, ' ') // Replace Mac line breaks with space
-      .replace(/'/g, "''") // Escape single quotes (SQL standard)
+      .replace(/'/g, "\\'") // Escape single quotes
       .replace(/"/g, '\\"') // Escape double quotes
       .replace(/[\x00-\x1F]/g, ' '); // Replace control chars with space
   }

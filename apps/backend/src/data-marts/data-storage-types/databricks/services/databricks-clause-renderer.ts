@@ -3,15 +3,15 @@ import { RenderedClause, SqlClauseRenderer } from '../../utils/sql-clause-render
 import { FilterRule } from '../../../dto/schemas/filter-config.schema';
 import { DateTruncUnit } from '../../../dto/schemas/date-trunc-config.schema';
 import { escapeDatabricksIdentifier } from '../utils/databricks-identifier.utils';
+import { scanSql } from '../../../calculated-fields/sql-token-scanner';
 import { DatabricksFieldType } from '../enums/databricks-field-type.enum';
 
 /**
  * Formats a value as a Databricks (Spark SQL) literal. The renderer inlines every value
- * (params: []), so this escaping is the ONLY injection barrier. Spark interprets backslash
- * escape sequences in single-quoted string literals, so a literal backslash must be doubled
- * BEFORE single quotes are doubled (BigQuery/Snowflake-style, NOT Redshift's quote-only).
- * The same backslash-doubling also lets a user's regex metacharacter (`\d`) survive the
- * string-literal layer into RLIKE.
+ * (params: []), so this escaping is the ONLY injection barrier. Spark reads a backslash as
+ * an escape character and `\'` as an apostrophe, but drops `''` (measured), so a backslash
+ * is doubled BEFORE a single quote gets its backslash. The doubling also lets a user's regex
+ * metacharacter (`\d`) survive the string-literal layer into RLIKE.
  */
 function formatDatabricksLiteral(value: string | number | boolean | null): string {
   if (value === null) return 'NULL';
@@ -22,7 +22,7 @@ function formatDatabricksLiteral(value: string | number | boolean | null): strin
     return String(value);
   }
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
 /**
@@ -38,6 +38,18 @@ export class DatabricksClauseRenderer extends SqlClauseRenderer {
 
   protected quoteIdentifier(name: string): string {
     return escapeDatabricksIdentifier(name);
+  }
+
+  // A formula writes an apostrophe as '', which Databricks drops. A raw literal, r'…', and one that
+  // already has a backslash stay as they are.
+  public override formulaText(formula: string): string {
+    let text = formula;
+    for (const { kind, value, start, end } of scanSql(formula)) {
+      if (kind !== 'string' || !/^'(?:[^'\\]|'')*'$/.test(value)) continue;
+      if (/\br$/i.test(formula.slice(0, start))) continue;
+      text = `${text.slice(0, start)}'${value.slice(1, -1).replace(/''/g, "\\'")}'${text.slice(end)}`;
+    }
+    return text;
   }
 
   public override textCastType(): string {

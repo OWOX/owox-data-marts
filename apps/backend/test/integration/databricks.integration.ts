@@ -14,8 +14,7 @@ import { buildBlendedFieldIndex } from 'src/data-marts/services/blended-field-in
 // literal). Proves the renderer/builder SQL executes against a real Databricks SQL warehouse
 // and returns the expected rows, and finalizes the two live-only design questions:
 //   (a) backslash round-trip — Spark interprets `\` as a string-literal escape (like
-//       BigQuery/Snowflake), so the renderer doubles it; the seed must double it TWICE more
-//       to land a single backslash in storage (a JS template literal eats one level).
+//       BigQuery/Snowflake), so the renderer doubles it.
 //   (b) regex anchoring — Spark `RLIKE` is PARTIAL match (Java find()), unlike Snowflake's
 //       full-anchored RLIKE; the `^alp` → 'alpha' case is the only test that proves it.
 //   (c) CAST necessity — the renderer emits a defensive CAST; a bare-literal probe confirms
@@ -157,9 +156,7 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
       ) USING DELTA
     `);
 
-    // Row 5 name: a JS template literal collapses `\\\\` (4) → `\\` (2) in the SQL text,
-    // and Spark then unescapes `\\` → `\`, so the stored value is exactly `a\b` (one
-    // backslash) — matching what the renderer emits for the filter value `a\b`.
+    // CHR(39) and CHR(92) give an apostrophe and a backslash without escapes.
     await adapter.executeQuery(`
       INSERT INTO ${QUALIFIED}
         (id, name, amount, status, date_col, ts_col, ts_ntz_col)
@@ -172,7 +169,7 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
           date_add(current_date, -1),
           cast(date_add(current_date, -1) as timestamp),
           cast(date_add(current_date, -1) as timestamp_ntz)),
-        (3, 'O''Brien',30.00, 'active',
+        (3, 'O' || CHR(39) || 'Brien', 30.00, 'active',
           date_add(current_date, -40),
           cast(date_add(current_date, -40) as timestamp),
           cast(date_add(current_date, -40) as timestamp_ntz)),
@@ -180,7 +177,7 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
           date_add(current_date, -400),
           cast(date_add(current_date, -400) as timestamp),
           cast(date_add(current_date, -400) as timestamp_ntz)),
-        (5, 'a\\\\b',  50.00, 'active',
+        (5, 'a' || CHR(92) || 'b', 50.00, 'active',
           add_months(current_date, 13),
           cast(add_months(current_date, 13) as timestamp),
           cast(add_months(current_date, 13) as timestamp_ntz)),
@@ -408,10 +405,28 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
     ).toEqual(['4']);
   }, 60000);
 
-  it('SAFETY eq "O\'Brien" → row 3 (single-quote doubling round-trip)', async () => {
+  it('SAFETY eq "O\'Brien" → row 3 (single-quote round-trip)', async () => {
     expect(
       ids(await runFilter({ filters: [{ column: 'name', operator: 'eq', value: "O'Brien" }] }))
     ).toEqual(['3']);
+  }, 60000);
+
+  it('SAFETY a calculated field with an apostrophe in its text matches the filter → row 3', async () => {
+    const calculatedFields = [
+      {
+        outputName: 'segment',
+        type: 'STRING',
+        formula: `CASE WHEN {{ref field="id"}} = 3 THEN 'Men''s' ELSE '' END`,
+        level: 'column' as const,
+      },
+    ];
+    const rows = await runFilter({
+      columns: ['id'],
+      calculatedFields,
+      calculatedFilterMetrics: calculatedFields,
+      filters: [{ column: 'segment', operator: 'eq', value: "Men's" }],
+    });
+    expect(rows.map(r => [String(r.id), r.segment])).toEqual([['3', "Men's"]]);
   }, 60000);
 
   // -------------------------------------------------------------------------
@@ -588,8 +603,6 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
     }, 60000);
 
     // STRING_AGG (collect_list, unordered) — sort before comparing members.
-    // Note: Databricks SQL driver may strip special characters (apostrophes) from
-    // string aggregate results, so O'Brien is asserted loosely (starts-with check).
     // The separator `', '` is used by array_join; split and sort before comparing.
     it('STRING_AGG (group by status) executes; assert member count and known names', async () => {
       const rows = await runFilter({
@@ -611,13 +624,7 @@ describeIfCredentials('Databricks — date/time coercion, escaping, regex, opera
       expect(active).toBeDefined();
       // active names: alpha(1), O'Brien(3), a\b(5), gamma(6) — 4 members.
       const activeMembers = splitSorted(active['name | STRINGAGG']);
-      expect(activeMembers).toHaveLength(4);
-      expect(activeMembers).toContain('alpha');
-      expect(activeMembers).toContain('gamma');
-      // a\b: the backslash may be escaped differently; assert the member containing 'b'.
-      expect(activeMembers.some(m => m.includes('b') && m !== 'beta')).toBe(true);
-      // O'Brien: driver may strip the apostrophe — assert the member starts with 'O'.
-      expect(activeMembers.some(m => m.startsWith('O'))).toBe(true);
+      expect(activeMembers).toEqual(["O'Brien", String.raw`a\b`, 'alpha', 'gamma'].sort());
 
       const inactive = byStatus.get('inactive')!;
       expect(inactive).toBeDefined();

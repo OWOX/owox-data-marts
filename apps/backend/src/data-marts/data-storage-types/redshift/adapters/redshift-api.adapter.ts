@@ -13,6 +13,7 @@ import { Logger } from '@nestjs/common';
 import { RedshiftConfig } from '../schemas/redshift-config.schema';
 import { RedshiftCredentials } from '../schemas/redshift-credentials.schema';
 import { RedshiftConnectionType } from '../enums/redshift-connection-type.enum';
+import { escapeRedshiftStringLiteral } from '../utils/redshift-identifier.utils';
 import { redshiftTimestampToIsoUtc } from '../utils/redshift-timestamp.utils';
 
 /**
@@ -257,8 +258,8 @@ export class RedshiftApiAdapter {
       FROM pg_catalog.pg_attribute a
       JOIN pg_catalog.pg_class c ON a.attrelid = c.oid
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = '${this.escapeLiteral(schema)}'
-        AND c.relname = '${this.escapeLiteral(table)}'
+      WHERE n.nspname = '${escapeRedshiftStringLiteral(schema)}'
+        AND c.relname = '${escapeRedshiftStringLiteral(table)}'
         AND a.attnum > 0
         AND NOT a.attisdropped
       ORDER BY a.attnum
@@ -277,10 +278,6 @@ export class RedshiftApiAdapter {
     });
 
     return descriptions;
-  }
-
-  private escapeLiteral(value: string): string {
-    return value.replace(/'/g, "''");
   }
 
   /**
@@ -321,11 +318,11 @@ export class RedshiftApiAdapter {
       return [];
     }
 
-    const nameList = tableNames.map(name => `'${this.escapeLiteral(name)}'`).join(', ');
+    const nameList = tableNames.map(name => `'${escapeRedshiftStringLiteral(name)}'`).join(', ');
     const query = `
       SELECT schema_name, table_name
       FROM svv_redshift_tables
-      WHERE database_name = '${this.escapeLiteral(database)}'
+      WHERE database_name = '${escapeRedshiftStringLiteral(database)}'
         AND table_type = 'TABLE'
         AND table_name IN (${nameList})
     `;

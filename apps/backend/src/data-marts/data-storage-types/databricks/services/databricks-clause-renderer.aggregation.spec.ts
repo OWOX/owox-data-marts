@@ -166,6 +166,18 @@ describe('DatabricksClauseRenderer — percentile and STRING_AGG aggregations', 
       expect(out.aliasByColumn.get('session_key')).toBe('`session_key`');
     });
 
+    it.each([
+      ["'O''Brien'", String.raw`'O\'Brien'`],
+      ["CONCAT('', 'it''s', '''')", String.raw`CONCAT('', 'it\'s', '\'')`],
+      ["1 -- it''s a note\n", "1 -- it''s a note\n"],
+      ["r'it''s'", "r'it''s'"],
+      [String.raw`'\''`, String.raw`'\''`],
+    ])('writes the apostrophes of the formula text %s as %s', (formula, expected) => {
+      expect(r.renderCalculatedSelectItems([{ ...rowLevel, formula }])).toEqual([
+        `${expected} AS \`session_key\``,
+      ]);
+    });
+
     it('projects it with no grouping contribution on the plain path', () => {
       expect(r.renderCalculatedSelectItems([rowLevel])).toEqual([`${EXPR} AS \`session_key\``]);
     });

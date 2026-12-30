@@ -961,7 +961,7 @@ export abstract class SqlClauseRenderer {
         metric.outputName,
         guard.expand(metric.outputName, () =>
           renderFormulaWithReplacements(
-            metric.formula,
+            this.formulaText(metric.formula),
             ref => {
               const dependency = dependencyFor(ref);
               return dependency
@@ -1002,6 +1002,14 @@ export abstract class SqlClauseRenderer {
       );
     }
     return this.renderCalculatedFieldExpression(plan, opts);
+  }
+
+  /**
+   * A stored formula with its string literals in the spelling of this dialect. An override keeps
+   * the length: call spans and replacements are offsets into the stored text.
+   */
+  formulaText(formula: string): string {
+    return formula;
   }
 
   /**
