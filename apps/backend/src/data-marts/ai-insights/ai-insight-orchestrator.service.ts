@@ -6,6 +6,7 @@ import {
   AnswerPromptRequest,
   AnswerPromptResponse,
   GetMetadataOutput,
+  QueryRow,
   SharedAgentContext,
 } from './ai-insights-types';
 import { AgentBudgets, AgentTelemetry } from '../../common/ai-insights/agent/types';
@@ -29,6 +30,14 @@ import {
 } from '../../common/ai-insights/services/prompt-sanitizer.service';
 import { AiContentFilterError } from '../../common/ai-insights/services/error';
 import { AiAssistantSqlContextPrefetchService } from './agent/sql-context-prefetch.service';
+import { limitMarkdownAddresses } from '../../common/markdown/helpers/limit-markdown-addresses';
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value];
+  }
+  return value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [];
+}
 
 @Injectable()
 export class AiInsightsOrchestratorService {
@@ -119,12 +128,7 @@ export class AiInsightsOrchestratorService {
         reasonDescription: triage.reasonText,
       };
 
-      return this.buildAnswerPromptResponse(
-        finalizeStruct,
-        telemetry,
-        originalPrompt,
-        request.prompt
-      );
+      return this.buildAnswerPromptResponse(finalizeStruct, telemetry, originalPrompt, request);
     }
 
     const planResult = await this.planAgent.run(
@@ -144,12 +148,7 @@ export class AiInsightsOrchestratorService {
         reasonDescription: planResult.ambiguityExplanation!,
       };
 
-      return this.buildAnswerPromptResponse(
-        finalizeStruct,
-        telemetry,
-        originalPrompt,
-        request.prompt
-      );
+      return this.buildAnswerPromptResponse(finalizeStruct, telemetry, originalPrompt, request);
     }
 
     const narrowedMetadata: GetMetadataOutput = buildNarrowMetadata(
@@ -174,12 +173,7 @@ export class AiInsightsOrchestratorService {
         artifact: sqlResult.sql,
         reasonDescription: `${sqlResult.sqlError}\nSuggestion:\n${sqlResult.sqlErrorSuggestion}`,
       };
-      return this.buildAnswerPromptResponse(
-        finalizeStruct,
-        telemetry,
-        originalPrompt,
-        request.prompt
-      );
+      return this.buildAnswerPromptResponse(finalizeStruct, telemetry, originalPrompt, request);
     }
 
     const finalize: FinalizeResult = await this.finalizeAgent.run(
@@ -192,23 +186,33 @@ export class AiInsightsOrchestratorService {
       shared
     );
 
-    return this.buildAnswerPromptResponse(finalize, telemetry, originalPrompt, request.prompt);
+    return this.buildAnswerPromptResponse(
+      finalize,
+      telemetry,
+      originalPrompt,
+      request,
+      sqlResult.rows
+    );
   }
 
   private buildAnswerPromptResponse(
     finalize: FinalizeResult,
     telemetry: AgentTelemetry,
     originalPrompt: string,
-    sanitizedPrompt: string
+    request: AnswerPromptRequest,
+    rows: QueryRow[] | null = null
   ): AnswerPromptResponse {
+    const links = [originalPrompt, request.wholeTemplate ?? '', ...stringsIn(rows)];
+    const limit = (text?: string) => text && limitMarkdownAddresses(text, { links });
+
     return {
-      promptAnswer: finalize.promptAnswer,
+      promptAnswer: limit(finalize.promptAnswer),
       status: mapFinalReasonToPromptAnswer(finalize.status),
       meta: {
         prompt: originalPrompt,
-        sanitizedPrompt: originalPrompt === sanitizedPrompt ? null : sanitizedPrompt,
+        sanitizedPrompt: originalPrompt === request.prompt ? null : request.prompt,
         artifact: finalize.artifact,
-        reasonDescription: finalize.reasonDescription,
+        reasonDescription: limit(finalize.reasonDescription),
         telemetry,
       },
     };

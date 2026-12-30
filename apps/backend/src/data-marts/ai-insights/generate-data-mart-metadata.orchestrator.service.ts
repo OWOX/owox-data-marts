@@ -3,6 +3,11 @@ import { AI_CHAT_PROVIDER } from '../../common/ai-insights/services/ai-chat-prov
 import { AiChatProvider } from '../../common/ai-insights/agent/ai-core';
 import { ToolRegistry } from '../../common/ai-insights/agent/tool-registry';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import {
+  imageAddressesIn,
+  KnownAddresses,
+  limitMarkdownAddresses,
+} from '../../common/markdown/helpers/limit-markdown-addresses';
 import { DataMartDefinitionValidatorFacade } from '../data-storage-types/facades/data-mart-definition-validator-facade.service';
 import type { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { isConnected } from '../data-storage-types/data-mart-schema.utils';
@@ -137,7 +142,30 @@ export class GenerateDataMartMetadataOrchestratorService {
         `names_raw=[${rawNames.join(', ')}] names_canonical=[${canonicalNames.join(', ')}]`
     );
 
-    return this.shapeResponseToScope(normalized, request);
+    const descriptions = [dataMart, ...schema.fields].flatMap(
+      ({ description }) => description || []
+    );
+
+    return this.shapeResponseToScope(this.limitAddresses(normalized, descriptions), request);
+  }
+
+  private limitAddresses(
+    aiResult: GenerateDataMartMetadataResponse,
+    links: string[]
+  ): GenerateDataMartMetadataResponse {
+    const images = links.flatMap(text => imageAddressesIn(text));
+    const limit = (text: string | undefined, known: KnownAddresses) =>
+      text && limitMarkdownAddresses(text, known);
+
+    return {
+      title: limit(aiResult.title, { links }),
+      description: limit(aiResult.description, { images, links }),
+      fields: aiResult.fields?.map(({ name, alias, description }) => ({
+        name,
+        alias: limit(alias, { links }),
+        description: limit(description, { images, links }),
+      })),
+    };
   }
 
   private normalizeAiFields(

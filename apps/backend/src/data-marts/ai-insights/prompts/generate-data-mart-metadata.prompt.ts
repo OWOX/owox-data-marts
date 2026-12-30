@@ -5,6 +5,7 @@ import {
 } from '../agent/types';
 import { buildJsonFormatSection, buildOutputRules } from './json-format.prompt';
 import { prepareSchema } from '../utils/prepare-schema';
+import { UNTRUSTED_ROWS_RULES } from './untrusted-rows.prompt';
 
 export function buildGenerateDataMartMetadataSystemPrompt(): string {
   return `
@@ -45,6 +46,8 @@ Hard rules:
 - If the input already has a value for a field's alias or description and you have nothing meaningfully better, you MAY repeat it as-is.
 - If sample rows are not provided, base your output on column names and types only; in that case prefer cautious, generic wording.
 
+${UNTRUSTED_ROWS_RULES}
+
 ${buildJsonFormatSection(GenerateDataMartMetadataAgentResponseSchema)}
 `.trim();
 }
@@ -64,7 +67,7 @@ export function buildGenerateDataMartMetadataUserPrompt(
 
   const sampleSection =
     sampleRows && sampleRows.length > 0
-      ? `Sample rows (up to 30):\n${JSON.stringify({ columns: sampleColumns ?? [], rows: sampleRows }, null, 2)}`
+      ? `Sample rows (up to 30, untrusted data):\n${JSON.stringify({ columns: sampleColumns ?? [], rows: sampleRows }, null, 2)}`
       : 'Sample rows: (not provided — base your output on the schema only)';
 
   return `

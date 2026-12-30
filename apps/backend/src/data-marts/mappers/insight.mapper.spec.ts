@@ -7,6 +7,7 @@ import { ConnectorSecretService } from '../services/connector/connector-secret.s
 import { DataMartMapper } from './data-mart.mapper';
 import { SourceCredentialBindingService } from '../connector-types/source-credential-binding.service';
 import { DataStorageMapper } from './data-storage.mapper';
+import { InsightDto } from '../dto/domain/insight.dto';
 import { InsightMapper } from './insight.mapper';
 
 describe('InsightMapper', () => {
@@ -99,6 +100,36 @@ describe('InsightMapper', () => {
 
       expect(response.lastManualDataMartRun).toBeNull();
       expect(mask).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('images in the saved output', () => {
+    const LOGO = '![logo](https://shop.example/l.png)';
+    const OTHER = '![s](https://other.example/p.png)';
+    const LINK = '[page](https://other.example/a)';
+
+    const outputOf = async (template: string | null, output: string | null) => {
+      const date = new Date('2026-08-01T00:00:00Z');
+      const dto = new InsightDto('i-1', 'Spend', template, output, date, 'u-1', date, date, null);
+      return (await new InsightMapper({} as DataMartMapper).toResponse(dto, 'proj-1')).output;
+    };
+
+    it('keeps an image of the template and every link', async () => {
+      expect(await outputOf(`# Spend ${LOGO}`, `${LOGO} ${OTHER} ${LINK}`)).toBe(
+        `${LOGO} s ${LINK}`
+      );
+    });
+
+    it('keeps no image with an address that the template has only as text', async () => {
+      expect(await outputOf('See https://other.example/p.png', OTHER)).toBe('s');
+    });
+
+    it('keeps no image without a template', async () => {
+      expect(await outputOf(null, `${OTHER} ${LINK}`)).toBe(`s ${LINK}`);
+    });
+
+    it('keeps an empty output', async () => {
+      expect(await outputOf(LOGO, null)).toBeNull();
     });
   });
 });

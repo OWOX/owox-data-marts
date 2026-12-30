@@ -12,6 +12,7 @@ describe('GenerateDataMartMetadataOrchestratorService', () => {
       name: string;
       status: DataMartSchemaFieldStatus;
       isHiddenForReporting?: boolean;
+      description?: string;
       calculated?: { formula: string; level: 'metric' };
     }>
   ) => ({
@@ -21,17 +22,18 @@ describe('GenerateDataMartMetadataOrchestratorService', () => {
       type: 'STRING',
       status: f.status,
       isHiddenForReporting: f.isHiddenForReporting ?? false,
+      description: f.description,
       ...(f.calculated ? { calculated: f.calculated } : {}),
     })),
   });
 
-  const createService = (schema: unknown) => {
+  const createService = (schema: unknown, description = 'desc') => {
     const dataMart = {
       id: 'dm-1',
       projectId: 'proj-1',
       definitionType: DataMartDefinitionType.SQL,
       title: 'Test Mart',
-      description: 'desc',
+      description,
       schema,
     } as unknown as DataMart;
 
@@ -166,5 +168,116 @@ describe('GenerateDataMartMetadataOrchestratorService', () => {
       expect.objectContaining({ sampleColumns: null, sampleRows: null }),
       expect.anything()
     );
+  });
+
+  describe('addresses in the AI result', () => {
+    const OTHER = '![s](https://other.example/x) [s](https://other.example/x)';
+
+    const generate = async (
+      scope: DataMartMetadataScope,
+      aiResult: object,
+      description?: string,
+      fieldDescription?: string
+    ) => {
+      const schema = buildSchema([
+        {
+          name: 'cost_usd',
+          status: DataMartSchemaFieldStatus.CONNECTED,
+          description: fieldDescription,
+        },
+      ]);
+      const { service, generateDataMartMetadataAgent } = createService(schema, description);
+      generateDataMartMetadataAgent.run.mockResolvedValue(aiResult);
+      return service.run({ ...request, scope, fieldName: 'cost_usd', useSample: false });
+    };
+
+    it.each([
+      [DataMartMetadataScope.TITLE, { title: 's s' }],
+      [DataMartMetadataScope.DESCRIPTION, { description: 's s' }],
+      [DataMartMetadataScope.FIELD_ALIAS, { fields: [{ name: 'cost_usd', alias: 's s' }] }],
+      [
+        DataMartMetadataScope.FIELD_DESCRIPTION,
+        { fields: [{ name: 'cost_usd', description: 's s' }] },
+      ],
+      [DataMartMetadataScope.ALL_FIELD_ALIASES, { fields: [{ name: 'cost_usd', alias: 's s' }] }],
+      [
+        DataMartMetadataScope.ALL_FIELD_DESCRIPTIONS,
+        { fields: [{ name: 'cost_usd', description: 's s' }] },
+      ],
+      [
+        DataMartMetadataScope.ALL_FIELD_METADATA,
+        { fields: [{ name: 'cost_usd', alias: 's s', description: 's s' }] },
+      ],
+    ])(
+      'keeps only the text of an unknown image and link for the scope %s',
+      async (scope, result) => {
+        await expect(
+          generate(scope, {
+            title: OTHER,
+            description: OTHER,
+            fields: [{ name: 'cost_usd', alias: OTHER, description: OTHER }],
+          })
+        ).resolves.toEqual(result);
+      }
+    );
+
+    it('keeps the image and the link of the current description', async () => {
+      const current = '![logo](https://shop.example/l.png) [docs](https://shop.example/docs)';
+
+      await expect(
+        generate(
+          DataMartMetadataScope.DESCRIPTION,
+          { description: `${current} ${OTHER}` },
+          `Old text. ${current}`
+        )
+      ).resolves.toEqual({ description: `${current} s s` });
+    });
+
+    it('keeps the image and the link of a current field description', async () => {
+      const current = '![unit](https://shop.example/u.png) [docs](https://shop.example/cost)';
+
+      await expect(
+        generate(
+          DataMartMetadataScope.FIELD_DESCRIPTION,
+          { fields: [{ name: 'cost_usd', description: `${current} ${OTHER}` }] },
+          undefined,
+          `Old text. ${current}`
+        )
+      ).resolves.toEqual({ fields: [{ name: 'cost_usd', description: `${current} s s` }] });
+    });
+
+    it('keeps only the text around a tag with attributes in a title and an alias', async () => {
+      const text = '<img src="https://other.example/x"> Sales';
+
+      await expect(generate(DataMartMetadataScope.TITLE, { title: text })).resolves.toEqual({
+        title: 'Sales',
+      });
+      await expect(
+        generate(DataMartMetadataScope.FIELD_ALIAS, { fields: [{ name: 'cost_usd', alias: text }] })
+      ).resolves.toEqual({ fields: [{ name: 'cost_usd', alias: 'Sales' }] });
+    });
+
+    it.each(['Old text.', ''])(
+      'keeps a tag in a description when the current one is %j',
+      async current => {
+        const description = 'Orders of <b class="x">paid</b> plans';
+        const fields = [{ name: 'cost_usd', description }];
+
+        await expect(
+          generate(DataMartMetadataScope.DESCRIPTION, { description }, current)
+        ).resolves.toEqual({ description });
+        await expect(
+          generate(DataMartMetadataScope.FIELD_DESCRIPTION, { fields }, current)
+        ).resolves.toEqual({ fields });
+      }
+    );
+
+    it('does not change a plain alias', async () => {
+      const fields = [{ name: 'cost_usd', alias: 'cost_usd' }];
+
+      await expect(generate(DataMartMetadataScope.FIELD_ALIAS, { fields })).resolves.toEqual({
+        fields,
+      });
+    });
   });
 });

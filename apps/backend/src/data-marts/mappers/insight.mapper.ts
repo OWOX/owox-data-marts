@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  imageAddressesIn,
+  limitMarkdownAddresses,
+} from '../../common/markdown/helpers/limit-markdown-addresses';
 import { AuthorizationContext } from '../../idp';
 import { CreateInsightCommand } from '../dto/domain/create-insight.command';
 import { CreateInsightWithAiCommand } from '../dto/domain/create-insight-with-ai.command';
@@ -68,7 +72,9 @@ export class InsightMapper {
       id: dto.id,
       title: dto.title,
       template: dto.template,
-      output: dto.output,
+      output:
+        dto.output &&
+        limitMarkdownAddresses(dto.output, { images: imageAddressesIn(dto.template ?? '') }),
       outputUpdatedAt: dto.outputUpdatedAt,
       createdById: dto.createdById,
       createdAt: dto.createdAt,

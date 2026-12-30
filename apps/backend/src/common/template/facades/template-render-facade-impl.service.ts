@@ -59,12 +59,12 @@ export class TemplateRenderFacadeImpl<
       root[ADDITIONAL_PARAMS_SYMBOL] = input.additionalParams;
     }
 
-    const withTokens: string = template(root);
+    const templateText: string = template(root);
 
     const tagCollector = root[COLLECTOR_SYMBOL] as TagCollector<TTagMeta> | undefined;
 
     if (!tagCollector || tagCollector.calls.length === 0) {
-      return { rendered: withTokens, meta: { tags: [] } };
+      return { rendered: templateText, templateText, meta: { tags: [] } };
     }
 
     const results: TagRenderedResult<TTagMeta['resultMeta']>[] = await runWithConcurrency(
@@ -73,7 +73,7 @@ export class TemplateRenderFacadeImpl<
       async ({ handler, payload }) => handler.handle(payload)
     );
 
-    const rendered = withTokens.replace(TagTokenUtil.regex, (_whole, sIdx: string) => {
+    const rendered = templateText.replace(TagTokenUtil.regex, (_whole, sIdx: string) => {
       const idx = Number(sIdx);
       const res = results[idx];
       return res?.rendered ?? _whole;
@@ -91,6 +91,7 @@ export class TemplateRenderFacadeImpl<
 
     return {
       rendered: rendered,
+      templateText,
       meta: { tags },
     };
   }

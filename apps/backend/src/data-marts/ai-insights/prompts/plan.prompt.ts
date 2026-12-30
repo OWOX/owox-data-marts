@@ -4,6 +4,7 @@ import { buildJsonFormatSection, buildOutputRules } from './json-format.prompt';
 import { getLastUserMessage } from '../agent-flow/ai-assistant-orchestrator.utils';
 import { buildStorageRelatedRulesBlock } from './storage-related-prompt.utils';
 import { prepareSchema } from '../utils/prepare-schema';
+import { UNTRUSTED_ROWS_RULES } from './untrusted-rows.prompt';
 
 export function buildPlanContextSystemPrompt(input: PlanAgentInput): string | null {
   const context = input.conversationContext;
@@ -149,6 +150,8 @@ Data sampling:
   (DATE, TIMESTAMP, INT64, FLOAT64, etc.) that need no format guessing.
 - Use the returned sample rows to determine the correct transform.format,
   transform.preNormalize, or casting strategy for string-typed columns.
+
+${UNTRUSTED_ROWS_RULES}
 
 Filter value resolution:
 - After reviewing sample data, if a user-requested filter value cannot be

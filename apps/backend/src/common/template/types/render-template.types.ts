@@ -10,6 +10,8 @@ export type TemplateRenderInput<TAdditional = unknown> = {
 
 export type TemplateRenderOutput<TMeta = Record<string, unknown>> = {
   rendered: string;
+  /** The rendered template with its data, without the results of the collected tags. */
+  templateText: string;
   meta: TMeta;
 };
 
