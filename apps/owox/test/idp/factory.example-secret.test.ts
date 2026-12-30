@@ -17,8 +17,15 @@ describe('IdpFactory Better Auth secret', () => {
     }
 
     Object.assign(process.env, {
+      DB_DATABASE: 'd',
+      DB_HOST: '127.0.0.1',
+      // Without TLS, this would use up the warning that factory.test.ts expects once.
+      DB_MYSQL_SSL: 'true',
+      DB_PASSWORD: 'p',
+      DB_PORT: '1',
+      DB_TYPE: 'mysql',
+      DB_USERNAME: 'u',
       IDP_BETTER_AUTH_SECRET: secret,
-      IDP_BETTER_AUTH_SQLITE_DB_PATH: ':memory:',
     });
 
     const command = {
