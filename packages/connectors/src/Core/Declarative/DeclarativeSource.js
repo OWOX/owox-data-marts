@@ -108,9 +108,15 @@ export class DeclarativeSource extends AbstractSource {
         );
       }
     }
-    context.registerParameters(this.parameters, PARAMETER_OWNER.SOURCE);
     // A Credential's values, and the token they buy, stay inside requests.
     this._keyParameters = context.keyParameters ?? new Set();
+    // Read before registerParameters, which adds the default values of the manifest.
+    const suppliedKeys = [...this._keyParameters].filter(
+      name => context.sourceConfig?.[name] !== undefined
+    );
+    context.registerParameters(this.parameters, PARAMETER_OWNER.SOURCE);
+    // A new refresh token is saved to the Credential only when it replaces one of these.
+    this._credentialValues = new Set(suppliedKeys.map(name => context.sourceConfig[name]?.value));
     this._keyParameterMisuse = this._keyParameters.size
       ? new ManifestParser().keyParameterMisuse(model, this._keyParameters)
       : [];
@@ -426,9 +432,27 @@ export class DeclarativeSource extends AbstractSource {
         // just forwarded to the host — or a later node in this same run would
         // rebuild its scope from the still-stale manifest-configured value (see
         // _setGeneratedRefreshToken / _baseScope).
-        onCredentialsUpdate: credentials => {
+        onCredentialsUpdate: (credentials, replaced) => {
           const rotated = credentials?.[GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD];
           if (rotated) this._setGeneratedRefreshToken(rotated);
+          if (this._keyParameters.size) {
+            if (!this._credentialValues.has(replaced)) {
+              if (!this._unsavedTokenLogged) {
+                this._unsavedTokenLogged = true;
+                // INFO: the host counts a WARN as an error of the run.
+                this.context.log(
+                  LOG_LEVEL.INFO,
+                  'The new refresh token is not saved to the Credential, because it does not ' +
+                    "replace the Credential's own refresh token. Read refreshToken from a " +
+                    'parameter that the Credential fills, and use a tokenUrl without a query.'
+                );
+              }
+              // Without the token: the host only learns that the provider gives new ones.
+              this.context.updateCredentials({});
+              return;
+            }
+            this._credentialValues.add(rotated);
+          }
           this.context.updateCredentials(credentials);
         },
         onToken: token => this.context.addSecret(token),

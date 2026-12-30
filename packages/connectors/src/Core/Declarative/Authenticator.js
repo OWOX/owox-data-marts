@@ -56,8 +56,9 @@ export class Authenticator {
     this.config = config || null;
     this.templateEngine = templateEngine;
     this.ssrfGuard = ssrfGuard;
-    // Optional: called with the rotated credential when the provider issues a new
-    // refresh token. Omitted (tests, bundled callers) = rotation is not emitted.
+    // Optional: called with the rotated credential and the refresh token that it replaces (undefined
+    // when not known) when the provider issues a new one. Omitted (tests, bundled callers) =
+    // rotation is not emitted.
     this.onCredentialsUpdate = options.onCredentialsUpdate || null;
     // Optional: called with every token written into scope.auth.token, so the host can redact it.
     this.onToken = options.onToken || null;
@@ -292,8 +293,11 @@ export class Authenticator {
 
         // The provider rotated the refresh token: reuse it for the rest of this
         // run and report it so the host persists it for the next one.
-        if (json.refresh_token && json.refresh_token !== refreshToken) {
-          this._rotatedRefreshToken = json.refresh_token;
+        const replaced = String(refreshToken ?? '').trim();
+        const rotated = String(json.refresh_token ?? '').trim();
+        // A client_credentials grant has no refresh token to replace.
+        if (replaced && rotated && rotated !== replaced) {
+          this._rotatedRefreshToken = rotated;
           // Also file the still-valid access token under the key the NEXT
           // prepare will compute. That one reads the rotated token back out of
           // scope.parameters.GeneratedRefreshToken, so it would key on
@@ -301,11 +305,14 @@ export class Authenticator {
           // rotates on every refresh would defeat the cache entirely and keep
           // re-POSTing. Same credential set, same token: only the name it is
           // filed under changes.
-          this._storeToken(keyFor(json.refresh_token), json.access_token, expiresAt);
+          this._storeToken(keyFor(rotated), json.access_token, expiresAt);
           if (this.onCredentialsUpdate) {
-            this.onCredentialsUpdate({
-              [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: json.refresh_token,
-            });
+            // The provider can read the query of tokenUrl and not the body, so the replaced token
+            // is not known then.
+            this.onCredentialsUpdate(
+              { [GENERATED_REFRESH_TOKEN_CREDENTIAL_FIELD]: rotated },
+              new URL(c.tokenUrl).search ? undefined : replaced
+            );
           }
         }
 

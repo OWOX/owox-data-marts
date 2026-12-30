@@ -3962,6 +3962,22 @@ describe('ConnectorExecutorService', () => {
           });
         });
 
+        it('a rotation that the connector does not save never marks the Credential static', async () => {
+          const { service, credentialService, processSpawner, emitMessage, emitSuccessMessage } =
+            await runLeased([]);
+          (processSpawner.spawnConnector as jest.Mock).mockImplementation(async () => {
+            emitMessage({ ...rotation('token-1'), credentials: {} });
+            await settle();
+            emitSuccessMessage();
+          });
+
+          await service.executeInBackground(createDataMart(), createRun(), null);
+
+          expect(credentialService.updateSecretFields).not.toHaveBeenCalled();
+          expect(credentialService.markRefreshTokenStatic).not.toHaveBeenCalled();
+          expect((credentialService.releaseRotation as jest.Mock).mock.calls).toEqual(released);
+        });
+
         it('a stored or lost rotation never marks the Credential static', async () => {
           const stored = await runLeased(['token-1']);
           await stored.service.executeInBackground(createDataMart(), createRun(), null);

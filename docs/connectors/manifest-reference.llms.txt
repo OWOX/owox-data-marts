@@ -198,7 +198,7 @@ Fields:
 - `ttlSeconds` — optional fallback cache TTL, used only when the token response omits `expires_in`; defaults to 300s if also unset. When the response DOES include `expires_in`, that value (minus a 60s safety skew) drives the cache lifetime instead.
 - `inject` — required, same shape as the other types; always reads `{{ auth.token }}`.
 
-Behavior worth knowing: on `refresh_token` grant, if the provider rotates the refresh token (returns a new one in the response), the engine keeps using the new one for the rest of the run and reports it to the host so it is persisted for the next run — but that persistence only happens for a **stored credential** (a connector saved with credentials in the platform's credential store), not for values typed inline as plain parameters. A `GeneratedRefreshToken` parameter is auto-registered by the engine for every `oauth2` manifest; do not declare it yourself.
+Behavior worth knowing: on `refresh_token` grant, if the provider rotates the refresh token (returns a new one in the response), the engine keeps using the new one for the rest of the run and reports it to the host so it is persisted for the next run — but that persistence only happens for a **stored credential** (a connector saved with credentials in the platform's credential store), not for values typed inline as plain parameters. With a Credential, only a token that replaces the Credential's own refresh token is saved: read `refreshToken` from a parameter that the Credential fills, not from a literal or a `default`, and use a `tokenUrl` without a query. A `GeneratedRefreshToken` parameter is auto-registered by the engine for every `oauth2` manifest; do not declare it yourself.
 
 ### selective
 
