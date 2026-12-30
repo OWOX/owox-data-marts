@@ -183,6 +183,7 @@
               </button>
             </div>
           <p id="ttl-info" class="mt-2 text-xs text-muted-foreground hidden"></p>
+          <p class="mt-2 text-xs text-muted-foreground">Earlier links of this person stop working.</p>
           </div>
         </div>
       </div>
@@ -245,7 +246,7 @@
 
       if (hasPassword) {
         // Reset password flow
-        if (!confirm('Are you sure you want to reset the password for {{USER_EMAIL}}? This will sign them out and generate a new magic link.')) {
+        if (!confirm('Are you sure you want to reset the password for {{USER_EMAIL}}? This will sign them out and generate a new magic link. Earlier links of this person stop working.')) {
           return;
         }
       }

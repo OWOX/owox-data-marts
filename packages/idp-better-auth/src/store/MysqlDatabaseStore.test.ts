@@ -172,6 +172,30 @@ describe('MysqlDatabaseStore.createDefaultOrganizationForUser', () => {
   });
 });
 
+describe('MysqlDatabaseStore magic links', () => {
+  const LINK_VALUE = '{"type":"magic-link","email":"user@x.io"}';
+
+  it('deletes the links of a lower-case email', async () => {
+    const { store, params } = createStore();
+
+    await store.revokeMagicLinks('User@x.io');
+
+    expect(params['DELETE verification']).toEqual([LINK_VALUE]);
+  });
+
+  it('deletes the links of a user before the user', async () => {
+    const { store, poolCalls, params } = createStore({
+      'SELECT user': [[{ id: 'user', email: 'user@x.io' }]],
+      'DELETE user': [{ affectedRows: 1 } as never],
+    });
+
+    await store.deleteUserCascade('user');
+
+    expect(params['DELETE verification']).toEqual([LINK_VALUE]);
+    expect(poolCalls.slice(-3)).toEqual(['SELECT user', 'DELETE verification', 'DELETE user']);
+  });
+});
+
 describe('MysqlDatabaseStore pool', () => {
   it.each([undefined, {}])('allows public key retrieval with ssl %j', async ssl => {
     createPool.mockClear();

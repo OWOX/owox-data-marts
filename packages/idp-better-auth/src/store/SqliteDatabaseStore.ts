@@ -6,7 +6,7 @@ import type {
   DatabaseOperationResult,
   DatabaseUser,
 } from '../types/index.js';
-import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
+import { type DatabaseStore, magicLinkValue, USER_ROLE_SQL } from './DatabaseStore.js';
 import { logger } from '../logger.js';
 
 type SqliteRunResult = { changes?: number };
@@ -175,6 +175,11 @@ export class SqliteDatabaseStore implements DatabaseStore {
       .run(userId, exceptSessionToken);
   }
 
+  async revokeMagicLinks(email: string): Promise<void> {
+    await this.connect();
+    this.getDb().prepare('DELETE FROM verification WHERE value = ?').run(magicLinkValue(email));
+  }
+
   async revokeUnverifiedUserSessions(): Promise<void> {
     await this.connect();
     this.getDb()
@@ -209,6 +214,16 @@ export class SqliteDatabaseStore implements DatabaseStore {
       } catch (error) {
         logger.error(
           'Failed to delete user memberships during cascade',
+          { userId },
+          error as Error
+        );
+      }
+      try {
+        const user = await this.getUserById(userId);
+        if (user) await this.revokeMagicLinks(user.email);
+      } catch (error) {
+        logger.error(
+          'Failed to delete user magic links during cascade',
           { userId },
           error as Error
         );

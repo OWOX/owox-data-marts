@@ -159,6 +159,7 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
       addUserToOrganization: jest.fn<DatabaseStore['addUserToOrganization']>(),
       revokeUserSessions: jest.fn<DatabaseStore['revokeUserSessions']>(),
       revokeOtherUserSessions: jest.fn<DatabaseStore['revokeOtherUserSessions']>(),
+      revokeMagicLinks: jest.fn<DatabaseStore['revokeMagicLinks']>(),
       clearUserPassword: jest.fn<DatabaseStore['clearUserPassword']>(),
     } as unknown as jest.Mocked<DatabaseStore>;
     magicLinkService = {
@@ -192,6 +193,24 @@ describe('UserManagementService — resetUserPassword (session revocation)', () 
     expect(store.revokeUserSessions).toHaveBeenCalledWith(TARGET_ID);
     expect(store.revokeOtherUserSessions).not.toHaveBeenCalled();
     expect(store.clearUserPassword).toHaveBeenCalledWith(TARGET_ID);
+  });
+
+  it('cancels the earlier links before it makes the new one', async () => {
+    await build().resetUserPassword(TARGET_ID, ADMIN_ID, CURRENT_TOKEN);
+
+    expect(store.revokeMagicLinks).toHaveBeenCalledWith('target@x.io');
+    expect(store.revokeMagicLinks.mock.invocationCallOrder[0]).toBeLessThan(
+      magicLinkService.generateMagicLink.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it('makes no new link when the earlier links cannot be cancelled', async () => {
+    store.revokeMagicLinks.mockRejectedValue(new Error('db down'));
+
+    await expect(build().resetUserPassword(TARGET_ID, ADMIN_ID)).rejects.toThrow('db down');
+
+    expect(magicLinkService.generateMagicLink).not.toHaveBeenCalled();
+    expect(store.clearUserPassword).not.toHaveBeenCalled();
   });
 
   it('self-reset revokes OTHER sessions while preserving the current session', async () => {

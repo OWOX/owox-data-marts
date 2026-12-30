@@ -7,7 +7,7 @@ import type {
   AdminUserView,
   Role,
 } from '../types/index.js';
-import { type DatabaseStore, USER_ROLE_SQL } from './DatabaseStore.js';
+import { type DatabaseStore, magicLinkValue, USER_ROLE_SQL } from './DatabaseStore.js';
 
 type MysqlExecResult = { affectedRows?: number };
 type MysqlExecute = (
@@ -224,6 +224,11 @@ export class MysqlDatabaseStore implements DatabaseStore {
     ]);
   }
 
+  async revokeMagicLinks(email: string): Promise<void> {
+    const pool = await this.getPool();
+    await pool.execute('DELETE FROM verification WHERE value = ?', [magicLinkValue(email)]);
+  }
+
   async revokeUnverifiedUserSessions(): Promise<void> {
     const pool = await this.getPool();
     await pool.execute(
@@ -260,6 +265,12 @@ export class MysqlDatabaseStore implements DatabaseStore {
         await pool.execute('DELETE FROM member WHERE userId = ?', [userId]);
       } catch (error) {
         this.logger.error('Failed to delete user memberships during cascade', { userId, error });
+      }
+      try {
+        const user = await this.getUserById(userId);
+        if (user) await this.revokeMagicLinks(user.email);
+      } catch (error) {
+        this.logger.error('Failed to delete user magic links during cascade', { userId, error });
       }
       const [res] = (await pool.execute('DELETE FROM user WHERE id = ?', [userId])) as [
         MysqlExecResult,

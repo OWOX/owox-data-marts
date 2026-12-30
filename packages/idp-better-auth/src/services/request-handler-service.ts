@@ -1,4 +1,5 @@
 import { createBetterAuthConfig } from '../auth/auth-config.js';
+import { setClientIp } from '../auth/client-ip.js';
 import {
   type Express,
   type Request as ExpressRequest,
@@ -60,6 +61,7 @@ export class RequestHandlerService {
           headers.set(key, value);
         }
       }
+      setClientIp(headers, req);
 
       const fetchRequest = new Request(url, {
         method,

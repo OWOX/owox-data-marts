@@ -225,7 +225,9 @@ owox idp add-user user@example.com
 | `IDP_BETTER_AUTH_TRUSTED_ORIGINS`     |    No    |         `IDP_BETTER_AUTH_BASE_URL`          | Trusted origins for auth service            |
 | `IDP_BETTER_AUTH_PRIMARY_ADMIN_EMAIL` |    No    |                      –                      | Email for automatic primary admin creation  |
 
-`IDP_BETTER_AUTH_TRUSTED_ORIGINS` does not apply to the sign-in form: over HTTPS, only the `/auth/sign-in` page of the deployment can submit it.
+`IDP_BETTER_AUTH_TRUSTED_ORIGINS` does not apply to the sign-in form, the password form and the admin actions: over HTTPS, only the pages of the deployment can submit them.
+
+`TRUST_PROXY_HOPS` decides which client address the sign-in limit counts. Set it to `0` for a server without a reverse proxy.
 
 ## Troubleshooting
 

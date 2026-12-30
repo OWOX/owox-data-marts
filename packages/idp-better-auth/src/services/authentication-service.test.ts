@@ -3,6 +3,11 @@ import type { Request, Response, NextFunction } from 'express';
 import type { CryptoService } from './crypto-service.js';
 import type { UserManagementService } from './user-management-service.js';
 
+const warn = jest.fn();
+jest.unstable_mockModule('../logger.js', () => ({
+  logger: { warn, info: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
 const { AuthenticationService, safeRedirectPath } = await import('./authentication-service.js');
 
 function createCryptoServiceMock(): jest.Mocked<CryptoService> {
@@ -458,6 +463,29 @@ describe('AuthenticationService', () => {
       expect(res.redirect).toHaveBeenCalledWith(expect.stringContaining('Sign%20in%20failed'));
     });
 
+    it('should pass the client address and tell the person to wait after a 429, and keep the redirect', async () => {
+      warn.mockClear();
+      const auth = createAuthMock(null, new globalThis.Response('{}', { status: 429 }));
+      const service = new AuthenticationService(auth as never, cryptoService);
+      const redirect = '/oauth/authorize?client_id=mcp&state=1';
+      const body = { email: 'test@example.com', password: 'pass', redirect };
+      const req = createMockRequest({}, { ip: '192.0.2.1', path: '/auth/api/sign-in', body });
+      const { res } = createMockResponse();
+
+      await service.signInMiddleware(req, res, jest.fn<NextFunction>());
+
+      const request = auth.handler.mock.calls[0]![0] as globalThis.Request;
+      expect(request.headers.get('x-owox-client-ip')).toBe('192.0.2.1');
+      expect(res.redirect).toHaveBeenCalledWith(
+        `/auth/sign-in?error=${encodeURIComponent('Too many attempts. Wait a few seconds and try again.')}&redirect=${encodeURIComponent(redirect)}`
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('TRUST_PROXY_HOPS'), {
+        path: '/auth/api/sign-in',
+        ip: '192.0.2.1',
+      });
+    });
+
     it('should return 400 when email is missing', async () => {
       const auth = createAuthMock();
       const service = new AuthenticationService(auth as never, cryptoService);
@@ -669,7 +697,7 @@ describe('AuthenticationService', () => {
       const auth = createAuthMock();
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await service.signIn('test@example.com', 'password123');
+      await service.signIn('test@example.com', 'password123', createMockRequest());
 
       expect(auth.handler).toHaveBeenCalled();
       const request = auth.handler.mock.calls[0]![0] as globalThis.Request;
@@ -682,7 +710,9 @@ describe('AuthenticationService', () => {
       auth.handler.mockRejectedValue(new Error('Network error'));
       const service = new AuthenticationService(auth as never, cryptoService);
 
-      await expect(service.signIn('test@example.com', 'pass')).rejects.toThrow('Sign-in failed');
+      await expect(service.signIn('test@example.com', 'pass', createMockRequest())).rejects.toThrow(
+        'Sign-in failed'
+      );
     });
   });
 

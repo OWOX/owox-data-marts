@@ -2,6 +2,7 @@ import { betterAuth, type GenericEndpointContext } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { magicLink, organization } from 'better-auth/plugins';
 import { magicLinkCall } from '../services/magic-link-service.js';
+import { CLIENT_IP_HEADER } from './client-ip.js';
 import { BetterAuthConfig } from '../types/index.js';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { LoggerFactory, LogLevel } from '@owox/internal-helpers';
@@ -121,6 +122,8 @@ export async function createBetterAuthConfig(
     databaseHooks: {
       session: {
         create: {
+          // Better Auth needs the address only for the sign-in limit, and nothing reads the saved one.
+          before: async () => ({ data: { ipAddress: '' } }),
           after: async (
             session: { userId: string; token: string } | null,
             ctx: GenericEndpointContext | null
@@ -147,6 +150,7 @@ export async function createBetterAuthConfig(
       },
     },
     advanced: {
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       cookies: {
         session_token: {
           name: 'refreshToken',
@@ -186,7 +190,13 @@ export async function createBetterAuthConfig(
       },
     },
     rateLimit: {
+      // Without this, Better Auth has a limit only when NODE_ENV is `production`.
+      enabled: true,
+      // ponytail: each instance counts alone, so N instances allow N times more. Use 'database' if one exact limit is needed.
+      storage: 'memory',
       customRules: {
+        // Many people can open their links from one address at once, and a token cannot be guessed.
+        '/magic-link/verify': { window: 10, max: 100 },
         // The server makes these links for an admin, so all admins would share one counter.
         '/sign-in/magic-link': (_request: Request, rule: { window: number; max: number }) =>
           magicLinkCall.getStore() ? false : rule,

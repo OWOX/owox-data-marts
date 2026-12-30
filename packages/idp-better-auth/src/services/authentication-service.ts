@@ -1,4 +1,5 @@
 import { createBetterAuthConfig } from '../auth/auth-config.js';
+import { setClientIp, warnAboutClientIp } from '../auth/client-ip.js';
 import { CryptoService } from './crypto-service.js';
 import { AuthSession, SessionValidationResult } from '../types/auth-session.js';
 import { type Request, type Response, type NextFunction } from 'express';
@@ -18,6 +19,18 @@ export function safeRedirectPath(value: unknown): string {
   } catch {
     return '/';
   }
+}
+
+/** The browser sets this header itself, so a wrong base URL behind a proxy cannot block people. */
+function isFromAnotherWebsite(req: Request): boolean {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== 'cross-site' && site !== 'same-site') return false;
+  logger.warn('Refused a form request from another website', {
+    path: req.path,
+    site,
+    origin: req.headers.origin,
+  });
+  return true;
 }
 
 export class AuthenticationService {
@@ -61,10 +74,11 @@ export class AuthenticationService {
     }
   }
 
-  async signIn(email: string, password: string): Promise<globalThis.Response> {
+  async signIn(email: string, password: string, req: Request): Promise<globalThis.Response> {
     try {
       const headers = new Headers();
       headers.set('Content-Type', 'application/json');
+      setClientIp(headers, req);
 
       const request = new Request('http://localhost/auth/better-auth/sign-in/email', {
         method: 'POST',
@@ -148,13 +162,7 @@ export class AuthenticationService {
   ): Promise<void | Response> {
     const failedMessage = 'Sign in failed. Please try again.';
     try {
-      // The browser sets this header itself, so a wrong base URL behind a proxy cannot block sign-in.
-      const site = req.headers['sec-fetch-site'];
-      if (site === 'cross-site' || site === 'same-site') {
-        logger.warn('Refused a sign-in form request from another website', {
-          site,
-          origin: req.headers.origin,
-        });
+      if (isFromAnotherWebsite(req)) {
         return res.redirect(signInErrorPath(failedMessage, req.body?.redirect));
       }
 
@@ -164,7 +172,7 @@ export class AuthenticationService {
         return res.status(400).json({ error: 'Email and password are required' });
       }
 
-      const response = await this.signIn(email, password);
+      const response = await this.signIn(email, password, req);
 
       if (response.ok) {
         response.headers.forEach((value: string, key: string) => {
@@ -172,13 +180,16 @@ export class AuthenticationService {
         });
         return res.redirect(safeRedirectPath(redirect));
       } else {
+        if (response.status === 429) warnAboutClientIp('The sign-in limit refused a request', req);
         // Redirect back to sign-in page with error message
         const errorMessage =
           response.status === 401
             ? 'Invalid email or password. Please try again.'
             : response.status === 403
               ? 'This account is not active. Open your magic link, or ask an admin for a new one.'
-              : failedMessage;
+              : response.status === 429
+                ? 'Too many attempts. Wait a few seconds and try again.'
+                : failedMessage;
         return res.redirect(signInErrorPath(errorMessage, redirect));
       }
     } catch (error) {
@@ -248,6 +259,14 @@ export class AuthenticationService {
       logger.error('Failed to set password', {}, error as Error);
       throw new Error('Failed to set password');
     }
+  }
+
+  ownPagesOnlyMiddleware(req: Request, res: Response, next: NextFunction): void {
+    if (isFromAnotherWebsite(req)) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    next();
   }
 
   async requireAuthMiddleware(
