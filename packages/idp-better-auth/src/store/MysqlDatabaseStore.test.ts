@@ -30,6 +30,7 @@ function createStore(answers: Record<string, Answer[]> = {}) {
   const poolCalls: string[] = [];
   const connectionCalls: string[] = [];
   const params: Record<string, unknown[] | undefined> = {};
+  const sqls: string[] = [];
 
   const answer = async (calls: string[], call: string) => {
     calls.push(call);
@@ -42,6 +43,7 @@ function createStore(answers: Record<string, Answer[]> = {}) {
     const [, verb, table] = /^(\w+) (?:.*?(?:FROM|INTO) )?(\w+)/.exec(sql) ?? [];
     const call = `${verb} ${table}${sql.endsWith('FOR UPDATE') ? ' FOR UPDATE' : ''}`;
     params[call] = values;
+    sqls.push(sql);
     return answer(calls, call);
   };
 
@@ -60,7 +62,7 @@ function createStore(answers: Record<string, Answer[]> = {}) {
       },
     }),
   };
-  return { store, poolCalls, connectionCalls, params };
+  return { store, poolCalls, connectionCalls, params, sqls };
 }
 
 describe('MysqlDatabaseStore.createUserStub', () => {
@@ -176,10 +178,11 @@ describe('MysqlDatabaseStore magic links', () => {
   const LINK_VALUE = '{"type":"magic-link","email":"user@x.io"}';
 
   it('deletes the links of a lower-case email', async () => {
-    const { store, params } = createStore();
+    const { store, params, sqls } = createStore();
 
     await store.revokeMagicLinks('User@x.io');
 
+    expect(sqls).toEqual(['DELETE FROM verification WHERE value = ?']);
     expect(params['DELETE verification']).toEqual([LINK_VALUE]);
   });
 

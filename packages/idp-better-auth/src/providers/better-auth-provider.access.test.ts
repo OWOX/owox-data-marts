@@ -1012,6 +1012,24 @@ describeSqlite('BetterAuthProvider access', () => {
       expect(db.prepare('SELECT * FROM user').all()).toEqual([]);
     });
 
+    it('a link that stays after a removal creates no user', async () => {
+      const { db, base } = await start();
+      const { userId, magicLink } = await provider.inviteMember(
+        '0',
+        'user@test.io',
+        'editor',
+        'admin-id'
+      );
+      jest.spyOn(provider['store'], 'revokeMagicLinks').mockRejectedValueOnce(new Error('locked'));
+      await provider.removeMember('0', userId!, 'admin-id');
+      const user = client(base);
+
+      await openLink(user, magicLink!);
+
+      expect((await user('/auth/access-token', {})).status).toBe(401);
+      expect(db.prepare('SELECT * FROM user').all()).toEqual([]);
+    });
+
     it.each(['/auth/add-user', '/auth/generate-magic-link'])(
       'an admin cannot invite their own email with %s',
       async path => {

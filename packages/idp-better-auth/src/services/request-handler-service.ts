@@ -1,5 +1,5 @@
 import { createBetterAuthConfig } from '../auth/auth-config.js';
-import { setClientIp } from '../auth/client-ip.js';
+import { setClientIp, warnAboutClientIp } from '../auth/client-ip.js';
 import {
   type Express,
   type Request as ExpressRequest,
@@ -36,6 +36,7 @@ export class RequestHandlerService {
 
         const fetchRequest = this.convertExpressToFetchRequest(req, url);
         const response = await this.auth.handler(fetchRequest);
+        if (response.status === 429) warnAboutClientIp('The request limit refused a request', req);
 
         response.headers.forEach((value: string, key: string) => {
           res.set(key, value);
