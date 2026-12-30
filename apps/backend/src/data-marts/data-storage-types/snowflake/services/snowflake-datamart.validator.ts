@@ -6,6 +6,7 @@ import {
   ValidationResult,
   DataMartValidationCode,
 } from '../../interfaces/data-mart-validator.interface';
+import { SnowflakeApiAdapter } from '../adapters/snowflake-api.adapter';
 import { SnowflakeApiAdapterFactory } from '../adapters/snowflake-api-adapter.factory';
 import { isSnowflakeCredentials } from '../../data-storage-credentials.guards';
 import { isSnowflakeConfig } from '../../data-storage-config.guards';
@@ -50,8 +51,9 @@ export class SnowflakeDataMartValidator implements DataMartValidator {
     if (!isSnowflakeConfig(config)) {
       return ValidationResult.failure('Invalid config');
     }
+    let adapter: SnowflakeApiAdapter | undefined;
     try {
-      const adapter = this.adapterFactory.create(credentials, config);
+      adapter = this.adapterFactory.create(credentials, config);
       const query = this.snowflakeQueryBuilder.buildQuery(definition);
       const explain = await adapter.executeDryRunQuery(query);
       const explainSummary = {
@@ -60,11 +62,14 @@ export class SnowflakeDataMartValidator implements DataMartValidator {
         bytesAssigned: explain?.GlobalStats?.bytesAssigned,
       };
       this.logger.debug(`Data mart validation successful: ${JSON.stringify(explainSummary)}`);
-      await adapter.destroy();
       return ValidationResult.success();
     } catch (error) {
       this.logger.warn('Dry run failed', error);
       return ValidationResult.failure(error instanceof Error ? error.message : String(error));
+    } finally {
+      await adapter
+        ?.destroy()
+        .catch(error => this.logger.warn('Failed to close the Snowflake connection', error));
     }
   }
 

@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Logger } from '@nestjs/common';
 import * as snowflake from 'snowflake-sdk';
 import { SnowflakeConfig } from '../schemas/snowflake-config.schema';
@@ -6,6 +7,13 @@ import { SnowflakeAuthMethod } from '../enums/snowflake-auth-method.enum';
 import { SnowflakeQueryMetadata } from '../interfaces/snowflake-query-metadata';
 import { SnowflakeQueryExplainJsonResponse } from '../interfaces/snowflake-query-explain-json-response';
 import { escapeSnowflakeIdentifier } from '../utils/snowflake-identifier.utils';
+
+export interface SnowflakeQueryOptions {
+  dryRun?: boolean;
+  queryTimeoutMs?: number;
+  signal?: AbortSignal;
+  streamResult?: boolean;
+}
 
 /**
  * Adapter for Snowflake API operations
@@ -99,15 +107,16 @@ export class SnowflakeApiAdapter {
    * (Snowflake's unit is SECONDS, so the ms budget is rounded up to ≥1s); unset = no change.
    * `signal` (client disconnect/cancel) cancels the running statement immediately so an abandoned
    * query stops billing compute; the cancel surfaces as a rejected promise. Unset = no cancel hook.
+   * `rows` holds the full result in memory. With `streamResult` it is unset, and the caller reads
+   * the rows from `streamRows` or with `fetchResultsByQueryId`.
    */
   public async executeQuery(
     query: string,
-    dryRun: boolean = false,
-    queryTimeoutMs?: number,
-    signal?: AbortSignal
+    { dryRun = false, queryTimeoutMs, signal, streamResult = false }: SnowflakeQueryOptions = {}
   ): Promise<{
     queryId: string;
     rows?: Record<string, unknown>[];
+    streamRows: () => Readable;
     metadata?: SnowflakeQueryMetadata;
   }> {
     if (!this.connection.isUp()) {
@@ -124,6 +133,7 @@ export class SnowflakeApiAdapter {
       const statement = this.connection.execute({
         sqlText: query,
         describeOnly: dryRun,
+        streamResult,
         ...(queryTimeoutMs !== undefined
           ? {
               parameters: {
@@ -132,6 +142,8 @@ export class SnowflakeApiAdapter {
             }
           : {}),
         complete: (err, stmt, rows) => {
+          // A text with several statements first completes a parent statement that has no result.
+          if (streamResult && !err && !stmt.getColumns()) return;
           cleanup();
           if (err) {
             reject(
@@ -141,7 +153,7 @@ export class SnowflakeApiAdapter {
             );
           } else {
             this.logger.debug(`Query executed: ${query}`);
-            this.logger.debug(`Query returned ${rows?.length || 0} rows`);
+            if (rows) this.logger.debug(`Query returned ${rows.length} rows`);
             const columns = stmt.getColumns();
             const metadata: SnowflakeQueryMetadata = {
               columns:
@@ -155,7 +167,7 @@ export class SnowflakeApiAdapter {
             };
             this.logger.debug(`Query metadata: ${JSON.stringify(metadata)}`);
             const queryId = stmt.getQueryId();
-            resolve({ queryId, rows, metadata });
+            resolve({ queryId, rows, streamRows: () => stmt.streamRows(), metadata });
           }
         },
       });
@@ -185,7 +197,7 @@ export class SnowflakeApiAdapter {
     query: string,
     options?: { signal?: AbortSignal }
   ): Promise<Record<string, unknown>[]> {
-    const { rows } = await this.executeQuery(query, false, undefined, options?.signal);
+    const { rows } = await this.executeQuery(query, { signal: options?.signal });
     return rows || [];
   }
 
@@ -199,13 +211,21 @@ export class SnowflakeApiAdapter {
   ): Promise<SnowflakeQueryExplainJsonResponse> {
     const cleanQuery = query.trim().endsWith(';') ? query.trim().slice(0, -1) : query.trim();
     const explainQuery = `EXPLAIN USING JSON (${cleanQuery});`;
-    const { rows } = await this.executeQuery(explainQuery, false, undefined, options?.signal);
+    const { streamRows } = await this.executeQuery(explainQuery, {
+      signal: options?.signal,
+      streamResult: true,
+    });
+    let plan: Record<string, unknown> | undefined;
+    for await (const row of streamRows()) {
+      plan = row;
+      break; // the plan is one row
+    }
 
-    if (!rows || rows.length === 0) {
+    if (!plan) {
       throw new Error('Failed to get explain result');
     }
 
-    const content = rows[0].content;
+    const content = plan.content;
     if (typeof content !== 'string') {
       throw new Error('Invalid explain result format');
     }
@@ -282,7 +302,7 @@ export class SnowflakeApiAdapter {
    */
   public async createView(viewName: string, query: string): Promise<void> {
     const createViewQuery = `CREATE OR REPLACE VIEW ${escapeSnowflakeIdentifier(viewName)} AS ${query}`;
-    await this.executeQuery(createViewQuery);
+    await this.executeQuery(createViewQuery, { streamResult: true });
   }
 
   /**

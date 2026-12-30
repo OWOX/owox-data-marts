@@ -7,6 +7,7 @@ import { isSnowflakeCredentials } from '../../data-storage-credentials.guards';
 import { DataStorageCredentials } from '../../data-storage-credentials.type';
 import { DataStorageType } from '../../enums/data-storage-type.enum';
 import { SqlDryRunExecutor } from '../../interfaces/sql-dry-run-executor.interface';
+import { SnowflakeApiAdapter } from '../adapters/snowflake-api.adapter';
 import { SnowflakeApiAdapterFactory } from '../adapters/snowflake-api-adapter.factory';
 
 @Injectable()
@@ -31,8 +32,9 @@ export class SnowflakeSqlDryRunExecutor implements SqlDryRunExecutor {
       throw new BusinessViolationException('Snowflake storage config expected');
     }
 
+    let adapter: SnowflakeApiAdapter | undefined;
     try {
-      const adapter = this.adapterFactory.create(dataStorageCredentials, dataStorageConfig);
+      adapter = this.adapterFactory.create(dataStorageCredentials, dataStorageConfig);
       const explain = await adapter.executeDryRunQuery(sql ?? '');
       const explainSummary = {
         partitionsTotal: explain?.GlobalStats?.partitionsTotal,
@@ -40,11 +42,14 @@ export class SnowflakeSqlDryRunExecutor implements SqlDryRunExecutor {
         bytesAssigned: explain?.GlobalStats?.bytesAssigned,
       };
       this.logger.debug(`Query validation successful: ${JSON.stringify(explainSummary)}`);
-      await adapter.destroy();
       return SqlDryRunResult.success(explain.GlobalStats.bytesAssigned);
     } catch (error) {
       this.logger.debug('Dry run failed', error);
       return SqlDryRunResult.failed(error.message);
+    } finally {
+      await adapter
+        ?.destroy()
+        .catch(error => this.logger.warn('Failed to close the Snowflake connection', error));
     }
   }
 }
