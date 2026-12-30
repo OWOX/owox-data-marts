@@ -1,4 +1,5 @@
 <script>
+  const signInLimitMessage = 'Too many sign-in attempts. Wait a few seconds and try again.';
   let socialAuthInProcess = false;
 
   function getSocialButtons() {
@@ -67,6 +68,11 @@
         body: JSON.stringify({ provider, callbackURL }),
         redirect: 'follow',
       });
+
+      if (response.status === 429) {
+        document.getElementById('social-auth-status').textContent = signInLimitMessage;
+        return;
+      }
 
       if (response.redirected) {
         navigating = true;

@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { MAGIC_LINK_INTENT, parseMagicLinkIntent } from '../../core/constants.js';
+import { CLIENT_IP_HEADER, MAGIC_LINK_INTENT, parseMagicLinkIntent } from '../../core/constants.js';
 import { createServiceLogger } from '../../core/logger.js';
 import type { DatabaseStore } from '../../store/database-store.js';
 import type { MagicLinkIntent } from '../../types/magic-link.js';
@@ -96,7 +96,11 @@ export class MagicLinkService {
    * Requests magic link for signup/reset.
    * For reset, silently skips sending if user does not exist.
    */
-  async requestMagicLink(email: unknown, intent: MagicLinkIntent): Promise<MagicLinkSendResult> {
+  async requestMagicLink(
+    email: unknown,
+    intent: MagicLinkIntent,
+    clientIp?: string
+  ): Promise<MagicLinkSendResult> {
     if (!this.auth) {
       this.logMagicLinkAttempt({
         type: 'failed',
@@ -187,12 +191,25 @@ export class MagicLinkService {
       `${this.baseUrl.replace(/\/$/, '')}/auth/better-auth/sign-in/magic-link`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(clientIp ? { [CLIENT_IP_HEADER]: clientIp } : {}),
+        },
         body: JSON.stringify({ email: normalizedEmail, callbackURL }),
       }
     );
 
     const response = await this.auth.handler(request);
+    if (response.status === 429) {
+      const waitSeconds = Number(response.headers.get('X-Retry-After'));
+      this.logMagicLinkAttempt({
+        type: 'failed',
+        reason: 'rate_limited',
+        intent,
+        details: { email: normalizedEmail, waitSeconds },
+      });
+      return { sent: false, reason: 'rate_limited', waitSeconds };
+    }
     if (!response.ok) {
       const text = await response.text();
       throw new Error(`Magic link generation failed: ${response.status} ${text}`);

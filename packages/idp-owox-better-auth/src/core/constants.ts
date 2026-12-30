@@ -7,6 +7,9 @@ export const BETTER_AUTH_CSRF_COOKIE = 'better-auth.csrf_token';
 /** Cookie name for Better Auth OAuth state. */
 export const BETTER_AUTH_STATE_COOKIE = 'better-auth.state';
 
+/** Internal request header that gives Better Auth the client address. */
+export const CLIENT_IP_HEADER = 'x-owox-client-ip';
+
 /** Base path for IDP auth routes. */
 export const AUTH_BASE_PATH = '/auth';
 /** Base path for Better Auth routes. */

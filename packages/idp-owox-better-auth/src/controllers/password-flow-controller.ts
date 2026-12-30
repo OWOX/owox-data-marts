@@ -55,7 +55,7 @@ export class PasswordFlowController {
       parseMagicLinkIntent(req.body?.intent) ?? MAGIC_LINK_INTENT.SIGNUP;
 
     try {
-      const result = await this.magicLinkService.requestMagicLink(rawEmail, intent);
+      const result = await this.magicLinkService.requestMagicLink(rawEmail, intent, req.ip);
       if (!result.sent && result.reason === 'user_not_found') {
         // Silently succeed for non-existing users on reset
         res.json({ status: 'ok' });
