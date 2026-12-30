@@ -1,4 +1,5 @@
 import { InternalServerErrorException } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import { InviteProjectMemberCommand } from '../../dto/domain/invite-project-member.command';
 import { ProjectRole } from '../../enums/project-role.enum';
 import { RoleScope } from '../../enums/role-scope.enum';
@@ -234,5 +235,70 @@ describe('InviteProjectMemberService', () => {
     expect(captured).toBeInstanceOf(InternalServerErrorException);
     expect((captured as Error).message).toBe(LOCAL_MEMBER_SCOPE_PARTIAL_FAILURE_MESSAGE);
     expect((captured as { cause?: unknown }).cause).toBe(dbBlip);
+  });
+
+  const invitation = { kind: 'magic-link', userId: 'new-user' };
+  const deadlock = () =>
+    new QueryFailedError('INSERT', [], Object.assign(new Error(), { code: 'ER_LOCK_DEADLOCK' }));
+
+  it('repeats the local write after a deadlock, without a second IDP call', async () => {
+    const { service, idpProjectionsFacade, contextAccessService } = createService();
+    idpProjectionsFacade.inviteMember.mockResolvedValue(invitation);
+    contextAccessService.updateMember.mockRejectedValueOnce(deadlock());
+
+    await expect(service.run(command({ contextIds: ['ctx-1'] }))).resolves.toBe(invitation);
+
+    expect(contextAccessService.updateMember).toHaveBeenCalledTimes(2);
+    expect(idpProjectionsFacade.inviteMember).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after five deadlocks', async () => {
+    const { service, idpProjectionsFacade, contextAccessService } = createService();
+    idpProjectionsFacade.inviteMember.mockResolvedValue(invitation);
+    contextAccessService.updateMember.mockRejectedValue(deadlock());
+
+    await expect(service.run(command())).rejects.toThrow(
+      LOCAL_MEMBER_SCOPE_PARTIAL_FAILURE_MESSAGE
+    );
+
+    expect(contextAccessService.updateMember).toHaveBeenCalledTimes(5);
+  });
+
+  it('writes role and scope of one invitation before the next one of the same person', async () => {
+    const { service, idpProjectionsFacade, contextAccessService } = createService();
+    const calls: string[] = [];
+    idpProjectionsFacade.inviteMember.mockImplementation(async (_project, email, role) => {
+      calls.push(`role ${email} ${role}`);
+      if (role === 'admin') throw new Error('IDP refused');
+      return { ...invitation, userId: email };
+    });
+    contextAccessService.updateMember.mockImplementation(async (userId, _project, { role }) => {
+      calls.push(`scope ${userId} ${role}`);
+    });
+
+    await Promise.allSettled([
+      service.run(command({ email: 'a@test.io', role: ProjectRole.ADMIN })),
+      service.run(command({ email: 'A@test.io', role: ProjectRole.EDITOR })),
+      service.run(command({ email: 'a@test.io', role: ProjectRole.VIEWER })),
+    ]);
+
+    expect(calls).toEqual([
+      'role a@test.io admin',
+      'role A@test.io editor',
+      'scope A@test.io editor',
+      'role a@test.io viewer',
+      'scope a@test.io viewer',
+    ]);
+  });
+
+  it('does not hold an invitation of another person', async () => {
+    const { service, idpProjectionsFacade } = createService();
+    idpProjectionsFacade.inviteMember.mockImplementation((_project, email) =>
+      email === 'slow@test.io' ? new Promise(() => undefined) : Promise.resolve(invitation)
+    );
+
+    void service.run(command({ email: 'slow@test.io' }));
+
+    await expect(service.run(command({ email: 'fast@test.io' }))).resolves.toBe(invitation);
   });
 });

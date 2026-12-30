@@ -185,6 +185,13 @@ export async function createBetterAuthConfig(
         }
       },
     },
+    rateLimit: {
+      customRules: {
+        // The server makes these links for an admin, so all admins would share one counter.
+        '/sign-in/magic-link': (_request: Request, rule: { window: number; max: number }) =>
+          magicLinkCall.getStore() ? false : rule,
+      },
+    },
     telemetry: { enabled: false },
     basePath: '/auth/better-auth',
   } as Record<string, unknown>;
