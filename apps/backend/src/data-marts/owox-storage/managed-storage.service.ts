@@ -22,6 +22,12 @@ export class ManagedStorageService {
     return new Map(rows.map(row => [row.storageId, row]));
   }
 
+  findByProject(projectId: string): Promise<ManagedStorage[]> {
+    // TypeORM drops an undefined filter and would return the storages of all projects.
+    if (!projectId) return Promise.resolve([]);
+    return this.repository.find({ where: { projectId } });
+  }
+
   findByProjectAndLocation(
     projectId: string,
     location: OwoxStorageLocation

@@ -49,13 +49,15 @@ export class ProjectMembersService {
    * Returns ALL members including those marked as outbound.
    *
    * Algorithm:
-   * 1. If forceFresh=true → always fetch from OWOX Client
-   * 2. If forceFresh=false/undefined:
+   * 1. If forceFresh=true/undefined → fetch from OWOX Client; on failure return stored members,
+   *    or, with allowStale=false, throw the error
+   * 2. If forceFresh=false:
    *    - Check project sync info (expires_at from project table)
    *    - If data is fresh → return stored members
    *    - If data is stale → try to refresh from OWOX Client:
    *      - If OWOX Client responds → update storage, return fresh data
    *      - If OWOX Client times out → return stale data (graceful degradation)
+   *        or, with allowStale=false, throw the error
    *    - If no data → fetch from OWOX Client
    *
    * @param projectId - The project ID to get members for
@@ -67,6 +69,7 @@ export class ProjectMembersService {
     options?: GetProjectMembersOptions
   ): Promise<ProjectMember[]> {
     const forceFresh = options?.forceFresh ?? true;
+    const allowStale = options?.allowStale ?? true;
 
     // Try to get from storage first
     const storedMembers = await this.store.getProjectMembers(projectId);
@@ -76,7 +79,7 @@ export class ProjectMembersService {
       this.logger.debug('Force fresh requested with existing data, fetching from OWOX Client', {
         projectId,
       });
-      return this.refreshWithFallback(projectId, storedMembers);
+      return this.refreshWithFallback(projectId, storedMembers, allowStale);
     }
 
     // If forceFresh is true but no data exists, fetch without fallback
@@ -104,7 +107,7 @@ export class ProjectMembersService {
 
     // Data is expired, try to refresh from OWOX Client with graceful degradation
     this.logger.debug('Data expired, attempting to refresh from OWOX Client', { projectId });
-    return this.refreshWithFallback(projectId, storedMembers);
+    return this.refreshWithFallback(projectId, storedMembers, allowStale);
   }
 
   /**
@@ -123,17 +126,20 @@ export class ProjectMembersService {
   }
 
   /**
-   * Refresh data from OWOX Client with fallback to stale data on timeout/error.
+   * Refresh data from OWOX Client with fallback to stale data on timeout/error, if it is allowed.
    */
   private async refreshWithFallback(
     projectId: string,
-    staleMembers: ProjectMember[]
+    staleMembers: ProjectMember[],
+    allowStale: boolean
   ): Promise<ProjectMember[]> {
     try {
       // Try to fetch from OWOX Client with timeout, passing existing members for soft-delete
       const freshMembers = await this.fetchFromOwoxClientWithTimeout(projectId, staleMembers);
       return freshMembers;
     } catch (error) {
+      if (!allowStale) throw error;
+
       // Log warning and return stale data (graceful degradation)
       this.logger.warn('OWOX Client unavailable, returning stale data', {
         projectId,

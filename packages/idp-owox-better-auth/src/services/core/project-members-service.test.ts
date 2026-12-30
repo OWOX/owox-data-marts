@@ -336,6 +336,33 @@ describe('ProjectMembersService', () => {
       expect(result[0]?.userId).toBe('stale-user');
       expect(result[1]?.userId).toBe('outbound-stale');
     });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('Connection refused')), 'Connection refused'],
+      ['times out', () => new Promise<never>(() => undefined), 'request timeout after 10ms'],
+    ])(
+      'should return stored data only when allowStale is not false and OWOX Client %s',
+      async (_, answer, message) => {
+        const service = new ProjectMembersService(
+          store,
+          identityClient,
+          createInvitationEmailServiceMock(),
+          { owoxClientTimeoutMs: 10 }
+        );
+        const storedMembers = [createMockMember()];
+        store.getProjectMembers.mockResolvedValue(storedMembers);
+        store.getProjectSyncInfo.mockResolvedValue(null);
+        identityClient.getProjectMembers.mockImplementation(answer);
+
+        await expect(service.getMembers('project-1')).resolves.toBe(storedMembers);
+        await expect(service.getMembers('project-1', { allowStale: false })).rejects.toThrow(
+          message
+        );
+        await expect(
+          service.getMembers('project-1', { forceFresh: false, allowStale: false })
+        ).rejects.toThrow(message);
+      }
+    );
   });
 
   describe('soft-delete logic', () => {

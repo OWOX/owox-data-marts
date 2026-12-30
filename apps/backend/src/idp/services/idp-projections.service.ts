@@ -11,6 +11,7 @@ import {
   UserProvisioningRequestAccessContext,
   RequestProjectAccessResult,
   CreateNewProjectResult,
+  GetProjectMembersOptions,
   UserProvisioningSettings,
   UserProvisioningSettingsUpdate,
 } from '@owox/idp-protocol';
@@ -122,9 +123,12 @@ export class IdpProjectionsService {
    * because a silently-empty list would let admin user-ids past the
    * admin-strip filter or let unknown user-ids be written as bindings.
    */
-  public async getProjectMembersOrThrow(projectId: string): Promise<ProjectMemberDto[]> {
+  public async getProjectMembersOrThrow(
+    projectId: string,
+    options?: GetProjectMembersOptions
+  ): Promise<ProjectMemberDto[]> {
     const provider = this.idpProviderService.getProviderFromApp();
-    const members = await provider.getProjectMembers(projectId);
+    const members = await provider.getProjectMembers(projectId, options);
 
     await this.updateUserProjections(members);
 

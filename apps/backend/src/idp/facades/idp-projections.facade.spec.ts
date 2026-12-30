@@ -6,6 +6,7 @@ jest.mock('@owox/idp-protocol', () => ({
 import type { ProjectMemberInvitation } from '@owox/idp-protocol';
 import { IdpProjectionsFacade } from './idp-projections.facade';
 import { IdpProjectionsService } from '../services/idp-projections.service';
+import type { IdpProviderService } from '../services/idp-provider.service';
 import { ProjectionsMapper } from '../mappers/projections.mapper';
 import { ProjectMemberDto } from '../dto/domain/project-member.dto';
 
@@ -127,6 +128,24 @@ describe('IdpProjectionsFacade — member mutation proxies', () => {
       'admin',
       ACTOR_USER_ID
     );
+  });
+
+  it('getProjectMembersOrThrow passes the options to the provider and its error to the caller', async () => {
+    const provider = { getProjectMembers: jest.fn().mockRejectedValue(new Error('IDP is down')) };
+    const service = new IdpProjectionsService(
+      {} as never,
+      {} as never,
+      {
+        getProviderFromApp: () => provider,
+      } as unknown as IdpProviderService
+    );
+    facade = new IdpProjectionsFacade(service, {} as ProjectionsMapper);
+
+    await expect(
+      facade.getProjectMembersOrThrow(PROJECT_ID, { allowStale: false })
+    ).rejects.toThrow('IDP is down');
+
+    expect(provider.getProjectMembers).toHaveBeenCalledWith(PROJECT_ID, { allowStale: false });
   });
 
   describe('getProjectMember', () => {

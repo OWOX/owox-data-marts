@@ -97,6 +97,7 @@ import { ListProjectScheduledTriggersService } from './use-cases/list-project-sc
 import { GetDataMartService } from './use-cases/get-data-mart.service';
 import { GetDataMartInputSourceChangeImpactService } from './use-cases/get-data-mart-input-source-change-impact.service';
 import { GetDataMartMemberAccessService } from './use-cases/get-data-mart-member-access.service';
+import { GetOwoxStorageAccessService } from './use-cases/get-owox-storage-access.service';
 import { DataMartMapper } from './mappers/data-mart.mapper';
 import { McpDataCatalogSummaryMapper } from './mappers/mcp-data-catalog-summary.mapper';
 import { ScheduledTriggerMapper } from './mappers/scheduled-trigger.mapper';
@@ -384,6 +385,7 @@ import { LegacySyncTriggersService } from './services/legacy-data-marts/legacy-s
 import { SyncLegacyDataMartService } from './use-cases/legacy-data-marts/sync-legacy-data-mart.service';
 import { SyncLegacyDataMartsByGcpService } from './use-cases/legacy-data-marts/sync-legacy-data-marts-by-gcp.service';
 import { LegacyDataMartsSyncController } from './controllers/internal/legacy-data-marts-sync.controller';
+import { OwoxStorageAccessController } from './controllers/internal/owox-storage-access.controller';
 import { ValidateDataStorageAccessService } from './use-cases/validate-data-storage-access.service';
 import { ListStorageResourcesService } from './use-cases/list-storage-resources.service';
 import { StorageResourceBrowserFacade } from './data-storage-types/facades/storage-resource-browser.facade';
@@ -687,6 +689,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     InsightTemplateRunTriggerController,
     MarkdownParserController,
     LegacyDataMartsSyncController,
+    OwoxStorageAccessController,
     ProjectSetupProgressController,
     DataMartRelationshipController,
     ModelCanvasController,
@@ -808,6 +811,7 @@ import { McpCredentialsFacadeImpl } from './credentials/facades/mcp-credentials.
     GetDataMartService,
     GetDataMartInputSourceChangeImpactService,
     GetDataMartMemberAccessService,
+    GetOwoxStorageAccessService,
     ListDataMartRunsService,
     ListProjectDataMartRunsService,
     ListProjectInsightTemplatesService,
