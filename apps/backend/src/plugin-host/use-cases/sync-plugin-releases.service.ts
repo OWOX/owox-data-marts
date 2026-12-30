@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { castError } from '@owox/internal-helpers';
 import { isDeepStrictEqual } from 'node:util';
-import { PluginHostConfigService } from '../config/plugin-host.config';
+import { MAX_RELEASES_TRIED, PluginHostConfigService } from '../config/plugin-host.config';
 import { GithubReleaseDto } from '../dto/domain/github-release.dto';
 import { GithubRepoDto } from '../dto/domain/github-repo.dto';
 import {
@@ -163,7 +163,9 @@ export class SyncPluginReleasesService {
 
     // Descending: the run stops at the first release that settles, so the highest SemVer
     // has to be the one it reaches first.
-    return candidates.sort((a, b) => compareSemver(b.semver, a.semver));
+    return candidates
+      .sort((a, b) => compareSemver(b.semver, a.semver))
+      .slice(0, MAX_RELEASES_TRIED);
   }
 
   /** True when this release is usable as the current version, so the run can stop here. */
