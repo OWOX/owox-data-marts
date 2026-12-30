@@ -200,6 +200,13 @@ describe('SsrfGuard', () => {
     assert.strictEqual(SsrfGuard.isBlockedIp('223.255.255.255'), false);
   });
 
+  it('isBlockedIp blocks the IPv6 documentation ranges', () => {
+    for (const ip of ['2001:db8::1', '[2001:db8:1::1]', '2001:0DB8::1', '3fff::1', '3fff:fff::1'])
+      assert.strictEqual(SsrfGuard.isBlockedIp(ip), true, ip);
+    for (const ip of ['2001:db9::1', '2001:4860:4860::8888', '3fff:1000::1', '3ffe::1'])
+      assert.strictEqual(SsrfGuard.isBlockedIp(ip), false, ip);
+  });
+
   it('blocks the reserved range, the default GKE Service range and the Azure platform address', () => {
     for (const ip of [
       '240.0.0.1',
