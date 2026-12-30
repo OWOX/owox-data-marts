@@ -89,6 +89,8 @@ const BLOCKED_IPV6 = [
   /^(?!\[?[23][0-9a-f]{3}:)/i,
   /^\[?2002:/i, // 6to4, which embeds an IPv4 address
   /^\[?2001:0{0,4}:/i, // Teredo 2001::/32
+  /^\[?2001:0?db8:/i, // documentation 2001:db8::/32
+  /^\[?3fff:0?[0-9a-f]{0,3}:/i, // documentation 3fff::/20
 ];
 
 // Resolver failures that PROVE there is no address to connect to: nothing to block, and fetch
