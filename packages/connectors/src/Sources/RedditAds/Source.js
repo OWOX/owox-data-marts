@@ -209,7 +209,9 @@ export class RedditAdsSource extends AbstractSource {
   getAccounts(context) {
     const accountIdsParam = context.getParameter('AccountIDs');
     if (!accountIdsParam?.value) return [null];
-    return RedditAdsHelper.parseAccountIds(accountIdsParam.value).map(id => ({ id }));
+    return RedditAdsHelper.parseAccountIds(accountIdsParam.value)
+      .filter(Boolean)
+      .map(id => ({ id }));
   }
 
   /**
@@ -353,6 +355,15 @@ export class RedditAdsSource extends AbstractSource {
    * startDate === endDate (YYYY-MM-DD).
    */
   async fetchData({ nodeName, fields = [], accountId, startDate, endDate }) {
+    // The ID is a part of the request path, so any other text would change the request. It is a
+    // warning, because a retry cannot help and must not hold the checkpoint of the other accounts.
+    if (!/^\w+$/.test(accountId)) {
+      throw Object.assign(
+        new Error(`Reddit Ads Account ID can have only letters, digits and _, got: ${accountId}`),
+        { isWarning: true }
+      );
+    }
+
     this.context.log(
       LOG_LEVEL.INFO,
       `Fetching data from ${nodeName}/${accountId} for ${startDate}`

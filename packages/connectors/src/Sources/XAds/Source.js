@@ -229,6 +229,15 @@ export class XAdsSource extends AbstractSource {
    * already persisted" guarantee from the legacy implementation.
    */
   async fetchData({ nodeName, accountId, fields = [], startDate, endDate }) {
+    // The ID is a part of the request path, so any other text would change the request. It is a
+    // warning, because a retry cannot help and must not hold the checkpoint of the other accounts.
+    if (!/^\w+$/.test(accountId)) {
+      throw Object.assign(
+        new Error(`X Ads Account ID can have only letters, digits and _, got: ${accountId}`),
+        { isWarning: true }
+      );
+    }
+
     // Connector-only short link columns are filled after the fetch; never request them from the API
     fields = omitShortLinkTargets(this.fieldsSchema[nodeName], fields);
     const apiDelay = this.context.getParameter('AdsApiDelay')?.value;
@@ -473,12 +482,17 @@ export class XAdsSource extends AbstractSource {
     return result;
   }
 
+  _apiUrl(path) {
+    const version = String(this.context.getParameter('Version')?.value).trim();
+    if (!/^\d+$/.test(version)) throw new Error('X Ads API Version must be a number');
+    return `${this.BASE_URL}${version}/${path}`;
+  }
+
   /**
    * Pull JSON from the Ads API (raw, no field-filter).
    */
   async _rawFetch(path, params = {}) {
-    const version = this.context.getParameter('Version')?.value;
-    const url = `${this.BASE_URL}${version}/${path}`;
+    const url = this._apiUrl(path);
     const qs = Object.keys(params).length
       ? '?' +
         Object.entries(params)
@@ -502,8 +516,7 @@ export class XAdsSource extends AbstractSource {
   }
 
   async _rawPostFetch(path, params = {}) {
-    const version = this.context.getParameter('Version')?.value;
-    const url = `${this.BASE_URL}${version}/${path}`;
+    const url = this._apiUrl(path);
 
     // X Ads API requires POST bodies as application/x-www-form-urlencoded, not JSON.
     const body = Object.entries(params)

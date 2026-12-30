@@ -183,6 +183,9 @@ describe('SsrfGuard', () => {
     assert.strictEqual(SsrfGuard.isBlockedIp('198.18.0.1'), true); // 198.18.0.0/15
     assert.strictEqual(SsrfGuard.isBlockedIp('198.19.255.255'), true);
     assert.strictEqual(SsrfGuard.isBlockedIp('192.0.0.1'), true); // 192.0.0.0/24
+    assert.strictEqual(SsrfGuard.isBlockedIp('192.0.2.1'), true); // documentation
+    assert.strictEqual(SsrfGuard.isBlockedIp('198.51.100.1'), true);
+    assert.strictEqual(SsrfGuard.isBlockedIp('203.0.113.255'), true);
     assert.strictEqual(SsrfGuard.isBlockedIp('224.0.0.1'), true); // 224.0.0.0/4 multicast
     assert.strictEqual(SsrfGuard.isBlockedIp('239.255.255.255'), true);
     assert.strictEqual(SsrfGuard.isBlockedIp('255.255.255.255'), true); // limited broadcast
@@ -191,6 +194,9 @@ describe('SsrfGuard', () => {
     assert.strictEqual(SsrfGuard.isBlockedIp('198.17.255.255'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('198.20.0.1'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('192.0.1.1'), false);
+    assert.strictEqual(SsrfGuard.isBlockedIp('192.0.3.1'), false);
+    assert.strictEqual(SsrfGuard.isBlockedIp('198.51.101.1'), false);
+    assert.strictEqual(SsrfGuard.isBlockedIp('203.0.112.1'), false);
     assert.strictEqual(SsrfGuard.isBlockedIp('223.255.255.255'), false);
   });
 
@@ -354,8 +360,8 @@ describe('SsrfGuard', () => {
 
 describe('SsrfGuard and plain HTTP', () => {
   const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
-  const guard = new SsrfGuard(['tracker.example.com', '203.0.113.7', 'api.example.com'], {
-    plainHttpHosts: ['tracker.example.com', '203.0.113.7'],
+  const guard = new SsrfGuard(['tracker.example.com', '93.184.216.7', 'api.example.com'], {
+    plainHttpHosts: ['tracker.example.com', '93.184.216.7'],
     lookup: publicLookup,
   });
   const cannotSend = address =>
@@ -365,7 +371,7 @@ describe('SsrfGuard and plain HTTP', () => {
   it('allows http for a host that the manifest writes with http://', async () => {
     for (const url of [
       'http://tracker.example.com/x',
-      'http://203.0.113.7:8080/x',
+      'http://93.184.216.7:8080/x',
       'HTTP://Tracker.Example.COM./x',
     ])
       await assert.doesNotReject(() => guard.assertAllowed(url), url);
@@ -490,7 +496,7 @@ describe('SsrfGuard and plain HTTP', () => {
 
   it('assertRedirect accepts http to http, https to https, and http to https on another allowed host', async () => {
     for (const [next, from] of [
-      ['http://203.0.113.7/b', 'http://tracker.example.com/a'],
+      ['http://93.184.216.7/b', 'http://tracker.example.com/a'],
       ['https://api.example.com/b', 'https://tracker.example.com/a'],
       ['https://api.example.com/b', 'http://tracker.example.com/a'],
     ])

@@ -845,14 +845,55 @@ test('refreshes a rejected token once and honors numeric Retry-After values', as
 test('rejects oversized responses before reading their body', async () => {
   const source = createSource();
   source.getAccessToken = async () => 'token';
-  source._fetchSheetResponse = async () => {
-    const response = new Response('', {
-      headers: { 'content-length': String(50 * 1024 * 1024 + 1) },
-    });
-    response.text = async () => assert.fail('body should not be read');
-    return response;
-  };
+  const response = new Response('{}', {
+    headers: { 'content-length': String(50 * 1024 * 1024 + 1) },
+  });
+  source._fetchSheetResponse = async () => response;
   await assert.rejects(source._fetchSheetValues(), /response exceeds the 50 MB import limit/);
+  assert.equal(response.bodyUsed, false);
+});
+
+// Content-Length can be absent or give the compressed size, so only the read finds the size.
+test('stops reading a response without a Content-Length at the size limit', async () => {
+  const source = createSource();
+  source.getAccessToken = async () => 'token';
+  const chunk = new Uint8Array(8 * 1024 * 1024).fill(32);
+  let sent = 0;
+  let cancelled = false;
+  source._fetchSheetResponse = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          sent += 1;
+          if (sent > 20) controller.close();
+          else controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      })
+    );
+
+  await assert.rejects(source._fetchSheetValues(), /response exceeds the 50 MB import limit/);
+  assert.equal(cancelled, true);
+  assert.ok(sent <= 9, `read ${sent} chunks`);
+});
+
+test('reads a character that is split between two chunks', async () => {
+  const source = createSource();
+  source.getAccessToken = async () => 'token';
+  const bytes = new TextEncoder().encode(JSON.stringify({ values: [['Ціна €']] }));
+  source._fetchSheetResponse = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+          controller.close();
+        },
+      })
+    );
+
+  assert.deepEqual(plain(await source._fetchSheetValues()), [['Ціна €']]);
 });
 
 // These exercise the real _fetchSheetResponse rather than replacing it. It was
