@@ -308,7 +308,7 @@ describe('UpdateDataMartDefinitionService', () => {
               source: {
                 name: 'GitHub',
                 configuration: [{ AccessToken: 'secret-value' }],
-                node: 'stars',
+                node: { token: 'secret-value' },
                 fields: [],
               },
               storage: { fullyQualifiedName: 'dataset.table' },
@@ -320,6 +320,7 @@ describe('UpdateDataMartDefinitionService', () => {
       expect(error).toBeInstanceOf(BusinessViolationException);
       const details = JSON.stringify((error as BusinessViolationException).errorDetails);
       expect(details).toContain('connector.source.fields');
+      expect(details).toContain('connector.source.node');
       expect(details).not.toContain('secret-value');
     });
 

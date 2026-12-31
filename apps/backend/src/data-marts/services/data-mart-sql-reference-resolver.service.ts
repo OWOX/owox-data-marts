@@ -156,11 +156,8 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
     if (type === DataStorageType.AWS_REDSHIFT || type === DataStorageType.LEGACY_GOOGLE_BIGQUERY) {
       return null;
     }
-    const definition = sqlDefinitionOf({
-      definitionType: dataMart.definitionType,
-      definition: await this.resolveDefinition(dataMart),
-    });
-    if (!definition) return null;
+    const definition = await this.resolveDefinition(dataMart);
+    if (!definition || !isSqlDefinition(definition)) return null;
     const options = sqlLexingOptionsFor(dataMart.storage.type);
     const body = toSingleStatement(definition.sqlQuery, options);
     if (!body || isRecursiveQuery(body, options)) return null;
@@ -322,16 +319,15 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
       );
     }
 
-    const sqlDefinition = sqlDefinitionOf(target);
-    if (!sqlDefinition) {
-      this.assertReferencesResolvable(target);
+    this.assertReferencesResolvable(target);
+    if (!isSqlDefinition(definition)) {
       const built = await this.queryBuilderFacade.buildQuery(scope.storage, definition);
       return renderDerivedTable(typeof built === 'string' ? built : built.sql, labelOf(target));
     }
 
     let pending = memo.get(target.id);
     if (!pending) {
-      pending = this.expand(sqlDefinition.sqlQuery, scope, path, memo, target);
+      pending = this.expand(definition.sqlQuery, scope, path, memo, target);
       memo.set(target.id, pending);
     }
     const options = sqlLexingOptionsFor(scope.storage.type);

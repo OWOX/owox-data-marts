@@ -61,7 +61,7 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   [DataMartValidationCode.STORAGE_CREDENTIALS_NOT_FOUND]:
     'Select a saved Credential for the Data Mart Storage before validating the definition.',
   [DataMartValidationCode.DATA_MART_REFERENCE_INVALID]:
-    'A referenced Data Mart cannot be used. Check that it exists, is published, and uses the same Storage. Check that it does not create a reference cycle.',
+    'A Data Mart reference cannot be used. Check that the referenced Data Mart exists, is published, and uses the same Storage. Check that it does not create a reference cycle. If this Data Mart or a referenced one holds SQL but its input source type is not SQL, save its input source again.',
   DATA_MART_SINGLE_SOURCE_CONFIGURATION_REQUIRED:
     'This connector requires exactly one source configuration.',
   DATA_MART_RELATIONSHIP_ALIAS_TAKEN:

@@ -138,6 +138,37 @@ describe('DataMartSqlReferenceResolver', () => {
     expect(await resolver.resolveDefinition(b)).toBe(definition);
   });
 
+  describe('a Data Mart that is not SQL but holds SQL without references', () => {
+    const old = (sqlQuery: string) =>
+      dataMart(ids.nested, 'Old', { sqlQuery }, undefined, DataMartDefinitionType.TABLE);
+
+    it('is read inline, without a view', async () => {
+      const { resolver, createViewExecutorFacade } = createResolver([]);
+
+      expect(await resolver.inlineSource(old('SELECT 1;'))).toMatch(/SELECT 1\s*\)$/);
+      expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+    });
+
+    it('is referenced as a single statement', async () => {
+      const { resolver, queryBuilderFacade } = createResolver([old('SELECT 1;')]);
+      const b = dataMart(ids.b, 'B', { sqlQuery: `SELECT * FROM ${ref('Old', ids.nested)} o` });
+
+      const resolved = (await resolver.resolveDefinition(b)) as { sqlQuery: string };
+
+      expect(resolved.sqlQuery).toMatch(/SELECT 1\s*\) o$/);
+      expect(queryBuilderFacade.buildQuery).not.toHaveBeenCalled();
+    });
+
+    it('is refused as a reference when it runs several statements', async () => {
+      const { resolver } = createResolver([old('SELECT 1; SELECT 2')]);
+      const b = dataMart(ids.b, 'B', { sqlQuery: `SELECT * FROM ${ref('Old', ids.nested)} o` });
+
+      await expect(resolver.resolveDefinition(b)).rejects.toMatchObject({
+        referenceCode: DataMartSqlReferenceErrorCode.MULTI_STATEMENT,
+      });
+    });
+  });
+
   describe('expandSql', () => {
     it('inlines a referenced SQL Data Mart as a labelled derived table', async () => {
       const { resolver } = createResolver([orders]);
