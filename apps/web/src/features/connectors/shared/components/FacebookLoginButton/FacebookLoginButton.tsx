@@ -62,6 +62,11 @@ interface FacebookUserResponse {
 
 let globalAppId: string | null = null;
 
+// A page loads Meta's SDK for one app, so a second connector set up with another app cannot
+// sign in here. Said in words an operator can act on: Meta's own error names no cause.
+const OTHER_APP_MESSAGE =
+  'Sign-in with Facebook is set up for two different Meta apps on this installation, and a page can use only one. Ask your administrator to use the same Meta app for every connector that signs in with Facebook.';
+
 export function FacebookLoginButton({
   appId,
   scope = '',
@@ -75,8 +80,15 @@ export function FacebookLoginButton({
   const [isLoading, setIsLoading] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isOtherApp, setIsOtherApp] = useState(false);
 
   useEffect(() => {
+    // Checked first: the SDK loaded for the other app makes every branch below report "ready".
+    if (appId && globalAppId && globalAppId !== appId) {
+      setIsOtherApp(true);
+      return;
+    }
+
     if (window.FB) {
       setSdkReady(true);
       return;
@@ -95,11 +107,6 @@ export function FacebookLoginButton({
     }
 
     if (!appId) {
-      return;
-    }
-
-    if (globalAppId && globalAppId !== appId) {
-      console.warn('Facebook SDK already initialized with different appId');
       return;
     }
 
@@ -186,7 +193,7 @@ export function FacebookLoginButton({
     );
   };
 
-  const isDisabled = disabled || isLoading || !sdkReady;
+  const isDisabled = disabled || isLoading || !sdkReady || isOtherApp;
 
   const getButtonContent = () => {
     if (isLoading) {
@@ -195,7 +202,7 @@ export function FacebookLoginButton({
     if (children) {
       return children;
     }
-    if (!sdkReady) {
+    if (!sdkReady && !isOtherApp) {
       return 'Loading...';
     }
     return 'Continue with Facebook';
@@ -215,7 +222,9 @@ export function FacebookLoginButton({
         {getButtonContent()}
       </Button>
 
-      {error && <div className='mt-1 text-xs text-red-600'>{error}</div>}
+      {(isOtherApp || error) && (
+        <div className='mt-1 text-xs text-red-600'>{isOtherApp ? OTHER_APP_MESSAGE : error}</div>
+      )}
     </div>
   );
 }

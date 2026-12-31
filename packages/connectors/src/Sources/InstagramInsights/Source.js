@@ -30,7 +30,13 @@ const INSTAGRAM_BEFORE_PROFESSIONAL_SUBCODE = 2108006;
 
 // How many shared accounts the name of a signed-in Credential lists.
 const INSTAGRAM_CREDENTIAL_NAME_ACCOUNTS = 3;
-const INSTAGRAM_OAUTH_TIMEOUT_MS = 30000;
+// The sign-in makes two steps of requests one after the other, and the route that calls it
+// answers "timed out" after 30 seconds without stopping the work. Both steps have to end
+// before that, or the person sees a failure while a Credential is still being created.
+const INSTAGRAM_OAUTH_TIMEOUT_MS = 10000;
+// Meta can report a day up to 48 hours late, so a younger day with a part of its metrics is
+// expected and the next run completes it.
+const INSTAGRAM_LATE_REPORT_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * One Graph API request of the sign-in exchange. Plain fetch on purpose: a sign-in code is
@@ -118,7 +124,8 @@ export class InstagramInsightsSource extends AbstractSource {
       AccountIDs: {
         isRequired: true,
         label: 'Instagram Account IDs',
-        description: 'Instagram professional accounts to fetch data from',
+        description:
+          'Instagram professional accounts to fetch data from. If the list is empty, type the numeric account ID, not the @username',
         attributes: [CONFIG_ATTRIBUTES.DYNAMIC_OPTIONS, CONFIG_ATTRIBUTES.MULTIPLE],
       },
       StartDate: {
@@ -161,6 +168,8 @@ export class InstagramInsightsSource extends AbstractSource {
 
     this.fieldsSchema = InstagramInsightsFieldsSchema;
     this._loggedOnce = new Set();
+    // Metrics Meta refused in this run, as `scope:metric`; they are not asked for again.
+    this._refusedMetrics = new Set();
   }
 
   // Account insights take one day per request. Media metrics are totals since publication,
@@ -320,6 +329,17 @@ export class InstagramInsightsSource extends AbstractSource {
    * A media node hands each page to `onBatch`, which the engine writes at once.
    */
   async fetchData({ nodeName, accountId, fields = [], startDate, endDate, onBatch }) {
+    // The ID is a part of the request path, so any other text would change the request. It is a
+    // warning, because a retry cannot help and must not hold the checkpoint of the other accounts.
+    if (!/^\d+$/.test(accountId)) {
+      throw Object.assign(
+        new Error(
+          `Instagram Account ID must be a number, not a username or a link, got: ${accountId}`
+        ),
+        { isWarning: true }
+      );
+    }
+
     switch (nodeName) {
       case 'account':
         return this._fetchAccount(accountId, fields);
@@ -357,15 +377,17 @@ export class InstagramInsightsSource extends AbstractSource {
    * One row with the totals of one day. Returns no row when Meta has no value for any of the
    * metrics, so that an import of a day Meta no longer keeps does not replace a row imported
    * earlier with empty values. A day for which Meta returns only some of the metrics still
-   * gives a row, and the engine writes the missing ones as empty: Meta keeps `viewers` longer
-   * than the other metrics, so a backfill of an old day can empty values imported earlier.
+   * gives a row, and the engine writes the missing ones as empty. Meta keeps `viewers` for a
+   * shorter time than the other metrics (about 200 days against about 400 on 2026-12-28), so a
+   * backfill of an old day empties values imported earlier; the run warns about it.
    */
   async _fetchAccountInsights(accountId, fields, date) {
     const schemaFields = this.fieldsSchema.account_insights.fields;
+    const selected = fields.filter(field => schemaFields[field]?.metric);
     // The plain metrics go in one request and each breakdown in its own: Meta refuses the
     // whole request when one of its metrics does not support the breakdown.
     const fieldsByBreakdown = new Map();
-    for (const name of fields.filter(field => schemaFields[field]?.metric)) {
+    for (const name of selected) {
       const breakdown = schemaFields[name].breakdown?.name ?? '';
       fieldsByBreakdown.set(breakdown, [...(fieldsByBreakdown.get(breakdown) ?? []), name]);
     }
@@ -373,19 +395,10 @@ export class InstagramInsightsSource extends AbstractSource {
     const values = {};
     for (const [breakdown, names] of fieldsByBreakdown) {
       const metrics = [...new Set(names.map(name => schemaFields[name].metric))];
-      const body = await this.urlFetchJsonWithRetry(
-        this._url(`${accountId}/insights`, {
-          metric: metrics.join(','),
-          period: 'day',
-          metric_type: 'total_value',
-          ...(breakdown && { breakdown }),
-          ...this._dayWindow(date),
-        })
-      );
-      const totals = new Map((body.data ?? []).map(item => [item.name, item.total_value]));
+      const totals = await this._fetchAccountTotals(accountId, metrics, breakdown, date);
       for (const name of names) {
         const { metric, breakdown: split } = schemaFields[name];
-        const total = totals.get(metric);
+        const total = totals[metric];
         const value = split ? this._breakdownValue(total, split.value) : total?.value;
         if (value !== undefined && value !== null) values[name] = value;
       }
@@ -399,7 +412,80 @@ export class InstagramInsightsSource extends AbstractSource {
       );
       return [];
     }
+    const missing = selected.filter(name => !(name in values));
+    if (missing.length > 0 && Date.now() - Date.parse(`${date}T00:00:00Z`) > INSTAGRAM_LATE_REPORT_MS) {
+      this._logOnce(
+        LOG_LEVEL.WARN,
+        `Meta returned no ${missing.join(', ')} for some older days of the window. These ` +
+          'fields are written as empty for such a day and replace a value imported earlier, ' +
+          'so do not backfill days Meta no longer keeps a metric for'
+      );
+    }
     return [{ date: new Date(`${date}T00:00:00Z`), account_id: String(accountId), ...values }];
+  }
+
+  /**
+   * The totals of one day by metric name. When Meta refuses the combined request with code
+   * 100, each metric is asked for alone and a refused one is left out with a warning. When
+   * every metric is refused, the request is wrong and not a metric, so the import fails as it
+   * does for a single metric.
+   */
+  async _fetchAccountTotals(accountId, metrics, breakdown, date) {
+    const scope = `account_insights/${breakdown}`;
+    const request = async asked => {
+      const body = await this.urlFetchJsonWithRetry(
+        this._url(`${accountId}/insights`, {
+          metric: asked.join(','),
+          period: 'day',
+          metric_type: 'total_value',
+          ...(breakdown && { breakdown }),
+          ...this._dayWindow(date),
+        })
+      );
+      return Object.fromEntries((body.data ?? []).map(item => [item.name, item.total_value]));
+    };
+
+    const asked = metrics.filter(metric => !this._refusedMetrics.has(`${scope}:${metric}`));
+    if (asked.length === 0) return {};
+    try {
+      return await request(asked);
+    } catch (error) {
+      const isInvalidParameter =
+        Number(error.payload?.error?.code) === INSTAGRAM_INVALID_PARAMETER_CODE;
+      if (!isInvalidParameter || asked.length === 1) throw error;
+      const { values, refused } = await this._requestMetricsOneByOne(scope, asked, request);
+      if (refused.length === asked.length) throw error;
+      for (const metric of refused) {
+        this._logOnce(
+          LOG_LEVEL.WARN,
+          `Instagram does not return ${metric} for account insights, so it stays empty`
+        );
+      }
+      return values;
+    }
+  }
+
+  /**
+   * Asks for each metric alone after Meta refused them together with code 100. A metric that
+   * is refused while another one is answered is remembered for the rest of the run: then it
+   * is the metric Meta does not support, and asking again costs a request each time.
+   * @returns {Promise<{values: Object, refused: string[]}>}
+   */
+  async _requestMetricsOneByOne(scope, metrics, request) {
+    const values = {};
+    const refused = [];
+    for (const metric of metrics) {
+      try {
+        Object.assign(values, await request([metric]));
+      } catch (error) {
+        if (Number(error.payload?.error?.code) !== INSTAGRAM_INVALID_PARAMETER_CODE) throw error;
+        refused.push(metric);
+      }
+    }
+    if (refused.length < metrics.length) {
+      for (const metric of refused) this._refusedMetrics.add(`${scope}:${metric}`);
+    }
+    return { values, refused };
   }
 
   /** The part of a broken-down total whose dimension value is `dimensionValue`. */
@@ -427,7 +513,7 @@ export class InstagramInsightsSource extends AbstractSource {
       ]),
     ];
     const metrics = selected.map(name => node.fields[name].metric).filter(Boolean);
-    const stats = { media: 0, withoutInsights: 0 };
+    const stats = { media: 0, withoutInsights: 0, missing: 0 };
     const rows = [];
 
     let url = this._url(`${accountId}/media`, {
@@ -456,6 +542,9 @@ export class InstagramInsightsSource extends AbstractSource {
         // Switch to it if the request count hurts, after checking what it returns for a
         // media without insights.
         const values = await this._fetchMediaMetrics(media, metrics, stats);
+        // A media Meta no longer has: a row of empty metrics would replace the totals of
+        // earlier runs, and no later run lists the media again to restore them.
+        if (!values) continue;
         batch.push(this._mediaRow({ node, selected, media, accountId, publishedDate, values }));
       }
       stats.media += batch.length;
@@ -469,7 +558,15 @@ export class InstagramInsightsSource extends AbstractSource {
         LOG_LEVEL.INFO,
         `${stats.withoutInsights} of ${stats.media} media in ${nodeName} have no insights and ` +
           'keep empty metrics: Meta has none for media published before the account became ' +
-          'a professional one, or for media deleted during the import'
+          'a professional one'
+      );
+    }
+    if (stats.missing > 0) {
+      this.context.log(
+        LOG_LEVEL.WARN,
+        `${stats.missing} media in ${nodeName} got no row in this run: Meta listed them and then ` +
+          'answered that they do not exist or that the token cannot read them. A media deleted ' +
+          'during the import does this; rows imported earlier are kept'
       );
     }
     return rows;
@@ -498,56 +595,48 @@ export class InstagramInsightsSource extends AbstractSource {
   }
 
   /**
-   * The lifetime metrics of one media, by metric name. A media Meta has no insights for
-   * gives an empty object; any other failure is thrown.
+   * The lifetime metrics of one media, by metric name. A media published before the account
+   * became professional gives an empty object, a media Meta no longer has gives null, and any
+   * other failure is thrown.
+   *
+   * Meta refuses the whole request when one metric is not available for the media. On
+   * 2026-12-28 it accepted every metric of the schema for a photo, a carousel, a feed video
+   * and a Reel, so the fallback is the path for a metric Meta stops returning later: each
+   * metric is asked for alone and a refused one stays empty. A selection of refused metrics
+   * only gives the same result as a mixed one: the row with empty metrics and a warning, not a
+   * run that fails on this media every time.
    */
   async _fetchMediaMetrics(media, metrics, stats) {
-    if (metrics.length === 0) return {};
+    // ponytail: remembered per media type and product. If the warning shows that Meta
+    // refuses a metric for a whole media type, give that type its own metric list in the
+    // schema instead.
+    const scope = `${media.media_product_type}/${media.media_type}`;
+    const request = asked => this._requestMediaInsights(media.id, asked);
+    const asked = metrics.filter(metric => !this._refusedMetrics.has(`${scope}:${metric}`));
+    if (asked.length === 0) return {};
     try {
-      return await this._requestMediaInsights(media.id, metrics);
+      return await request(asked);
     } catch (error) {
       const graphError = error.payload?.error ?? {};
       const code = Number(graphError.code);
       const subcode = Number(graphError.error_subcode);
-      const hasNoInsights =
-        subcode === INSTAGRAM_BEFORE_PROFESSIONAL_SUBCODE ||
-        (code === INSTAGRAM_INVALID_PARAMETER_CODE &&
-          subcode === INSTAGRAM_MISSING_OBJECT_SUBCODE);
-      if (hasNoInsights) {
+      if (subcode === INSTAGRAM_BEFORE_PROFESSIONAL_SUBCODE) {
         stats.withoutInsights += 1;
         return {};
       }
       if (code !== INSTAGRAM_INVALID_PARAMETER_CODE) throw error;
-      if (metrics.length === 1) {
-        this._noteRefusedMetric(media, metrics[0]);
+      if (subcode === INSTAGRAM_MISSING_OBJECT_SUBCODE) {
+        stats.missing += 1;
+        return null;
+      }
+      if (asked.length === 1) {
+        this._noteRefusedMetric(media, asked[0]);
         return {};
       }
-      return this._fetchMediaMetricsOneByOne(media, metrics);
+      const { values, refused } = await this._requestMetricsOneByOne(scope, asked, request);
+      for (const metric of refused) this._noteRefusedMetric(media, metric);
+      return values;
     }
-  }
-
-  /**
-   * Meta refuses the whole request when one metric is not available for the media. On
-   * 2026-12-28 it accepted every metric of the schema for a photo, a carousel, a feed video
-   * and a Reel, so this is the path for a metric Meta stops returning later. When
-   * the combined request is refused, each metric is asked for alone and a refused one stays
-   * empty. A selection of refused metrics only gives the same result as a mixed one: the row
-   * with empty metrics and a warning, not a run that fails on this media every time.
-   */
-  async _fetchMediaMetricsOneByOne(media, metrics) {
-    // ponytail: one request per metric, for each media whose combined request is refused.
-    // If the warning below shows that Meta refuses a metric for a whole media type, give
-    // that type its own metric list in the schema instead.
-    const values = {};
-    for (const metric of metrics) {
-      try {
-        Object.assign(values, await this._requestMediaInsights(media.id, [metric]));
-      } catch (error) {
-        if (Number(error.payload?.error?.code) !== INSTAGRAM_INVALID_PARAMETER_CODE) throw error;
-        this._noteRefusedMetric(media, metric);
-      }
-    }
-    return values;
   }
 
   _noteRefusedMetric(media, metric) {

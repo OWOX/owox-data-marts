@@ -84,3 +84,40 @@ describe('Facebook sign-in with a scope list', () => {
     expect(onOAuthSuccess).toHaveBeenCalledExactlyOnceWith({ accessToken: 'short-token' });
   });
 });
+
+// Kept last: it loads the SDK through the button, which fixes the page's app for this file.
+describe('Facebook sign-in on an installation with two Meta apps', () => {
+  const settings = (AppId: string) => ({ vars: { AppId }, isEnabled: true });
+  const renderFor = (AppId: string) =>
+    render(
+      <FacebookOauthRender
+        isLoading={false}
+        status={null}
+        settings={settings(AppId)}
+        onOAuthSuccess={onOAuthSuccess}
+      />
+    );
+
+  it('names the cause and opens no dialog for the connector of the second app', () => {
+    delete window.FB;
+    renderFor('app-1').unmount();
+    window.FB = {
+      init: vi.fn(),
+      login: login as unknown as NonNullable<Window['FB']>['login'],
+      api: vi.fn(),
+    };
+
+    renderFor('app-2');
+
+    expect(screen.getByText(/two different Meta apps/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue with Facebook' })).toBeDisabled();
+
+    // The connector of the first app still signs in.
+    renderFor('app-1');
+    const [first] = screen
+      .getAllByRole('button', { name: 'Continue with Facebook' })
+      .filter(button => !(button as HTMLButtonElement).disabled);
+    fireEvent.click(first);
+    expect(login).toHaveBeenCalledOnce();
+  });
+});

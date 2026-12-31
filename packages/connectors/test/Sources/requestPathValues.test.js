@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadGasClass } from '../support/loadGasClass.js';
 import { FacebookMarketingSource } from '../../src/Sources/FacebookMarketing/Source.js';
 import { GitHubSource } from '../../src/Sources/GitHub/Source.js';
+import { InstagramInsightsSource } from '../../src/Sources/InstagramInsights/Source.js';
 import { OpenExchangeRatesSource } from '../../src/Sources/OpenExchangeRates/Source.js';
 import { OpenHolidaysSource } from '../../src/Sources/OpenHolidays/Source.js';
 import { RedditAdsSource } from '../../src/Sources/RedditAds/Source.js';
@@ -14,6 +15,8 @@ for (const file of ['Core/Utils/ShortLinksUtils.js', 'Sources/RedditAds/Helper.j
 
 // An ID or a name from the settings is a part of the request path, so it must not change the path.
 const OTHER_PATHS = ['..', '.', '1/../../me', '1/me', '1?a=b', '1#', '%2e%2e', 'a b', '1&a=b', ''];
+// What a person types when the list shows usernames.
+const NOT_AN_ID = { 'Instagram Insights': ['@brand', 'brand', 'https://www.instagram.com/brand/'] };
 
 const createSource = (Source, parameters, fieldsSchema) =>
   Object.assign(Object.create(Source.prototype), {
@@ -33,6 +36,12 @@ describe('values of the settings in a request path', () => {
       '123',
       /Account ID must be a number without the act_ prefix/,
     ],
+    'Instagram Insights': [
+      InstagramInsightsSource,
+      'account',
+      '17841400000000000',
+      /Account ID must be a number, not a username/,
+    ],
     'Reddit Ads': [RedditAdsSource, 'campaigns', 'a2_x1', /Account ID can have only letters/],
     'X Ads': [XAdsSource, 'campaigns', '18ce54d4x5t', /Account ID can have only letters/],
   };
@@ -48,6 +57,10 @@ describe('values of the settings in a request path', () => {
         await next();
         return Response.json({ data: [] });
       },
+      urlFetchJsonWithRetry: async () => {
+        await next();
+        return { data: [] };
+      },
       _getOAuthConfig: () => ({}),
       _refreshAccessToken: async () => 'token',
     });
@@ -55,7 +68,7 @@ describe('values of the settings in a request path', () => {
   };
 
   it.each(Object.keys(byAccount))('%s: refuses an account ID that changes the path', async name => {
-    for (const accountId of OTHER_PATHS) {
+    for (const accountId of [...OTHER_PATHS, ...(NOT_AN_ID[name] ?? [])]) {
       const { next, run } = request(name, accountId);
       // A warning: the next run cannot succeed either, so the other accounts keep their checkpoint.
       await expect(run, accountId).rejects.toMatchObject({
