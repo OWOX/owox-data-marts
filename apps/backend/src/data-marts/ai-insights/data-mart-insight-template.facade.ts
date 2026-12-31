@@ -1,4 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  imageAddressesIn,
+  limitMarkdownAddresses,
+  linkAddressesIn,
+} from '../../common/markdown/helpers/limit-markdown-addresses';
 import { TemplateRenderFacade } from '../../common/template/facades/template-render.facade';
 import {
   TEMPLATE_RENDER_FACADE,
@@ -13,6 +19,7 @@ import {
   DataMartInsightTemplateStatus,
   DataMartPromptMetaEntry,
   isPromptAnswerError,
+  isPromptAnswerOk,
   isPromptAnswerRestricted,
   isPromptAnswerWarning,
   PromptTagMetaEntry,
@@ -43,7 +50,7 @@ export class DataMartInsightTemplateFacadeImpl implements DataMartInsightTemplat
       additionalParams: { ...input.params, wholeTemplate: input.template },
     };
 
-    const { rendered, meta } = await this.templateRenderer.render(
+    const { rendered, templateText, meta } = await this.templateRenderer.render(
       baseInput,
       [this.promptHandler],
       input.disableBaseTagHandlers
@@ -79,10 +86,37 @@ export class DataMartInsightTemplateFacadeImpl implements DataMartInsightTemplat
     this.promptProcessedEvents.produce(prompts, input.promptProcessedContext);
 
     return {
-      rendered: rendered,
+      rendered:
+        prompts.length > 0
+          ? this.limitAddresses(rendered, templateText, prompts, input.params)
+          : rendered,
       status: this.computeStatus(prompts),
       prompts,
     };
+  }
+
+  private limitAddresses(
+    rendered: string,
+    templateText: string,
+    prompts: DataMartPromptMetaEntry[],
+    { projectId, dataMartId }: DataMartInsightTemplateInput['params']
+  ): string {
+    // An answer that is not OK also shows the prompt, so only its reason counts.
+    const answers = prompts.map(({ promptAnswer, meta }) =>
+      isPromptAnswerOk(meta.status) ? promptAnswer : meta.reasonDescription
+    );
+    const images = imageAddressesIn(templateText);
+    const links = [templateText, ...answers].flatMap(text => linkAddressesIn(text ?? ''));
+    const limited = limitMarkdownAddresses(rendered, { images, links });
+    // An answer must not decide which images of the template show.
+    if (isDeepStrictEqual(imageAddressesIn(limited), images)) {
+      return limited;
+    }
+    this.logger.warn('Text without images: an AI answer changes which images show', {
+      projectId,
+      dataMartId,
+    });
+    return limitMarkdownAddresses(limited, { images: [], links });
   }
 
   private computeStatus(prompts: DataMartPromptMetaEntry[]) {

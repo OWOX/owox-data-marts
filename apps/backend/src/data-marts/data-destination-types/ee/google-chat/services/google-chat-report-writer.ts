@@ -48,7 +48,7 @@ function truncateUtf8(value: string, maxBytes: number): string {
 function isMarkdownTableDelimiter(line: string): boolean {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
   const cells = trimmed.split('|').map(cell => cell.trim());
-  return cells.length >= 2 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+  return cells.length >= 2 && cells.every(cell => /^:?-+:?$/.test(cell));
 }
 
 function boldHeading(text: string): string {

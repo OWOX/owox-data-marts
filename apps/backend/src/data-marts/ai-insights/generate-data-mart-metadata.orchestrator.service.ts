@@ -3,6 +3,11 @@ import { AI_CHAT_PROVIDER } from '../../common/ai-insights/services/ai-chat-prov
 import { AiChatProvider } from '../../common/ai-insights/agent/ai-core';
 import { ToolRegistry } from '../../common/ai-insights/agent/tool-registry';
 import { BusinessViolationException } from '../../common/exceptions/business-violation.exception';
+import {
+  imageAddressesIn,
+  KnownAddresses,
+  limitMarkdownAddresses,
+} from '../../common/markdown/helpers/limit-markdown-addresses';
 import { DataMartDefinitionValidatorFacade } from '../data-storage-types/facades/data-mart-definition-validator-facade.service';
 import type { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { isConnected } from '../data-storage-types/data-mart-schema.utils';
@@ -19,6 +24,7 @@ import {
   SharedAgentContext,
 } from './ai-insights-types';
 import { AI_INSIGHTS_SCHEMA_EXPIRES_AFTER_MS } from './ai-insights.constants';
+import { stringsIn } from './utils/strings-in';
 
 const METADATA_SAMPLE_ROW_LIMIT = 30;
 
@@ -137,7 +143,32 @@ export class GenerateDataMartMetadataOrchestratorService {
         `names_raw=[${rawNames.join(', ')}] names_canonical=[${canonicalNames.join(', ')}]`
     );
 
-    return this.shapeResponseToScope(normalized, request);
+    const current = stringsIn([dataMart.title, dataMart.description, schema]);
+    const known = {
+      images: current.flatMap(imageAddressesIn),
+      links: [...current, ...stringsIn(sampleRows)],
+    };
+
+    return this.shapeResponseToScope(this.limitAddresses(normalized, known), request);
+  }
+
+  private limitAddresses(
+    aiResult: GenerateDataMartMetadataResponse,
+    known: KnownAddresses
+  ): GenerateDataMartMetadataResponse {
+    // Only the description of the Data Mart is shown as Markdown.
+    const limitPlainText = (text: string | undefined, addresses: KnownAddresses) =>
+      text && limitMarkdownAddresses(text, addresses, true);
+
+    return {
+      title: limitPlainText(aiResult.title, { links: known.links }),
+      description: aiResult.description && limitMarkdownAddresses(aiResult.description, known),
+      fields: aiResult.fields?.map(({ name, alias, description }) => ({
+        name,
+        alias: limitPlainText(alias, { links: known.links }),
+        description: limitPlainText(description, known),
+      })),
+    };
   }
 
   private normalizeAiFields(
