@@ -134,7 +134,14 @@ export function createPluginActions(requester: IframeRequester): PluginActions {
         try {
           execution = await read(id, POLL_WAIT_SECONDS, signal);
         } catch (error) {
-          if (error instanceof PluginTransportError && error.payload.code === 'TIMEOUT') continue;
+          // The execution still runs. The host waits before it reports IDP_UNAVAILABLE, so this
+          // does not poll in a tight loop.
+          if (
+            error instanceof PluginTransportError &&
+            (error.payload.code === 'TIMEOUT' || error.payload.apiCode === 'IDP_UNAVAILABLE')
+          ) {
+            continue;
+          }
           throw error;
         }
         if (FINAL_STATUSES.has(execution.status)) return settle<T>(execution);

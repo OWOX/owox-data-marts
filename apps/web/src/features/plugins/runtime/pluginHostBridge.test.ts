@@ -2031,6 +2031,89 @@ describe('plugin host bridge', () => {
       expect(h.fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    describe('when OWOX cannot check the current role', () => {
+      const unavailable = () =>
+        Response.json({ code: 'IDP_UNAVAILABLE', message: 'Unavailable' }, { status: 503 });
+      const poll: PluginRequestInput = {
+        kind: 'api',
+        method: 'GET',
+        path: '/api/plugins/runtime/executions/e1?waitSeconds=20',
+      };
+      const credentialFetch: PluginRequestInput = {
+        kind: 'credentialFetch',
+        version: 1,
+        handle: 'github',
+        url: 'https://api.github.com/user',
+        method: 'GET',
+      };
+      const credentialAi: PluginRequestInput = {
+        kind: 'credentialAi',
+        version: 1,
+        handle: 'ai',
+        operation: 'generate',
+        model: 'fast',
+        options: { prompt: [] },
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers({
+          toFake: ['setTimeout'],
+          shouldAdvanceTime: true,
+          advanceTimeDelta: 200,
+        });
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it.each([
+        ['an action poll', poll],
+        ['a Credential fetch', credentialFetch],
+        ['a Credential AI call', credentialAi],
+      ])('repeats %s once', async (_name, request) => {
+        const h = await harness();
+        h.fetchMock.mockReturnValueOnce(Promise.resolve(unavailable()));
+
+        const response = await h.send(request);
+
+        expect(response).toMatchObject({ ok: true });
+        expect(h.fetchMock).toHaveBeenCalledTimes(2);
+        expect(h.fetchMock.mock.calls[1]).toEqual(h.fetchMock.mock.calls[0]);
+      });
+
+      it('answers with the refusal when the repeat fails too', async () => {
+        const h = await harness(async () => unavailable());
+
+        const response = await h.send(credentialFetch);
+
+        expect(response).toMatchObject({
+          ok: false,
+          error: { code: 'HTTP_ERROR', status: 503, apiCode: 'IDP_UNAVAILABLE' },
+        });
+        expect(h.fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not repeat a 503 with another code, which a handler may have sent', async () => {
+        const h = await harness(async () => Response.json({ code: 'BUSY' }, { status: 503 }));
+
+        const response = await h.send(credentialFetch);
+
+        expect(response).toMatchObject({ ok: false, error: { status: 503, apiCode: 'BUSY' } });
+        expect(h.fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not repeat a call that the plugin cancelled during the wait', async () => {
+        const h = await harness(async () => unavailable());
+
+        const answer = h.send({ ...credentialFetch, id: 'cancelled-1' });
+        await vi.waitFor(() => {
+          expect(h.fetchMock).toHaveBeenCalledTimes(1);
+        });
+        h.raw({ id: 'cancel-1', kind: 'cancel', targetId: 'cancelled-1' });
+
+        expect(await answer).toMatchObject({ ok: false });
+        expect(h.fetchMock).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('keeps successful GET streams transferable through the host', async () => {
       const h = await harness(
         async () =>

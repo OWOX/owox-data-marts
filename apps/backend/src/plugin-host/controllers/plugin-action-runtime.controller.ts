@@ -96,7 +96,7 @@ export class PluginActionRuntimeController {
     return this.mapper.toActionWorkerContextResponse(current);
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Get('executions/:id')
   @ApiOkResponse({ type: PluginActionExecutionApiDto })
   async get(
@@ -121,7 +121,8 @@ export class PluginActionRuntimeController {
     }
   }
 
-  @Auth(Role.viewer(Strategy.PARSE))
+  // The answer holds the result when the execution has already finished.
+  @Auth(Role.viewer(Strategy.INTROSPECT))
   @Post('executions/:id/cancel')
   @HttpCode(200)
   @ApiOkResponse({ type: PluginActionExecutionApiDto })

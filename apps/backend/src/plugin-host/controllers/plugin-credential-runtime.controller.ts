@@ -44,7 +44,7 @@ import { requestAbortSignal } from '../utils/request-abort-signal.util';
 
 @ApiTags('Plugin Credentials')
 @Controller('plugins/runtime/credentials')
-@Auth(Role.viewer(Strategy.PARSE))
+@Auth(Role.viewer(Strategy.INTROSPECT))
 @RequirePluginAuth()
 @UseFilters(PluginHostExceptionFilter)
 export class PluginCredentialRuntimeController {
