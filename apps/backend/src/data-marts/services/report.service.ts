@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository, OptimisticLockVersionMismatchError } from 'typeorm';
 import { Transactional } from 'typeorm-transactional';
@@ -158,6 +159,28 @@ export class ReportService {
   }
 
   /**
+   * In the caller's transaction, right before it writes a new target: throws when the report got
+   * another target after it was read. A save writes only the columns that it changes, so two saves
+   * that passed the check could together store a Destination and a spreadsheet that nobody checked.
+   */
+  async assertSameTarget(read: {
+    id: string;
+    destinationId: string;
+    destinationConfig: DataDestinationConfig;
+  }): Promise<void> {
+    const query = this.repository
+      .createQueryBuilder('report')
+      .select(['report.id', 'report.destinationConfig'])
+      .where('report.id = :id AND report.dataDestination = :destinationId', read);
+    const { type } = this.repository.manager.connection.options;
+    if (type === 'mysql' || type === 'mariadb') query.setLock('pessimistic_write');
+    const current = await query.getOne();
+    if (!current || !isDeepStrictEqual(current.destinationConfig, read.destinationConfig)) {
+      throw new ConflictException('This report has just changed. Reload it and save it again.');
+    }
+  }
+
+  /**
    * Checks whether any report already exists for the given data mart +
    * destination pair. Used by flows where the pair is unique by design —
    * e.g. Looker Studio reports, whose id is deterministic per pair.
@@ -175,13 +198,22 @@ export class ReportService {
     });
   }
 
-  /** Only the reports' own columns, without their Data Mart and Destination. */
+  /** Only what a check of the reports' targets needs, with the owners and the id of the Data Mart. */
   async getAllByDestinationIdAndProjectId(
     destinationId: string,
     projectId: string
   ): Promise<Report[]> {
     return this.repository.find({
+      select: {
+        id: true,
+        title: true,
+        createdById: true,
+        destinationConfig: true,
+        dataMart: { id: true },
+        owners: true,
+      },
       where: { dataDestination: { id: destinationId }, dataMart: { projectId } },
+      relations: { dataMart: true, owners: true },
       loadEagerRelations: false,
     });
   }

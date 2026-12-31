@@ -16,40 +16,66 @@ const OCCUPIED =
   'This sheet already has a report that you cannot change, and OWOX Data Marts cannot ' +
   'confirm that you can edit the spreadsheet. Pick another sheet.';
 
-const report = (id: string, spreadsheetId: string, sheetId = 0, createdById = 'user-2') => ({
+const OTHER_MEMBER =
+  'This Credential cannot be used for a report of another member: Google does not show that ' +
+  'they can edit its spreadsheet. Ask a person who can edit the Credential to select it.';
+const OWNER = { type: 'user', role: 'owner', emailAddress: 'owner@example.com' };
+const writer = (emailAddress: string) => ({ type: 'user', role: 'writer', emailAddress });
+
+/** A report that the member created. */
+const report = (id: string, spreadsheetId: string, sheetId = 0) => ({
   id,
   title: `Report ${id}`,
-  createdById,
+  createdById: 'user-1',
+  ownerIds: [] as string[],
+  dataMart: { id: 'dm-1' },
   destinationConfig: { type: 'google-sheets-config', spreadsheetId, sheetId },
 });
+/** A report that `bob` created. */
+const reportOfBob = (id: string, spreadsheetId: string, ownerIds = ['bob']) => ({
+  ...report(id, spreadsheetId),
+  createdById: 'bob',
+  ownerIds,
+});
 
-/** The member can edit the spreadsheet `mine` in Google, and no other. */
+const GRANTS: Record<string, string[]> = {
+  mine: [EMAIL],
+  bobs: ['bob@owox.com'],
+  team: ['bob@owox.com', 'eve@owox.com'],
+};
+
+/** In Google the member can edit the spreadsheet `mine`, Bob `bobs` and `team`, Eve only `team`. */
 function build(reports: object[]) {
   const adapter = {
-    listFilePermissions: jest.fn(async (id: string) =>
-      id === 'mine' ? [{ type: 'user', role: 'writer', emailAddress: EMAIL }] : []
-    ),
+    listFilePermissions: jest.fn(async (id: string) => [OWNER, ...(GRANTS[id] ?? []).map(writer)]),
     isFileCreatedFor: jest.fn().mockResolvedValue(false),
   };
   const client = { adapter, driveCapable: true };
-  const accessDecisionService = { canAccess: jest.fn().mockResolvedValue(false) };
+  const accessDecisionService = {
+    canAccess: jest.fn().mockResolvedValue(false),
+    canAccessMany: jest.fn().mockResolvedValue(new Map([['dm-1', false]])),
+  };
+  const idpProjectionsFacade = {
+    getProjectMembers: jest.fn().mockResolvedValue([
+      { userId: 'bob', email: 'bob@owox.com', role: 'viewer', isOutbound: false },
+      { userId: 'eve', email: 'eve@owox.com', role: 'viewer', isOutbound: false },
+      { userId: 'gone', email: 'gone@owox.com', role: 'viewer', isOutbound: true },
+    ]),
+    getUserProjection: jest.fn(async (userId: string) => ({ email: `${userId}@owox.com` })),
+  };
   const reportService = {
     getAllByDestinationIdAndProjectId: jest.fn().mockResolvedValue(reports),
     findIdsByGoogleSheet: jest.fn().mockResolvedValue([]),
   };
-  const reportAccessService = {
-    canMutate: jest.fn(
-      async (_userId: string, _roles: string[], reportId: string) => reportId !== 'foreign-report'
-    ),
-  };
+  const reportAccessService = { canMutate: jest.fn().mockResolvedValue(false) };
   const adapterFactory = { createForCandidate: jest.fn().mockResolvedValue(client) };
   const validator = new GoogleSheetsCredentialChangeValidator(
     accessDecisionService as never,
     reportService as never,
-    reportAccessService as never,
+    idpProjectionsFacade as never,
     adapterFactory as never,
     new GoogleSheetsRequesterAccessService(
-      {} as never,
+      idpProjectionsFacade as never,
       accessDecisionService as never,
       {} as never,
       reportService as never,
@@ -63,6 +89,7 @@ function build(reports: object[]) {
     adapter,
     client,
     accessDecisionService,
+    idpProjectionsFacade,
     reportService,
     reportAccessService,
     adapterFactory,
@@ -89,28 +116,109 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
     expect(adapterFactory.createForCandidate).not.toHaveBeenCalled();
   });
 
-  it('refuses a report that the member created, though they can no longer change it', async () => {
-    const { validate, reportAccessService } = build([
-      report('foreign-report', 'foreign', 0, 'user-1'),
-    ]);
+  it.each([
+    ['created, though they left its owners', { createdById: 'user-1', ownerIds: ['bob'] }, false],
+    ['own', { createdById: 'bob', ownerIds: ['user-1'] }, false],
+    ['can change through its Data Mart', { createdById: 'bob', ownerIds: ['bob'] }, true],
+  ])('checks the member for a report that they %s', async (_label, people, canEditDataMart) => {
+    // Bob can edit the spreadsheet, and that is not enough.
+    const { validate, accessDecisionService } = build([{ ...report('1', 'bobs'), ...people }]);
+    accessDecisionService.canAccessMany.mockResolvedValue(new Map([['dm-1', canEditDataMart]]));
 
     await expect(validate()).rejects.toThrow(
-      `This Credential cannot be used for the report "Report foreign-report". ${NOT_SHARED}`
+      `This Credential cannot be used for the report "Report 1". ${NOT_SHARED}`
     );
-    expect(reportAccessService.canMutate).not.toHaveBeenCalled();
+    expect(accessDecisionService.canAccessMany.mock.calls).toEqual([
+      ['user-1', ['viewer'], EntityType.DATA_MART, ['dm-1'], Action.EDIT, 'proj-1'],
+    ]);
   });
 
-  it("asks Google nothing about somebody else's report that the member cannot change", async () => {
-    const { validate, reportService, adapterFactory } = build([
-      report('foreign-report', 'foreign'),
-    ]);
+  describe('a report of another member', () => {
+    beforeEach(() => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    });
 
-    await expect(validate()).resolves.toBeUndefined();
-    expect(reportService.getAllByDestinationIdAndProjectId).toHaveBeenCalledWith(
-      'dest-1',
-      'proj-1'
-    );
-    expect(adapterFactory.createForCandidate).not.toHaveBeenCalled();
+    it('is refused when they cannot edit its spreadsheet, without its title', async () => {
+      const { validate } = build([reportOfBob('1', 'foreign')]);
+
+      await expect(validate()).rejects.toMatchObject({
+        message: OTHER_MEMBER,
+        code: 'REPORT_SPREADSHEET_NOT_EDITABLE',
+      });
+    });
+
+    it('is accepted when they can edit its spreadsheet and the member cannot', async () => {
+      const { validate } = build([reportOfBob('1', 'bobs')]);
+
+      await expect(validate()).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['its creator cannot edit the spreadsheet', { createdById: 'eve', ownerIds: ['bob'] }],
+      ['one of its owners cannot edit the spreadsheet', { createdById: 'bob', ownerIds: ['eve'] }],
+    ])('is refused when %s', async (_label, people) => {
+      const { validate } = build([{ ...report('1', 'bobs'), ...people }]);
+
+      await expect(validate()).rejects.toThrow(OTHER_MEMBER);
+    });
+
+    it('is accepted when all of them can edit the spreadsheet', async () => {
+      const { validate } = build([reportOfBob('1', 'team', ['bob', 'eve'])]);
+
+      await expect(validate()).resolves.toBeUndefined();
+    });
+
+    it('is accepted when they can edit the new Credential, whatever Google shows', async () => {
+      const { validate, accessDecisionService, adapter } = build([reportOfBob('1', 'foreign')]);
+      accessDecisionService.canAccess.mockImplementation(
+        async (userId: string) => userId === 'bob'
+      );
+
+      await expect(validate()).resolves.toBeUndefined();
+      expect(accessDecisionService.canAccess).toHaveBeenLastCalledWith(
+        'bob',
+        ['viewer'],
+        EntityType.CREDENTIAL,
+        'cred-new',
+        Action.EDIT,
+        'proj-1'
+      );
+      expect(adapter.listFilePermissions).not.toHaveBeenCalled();
+    });
+
+    it.each(['gone', 'removed'])('leaves out a person who left the project: %s', async userId => {
+      const { validate } = build([{ ...reportOfBob('1', 'bobs'), createdById: userId }]);
+
+      await expect(validate()).resolves.toBeUndefined();
+    });
+
+    it('is refused when all of them left the project', async () => {
+      const { validate } = build([{ ...reportOfBob('1', 'bobs', []), createdById: 'gone' }]);
+
+      await expect(validate()).rejects.toThrow(OTHER_MEMBER);
+    });
+
+    it('is refused in the sheet of a report that they cannot change, when Google does not show the sharing', async () => {
+      const { validate, client, reportService, reportAccessService } = build([
+        reportOfBob('1', 'foreign'),
+      ]);
+      client.driveCapable = false;
+      reportService.findIdsByGoogleSheet.mockResolvedValue(['report-9']);
+
+      await expect(validate()).rejects.toThrow(OTHER_MEMBER);
+      expect(reportAccessService.canMutate).toHaveBeenCalledWith(
+        'bob',
+        ['viewer'],
+        'report-9',
+        'proj-1'
+      );
+    });
+  });
+
+  it('names a report of the member before the report of another member', async () => {
+    const { validate } = build([reportOfBob('1', 'foreign'), report('2', 'foreign')]);
+
+    await expect(validate()).rejects.toThrow('for the report "Report 2"');
   });
 
   it('skips a report without a Google Sheets config', async () => {
@@ -133,12 +241,8 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
     expect(adapter.listFilePermissions).toHaveBeenCalledWith('mine');
   });
 
-  it('names the first refused report and checks no further', async () => {
-    const { validate, adapter } = build([
-      report('1', 'mine'),
-      report('2', 'foreign'),
-      report('3', 'other'),
-    ]);
+  it('names the first refused report', async () => {
+    const { validate } = build([report('1', 'mine'), report('2', 'foreign'), report('3', 'other')]);
 
     const error = await validate().catch((thrown: unknown) => thrown);
 
@@ -147,7 +251,6 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
       message: `This Credential cannot be used for the report "Report 2". ${NOT_SHARED}`,
       code: 'REPORT_SPREADSHEET_NOT_EDITABLE',
     });
-    expect(adapter.listFilePermissions.mock.calls).toEqual([['mine'], ['foreign']]);
   });
 
   it('stops when Google Drive is temporarily unavailable', async () => {
@@ -160,22 +263,65 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
     await expect(validate()).rejects.toMatchObject({ code: 'GOOGLE_DRIVE_UNAVAILABLE' });
   });
 
-  it('stops asking Google after 30 seconds, to release the Destination', async () => {
-    const { validate, adapter } = build([report('1', 'mine'), report('2', 'other')]);
-    let now = 0;
-    jest.spyOn(Date, 'now').mockImplementation(() => now);
-    adapter.listFilePermissions.mockImplementationOnce(async () => {
-      now = 30_001;
-      return [{ type: 'user', role: 'writer', emailAddress: EMAIL }];
+  it('asks Google about several spreadsheets at the same time', async () => {
+    const { validate, adapter } = build(
+      Array.from({ length: 25 }, (_, index) => report(`${index}`, `mine-${index}`))
+    );
+    let running = 0;
+    let most = 0;
+    adapter.listFilePermissions.mockImplementation(async () => {
+      most = Math.max(most, ++running);
+      await new Promise(resolve => setImmediate(resolve));
+      running--;
+      return [OWNER, writer(EMAIL)];
     });
 
-    await expect(validate()).rejects.toMatchObject({
+    await expect(validate()).resolves.toBeUndefined();
+    expect(adapter.listFilePermissions).toHaveBeenCalledTimes(25);
+    expect(most).toBe(10);
+  });
+
+  describe('after 20 seconds, to release the Destination', () => {
+    const TOO_LONG = {
       message:
-        'Google did not answer in time about all spreadsheets of your reports. Please try again, ' +
-        'or ask a person who can edit the Credential to select it.',
+        'OWOX could not check all reports of this Destination in time. ' +
+        'Ask a person who can edit the Credential to select it.',
       code: 'GOOGLE_DRIVE_UNAVAILABLE',
+    };
+    let now: number;
+    beforeEach(() => {
+      now = 0;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
     });
-    expect(adapter.listFilePermissions.mock.calls).toEqual([['mine']]);
+
+    it('asks Google about no other spreadsheet', async () => {
+      const { validate, adapter } = build(
+        Array.from({ length: 11 }, (_, index) => report(`${index}`, `mine-${index}`))
+      );
+      adapter.listFilePermissions.mockImplementation(async () => {
+        await new Promise(resolve => setImmediate(resolve));
+        now = 20_001;
+        return [OWNER, writer(EMAIL)];
+      });
+
+      await expect(validate()).rejects.toMatchObject(TOO_LONG);
+      expect(adapter.listFilePermissions).toHaveBeenCalledTimes(10);
+    });
+
+    it('looks for no other report of a sheet', async () => {
+      const { validate, client, reportService } = build([
+        report('1', 'foreign', 0),
+        report('2', 'foreign', 1),
+      ]);
+      client.driveCapable = false;
+      reportService.findIdsByGoogleSheet.mockImplementation(async () => {
+        now = 20_001;
+        return [];
+      });
+
+      await expect(validate()).rejects.toMatchObject(TOO_LONG);
+      expect(reportService.findIdsByGoogleSheet).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('names the selected Credential when it must be reconnected', async () => {
@@ -248,9 +394,10 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
   it.each([
     ['Credential access', (b: ReturnType<typeof build>) => b.accessDecisionService.canAccess],
     ['reports', (b: ReturnType<typeof build>) => b.reportService.getAllByDestinationIdAndProjectId],
-    ['report access', (b: ReturnType<typeof build>) => b.reportAccessService.canMutate],
+    ['Data Mart access', (b: ReturnType<typeof build>) => b.accessDecisionService.canAccessMany],
+    ['members', (b: ReturnType<typeof build>) => b.idpProjectionsFacade.getProjectMembers],
   ])('propagates a failed lookup of the %s', async (_label, lookup) => {
-    const built = build([report('1', 'mine')]);
+    const built = build([reportOfBob('1', 'bobs')]);
     (lookup(built) as jest.Mock).mockRejectedValue(new Error('db down'));
 
     await expect(built.validate()).rejects.toThrow('db down');

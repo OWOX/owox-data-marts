@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import type { AcceptedCredentialRequirement } from '../credentials/credential.types';
 import { CredentialBindingService } from '../credentials/services/credential-binding.service';
 import {
@@ -10,7 +12,7 @@ import {
 import { CredentialDefinitionService } from '../credentials/services/credential-definition.service';
 import { CredentialGoogleOAuthService } from '../credentials/services/credential-google-oauth.service';
 import { CredentialService } from '../credentials/services/credential.service';
-import type { DataDestination } from '../entities/data-destination.entity';
+import { DataDestination } from '../entities/data-destination.entity';
 import { DestinationCredentialUnavailableException } from '../exceptions/destination-credential-unavailable.exception';
 import { AccessDecisionService } from '../services/access-decision';
 import { GoogleOAuthConfigService } from '../services/google-oauth/google-oauth-config.service';
@@ -37,7 +39,9 @@ export class DestinationCredentialBindingService extends ConsumerCredentialBindi
     access: AccessDecisionService,
     credentialService: CredentialService,
     googleOAuth: CredentialGoogleOAuthService,
-    googleOAuthConfig: GoogleOAuthConfigService
+    googleOAuthConfig: GoogleOAuthConfigService,
+    @InjectRepository(DataDestination)
+    private readonly destinations: Repository<DataDestination>
   ) {
     super(binder, definitions, access, credentialService, googleOAuth, googleOAuthConfig);
   }
@@ -120,6 +124,33 @@ export class DestinationCredentialBindingService extends ConsumerCredentialBindi
       consumerIds: [destinationId],
     });
     return bound?.credential?.id ?? null;
+  }
+
+  /**
+   * To call right before the save of a report whose target was checked with `checkedCredentialId`.
+   * A change of the Credential checks the reports that it can see: one that came first did not see
+   * this report, and one that comes later waits for the commit. The lock is not taken before the
+   * check, because the check asks Google and every save of a report writes to its Destination.
+   */
+  async assertStillBound(
+    projectId: string,
+    destinationId: string,
+    checkedCredentialId: string | null
+  ): Promise<void> {
+    const { type } = this.destinations.manager.connection.options;
+    if (type === 'mysql' || type === 'mariadb') {
+      await this.destinations.findOne({
+        select: { id: true },
+        where: { id: destinationId, projectId },
+        loadEagerRelations: false,
+        lock: { mode: 'pessimistic_write' },
+      });
+    }
+    if ((await this.lockBoundCredentialId(projectId, destinationId)) !== checkedCredentialId) {
+      throw new ConflictException(
+        'The Credential of this Destination has just changed. Save the report again.'
+      );
+    }
   }
 
   markDestinationUsed(destinationId: string, credentialId: string): Promise<void> {

@@ -22,6 +22,9 @@ const TARGET_NOT_ACCEPTED =
   'spreadsheet; or the caller cannot edit the spreadsheet, or it is not possible to confirm that ' +
   'they can and the sheet has a report that they cannot change; or Google Drive cannot answer now ' +
   '(code GOOGLE_DRIVE_UNAVAILABLE)';
+const CHANGED_MEANWHILE =
+  'The Credential of the Destination or the target of the report changed during the request. ' +
+  'Read the report and send the request again';
 
 export function CreateReportSpec() {
   return applyDecorators(
@@ -32,7 +35,8 @@ export function CreateReportSpec() {
       description: 'The report has been successfully created.',
       type: ReportResponseApiDto,
     }),
-    ApiResponse({ status: 400, description: TARGET_NOT_ACCEPTED })
+    ApiResponse({ status: 400, description: TARGET_NOT_ACCEPTED }),
+    ApiResponse({ status: 409, description: CHANGED_MEANWHILE })
   );
 }
 
@@ -96,7 +100,9 @@ export function ReconnectGoogleSheetSpec() {
     ApiOkResponse({
       description: 'The report has been reconnected to the sheet.',
       type: ReconnectGoogleSheetResponseDto,
-    })
+    }),
+    ApiResponse({ status: 400, description: TARGET_NOT_ACCEPTED }),
+    ApiResponse({ status: 409, description: CHANGED_MEANWHILE })
   );
 }
 
@@ -113,7 +119,8 @@ export function UpdateReportSpec() {
     ApiResponse({
       status: 400,
       description: `${TARGET_NOT_ACCEPTED}. The access of the caller is checked only when the spreadsheet, the sheet or the Destination changes`,
-    })
+    }),
+    ApiResponse({ status: 409, description: CHANGED_MEANWHILE })
   );
 }
 

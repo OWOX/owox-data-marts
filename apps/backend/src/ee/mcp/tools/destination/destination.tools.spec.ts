@@ -343,7 +343,7 @@ describe('Destination MCP tools', () => {
       tool.handler({ destination_id: 'destination', credential_id: 'credential' }, context)
     ).rejects.toThrow(
       new BadRequestException(
-        'The user needs Editor access to the spreadsheets of their reports in this Destination before it can use this Credential. Select this Credential for the Destination in OWOX: the error names the report. Or ask a person who can edit the Credential to select it.'
+        'Before this Destination can use this Credential, the members of each of its reports need Editor access to the spreadsheet of the report. Select this Credential for the Destination in OWOX to see the reason, or ask a person who can edit the Credential to select it.'
       )
     );
   });

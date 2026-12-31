@@ -226,7 +226,8 @@ export class ReportMapper {
       id,
       context.projectId,
       context.userId,
-      context.roles ?? []
+      context.roles ?? [],
+      context.email
     );
   }
 

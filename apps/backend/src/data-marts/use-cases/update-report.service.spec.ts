@@ -69,6 +69,11 @@ describe('UpdateReportService', () => {
     const dataDestinationService = {
       getByIdAndProjectId: jest.fn().mockResolvedValue(report.dataDestination),
     };
+    const destinationCredentials = {
+      boundCredentialIdOfDestination: jest.fn().mockResolvedValue('cred-1'),
+      assertStillBound: jest.fn().mockResolvedValue(undefined),
+    };
+    const reportService = { assertSameTarget: jest.fn().mockResolvedValue(undefined) };
     const dataDestinationAccessValidationFacade = {
       checkAccess: jest.fn().mockResolvedValue(undefined),
     };
@@ -133,11 +138,15 @@ describe('UpdateReportService', () => {
       outputControlsValidator as never,
       accessDecisionService as never,
       { summarize: jest.fn().mockResolvedValue(new Map()) } as never,
+      destinationCredentials as never,
+      reportService as never,
       advancedSearchIndexSync as never
     );
 
     return {
       service,
+      destinationCredentials,
+      reportService,
       dataDestinationService,
       dataDestinationAccessValidationFacade,
       advancedSearchIndexSync,
@@ -807,6 +816,44 @@ describe('UpdateReportService', () => {
 
       await expect(update({ ...stored, spreadsheetId: 'ss-2' })).rejects.toThrow('refused');
       expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('is saved only for the Credential that it was checked with', async () => {
+      const { update, destinationCredentials, reportRepository } = setup();
+      destinationCredentials.assertStillBound.mockRejectedValue(new Error('has just changed'));
+
+      await expect(update(stored, 'dest-2')).rejects.toThrow('has just changed');
+      expect(destinationCredentials.assertStillBound).toHaveBeenCalledWith(
+        'proj-1',
+        'dest-2',
+        'cred-1'
+      );
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('is saved only while the report has the target that was read', async () => {
+      const { update, destinationCredentials, reportService, reportRepository } = setup();
+      reportService.assertSameTarget.mockRejectedValue(new Error('report has just changed'));
+
+      await expect(update({ ...stored, spreadsheetId: 'ss-2' }, 'dest-2')).rejects.toThrow(
+        'report has just changed'
+      );
+      expect(reportService.assertSameTarget).toHaveBeenCalledWith({
+        id: 'report-1',
+        destinationId: 'dest-1',
+        destinationConfig: stored,
+      });
+      expect(destinationCredentials.assertStillBound).toHaveBeenCalled();
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('takes no lock when it stays the same', async () => {
+      const { update, destinationCredentials, reportService } = setup();
+
+      await update(stored);
+
+      expect(destinationCredentials.assertStillBound).not.toHaveBeenCalled();
+      expect(reportService.assertSameTarget).not.toHaveBeenCalled();
     });
   });
 

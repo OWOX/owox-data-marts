@@ -19,6 +19,8 @@ import {
 
 const VIEWER_AUTH_HEADER = { 'x-owox-authorization': 'viewer-token' };
 
+const COLLEAGUE_AUTH_HEADER = { 'x-owox-authorization': 'colleague-token' };
+
 const ADMIN_PAYLOAD: Payload = {
   userId: '0',
   email: 'admin@localhost',
@@ -33,8 +35,16 @@ const VIEWER_PAYLOAD: Payload = {
   fullName: 'Business User',
   projectId: '0',
 };
-const resolvePayload = (token: string) =>
-  token.startsWith('viewer') ? VIEWER_PAYLOAD : ADMIN_PAYLOAD;
+const COLLEAGUE_PAYLOAD: Payload = {
+  ...VIEWER_PAYLOAD,
+  userId: '3',
+  email: 'colleague@localhost',
+  fullName: 'Colleague',
+};
+const resolvePayload = (token: string) => {
+  if (token.startsWith('viewer')) return VIEWER_PAYLOAD;
+  return token.startsWith('colleague') ? COLLEAGUE_PAYLOAD : ADMIN_PAYLOAD;
+};
 
 const OWNER_GRANT = { type: 'user', role: 'owner', emailAddress: 'owner@example.com' };
 const VIEWER_GRANT = { type: 'user', role: 'writer', emailAddress: 'viewer@localhost' };
@@ -49,13 +59,16 @@ function fakeGoogle() {
     foreign: [OWNER_GRANT],
     shared: [OWNER_GRANT, VIEWER_GRANT],
   };
+  const google = { grants, deletedSheetIds: [] as number[], driveCapable: true };
   const adapter = {
     getSpreadsheet: async (id: string) => ({
       properties: { title: id },
-      sheets: [0, 1, 2, 3, 4].map(sheetId => ({
-        properties: { sheetId, title: `Sheet ${sheetId}` },
-      })),
+      sheets: [0, 1, 2, 3, 4]
+        .filter(sheetId => !google.deletedSheetIds.includes(sheetId))
+        .map(sheetId => ({ properties: { sheetId, title: `Sheet ${sheetId}` } })),
     }),
+    findSheetByTitle: ({ sheets }: FakeSpreadsheet, title: string) =>
+      sheets.find(sheet => sheet.properties.title === title),
     findSheetById: ({ sheets }: FakeSpreadsheet, sheetId: number) =>
       sheets.find(sheet => sheet.properties.sheetId === sheetId),
     listFilePermissions: async (id: string) => grants[id],
@@ -65,7 +78,7 @@ function fakeGoogle() {
     findAllOwoxReportMetadataForSheet: () => [],
     batchUpdate: async () => undefined,
   };
-  return { grants, adapter, driveCapable: true };
+  return Object.assign(google, { adapter });
 }
 
 describe('Report spreadsheet access (e2e)', () => {
@@ -89,6 +102,7 @@ describe('Report spreadsheet access (e2e)', () => {
       .mockResolvedValue([
         new ProjectMemberDto('0', 'admin@localhost', 'Admin', undefined, 'admin', true, false),
         new ProjectMemberDto('2', 'viewer@localhost', 'Viewer', undefined, 'viewer', true, false),
+        new ProjectMemberDto('3', 'colleague@localhost', 'Colleague', undefined, 'viewer', true),
       ]);
     const factory = app.get(GoogleSheetsApiAdapterFactory);
     jest
@@ -328,6 +342,66 @@ describe('Report spreadsheet access (e2e)', () => {
 
       expect(await boundDestinationCredentialId(app, ownDestinationId)).toBe(sharedCredentialId);
     });
+  });
+
+  describe('when a co-owner of the Destination selects a Credential that they can only use', () => {
+    let ownCredentialId: string;
+    let sharedCredentialId: string;
+    let destinationId: string;
+
+    beforeEach(async () => {
+      ownCredentialId = await givenCredential('2');
+      sharedCredentialId = await givenCredentialSharedForUse();
+      destinationId = await givenDestination(VIEWER_AUTH_HEADER, ownCredentialId);
+      await agent
+        .put(`/api/data-destinations/${destinationId}`)
+        .set(VIEWER_AUTH_HEADER)
+        .send({ title: 'Sheets', ownerIds: ['2', '3'] })
+        .expect(200);
+    });
+
+    const selectAsColleague = () =>
+      agent
+        .put(`/api/data-destinations/${destinationId}`)
+        .set(COLLEAGUE_AUTH_HEADER)
+        .send({ title: 'Sheets', reusableCredentialId: sharedCredentialId });
+
+    it('refuses it for a report whose creator cannot edit the spreadsheet', async () => {
+      await create(VIEWER_AUTH_HEADER, 'foreign', 0, destinationId).expect(201);
+
+      const res = await selectAsColleague();
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(
+        'This Credential cannot be used for a report of another member: Google does not show that ' +
+          'they can edit its spreadsheet. Ask a person who can edit the Credential to select it.'
+      );
+      expect(await boundDestinationCredentialId(app, destinationId)).toBe(ownCredentialId);
+    });
+
+    it('accepts it for a report whose creator can edit the spreadsheet', async () => {
+      await create(VIEWER_AUTH_HEADER, 'shared', 0, destinationId).expect(201);
+
+      await selectAsColleague().expect(200);
+
+      expect(await boundDestinationCredentialId(app, destinationId)).toBe(sharedCredentialId);
+    });
+  });
+
+  it("refuses to reconnect a report to the sheet of somebody else's report", async () => {
+    const reportId = await givenReport(VIEWER_AUTH_HEADER, 'shared', 0);
+    await givenReport(AUTH_HEADER, 'shared', 1);
+    google.grants.shared = [OWNER_GRANT];
+    await updateAsViewer(reportId, 'shared', 0, 'Sheet 1').expect(200);
+    google.deletedSheetIds = [0];
+
+    const res = await agent
+      .post(`/api/reports/${reportId}/google-sheets/reconnect-sheet`)
+      .set(VIEWER_AUTH_HEADER);
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('viewer@localhost');
+    expect(await storedTarget(reportId)).toEqual(target('shared', 0));
   });
 
   describe('when Google does not show the sharing', () => {

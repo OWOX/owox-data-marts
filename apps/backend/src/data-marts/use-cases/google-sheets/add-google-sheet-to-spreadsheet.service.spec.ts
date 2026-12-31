@@ -152,7 +152,10 @@ describe('AddGoogleSheetToSpreadsheetService', () => {
 
     it('a member who may only view the spreadsheet is refused before the sheet is added', async () => {
       const { service, adapter } = build({
-        permissions: [{ type: 'user', role: 'reader', emailAddress: REQUESTER }],
+        permissions: [
+          { type: 'user', role: 'owner', emailAddress: 'owner@example.com' },
+          { type: 'user', role: 'reader', emailAddress: REQUESTER },
+        ],
       });
 
       await expect(service.run(command())).rejects.toThrow('as an editor');

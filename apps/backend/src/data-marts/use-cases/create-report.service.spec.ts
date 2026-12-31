@@ -70,6 +70,10 @@ describe('CreateReportService', () => {
     const dataDestinationService = {
       getByIdAndProjectId: jest.fn().mockResolvedValue(dataDestination),
     };
+    const destinationCredentials = {
+      boundCredentialIdOfDestination: jest.fn().mockResolvedValue('cred-1'),
+      assertStillBound: jest.fn().mockResolvedValue(undefined),
+    };
     const dataDestinationAccessValidationFacade = {
       checkAccess: jest.fn().mockResolvedValue(undefined),
     };
@@ -135,6 +139,7 @@ describe('CreateReportService', () => {
       reportAccessService as never,
       lookerStudioReportService as never,
       { summarize: jest.fn().mockResolvedValue(new Map()) } as never,
+      destinationCredentials as never,
       connectorLoadReports as never,
       advancedSearchIndexSync as never
     );
@@ -142,6 +147,7 @@ describe('CreateReportService', () => {
     return {
       service,
       dataMartService,
+      destinationCredentials,
       dataDestinationService,
       dataDestinationAccessValidationFacade,
       reportRepository,
@@ -209,6 +215,28 @@ describe('CreateReportService', () => {
         dataDestination,
         { projectId: 'proj-1', userId: 'user-1', roles: ['viewer'], email: 'ann@owox.com' }
       );
+    });
+
+    it('is saved only for the Credential that it was checked with', async () => {
+      const { service, destinationCredentials, dataDestinationAccessValidationFacade, ...built } =
+        createService();
+      destinationCredentials.assertStillBound.mockRejectedValue(new Error('has just changed'));
+
+      await expect(service.run(command)).rejects.toThrow('has just changed');
+      expect(destinationCredentials.assertStillBound).toHaveBeenCalledWith(
+        'proj-1',
+        'dest-1',
+        'cred-1'
+      );
+      const [read, check, compare] = [
+        destinationCredentials.boundCredentialIdOfDestination,
+        dataDestinationAccessValidationFacade.checkAccess,
+        destinationCredentials.assertStillBound,
+      ].map(step => step.mock.invocationCallOrder[0]);
+      expect(read).toBeLessThan(check);
+      expect(check).toBeLessThan(compare);
+      expect(built.lookerStudioReportService.restoreIfDeleted).not.toHaveBeenCalled();
+      expect(built.reportRepository.save).not.toHaveBeenCalled();
     });
 
     it('is not checked for the member again when OWOX has just made the sheet for them', async () => {

@@ -168,7 +168,9 @@ export class GoogleSheetsRequesterAccessService {
 
     let canOpen = false;
     let canEdit = false;
-    let hiddenEditors = false;
+    // Google gives a person without edit access a short list, without the owner of the file or the
+    // managers of its Shared Drive.
+    let hiddenEditors = !permissions.some(({ role }) => role === 'owner' || role === 'organizer');
     for (const permission of permissions) {
       const editRole = EDIT_ROLES.has(permission.role ?? '');
       if (

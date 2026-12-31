@@ -30,6 +30,7 @@ import { SearchableEntityType } from '../../common/search/search.facade';
 import { LookerStudioReportService } from '../services/looker-studio-report.service';
 import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
+import { DestinationCredentialBindingService } from '../data-destination-types/destination-credential-binding.service';
 import { ConnectorLoadReportsService } from '../services/connector-load-reports.service';
 
 @Injectable()
@@ -53,6 +54,7 @@ export class CreateReportService {
     private readonly reportAccessService: ReportAccessService,
     private readonly lookerStudioReportService: LookerStudioReportService,
     private readonly credentialsResolver: DataDestinationCredentialsResolver,
+    private readonly destinationCredentials: DestinationCredentialBindingService,
     private readonly connectorLoadReports: ConnectorLoadReportsService,
     private readonly advancedSearchIndexSync?: AdvancedSearchIndexSyncService
   ) {}
@@ -114,19 +116,24 @@ export class CreateReportService {
       );
     }
 
+    // A second check could only fail for a moment and leave the new sheet without its report.
+    const requester = command.sheetMadeForUser
+      ? undefined
+      : {
+          projectId: command.projectId,
+          userId: command.userId,
+          roles: command.roles,
+          email: command.userEmail,
+        };
+    const checkedCredentialId = await this.destinationCredentials.boundCredentialIdOfDestination(
+      command.projectId,
+      dataDestination.id
+    );
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
       dataDestination,
-      // A second check could only fail for a moment and leave the new sheet without its report.
-      command.sheetMadeForUser
-        ? undefined
-        : {
-            projectId: command.projectId,
-            userId: command.userId,
-            roles: command.roles,
-            email: command.userEmail,
-          }
+      requester
     );
 
     await this.outputControlsValidator.validateForReport({
@@ -164,6 +171,13 @@ export class CreateReportService {
       ),
       runAfterConnectorRunById: command.runAfterConnectorRun ? command.userId : null,
     });
+    if (requester) {
+      await this.destinationCredentials.assertStillBound(
+        command.projectId,
+        dataDestination.id,
+        checkedCredentialId
+      );
+    }
     const restoredReport = await this.lookerStudioReportService.restoreIfDeleted(report);
     const newReport = restoredReport ?? (await this.reportRepository.save(report));
 

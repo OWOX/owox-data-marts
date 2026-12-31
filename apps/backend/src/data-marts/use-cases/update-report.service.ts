@@ -22,6 +22,7 @@ import { syncOwners } from '../utils/sync-owners';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
 import { AccessDecisionService, EntityType, Action } from '../services/access-decision';
 import { ReportAccessService } from '../services/report-access.service';
+import { ReportService } from '../services/report.service';
 import { ReportDataCacheService } from '../services/report-data-cache.service';
 import { OutputControlsValidatorService } from '../services/output-controls-validator.service';
 import {
@@ -36,6 +37,7 @@ import { AdvancedSearchIndexSyncService } from '../services/advanced-search-inde
 import { SearchableEntityType } from '../../common/search/search.facade';
 import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
+import { DestinationCredentialBindingService } from '../data-destination-types/destination-credential-binding.service';
 
 @Injectable()
 export class UpdateReportService {
@@ -54,6 +56,8 @@ export class UpdateReportService {
     private readonly outputControlsValidator: OutputControlsValidatorService,
     private readonly accessDecisionService: AccessDecisionService,
     private readonly credentialsResolver: DataDestinationCredentialsResolver,
+    private readonly destinationCredentials: DestinationCredentialBindingService,
+    private readonly reportService: ReportService,
     private readonly advancedSearchIndexSync?: AdvancedSearchIndexSyncService
   ) {}
 
@@ -73,6 +77,11 @@ export class UpdateReportService {
     if (!report) {
       throw new NotFoundException(`Report with ID ${command.id} not found`);
     }
+    const loadedTarget = {
+      id: report.id,
+      destinationId: report.dataDestination.id,
+      destinationConfig: report.destinationConfig,
+    };
 
     await this.reportAccessService.checkMutateAccess(
       command.userId,
@@ -111,6 +120,10 @@ export class UpdateReportService {
     const targetIsChanging =
       destinationIsChanging ||
       !isSameGoogleSheet(report.destinationConfig, command.destinationConfig);
+    const checkedCredentialId = await this.destinationCredentials.boundCredentialIdOfDestination(
+      command.projectId,
+      dataDestination.id
+    );
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
@@ -252,6 +265,14 @@ export class UpdateReportService {
       report.runAfterConnectorRunById = command.userId;
     }
 
+    if (targetIsChanging) {
+      await this.destinationCredentials.assertStillBound(
+        command.projectId,
+        dataDestination.id,
+        checkedCredentialId
+      );
+      await this.reportService.assertSameTarget(loadedTarget);
+    }
     const updatedReport = await this.reportRepository.save(report);
     await this.advancedSearchIndexSync?.scheduleReindex(
       SearchableEntityType.REPORT,

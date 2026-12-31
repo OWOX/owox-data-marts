@@ -112,9 +112,9 @@ describe('GoogleSheetsRequesterAccessService', () => {
   });
 
   it.each([
-    ['a user reader', [user('reader')]],
-    ['a user commenter', [user('commenter')]],
-    ['anyone reader', [{ type: 'anyone', role: 'reader' }]],
+    ['a user reader', [OTHER, user('reader')]],
+    ['a user commenter', [OTHER, user('commenter')]],
+    ['anyone reader', [OTHER, { type: 'anyone', role: 'reader' }]],
   ])('refuses %s, who can open the file', async (_label, permissions) => {
     const { check } = build(permissions);
 
@@ -208,10 +208,32 @@ describe('GoogleSheetsRequesterAccessService', () => {
   });
 
   it.each([
+    ['an empty list', [], false],
+    ['only the grant of a reader', [user('reader')], true],
+    ['content managers without a manager', [user('fileOrganizer', 'bob@owox.com')], false],
+  ])(
+    'is unconfirmed for %s: each file has an owner, each Shared Drive a manager',
+    async (_label, permissions, canOpen) => {
+      const { check } = build(permissions);
+
+      await expect(check()).resolves.toMatchObject({ verdict: 'unconfirmed', canOpen });
+    }
+  );
+
+  it('refuses a member who is not among the members of the Shared Drive', async () => {
+    const { check } = build([
+      user('organizer', 'carl@owox.com'),
+      user('fileOrganizer', 'bob@owox.com'),
+    ]);
+
+    await expect(check()).resolves.toMatchObject({ verdict: 'refused', canOpen: false });
+  });
+
+  it.each([
     ['group', group('reader')],
     ['other domain', otherDomain('reader')],
   ])('refuses a member when only a reader %s has access', async (_label, permission) => {
-    const { check } = build([permission]);
+    const { check } = build([OTHER, permission]);
 
     await expect(check()).resolves.toEqual({
       verdict: 'refused',
