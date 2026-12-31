@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { BusinessViolationException } from '../../../common/exceptions/business-violation.exception';
+import { GoogleSheetsRequesterAccessService } from '../../data-destination-types/google-sheets/services/google-sheets-requester-access.service';
 import { DataDestinationType } from '../../data-destination-types/enums/data-destination-type.enum';
 import { AddGoogleSheetToSpreadsheetCommand } from '../../dto/domain/google-sheets/add-google-sheet-to-spreadsheet.command';
 import { GoogleApiException } from '../../exceptions/google-oauth.exceptions';
+import { Action, EntityType } from '../../services/access-decision';
 import { AddGoogleSheetToSpreadsheetService } from './add-google-sheet-to-spreadsheet.service';
 
 const SPREADSHEET_ID = 'spread-1';
@@ -13,8 +15,7 @@ function build(opts: {
   destinationType?: DataDestinationType;
   client?: null;
   driveCapable?: boolean;
-  permissions?: Array<{ type: string; emailAddress?: string; domain?: string }>;
-  idpEmail?: string | null;
+  permissions?: Array<{ type: string; role: string; emailAddress?: string }>;
 }) {
   const adapter = {
     getSpreadsheet: jest.fn().mockResolvedValue({
@@ -29,7 +30,10 @@ function build(opts: {
       ),
     listFilePermissions: jest
       .fn()
-      .mockResolvedValue(opts.permissions ?? [{ type: 'user', emailAddress: REQUESTER }]),
+      .mockResolvedValue(
+        opts.permissions ?? [{ type: 'user', role: 'writer', emailAddress: REQUESTER }]
+      ),
+    isFileCreatedFor: jest.fn().mockResolvedValue(false),
     addSheet: jest.fn().mockResolvedValue(4242),
   };
   const destination = {
@@ -46,30 +50,30 @@ function build(opts: {
         opts.client === null ? undefined : { adapter, driveCapable: opts.driveCapable ?? true }
       ),
   };
-  const idpProjectionsFacade = {
-    getUserProjection: jest
-      .fn()
-      .mockResolvedValue(
-        opts.idpEmail === null ? undefined : { email: opts.idpEmail ?? REQUESTER }
-      ),
-  };
+  const accessDecisionService = { canAccess: jest.fn().mockResolvedValue(false) };
   const service = new AddGoogleSheetToSpreadsheetService(
     dataDestinationService as never,
     adapterFactory as never,
-    idpProjectionsFacade as never
+    new GoogleSheetsRequesterAccessService(
+      {} as never,
+      accessDecisionService as never,
+      { boundCredentialIdOfDestination: jest.fn().mockResolvedValue('cred-1') } as never,
+      {} as never,
+      {} as never
+    )
   );
-  return { service, adapter, dataDestinationService, adapterFactory, idpProjectionsFacade };
+  return { service, adapter, dataDestinationService, adapterFactory, accessDecisionService };
 }
 
-// `null` = the token carried no email (a default parameter would swallow `undefined`).
-const command = (title = 'Paid channel ad spend', email: string | null = REQUESTER) =>
+const command = (title = 'Paid channel ad spend') =>
   new AddGoogleSheetToSpreadsheetCommand(
     'dest-1',
     'proj-1',
     SPREADSHEET_ID,
     title,
     'user-1',
-    email ?? undefined
+    REQUESTER,
+    ['editor']
   );
 
 describe('AddGoogleSheetToSpreadsheetService', () => {
@@ -122,79 +126,69 @@ describe('AddGoogleSheetToSpreadsheetService', () => {
 
   describe('requester access (checked, never granted)', () => {
     // The id may come from another user's report; the destination account could
-    // still add the tab, leaving the requester with a link they cannot open.
-    it('refuses a spreadsheet confirmed not to be shared with the requester, before writing', async () => {
-      const { service, adapter } = build({
-        permissions: [{ type: 'user', emailAddress: 'owner@example.com' }],
+    // still add the tab and write into a file the requester cannot edit.
+    it('refuses a spreadsheet not shared with the requester, before writing', async () => {
+      const { service, adapter, accessDecisionService } = build({
+        permissions: [{ type: 'user', role: 'owner', emailAddress: 'owner@example.com' }],
       });
 
       await expect(service.run(command())).rejects.toThrow(
-        /is not shared with you \(ann@owox.com\).*omit spreadsheet_id to create a new file/
+        new BusinessViolationException(
+          `Google spreadsheet ${SPREADSHEET_ID} is not shared with you (${REQUESTER}) as an editor. ` +
+            'Ask its owner to share it with you as an editor, pick a spreadsheet that you can edit, ' +
+            'or omit spreadsheet_id to create a new file.'
+        )
+      );
+      expect(accessDecisionService.canAccess).toHaveBeenCalledWith(
+        'user-1',
+        ['editor'],
+        EntityType.CREDENTIAL,
+        'cred-1',
+        Action.EDIT,
+        'proj-1'
       );
       expect(adapter.addSheet).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['a domain grant', [{ type: 'domain', domain: 'owox.com' }]],
-      ['an anyone-with-the-link grant', [{ type: 'anyone' }]],
-      ['a case-insensitive user match', [{ type: 'user', emailAddress: 'Ann@OWOX.com' }]],
-    ])('confirms access through %s', async (_label, permissions) => {
-      const { service } = build({ permissions });
+    it('a member who may only view the spreadsheet is refused before the sheet is added', async () => {
+      const { service, adapter } = build({
+        permissions: [{ type: 'user', role: 'reader', emailAddress: REQUESTER }],
+      });
+
+      await expect(service.run(command())).rejects.toThrow('as an editor');
+      expect(adapter.addSheet).not.toHaveBeenCalled();
+    });
+
+    it('a viewer of the spreadsheet who can edit the Credential gets a link that opens', async () => {
+      const { service, accessDecisionService } = build({
+        permissions: [{ type: 'user', role: 'reader', emailAddress: REQUESTER }],
+      });
+      accessDecisionService.canAccess.mockResolvedValue(true);
 
       await expect(service.run(command())).resolves.toEqual(
         expect.objectContaining({ sharedWithRequester: true })
       );
     });
 
-    it('does not claim denial when a group grant cannot be expanded', async () => {
-      const { service, adapter } = build({
-        permissions: [{ type: 'group', emailAddress: 'analysts@owox.com' }],
-      });
-
-      await expect(service.run(command())).resolves.toEqual(
-        expect.objectContaining({ sharedWithRequester: false })
+    it('adds no sheet when the access cannot be checked for now', async () => {
+      const { service, adapter } = build({});
+      adapter.listFilePermissions.mockRejectedValue(
+        Object.assign(new Error('Backend Error'), { code: 503 })
       );
-      expect(adapter.addSheet).toHaveBeenCalled();
+
+      await expect(service.run(command())).rejects.toMatchObject({
+        code: 'GOOGLE_DRIVE_UNAVAILABLE',
+      });
+      expect(adapter.addSheet).not.toHaveBeenCalled();
     });
 
-    it('proceeds unconfirmed when the token has no Drive scope', async () => {
+    it('adds the sheet when the access cannot be confirmed', async () => {
       const { service, adapter } = build({ driveCapable: false });
 
       await expect(service.run(command())).resolves.toEqual(
         expect.objectContaining({ sharedWithRequester: false })
       );
-      expect(adapter.listFilePermissions).not.toHaveBeenCalled();
-    });
-
-    it('proceeds unconfirmed when the sharing lookup fails', async () => {
-      const { service, adapter } = build({});
-      adapter.listFilePermissions.mockRejectedValue(
-        Object.assign(new Error('insufficient scope'), { code: 403 })
-      );
-
-      await expect(service.run(command())).resolves.toEqual(
-        expect.objectContaining({ sharedWithRequester: false })
-      );
-    });
-
-    it('resolves the requester email through the IDP when the token carries none', async () => {
-      const { service, idpProjectionsFacade } = build({
-        permissions: [{ type: 'user', emailAddress: 'owner@example.com' }],
-      });
-
-      await expect(service.run(command('Sheet', null))).rejects.toThrow(
-        'is not shared with you (ann@owox.com)'
-      );
-      expect(idpProjectionsFacade.getUserProjection).toHaveBeenCalledWith('user-1');
-    });
-
-    it('proceeds unconfirmed when no requester email can be resolved', async () => {
-      const { service, adapter } = build({ idpEmail: null });
-
-      await expect(service.run(command('Sheet', null))).resolves.toEqual(
-        expect.objectContaining({ sharedWithRequester: false })
-      );
-      expect(adapter.listFilePermissions).not.toHaveBeenCalled();
+      expect(adapter.addSheet).toHaveBeenCalled();
     });
   });
 

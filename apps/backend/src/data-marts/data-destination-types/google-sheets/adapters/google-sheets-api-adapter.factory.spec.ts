@@ -45,7 +45,10 @@ describe('GoogleSheetsApiAdapterFactory', () => {
     const googleOAuthClientService = {
       getDestinationOAuth2Client: jest.fn().mockResolvedValue(legacyClient),
     };
-    const credentialsResolver = { resolveAuth: jest.fn().mockResolvedValue(auth) };
+    const credentialsResolver = {
+      resolveAuth: jest.fn().mockResolvedValue(auth),
+      candidateAuth: jest.fn().mockResolvedValue(auth),
+    };
     const factory = new GoogleSheetsApiAdapterFactory(
       googleOAuthClientService as never,
       credentialsResolver as never
@@ -153,6 +156,16 @@ describe('GoogleSheetsApiAdapterFactory', () => {
       });
     });
 
+    it('can create a Drive client without recording a use of the Credential', async () => {
+      const { factory, credentialsResolver } = setup(serviceAccount);
+
+      await factory.createWithDriveScope(destination, { markUsed: false });
+
+      expect(credentialsResolver.resolveAuth).toHaveBeenCalledWith(destination, {
+        markUsed: false,
+      });
+    });
+
     it('mints a Drive-scoped client from a bound service account Credential', async () => {
       const { factory, googleOAuthClientService } = setup(serviceAccount);
 
@@ -184,6 +197,43 @@ describe('GoogleSheetsApiAdapterFactory', () => {
         adapter: { credentials: undefined, authClient: legacyClient },
         driveCapable: true,
       });
+    });
+  });
+
+  describe('createForCandidate', () => {
+    const candidate = { credentialId: 'credential-1' } as never;
+
+    it('mints a Drive-scoped client from the key of the Credential', async () => {
+      const { factory, credentialsResolver } = setup(serviceAccount);
+
+      await expect(factory.createForCandidate('project-1', candidate)).resolves.toEqual({
+        adapter: { credentials: undefined, authClient: { jwt: true } },
+        driveCapable: true,
+      });
+      expect(mockCreateServiceAccountClient).toHaveBeenCalledWith(SA_KEY, ['drive-create']);
+      expect(credentialsResolver.candidateAuth).toHaveBeenCalledWith('project-1', candidate);
+      expect(credentialsResolver.resolveAuth).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [[SHEETS], false],
+      [[SHEETS, DRIVE_FILE], true],
+    ])('reads Drive capability from the scopes %j', async (scopes, driveCapable) => {
+      const { factory } = setup(googleAccount(scopes));
+
+      await expect(factory.createForCandidate('project-1', candidate)).resolves.toEqual({
+        adapter: { credentials: undefined, authClient: boundClient },
+        driveCapable,
+      });
+    });
+
+    it('never falls back to another account', async () => {
+      const { factory, googleOAuthClientService } = setup({ kind: 'webhook', credentials: {} });
+
+      await expect(factory.createForCandidate('project-1', candidate)).rejects.toThrow(
+        'Credential credential-1 is not one Sheets can use'
+      );
+      expect(googleOAuthClientService.getDestinationOAuth2Client).not.toHaveBeenCalled();
     });
   });
 });

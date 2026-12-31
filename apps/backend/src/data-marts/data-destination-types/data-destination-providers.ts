@@ -14,8 +14,10 @@ import { GoogleSheetsReportCreatedListener } from './google-sheets/listeners/goo
 import { GoogleSheetsReportDeletedListener } from './google-sheets/listeners/google-sheets-report-deleted.listener';
 import { ColumnPlanBuilder } from './google-sheets/services/column-plan-builder';
 import { GoogleSheetsAccessValidator } from './google-sheets/services/google-sheets-access-validator';
+import { GoogleSheetsCredentialChangeValidator } from './google-sheets/services/google-sheets-credential-change-validator.service';
 import { GoogleSheetsCredentialsValidator } from './google-sheets/services/google-sheets-credentials-validator';
 import { GoogleSheetsFolderValidator } from './google-sheets/services/google-sheets-folder-validator.service';
+import { GoogleSheetsRequesterAccessService } from './google-sheets/services/google-sheets-requester-access.service';
 import { GoogleSheetsReportWriter } from './google-sheets/services/google-sheets-report-writer';
 import { SheetHeaderFormatter } from './google-sheets/services/sheet-formatters/sheet-header-formatter';
 import { SheetMetadataFormatter } from './google-sheets/services/sheet-formatters/sheet-metadata-formatter';
@@ -98,6 +100,8 @@ const googleSheetsUtilityProviders = [
   GoogleSheetsReportCreatedListener,
   GoogleSheetsReportDeletedListener,
   GoogleSheetsFolderValidator,
+  GoogleSheetsRequesterAccessService,
+  GoogleSheetsCredentialChangeValidator,
 ];
 
 export const dataDestinationResolverProviders = [

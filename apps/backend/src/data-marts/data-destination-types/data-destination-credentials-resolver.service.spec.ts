@@ -320,6 +320,44 @@ describe('DataDestinationCredentialsResolver', () => {
     });
   });
 
+  describe('candidateAuth', () => {
+    it('gives the auth of a key, without a lookup of the binding or a use', async () => {
+      const candidate = bound();
+
+      await expect(resolver.candidateAuth('project-1', candidate)).resolves.toMatchObject({
+        kind: 'service-account',
+        credentials: {
+          serviceAccountKey: JSON.parse((candidate.secret as { value: string }).value),
+        },
+      });
+      expect(bindings.resolveForDestination).not.toHaveBeenCalled();
+      expect(bindings.markDestinationUsed).not.toHaveBeenCalled();
+    });
+
+    it("gives a Google account's client and granted scopes without recording a use", async () => {
+      const candidate = googleAccount();
+      const client = { credentials: {} };
+      bindings.getGoogleOAuth2Client.mockResolvedValue({ client, clientId: 'c' } as never);
+
+      await expect(resolver.candidateAuth('project-1', candidate)).resolves.toEqual({
+        kind: 'google-account',
+        client,
+        scopes: [SHEETS_SCOPE],
+      });
+      expect(bindings.getGoogleOAuth2Client).toHaveBeenCalledWith('project-1', 'credential-1');
+      expect(bindings.markDestinationUsed).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unusable Credential as a bound one would', async () => {
+      const candidate = googleAccount({ state: 'reconnect-required' });
+
+      await expect(resolver.candidateAuth('project-1', candidate)).rejects.toThrow(
+        DestinationCredentialUnavailableException
+      );
+      expect(bindings.getGoogleOAuth2Client).not.toHaveBeenCalled();
+    });
+  });
+
   describe('summarize', () => {
     const row = (type: DestinationCredentialType, identity: object | null = null) =>
       ({

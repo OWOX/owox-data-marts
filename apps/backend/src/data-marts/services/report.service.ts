@@ -175,6 +175,40 @@ export class ReportService {
     });
   }
 
+  /** Only the reports' own columns, without their Data Mart and Destination. */
+  async getAllByDestinationIdAndProjectId(
+    destinationId: string,
+    projectId: string
+  ): Promise<Report[]> {
+    return this.repository.find({
+      where: { dataDestination: { id: destinationId }, dataMart: { projectId } },
+      loadEagerRelations: false,
+    });
+  }
+
+  /** Ids of the project's other reports that write into this sheet, through any Destination. */
+  async findIdsByGoogleSheet(
+    projectId: string,
+    spreadsheetId: string,
+    sheetId: number,
+    exceptReportId?: string
+  ): Promise<string[]> {
+    const query = this.repository
+      .createQueryBuilder('report')
+      .select('report.id', 'id')
+      .innerJoin('report.dataMart', 'dataMart', 'dataMart.projectId = :projectId', { projectId })
+      .innerJoin('report.dataDestination', 'dest', 'dest.type = :destType', {
+        destType: DataDestinationType.GOOGLE_SHEETS,
+      })
+      .where(`JSON_EXTRACT(report.destinationConfig, '$.spreadsheetId') = :spreadsheetId`, {
+        spreadsheetId,
+      })
+      .andWhere(`JSON_EXTRACT(report.destinationConfig, '$.sheetId') = :sheetId`, { sheetId });
+    if (exceptReportId) query.andWhere('report.id != :exceptReportId', { exceptReportId });
+    const rows = await query.getRawMany<{ id: string }>();
+    return rows.map(row => row.id);
+  }
+
   /**
    * Fetches all Looker Studio reports for destination with secret validation.
    *

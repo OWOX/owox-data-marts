@@ -82,7 +82,7 @@ export function UpdateDataDestinationSpec() {
     ApiResponse({
       status: 400,
       description:
-        'reusableCredentialId is null, missing where the type needs it, sent with credentials or for a type that takes no Credential, or names a Credential that does not fit the type or is disabled; or the request sends credentialId, sourceDestinationId, a Google Sheets key or a Google Chat webhook URL ("This page is out of date. Reload it.")',
+        'reusableCredentialId is null, missing where the type needs it, sent with credentials or for a type that takes no Credential, or names a Credential that does not fit the type or is disabled; or a report that the caller created or can change writes into a spreadsheet that they cannot edit, and they have no EDIT on the new Credential (code REPORT_SPREADSHEET_NOT_EDITABLE), or Google Drive cannot answer now (code GOOGLE_DRIVE_UNAVAILABLE); or the request sends credentialId, sourceDestinationId, a Google Sheets key or a Google Chat webhook URL ("This page is out of date. Reload it.")',
     }),
     ApiResponse({
       status: 403,

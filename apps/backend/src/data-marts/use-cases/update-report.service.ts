@@ -13,6 +13,7 @@ import { ReportMapper } from '../mappers/report.mapper';
 import { UpdateReportCommand } from '../dto/domain/update-report.command';
 import { ReportDto } from '../dto/domain/report.dto';
 import { DataDestinationAccessValidatorFacade } from '../data-destination-types/facades/data-destination-access-validator.facade';
+import { isSameGoogleSheet } from '../data-destination-types/data-destination-config.guards';
 import { DataDestinationService } from '../services/data-destination.service';
 import { UserProjectionsFetcherService } from '../services/user-projections-fetcher.service';
 import { ReportOwner } from '../entities/report-owner.entity';
@@ -106,10 +107,23 @@ export class UpdateReportService {
     }
 
     // Validate access to the data destination
+    // The member is checked only when they move the report, so an old one stays editable
+    const targetIsChanging =
+      destinationIsChanging ||
+      !isSameGoogleSheet(report.destinationConfig, command.destinationConfig);
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
-      dataDestination
+      dataDestination,
+      targetIsChanging
+        ? {
+            projectId: command.projectId,
+            userId: command.userId,
+            roles: command.roles,
+            email: command.userEmail,
+            reportId: command.id,
+          }
+        : undefined
     );
 
     // Validate owners BEFORE mutating

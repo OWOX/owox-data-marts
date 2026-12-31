@@ -139,6 +139,7 @@ describe('UpdateReportService', () => {
     return {
       service,
       dataDestinationService,
+      dataDestinationAccessValidationFacade,
       advancedSearchIndexSync,
       reportAccessService,
       accessDecisionService,
@@ -742,6 +743,70 @@ describe('UpdateReportService', () => {
       canRun: true,
       canManageTriggers: true,
       canEditConfig: true,
+    });
+  });
+
+  describe('the target of the report', () => {
+    const stored = { type: 'google-sheets-config', spreadsheetId: 'ss-1', sheetId: 0 };
+    const requester = {
+      projectId: 'proj-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      email: 'ann@owox.com',
+      reportId: 'report-1',
+    };
+
+    const setup = () => {
+      const ctx = createService();
+      const report = { ...makeReport(), destinationConfig: stored };
+      ctx.reportRepository.findOne.mockResolvedValue(report);
+      ctx.dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'GOOGLE_SHEETS',
+      });
+      const update = (destinationConfig: object, dataDestinationId = 'dest-1') =>
+        ctx.service.run({
+          ...new UpdateReportCommand(
+            'report-1',
+            'proj-1',
+            'user-1',
+            ['viewer'],
+            'New Title',
+            dataDestinationId,
+            destinationConfig as never
+          ),
+          userEmail: 'ann@owox.com',
+        });
+      return { ...ctx, update };
+    };
+
+    it.each([
+      ['another spreadsheet', { ...stored, spreadsheetId: 'ss-2' }, 'dest-1', requester],
+      ['another sheet', { ...stored, sheetId: 5 }, 'dest-1', requester],
+      ['another Destination', stored, 'dest-2', requester],
+      ['only another title', stored, 'dest-1', undefined],
+      [
+        'the stored target with its keys in another order',
+        { sheetId: 0, spreadsheetId: 'ss-1', type: 'google-sheets-config' },
+        'dest-1',
+        undefined,
+      ],
+    ])('names the member to check: %s', async (_label, config, destinationId, expected) => {
+      const { update, dataDestinationAccessValidationFacade } = setup();
+
+      await update(config, destinationId);
+
+      expect(dataDestinationAccessValidationFacade.checkAccess.mock.calls).toEqual([
+        [expect.any(String), config, expect.objectContaining({ id: destinationId }), expected],
+      ]);
+    });
+
+    it('saves nothing when it is refused', async () => {
+      const { update, dataDestinationAccessValidationFacade, reportRepository } = setup();
+      dataDestinationAccessValidationFacade.checkAccess.mockRejectedValue(new Error('refused'));
+
+      await expect(update({ ...stored, spreadsheetId: 'ss-2' })).rejects.toThrow('refused');
+      expect(reportRepository.save).not.toHaveBeenCalled();
     });
   });
 

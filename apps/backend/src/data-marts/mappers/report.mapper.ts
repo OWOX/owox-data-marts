@@ -76,7 +76,8 @@ export class ReportMapper {
       this.parseConfig(DateTruncConfigSchema, dto.dateTruncConfig, 'dateTruncConfig') ?? null,
       dto.uniqueCountConfig ?? null,
       dto.autoAggregationOptOut,
-      dto.runAfterConnectorRun
+      dto.runAfterConnectorRun,
+      context.email
     );
   }
 
@@ -261,7 +262,8 @@ export class ReportMapper {
       this.parseConfig(DateTruncConfigSchema, dto.dateTruncConfig, 'dateTruncConfig') ?? null,
       dto.uniqueCountConfig ?? null,
       dto.autoAggregationOptOut,
-      dto.runAfterConnectorRun
+      dto.runAfterConnectorRun,
+      context.email
     );
   }
 

@@ -12,6 +12,7 @@ export interface UpdateDataDestinationCommandProps {
   sentOldCredentialFields?: boolean;
   ownerIds?: string[];
   userId?: string;
+  userEmail?: string;
   roles?: string[];
   availableForUse?: boolean;
   availableForMaintenance?: boolean;
@@ -29,6 +30,7 @@ export class UpdateDataDestinationCommand {
   public readonly sentOldCredentialFields: boolean;
   public readonly ownerIds?: string[];
   public readonly userId: string;
+  public readonly userEmail?: string;
   public readonly roles: string[];
   public readonly availableForUse?: boolean;
   public readonly availableForMaintenance?: boolean;
@@ -45,6 +47,7 @@ export class UpdateDataDestinationCommand {
     this.sentOldCredentialFields = props.sentOldCredentialFields ?? false;
     this.ownerIds = props.ownerIds;
     this.userId = props.userId ?? '';
+    this.userEmail = props.userEmail;
     this.roles = props.roles ?? [];
     this.availableForUse = props.availableForUse;
     this.availableForMaintenance = props.availableForMaintenance;

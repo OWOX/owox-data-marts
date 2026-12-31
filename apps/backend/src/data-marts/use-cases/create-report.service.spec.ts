@@ -143,6 +143,7 @@ describe('CreateReportService', () => {
       service,
       dataMartService,
       dataDestinationService,
+      dataDestinationAccessValidationFacade,
       reportRepository,
       outputControlsValidator,
       reportAccessService,
@@ -187,6 +188,36 @@ describe('CreateReportService', () => {
     await expect(service.run(command)).rejects.toThrow(BadRequestException);
     expect(lookerStudioReportService.restoreIfDeleted).not.toHaveBeenCalled();
     expect(reportRepository.save).not.toHaveBeenCalled();
+  });
+
+  describe('the target of the report', () => {
+    const config = { type: 'google-sheets-config', spreadsheetId: 'ss-1', sheetId: 0 } as never;
+    const command: CreateReportCommand = {
+      ...new CreateReportCommand('proj-1', 'user-1', 'Report', 'dm-1', 'dest-1', config),
+      roles: ['viewer'],
+      userEmail: 'ann@owox.com',
+    };
+
+    it('is checked for the member who creates the report', async () => {
+      const { service, dataDestinationAccessValidationFacade } = createService();
+
+      await service.run(command);
+
+      expect(dataDestinationAccessValidationFacade.checkAccess).toHaveBeenCalledWith(
+        dataDestination.type,
+        config,
+        dataDestination,
+        { projectId: 'proj-1', userId: 'user-1', roles: ['viewer'], email: 'ann@owox.com' }
+      );
+    });
+
+    it('saves nothing when it is refused', async () => {
+      const { service, dataDestinationAccessValidationFacade, reportRepository } = createService();
+      dataDestinationAccessValidationFacade.checkAccess.mockRejectedValue(new Error('refused'));
+
+      await expect(service.run(command)).rejects.toThrow('refused');
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
   });
 
   it('should call syncOwners with creator userId when ownerIds not provided', async () => {

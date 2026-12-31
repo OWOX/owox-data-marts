@@ -25,6 +25,7 @@ export class UpdateReportCommand {
     public readonly dateTruncConfig?: DateTruncConfig | null,
     public readonly uniqueCountConfig?: UniqueCountConfig,
     public readonly autoAggregationOptOut?: AutoAggregationOptOut,
-    public readonly runAfterConnectorRun?: boolean
+    public readonly runAfterConnectorRun?: boolean,
+    public readonly userEmail?: string
   ) {}
 }

@@ -93,6 +93,7 @@ export class McpDestinationMapper {
         : undefined,
       reusableCredentialId: request.credentialId,
       userId: actor.userId,
+      userEmail: actor.email,
       roles: actor.roles,
       config: this.toConfig(request.folderUrl),
     });

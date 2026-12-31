@@ -579,6 +579,7 @@ describe('McpReportsFacadeImpl.addReport', () => {
           sheetId: 0,
         },
         columnConfig: ['channel', 'revenue'],
+        userEmail: 'ann@owox.com',
       })
     );
     expect(result).toEqual({
@@ -619,6 +620,7 @@ describe('McpReportsFacadeImpl.addReport', () => {
         projectId: 'project-1',
         spreadsheetId: 'ss-existing',
         title: 'Weekly revenue',
+        roles: ['editor'],
       })
     );
     expect(createReportService.run).toHaveBeenCalledWith(

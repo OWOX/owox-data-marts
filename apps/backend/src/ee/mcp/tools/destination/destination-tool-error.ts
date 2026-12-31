@@ -18,6 +18,9 @@ const SAFE_BAD_REQUEST_MESSAGES = new Set([
   'Only Google Sheets destinations support a Drive folder.',
 ]);
 
+const REPORT_NOT_EDITABLE_CODE = 'REPORT_SPREADSHEET_NOT_EDITABLE';
+const DRIVE_UNAVAILABLE_CODE = 'GOOGLE_DRIVE_UNAVAILABLE';
+
 const SERVICE_ACCOUNT_EMAIL_HINT = 'The service account email shows on the Credential in OWOX.';
 
 const FOLDER_ACCESS_MESSAGES: Record<DestinationFolderAccessReason, string> = {
@@ -50,6 +53,15 @@ export async function destinationToolCall<T>(
       Object.hasOwn(FOLDER_ACCESS_MESSAGES, error.reason)
     ) {
       throw new BadRequestException(FOLDER_ACCESS_MESSAGES[error.reason]);
+    }
+    if (error instanceof BusinessViolationException && error.code === REPORT_NOT_EDITABLE_CODE) {
+      throw new BadRequestException(
+        'The user needs Editor access to the spreadsheet of each report of this Destination before it can use this Credential. Open the Destination in OWOX to see which report. Or ask a person who can edit the Credential to select it.'
+      );
+    }
+    // The message of this code is a fixed text.
+    if (error instanceof BusinessViolationException && error.code === DRIVE_UNAVAILABLE_CODE) {
+      throw new BadRequestException(error.message);
     }
     if (status === 403) {
       throw new ForbiddenException('You do not have permission for this Destination operation.');

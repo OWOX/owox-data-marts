@@ -154,6 +154,7 @@ export class DataDestinationMapper {
         dto.credentialId !== undefined || dto.sourceDestinationId !== undefined,
       ownerIds: dto.ownerIds,
       userId: context.userId,
+      userEmail: context.email,
       roles: context.roles,
       availableForUse: dto.availableForUse,
       availableForMaintenance: dto.availableForMaintenance,

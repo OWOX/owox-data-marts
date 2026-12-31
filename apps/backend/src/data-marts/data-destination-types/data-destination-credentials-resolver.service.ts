@@ -82,15 +82,22 @@ export class DataDestinationCredentialsResolver {
         credentials: (destination.credential?.credentials as DataDestinationCredentials) ?? null,
       };
     }
-    assertUsable(bound);
-    const auth =
-      'oauth' in bound.secret
-        ? await this.googleAccount(destination.projectId, bound)
-        : keyAuth(bound);
+    const auth = await this.candidateAuth(destination.projectId, bound);
     if (markUsed) {
       await this.destinationCredentials.markDestinationUsed(destination.id, bound.credentialId);
     }
     return auth;
+  }
+
+  /** The auth of a Credential, bound or about to be; records no use. */
+  async candidateAuth(
+    projectId: string,
+    candidate: ResolvedDestinationCredential
+  ): Promise<DestinationAuth> {
+    assertUsable(candidate);
+    return 'oauth' in candidate.secret
+      ? this.googleAccount(projectId, candidate)
+      : keyAuth(candidate);
   }
 
   /** The Credential's client and the scopes Google granted it. */

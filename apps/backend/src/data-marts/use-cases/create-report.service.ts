@@ -117,7 +117,13 @@ export class CreateReportService {
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
-      dataDestination
+      dataDestination,
+      {
+        projectId: command.projectId,
+        userId: command.userId,
+        roles: command.roles,
+        email: command.userEmail,
+      }
     );
 
     await this.outputControlsValidator.validateForReport({

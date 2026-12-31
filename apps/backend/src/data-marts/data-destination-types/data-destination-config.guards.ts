@@ -26,6 +26,15 @@ export function isGoogleSheetsConfig(
   return definition.type === GoogleSheetsConfigType;
 }
 
+export function isSameGoogleSheet(a: DataDestinationConfig, b: DataDestinationConfig): boolean {
+  return (
+    isGoogleSheetsConfig(a) &&
+    isGoogleSheetsConfig(b) &&
+    a.spreadsheetId === b.spreadsheetId &&
+    a.sheetId === b.sheetId
+  );
+}
+
 export function isLookerStudioConnectorConfig(
   definition: DataDestinationConfig
 ): definition is LookerStudioConnectorConfig {

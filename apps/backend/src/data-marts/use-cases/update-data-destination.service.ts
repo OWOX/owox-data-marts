@@ -14,6 +14,7 @@ import { UpdateDataDestinationCommand } from '../dto/domain/update-data-destinat
 import { DataDestinationService } from '../services/data-destination.service';
 import { DataDestinationCredentialsValidatorFacade } from '../data-destination-types/facades/data-destination-credentials-validator.facade';
 import { DataDestinationCredentialsProcessorFacade } from '../data-destination-types/facades/data-destination-credentials-processor.facade';
+import { GoogleSheetsCredentialChangeValidator } from '../data-destination-types/google-sheets/services/google-sheets-credential-change-validator.service';
 import { GoogleSheetsFolderValidator } from '../data-destination-types/google-sheets/services/google-sheets-folder-validator.service';
 import { DataDestinationCredentials } from '../data-destination-types/data-destination-credentials.type';
 import {
@@ -67,6 +68,7 @@ export class UpdateDataDestinationService {
     private readonly accessDecisionService: AccessDecisionService,
     private readonly contextAccessService: ContextAccessService,
     private readonly folderValidator: GoogleSheetsFolderValidator,
+    private readonly credentialChangeValidator: GoogleSheetsCredentialChangeValidator,
     private readonly advancedSearchIndexSync?: AdvancedSearchIndexSyncService
   ) {}
 
@@ -334,6 +336,14 @@ export class UpdateDataDestinationService {
     // to avoid a redundant live Drive API call on unrelated updates.
     if (folderChanged) {
       await this.folderValidator.validateConfiguredFolder(entity, candidate);
+    }
+    if (candidate && entity.type === DataDestinationType.GOOGLE_SHEETS) {
+      await this.credentialChangeValidator.validateReports(entity, candidate, {
+        projectId: command.projectId,
+        userId: command.userId,
+        roles: command.roles,
+        email: command.userEmail,
+      });
     }
 
     if (ownerIds !== undefined) {

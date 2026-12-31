@@ -96,7 +96,14 @@ export class CreateGoogleSheetDocumentService {
     // Not caught: a bound Credential's error and a key store failure must surface, not read as "not connected".
     const auth = await this.credentialsResolver.resolveAuth(destination);
     if (auth.kind === 'google-account') {
-      return this.createViaOAuth(destination, auth, title, sheetTitle, requesterEmail);
+      return this.createViaOAuth(
+        destination,
+        auth,
+        title,
+        sheetTitle,
+        requesterEmail,
+        command.requestedByUserId
+      );
     }
     if (auth.kind === 'unbound') {
       switch (destination.credential?.type) {
@@ -106,7 +113,8 @@ export class CreateGoogleSheetDocumentService {
             await this.oldRowOAuth(destination),
             title,
             sheetTitle,
-            requesterEmail
+            requesterEmail,
+            command.requestedByUserId
           );
         case DestinationCredentialType.GOOGLE_SERVICE_ACCOUNT:
           break;
@@ -119,7 +127,8 @@ export class CreateGoogleSheetDocumentService {
       auth.credentials,
       title,
       sheetTitle,
-      requesterEmail
+      requesterEmail,
+      command.requestedByUserId
     );
   }
 
@@ -139,7 +148,8 @@ export class CreateGoogleSheetDocumentService {
     oauth: { client: OAuth2Client; scopes: readonly string[] },
     title: string,
     sheetTitle: string,
-    requesterEmail: string | undefined
+    requesterEmail: string | undefined,
+    requesterUserId: string | undefined
   ): Promise<CreateGoogleSheetDocumentResponseDto> {
     const adapter = new GoogleSheetsApiAdapter(undefined, oauth.client);
     // Drive-API create => isAppAuthorized => shareable under drive.file. Sheets-API
@@ -179,7 +189,7 @@ export class CreateGoogleSheetDocumentService {
       adapter,
       result.spreadsheetId,
       requesterEmail,
-      { destinationId: destination.id, canShare }
+      { destinationId: destination.id, canShare, userId: requesterUserId }
     );
     // A folder was configured but we had to fall back to the Drive root because
     // the stored token lacks a Drive scope — surface it so the form can warn.
@@ -196,7 +206,8 @@ export class CreateGoogleSheetDocumentService {
     credentials: unknown,
     title: string,
     sheetTitle: string,
-    requesterEmail: string | undefined
+    requesterEmail: string | undefined,
+    requesterUserId: string | undefined
   ): Promise<CreateGoogleSheetDocumentResponseDto> {
     const folderId = destination.config?.folderId?.trim();
     if (!folderId) {
@@ -236,7 +247,7 @@ export class CreateGoogleSheetDocumentService {
       adapter,
       result.spreadsheetId,
       requesterEmail,
-      { destinationId: destination.id, canShare: true }
+      { destinationId: destination.id, canShare: true, userId: requesterUserId }
     );
     // SA always places the file in the configured Shared Drive folder (or throws).
     return { ...result, placedInRoot: false, sharedWithRequester };
@@ -287,19 +298,22 @@ export class CreateGoogleSheetDocumentService {
 
   /**
    * Grants the requesting user writer access to the created document. Best-effort:
-   * a sharing failure must NOT fail the (already successful) creation. Returns
-   * whether the document was actually shared, so the response can tell the user.
+   * a sharing failure must NOT fail the (already successful) creation. A document
+   * without a grant to the member's own address gets a mark, so they can still save
+   * a report into it. Returns whether the document was actually shared, so the
+   * response can tell the user.
    */
   private async shareWithRequester(
     adapter: GoogleSheetsApiAdapter,
     spreadsheetId: string,
     email: string | undefined,
-    opts: { destinationId: string; canShare: boolean }
+    opts: { destinationId: string; canShare: boolean; userId: string | undefined }
   ): Promise<boolean> {
     if (!email) {
       this.logger.warn(
         `Skipping share of ${spreadsheetId} (destination ${opts.destinationId}): could not resolve the requesting user's email.`
       );
+      if (opts.canShare) await this.markCreatedFor(adapter, spreadsheetId, opts.userId);
       return false;
     }
     if (!opts.canShare) {
@@ -309,8 +323,12 @@ export class CreateGoogleSheetDocumentService {
       return false;
     }
     try {
-      await adapter.shareFileWithUser(spreadsheetId, email, 'writer');
+      const grantedTo = await adapter.shareFileWithUser(spreadsheetId, email, 'writer');
       this.logger.log(`Shared ${spreadsheetId} with ${email} (writer).`);
+      // The email in OWOX can be an alias, and the grant then names the primary address.
+      if (grantedTo && grantedTo.toLowerCase() !== email.toLowerCase()) {
+        await this.markCreatedFor(adapter, spreadsheetId, opts.userId);
+      }
       return true;
     } catch (error) {
       this.logger.warn(
@@ -318,7 +336,23 @@ export class CreateGoogleSheetDocumentService {
           error instanceof Error ? error.message : String(error)
         }`
       );
+      await this.markCreatedFor(adapter, spreadsheetId, opts.userId);
       return false;
+    }
+  }
+
+  private async markCreatedFor(
+    adapter: GoogleSheetsApiAdapter,
+    spreadsheetId: string,
+    userId: string | undefined
+  ): Promise<void> {
+    if (!userId) return;
+    try {
+      await adapter.markFileCreatedFor(spreadsheetId, userId);
+    } catch (error) {
+      this.logger.warn(
+        `Best-effort mark of ${spreadsheetId} as created for user ${userId} failed: ${castError(error).message}`
+      );
     }
   }
 

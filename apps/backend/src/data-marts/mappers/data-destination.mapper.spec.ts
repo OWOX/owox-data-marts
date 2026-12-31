@@ -254,6 +254,14 @@ describe('DataDestinationMapper - commands carry the Credential fields', () => {
     });
   });
 
+  it('passes the email of the member on update', () => {
+    const member = { projectId: 'proj-1', userId: 'user-1', email: 'ann@owox.com' } as never;
+
+    expect(
+      mapperFor().toUpdateCommand('dest-1', member, { title: 'Sheets' } as never)
+    ).toMatchObject({ userId: 'user-1', userEmail: 'ann@owox.com' });
+  });
+
   it('flags a credentialId sent as null on update', () => {
     const command = mapperFor().toUpdateCommand('dest-1', context, {
       title: 'Sheets',

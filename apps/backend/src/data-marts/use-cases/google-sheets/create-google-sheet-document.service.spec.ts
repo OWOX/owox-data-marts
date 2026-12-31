@@ -3,6 +3,7 @@ const mockCreateSpreadsheetViaDrive = jest.fn();
 const mockCreateSpreadsheetInFolder = jest.fn();
 const mockCreateServiceAccountClient = jest.fn<Record<string, never>, unknown[]>(() => ({}));
 const mockShareFileWithUser = jest.fn();
+const mockMarkFileCreatedFor = jest.fn();
 const mockRenameSheet = jest.fn();
 
 jest.mock('../../data-destination-types/google-sheets/adapters/google-sheets-api.adapter', () => {
@@ -11,6 +12,7 @@ jest.mock('../../data-destination-types/google-sheets/adapters/google-sheets-api
     createSpreadsheetViaDrive: (...args: unknown[]) => mockCreateSpreadsheetViaDrive(...args),
     createSpreadsheetInFolder: (...args: unknown[]) => mockCreateSpreadsheetInFolder(...args),
     shareFileWithUser: (...args: unknown[]) => mockShareFileWithUser(...args),
+    markFileCreatedFor: (...args: unknown[]) => mockMarkFileCreatedFor(...args),
     renameSheet: (...args: unknown[]) => mockRenameSheet(...args),
   }));
   (ctor as unknown as Record<string, unknown>).createServiceAccountClient = (...args: unknown[]) =>
@@ -127,6 +129,7 @@ describe('CreateGoogleSheetDocumentService', () => {
     mockCreateSpreadsheetInFolder.mockResolvedValue({ spreadsheetId: 'sa-sheet-id', sheetId: 0 });
     mockCreateServiceAccountClient.mockReturnValue({});
     mockShareFileWithUser.mockResolvedValue(undefined);
+    mockMarkFileCreatedFor.mockResolvedValue(undefined);
     mockRenameSheet.mockResolvedValue(undefined);
   });
 
@@ -290,6 +293,7 @@ describe('CreateGoogleSheetDocumentService', () => {
     expect(mockCreateSpreadsheetViaDrive).toHaveBeenCalledWith('R');
     expect(mockRenameSheet).toHaveBeenCalledWith('sheet-id', 0, 'R');
     expect(mockShareFileWithUser).toHaveBeenCalledWith('sheet-id', 'bu@example.com', 'writer');
+    expect(mockMarkFileCreatedFor).not.toHaveBeenCalled();
   });
 
   it('creates in the picked folder via OAuth (drive.file) and shares it', async () => {
@@ -335,6 +339,7 @@ describe('CreateGoogleSheetDocumentService', () => {
     expect(mockCreateSpreadsheet).toHaveBeenCalled();
     expect(mockCreateSpreadsheetViaDrive).not.toHaveBeenCalled();
     expect(mockShareFileWithUser).not.toHaveBeenCalled();
+    expect(mockMarkFileCreatedFor).not.toHaveBeenCalled();
   });
 
   it('reports placedInRoot when a folder is configured but the token lacks a Drive scope', async () => {
@@ -373,6 +378,7 @@ describe('CreateGoogleSheetDocumentService', () => {
       new CreateGoogleSheetDocumentCommand('dest-1', 'proj-1', 'R', 'user-2', 'bu@example.com')
     );
 
+    expect(mockCreateSpreadsheetInFolder).toHaveBeenCalledWith('R', 'folder-1');
     expect(mockShareFileWithUser).toHaveBeenCalledWith('sa-sheet-id', 'bu@example.com', 'writer');
   });
 
@@ -403,7 +409,10 @@ describe('CreateGoogleSheetDocumentService', () => {
     expect(mockShareFileWithUser).toHaveBeenCalledWith('sheet-id', 'idp@example.com', 'writer');
   });
 
-  it('does not fail creation when sharing fails (best-effort)', async () => {
+  it.each([
+    ['sharing fails', undefined],
+    ['sharing and the mark fail', new Error('mark denied')],
+  ])('does not fail creation when %s (best-effort)', async (_label, markError) => {
     const { service } = createService(
       buildDestination(
         DestinationCredentialType.GOOGLE_OAUTH,
@@ -412,17 +421,52 @@ describe('CreateGoogleSheetDocumentService', () => {
       )
     );
     mockShareFileWithUser.mockRejectedValue(new Error('permission denied'));
+    if (markError) mockMarkFileCreatedFor.mockRejectedValue(markError);
 
     const result = await service.run(
       new CreateGoogleSheetDocumentCommand('dest-1', 'proj-1', 'R', 'user-2', 'bu@example.com')
     );
 
+    expect(mockMarkFileCreatedFor).toHaveBeenCalledWith('sheet-id', 'user-2');
     expect(result).toEqual({
       spreadsheetId: 'sheet-id',
       sheetId: 0,
       placedInRoot: false,
       sharedWithRequester: false,
     });
+  });
+
+  it.each([
+    ['marks the document when Google shares it with another address', 'primary@example.com', 1],
+    ['sets no mark when the address differs only in case', 'BU@Example.com', 0],
+  ])('%s', async (_label, grantedTo, marks) => {
+    const { service } = createService(
+      buildDestination(
+        DestinationCredentialType.GOOGLE_OAUTH,
+        undefined,
+        OAUTH_SCOPE_WITH_DRIVE_FILE
+      )
+    );
+    mockShareFileWithUser.mockResolvedValue(grantedTo);
+
+    const result = await service.run(
+      new CreateGoogleSheetDocumentCommand('dest-1', 'proj-1', 'R', 'user-2', 'bu@example.com')
+    );
+
+    expect(mockMarkFileCreatedFor.mock.calls).toEqual(Array(marks).fill(['sheet-id', 'user-2']));
+    expect(result.sharedWithRequester).toBe(true);
+  });
+
+  it('marks the document for a requester whose email is unknown', async () => {
+    const { service } = createService(
+      buildDestination(DestinationCredentialType.GOOGLE_SERVICE_ACCOUNT, { folderId: 'folder-1' }),
+      { type: 'google-sheets-credentials', serviceAccountKey: VALID_SA_KEY }
+    );
+
+    await service.run(new CreateGoogleSheetDocumentCommand('dest-1', 'proj-1', 'R', 'user-2'));
+
+    expect(mockShareFileWithUser).not.toHaveBeenCalled();
+    expect(mockMarkFileCreatedFor).toHaveBeenCalledWith('sa-sheet-id', 'user-2');
   });
 
   it('rejects a Service Account destination with no folder configured', async () => {

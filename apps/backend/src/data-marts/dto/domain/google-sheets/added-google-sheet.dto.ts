@@ -8,10 +8,9 @@ export class AddedGoogleSheetDto {
     public readonly sheetTitle: string,
     /**
      * True when the spreadsheet is confirmed to be shared with the requesting
-     * user (directly, through their domain, or with anyone). False when that
-     * could not be confirmed — no Drive scope, unknown email, group-only
-     * sharing, or a failed lookup — so the caller can warn that opening the
-     * link may require requesting access. Nothing is ever granted here.
+     * user (directly, through their domain, or with anyone). False when Google
+     * does not confirm that the link opens for them, so the caller can warn that
+     * opening it may require requesting access. Nothing is ever granted here.
      */
     public readonly sharedWithRequester: boolean
   ) {}

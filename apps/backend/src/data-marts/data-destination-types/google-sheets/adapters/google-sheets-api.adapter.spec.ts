@@ -501,4 +501,93 @@ describe('GoogleSheetsApiAdapter (pure helpers)', () => {
       expect(GoogleSheetsApiAdapter.driveApiDisabled(error)).toBeUndefined();
     });
   });
+
+  describe('Drive reads and the "created for" mark', () => {
+    const buildDriveAdapter = () => {
+      const drive = {
+        permissions: { list: jest.fn(), create: jest.fn() },
+        files: { get: jest.fn(), update: jest.fn().mockResolvedValue({ data: { id: 'f' } }) },
+      };
+      const adapter = buildAdapter();
+      Object.assign(adapter, { driveService: drive });
+      return { adapter, drive };
+    };
+
+    it("reads every page of a file's grants", async () => {
+      const { adapter, drive } = buildDriveAdapter();
+      const first = { type: 'user', emailAddress: 'a@example.com', role: 'writer' };
+      const second = { type: 'domain', domain: 'example.com', role: 'reader' };
+      drive.permissions.list
+        .mockResolvedValueOnce({ data: { permissions: [first], nextPageToken: 'p2' } })
+        .mockResolvedValueOnce({ data: { permissions: [second] } });
+
+      await expect(adapter.listFilePermissions('f')).resolves.toEqual([first, second]);
+
+      const params = {
+        fileId: 'f',
+        fields: 'nextPageToken,permissions(type,emailAddress,domain,role)',
+        pageSize: 100,
+        supportsAllDrives: true,
+      };
+      expect(drive.permissions.list.mock.calls).toEqual([
+        [params, { timeout: 10_000 }],
+        [{ ...params, pageToken: 'p2' }, { timeout: 10_000 }],
+      ]);
+    });
+
+    it.each([
+      ['listFilePermissions', 'permissions', 'list'],
+      ['isFileCreatedFor', 'files', 'get'],
+    ] as const)('%s does not wait for the quota', async (method, resource, call) => {
+      const { adapter, drive } = buildDriveAdapter();
+      const request = (drive[resource] as Record<string, jest.Mock>)[call];
+      request.mockRejectedValue(new Error('Quota exceeded for quota metric'));
+
+      await expect(adapter[method]('f', 'user-1')).rejects.toThrow('Quota exceeded');
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['primary@example.com', 'primary@example.com'],
+      [undefined, undefined],
+    ])('answers with the address of the grant: %s', async (emailAddress, expected) => {
+      const { adapter, drive } = buildDriveAdapter();
+      drive.permissions.create.mockResolvedValue({ data: { id: 'p', emailAddress } });
+
+      await expect(adapter.shareFileWithUser('f', 'alias@example.com')).resolves.toBe(expected);
+      expect(drive.permissions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ fields: 'id,emailAddress' })
+      );
+    });
+
+    it('marks a file with the member it is for', async () => {
+      const { adapter, drive } = buildDriveAdapter();
+
+      await adapter.markFileCreatedFor('f', 'user-1');
+
+      expect(drive.files.update).toHaveBeenCalledWith({
+        fileId: 'f',
+        requestBody: { appProperties: { owoxCreatedForUserId: 'user-1' } },
+        supportsAllDrives: true,
+        fields: 'id',
+      });
+    });
+
+    it('recognises the mark', async () => {
+      const { adapter, drive } = buildDriveAdapter();
+      drive.files.get.mockResolvedValue({
+        data: { appProperties: { owoxCreatedForUserId: 'user-1' } },
+      });
+
+      await expect(adapter.isFileCreatedFor('f', 'user-1')).resolves.toBe(true);
+      await expect(adapter.isFileCreatedFor('f', 'user-2')).resolves.toBe(false);
+      expect(drive.files.get).toHaveBeenCalledWith(
+        { fileId: 'f', fields: 'appProperties', supportsAllDrives: true },
+        { timeout: 10_000 }
+      );
+
+      drive.files.get.mockResolvedValue({ data: {} });
+      await expect(adapter.isFileCreatedFor('f', 'user-1')).resolves.toBe(false);
+    });
+  });
 });
