@@ -351,6 +351,7 @@ export function OauthRenderFactory({
   const oauthComponent = (() => {
     switch (connectorName) {
       case 'FacebookMarketing':
+      case 'InstagramInsights':
         return (
           <FacebookOauthRender
             isLoading={isLoading}

@@ -3,8 +3,15 @@ import { Button } from '@owox/ui/components/button';
 
 interface FacebookLoginButtonProps {
   appId: string;
-  scope: string;
-  onSuccess: (response: FacebookLoginResponse) => void;
+  /** Permissions to ask for. Not used with `configId`. */
+  scope?: string;
+  /**
+   * A Facebook Login for Business configuration. With it the dialog returns a one-time code
+   * to `onCode`, which the server exchanges for the token; `onSuccess` is not called.
+   */
+  configId?: string;
+  onSuccess?: (response: FacebookLoginResponse) => void;
+  onCode?: (code: string) => void;
   onError?: (error: Error) => void;
   disabled?: boolean;
   children?: React.ReactNode;
@@ -26,7 +33,9 @@ declare global {
       init: (params: { appId: string; cookie: boolean; xfbml: boolean; version: string }) => void;
       login: (
         callback: (response: FacebookAuthResponse) => void,
-        options: { scope: string }
+        options:
+          | { scope: string }
+          | { config_id: string; response_type: 'code'; override_default_response_type: true }
       ) => void;
       api: (path: string, callback: (response: FacebookUserResponse) => void) => void;
     };
@@ -40,6 +49,8 @@ interface FacebookAuthResponse {
     expiresIn: number;
     signedRequest: string;
     userID: string;
+    /** Present only when the dialog was opened with a configuration. */
+    code?: string;
   };
 }
 
@@ -53,8 +64,10 @@ let globalAppId: string | null = null;
 
 export function FacebookLoginButton({
   appId,
-  scope,
+  scope = '',
+  configId,
   onSuccess,
+  onCode,
   onError,
   disabled = false,
   children,
@@ -124,6 +137,31 @@ export function FacebookLoginButton({
     setIsLoading(true);
     setError(null);
 
+    const fail = () => {
+      const err = new Error('User cancelled login or did not fully authorize');
+      setError(err.message);
+      onError?.(err);
+      setIsLoading(false);
+    };
+
+    if (configId) {
+      window.FB.login(
+        (response: FacebookAuthResponse) => {
+          // Meta reports this dialog's status as 'unknown' and gives no user: the code is
+          // the only sign that the person finished it.
+          const code = response.authResponse?.code;
+          if (!code) {
+            fail();
+            return;
+          }
+          onCode?.(code);
+          setIsLoading(false);
+        },
+        { config_id: configId, response_type: 'code', override_default_response_type: true }
+      );
+      return;
+    }
+
     window.FB.login(
       (response: FacebookAuthResponse) => {
         if (response.status === 'connected' && response.authResponse) {
@@ -137,14 +175,11 @@ export function FacebookLoginButton({
               userName: userResponse.name,
               userEmail: userResponse.email,
             };
-            onSuccess(result);
+            onSuccess?.(result);
             setIsLoading(false);
           });
         } else {
-          const err = new Error('User cancelled login or did not fully authorize');
-          setError(err.message);
-          onError?.(err);
-          setIsLoading(false);
+          fail();
         }
       },
       { scope }

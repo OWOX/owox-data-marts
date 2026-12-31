@@ -102,8 +102,8 @@ Array of all connector names, useful for parameterized connector tests.
 ```typescript
 ALL_CONNECTORS
 // ['BankOfCanada', 'CriteoAds', 'FacebookMarketing', 'GitHub', 'GoogleAds',
-//  'GoogleSheets', 'LinkedInAds', 'LinkedInPages', 'MicrosoftAds', 'OpenExchangeRates',
-//  'OpenHolidays', 'RedditAds', 'Shopify', 'TikTokAds', 'XAds']
+//  'GoogleSheets', 'InstagramInsights', 'LinkedInAds', 'LinkedInPages', 'MicrosoftAds',
+//  'OpenExchangeRates', 'OpenHolidays', 'RedditAds', 'Shopify', 'TikTokAds', 'XAds']
 ```
 
 ### Helpers

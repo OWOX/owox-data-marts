@@ -46,6 +46,7 @@ export const ALL_CONNECTORS = [
   'GitHub',
   'GoogleAds',
   'GoogleSheets',
+  'InstagramInsights',
   'LinkedInAds',
   'LinkedInPages',
   'MicrosoftAds',

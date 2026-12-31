@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OauthRenderFactory, type OauthRenderComponentProps } from './OauthRenderFactory';
 import type { ConnectorSpecificationResponseApiDto } from '../../../../../../shared/api/types';
@@ -23,6 +23,31 @@ beforeEach(() => {
   mocks.onOAuthSuccess = undefined;
   mocks.getSettings.mockResolvedValue({ isEnabled: true });
   mocks.exchangeCredentials.mockResolvedValue({ credentialId: 'credential-1' });
+});
+
+describe('Source OAuth button', () => {
+  it('gives Instagram Insights the Facebook sign-in and exchanges its code as that connector', async () => {
+    render(
+      <OauthRenderFactory
+        specification={{ name: 'AuthType' } as ConnectorSpecificationResponseApiDto}
+        configuration={{}}
+        connectorName='InstagramInsights'
+        onValueChange={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByRole('button', { name: 'Connect Facebook' })).toBeVisible();
+    await act(async () => {
+      await mocks.onOAuthSuccess!({ code: 'one-time-code' });
+    });
+
+    expect(mocks.exchangeCredentials).toHaveBeenCalledWith(
+      'InstagramInsights',
+      { code: 'one-time-code' },
+      'AuthType',
+      undefined
+    );
+  });
 });
 
 describe('Source OAuth callback', () => {

@@ -6,6 +6,7 @@
  */
 
 import { AbstractSource } from '../../Core/AbstractSource.js';
+import { evaluateMetaGraphRetry } from '../../Core/Utils/MetaGraphErrors.js';
 
 const FACEBOOK_GRAPH_API_VERSION = 'v26.0';
 const FACEBOOK_ACCOUNT_OPTIONS_MAX = 2000;
@@ -369,31 +370,7 @@ export class FacebookMarketingSource extends AbstractSource {
    * @return {{retry: boolean, reason: string}} Decision and the inputs behind it
    */
   _evaluateRetry(error) {
-    // Network-level errors (ETIMEDOUT, ECONNRESET, etc.) have no statusCode — always retry
-    if (!error.statusCode) {
-      return { retry: true, reason: 'no statusCode (network-level error)' };
-    }
-
-    if (error.statusCode >= HTTP_STATUS.SERVER_ERROR_MIN) {
-      return { retry: true, reason: 'server error' };
-    }
-
-    if (!error.payload || !error.payload.error) {
-      return { retry: false, reason: 'no Facebook error payload' };
-    }
-
-    const fbErr = error.payload.error;
-    const code = Number(fbErr.code);
-    const subcode = Number(fbErr.error_subcode);
-    const codeRetryable = FB_RETRYABLE_ERROR_CODES.includes(code);
-    const subcodeRetryable = FB_RETRYABLE_ERROR_CODES.includes(subcode);
-
-    return {
-      retry: fbErr.is_transient === true || codeRetryable || subcodeRetryable,
-      reason:
-        `code=${code} subcode=${subcode} is_transient=${fbErr.is_transient} ` +
-        `codeRetryable=${codeRetryable} subcodeRetryable=${subcodeRetryable}`,
-    };
+    return evaluateMetaGraphRetry(error);
   }
 
   /**

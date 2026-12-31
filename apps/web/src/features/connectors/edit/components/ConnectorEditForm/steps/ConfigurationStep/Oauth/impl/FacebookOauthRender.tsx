@@ -14,12 +14,18 @@ export function FacebookOauthRender({
     });
   };
 
+  // A connector that signs in through a Facebook Login for Business configuration sends its
+  // ID: the dialog then returns a code, and the connector exchanges it on the server.
+  const configId = settings?.vars.ConfigId as string | undefined;
+
   return (
     <div className='mt-2 mb-2'>
       <FacebookLoginButton
         appId={settings?.vars.AppId as string}
-        scope={settings?.vars.Scopes as string}
+        scope={settings?.vars.Scopes as string | undefined}
+        configId={configId}
         onSuccess={handleFacebookLogin}
+        onCode={code => void onOAuthSuccess({ code })}
         disabled={isLoading}
       >
         {status?.user ? (
