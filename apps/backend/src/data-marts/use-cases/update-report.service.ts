@@ -77,11 +77,6 @@ export class UpdateReportService {
     if (!report) {
       throw new NotFoundException(`Report with ID ${command.id} not found`);
     }
-    const loadedTarget = {
-      id: report.id,
-      destinationId: report.dataDestination.id,
-      destinationConfig: report.destinationConfig,
-    };
 
     await this.reportAccessService.checkMutateAccess(
       command.userId,
@@ -89,6 +84,12 @@ export class UpdateReportService {
       command.id,
       command.projectId
     );
+
+    const loadedTarget = {
+      id: report.id,
+      destinationId: report.dataDestination.id,
+      destinationConfig: report.destinationConfig,
+    };
 
     // Get the data destination if it's being changed and verify caller can USE it
     let dataDestination: DataDestination = report.dataDestination;
