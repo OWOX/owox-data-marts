@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
-import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
+import { sqlDefinitionOf } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import {
@@ -157,8 +157,8 @@ export class DataMartSqlReferenceValidator {
       for (const current of level) {
         if (visited.has(current.id)) continue;
         visited.add(current.id);
-        const definition = current.definition;
-        if (!definition || !isSqlDefinition(definition)) continue;
+        const definition = sqlDefinitionOf(current);
+        if (!definition) continue;
         for (const reference of parseDataMartReferences(definition.sqlQuery, options)) {
           if (reference.id === dataMart.id) {
             throw new DataMartSqlReferenceException(

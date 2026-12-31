@@ -12,6 +12,7 @@ export class UpdateDataMartDefinitionApiDto {
     type: () => Object,
     required: true,
     description:
+      'The fields must match `definitionType`: `sqlQuery` for SQL, `fullyQualifiedName` for TABLE and VIEW, `pattern` for TABLE_PATTERN, `connector` for CONNECTOR. Other fields are not saved. ' +
       'Each connector configuration item selects a Credential with `_credential_id` (USE on a newly selected one) and carries no key values.',
   })
   @IsNotEmptyObject()

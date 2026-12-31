@@ -4,7 +4,9 @@ import { RelationshipResponseApiDto } from '../../dto/presentation/relationship-
 
 export function ListRelationshipsByStorageSpec() {
   return applyDecorators(
-    ApiOperation({ summary: 'List all relationships for a data storage' }),
+    ApiOperation({
+      summary: 'List the relationships of a data storage whose Data Marts the member can see',
+    }),
     ApiParam({ name: 'storageId', description: 'Data storage ID' }),
     ApiOkResponse({
       description: 'List of relationships for the data storage',

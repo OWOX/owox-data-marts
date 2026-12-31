@@ -176,7 +176,7 @@ describe('UpdateDataMartDefinitionService', () => {
 
       expect(dataMartService.getByIdAndProjectId).toHaveBeenCalledWith('dm-1', 'proj-1');
       expect(dataMart.definitionType).toBe(definitionType);
-      expect(dataMart.definition).toBe(definition);
+      expect(dataMart.definition).toEqual(definition);
       expect(dataMartService.save).toHaveBeenCalledWith(dataMart);
       expect(result).toEqual({ id: 'dm-1' });
     }
@@ -207,7 +207,15 @@ describe('UpdateDataMartDefinitionService', () => {
     connectorSecretService.extractAndSaveSecrets.mockResolvedValue(savedDefinition);
 
     const incomingDefinition = {
-      connector: { source: { name: 'FacebookMarketing', configuration: [{ _id: 'c-2' }] } },
+      connector: {
+        source: {
+          name: 'FacebookMarketing',
+          configuration: [{ _id: 'c-2' }],
+          node: 'ads',
+          fields: ['id'],
+        },
+        storage: { fullyQualifiedName: 'dataset.table' },
+      },
     };
     await service.run(commandFor(DataMartDefinitionType.CONNECTOR, incomingDefinition));
 
@@ -222,6 +230,108 @@ describe('UpdateDataMartDefinitionService', () => {
       previousDefinition
     );
     expect(dataMart.definition).toBe(savedDefinition);
+  });
+
+  describe('definition and type', () => {
+    it.each([
+      DataMartDefinitionType.TABLE,
+      DataMartDefinitionType.VIEW,
+      DataMartDefinitionType.TABLE_PATTERN,
+      DataMartDefinitionType.CONNECTOR,
+    ])('refuses SQL sent as %s before anything is written', async definitionType => {
+      const sqlReferenceValidator = { prepareForSave: jest.fn() };
+      const { service, dataMartService, legacyDataMartsService } = createService({
+        storageType: DataStorageType.LEGACY_GOOGLE_BIGQUERY,
+        sqlReferenceValidator,
+      });
+
+      await expect(
+        service.run(commandFor(definitionType, { sqlQuery: 'SELECT 1' }))
+      ).rejects.toMatchObject({ code: 'DATA_MART_DEFINITION_TYPE_MISMATCH' });
+      expect(dataMartService.save).not.toHaveBeenCalled();
+      expect(sqlReferenceValidator.prepareForSave).not.toHaveBeenCalled();
+      expect(legacyDataMartsService.updateQuery).not.toHaveBeenCalled();
+    });
+
+    it('stores only the fields of the type', async () => {
+      const { service, dataMartService } = createService();
+
+      await service.run(
+        commandFor(DataMartDefinitionType.TABLE, {
+          fullyQualifiedName: 'p.d.t',
+          sqlQuery: 'SELECT 1',
+        })
+      );
+
+      expect(dataMartService.save).toHaveBeenCalledWith(
+        expect.objectContaining({ definition: { fullyQualifiedName: 'p.d.t' } })
+      );
+    });
+
+    it('drops unknown connector keys and keeps the configuration ids', async () => {
+      const { service, connectorSecretService } = createService();
+      const definition = {
+        connector: {
+          source: {
+            name: 'FacebookMarketing',
+            configuration: [{ _id: 'c-1' }],
+            node: 'ads',
+            fields: ['id'],
+          },
+          storage: { fullyQualifiedName: 'dataset.table' },
+        },
+      };
+      connectorSecretService.mergeDefinitionSecrets.mockResolvedValue(definition);
+      connectorSecretService.extractAndSaveSecrets.mockResolvedValue(definition);
+
+      await service.run(
+        commandFor(DataMartDefinitionType.CONNECTOR, {
+          connector: {
+            source: { ...definition.connector.source, unknown: 1 },
+            storage: { ...definition.connector.storage, unknown: 1 },
+          },
+        })
+      );
+
+      expect(connectorSecretService.mergeDefinitionSecrets.mock.calls[0][1]).toStrictEqual(
+        definition
+      );
+    });
+
+    it('names the wrong fields without their values', async () => {
+      const { service } = createService();
+
+      const error = await service
+        .run(
+          commandFor(DataMartDefinitionType.CONNECTOR, {
+            connector: {
+              source: {
+                name: 'GitHub',
+                configuration: [{ AccessToken: 'secret-value' }],
+                node: { token: 'secret-value' },
+                fields: [],
+              },
+              storage: { fullyQualifiedName: 'dataset.table' },
+            },
+          })
+        )
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(BusinessViolationException);
+      const details = JSON.stringify((error as BusinessViolationException).errorDetails);
+      expect(details).toContain('connector.source.fields');
+      expect(details).toContain('connector.source.node');
+      expect(details).not.toContain('secret-value');
+    });
+
+    it('checks edit access before the definition', async () => {
+      const { service, accessDecisionService } = createService();
+      accessDecisionService.canAccess.mockResolvedValue(false);
+
+      await expect(
+        service.run(commandFor(DataMartDefinitionType.TABLE, { sqlQuery: 'SELECT 1' }))
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 
   describe('Data Mart references in SQL', () => {
@@ -1048,6 +1158,13 @@ describe('UpdateDataMartDefinitionService', () => {
       DataMartDefinitionType.TABLE_PATTERN,
     ];
 
+    const definitionOf = (type: DataMartDefinitionType) => {
+      if (type === DataMartDefinitionType.SQL) return { sqlQuery: 'SELECT 1' };
+      if (type === DataMartDefinitionType.TABLE_PATTERN)
+        return { pattern: 'project.dataset.new_*' };
+      return { fullyQualifiedName: 'project.dataset.new' };
+    };
+
     const transitions = STATIC_TYPES.flatMap(from =>
       STATIC_TYPES.filter(to => to !== from).map(to => [from, to] as const)
     );
@@ -1059,12 +1176,12 @@ describe('UpdateDataMartDefinitionService', () => {
           definitionType: from,
           definition: { fullyQualifiedName: 'project.dataset.old' },
         });
-        const definition = { fullyQualifiedName: 'project.dataset.new' };
+        const definition = definitionOf(to);
 
         await service.run(commandFor(to, definition));
 
         expect(dataMart.definitionType).toBe(to);
-        expect(dataMart.definition).toBe(definition);
+        expect(dataMart.definition).toEqual(definition);
         expect(dataMartService.save).toHaveBeenCalledWith(dataMart);
       }
     );
@@ -1075,7 +1192,7 @@ describe('UpdateDataMartDefinitionService', () => {
         definition: { connector: { source: {}, storage: {} } },
       });
 
-      await expect(service.run(commandFor(to, { fullyQualifiedName: 'a.b.c' }))).rejects.toThrow(
+      await expect(service.run(commandFor(to, definitionOf(to)))).rejects.toThrow(
         /cannot be changed to or from a connector/
       );
       expect(dataMartService.save).not.toHaveBeenCalled();
@@ -1413,14 +1530,14 @@ describe('UpdateDataMartDefinitionService', () => {
       expect(dataMartService.save).not.toHaveBeenCalled();
     });
 
-    it.each([null, 42])('rejects a %s path with the format message', async path => {
+    it.each([null, 42])('rejects a %s path as a wrong definition', async path => {
       const { service, dataMartService } = createService();
 
       await expect(
         service.run(
           commandFor(DataMartDefinitionType.CONNECTOR, connectorDefinition(path as never))
         )
-      ).rejects.toThrow('Expected: dataset.table, without the project');
+      ).rejects.toMatchObject({ code: DataMartValidationCode.DEFINITION_TYPE_MISMATCH });
       expect(dataMartService.save).not.toHaveBeenCalled();
     });
 

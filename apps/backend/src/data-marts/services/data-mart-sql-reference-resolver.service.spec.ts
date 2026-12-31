@@ -1,6 +1,7 @@
 import { FindOperator } from 'typeorm';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataMart } from '../entities/data-mart.entity';
+import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { DataMartSqlReferenceErrorCode } from '../sql-references/data-mart-sql-reference.errors';
 import { DataMartSqlReferenceResolver } from './data-mart-sql-reference-resolver.service';
@@ -24,7 +25,10 @@ function dataMart(
   id: string,
   title: string,
   definition: Record<string, unknown> | undefined,
-  storage = storageOf(DataStorageType.GOOGLE_BIGQUERY)
+  storage = storageOf(DataStorageType.GOOGLE_BIGQUERY),
+  definitionType: DataMartDefinitionType | null = definition?.sqlQuery
+    ? DataMartDefinitionType.SQL
+    : DataMartDefinitionType.TABLE
 ): DataMart {
   return Object.assign(new DataMart(), {
     id,
@@ -32,6 +36,7 @@ function dataMart(
     projectId: 'project-1',
     status: DataMartStatus.PUBLISHED,
     storage,
+    definitionType,
     definition,
   });
 }
@@ -77,6 +82,92 @@ describe('DataMartSqlReferenceResolver', () => {
     sqlQuery: 'WITH clean AS (SELECT * FROM shop.orders) SELECT * FROM clean;',
   });
   const costs = dataMart(ids.costs, 'Daily costs', { fullyQualifiedName: 'ads.costs' });
+
+  describe.each([DataMartDefinitionType.TABLE, null])(
+    'a Data Mart of type %p with a reference in its sqlQuery',
+    definitionType => {
+      const definition = { sqlQuery: `SELECT * FROM ${ref('Orders', ids.orders)} o` };
+      const b = dataMart(ids.b, 'B', definition, undefined, definitionType);
+
+      it('is refused by name and loads nothing', async () => {
+        const { resolver, repository } = createResolver([orders]);
+        const error = {
+          referenceCode: DataMartSqlReferenceErrorCode.INPUT_SOURCE_MISMATCH,
+          message:
+            'Data Mart "B" holds SQL, but its input source type is not SQL. ' +
+            'Save its input source again.',
+          errorDetails: expect.objectContaining({ dataMartId: ids.b }),
+        };
+
+        expect(resolver.hasReferences(b)).toBe(false);
+        await expect(resolver.resolveDefinition(b)).rejects.toMatchObject(error);
+        await expect(resolver.inlineSource(b)).rejects.toMatchObject(error);
+        expect(repository.find).not.toHaveBeenCalled();
+      });
+    }
+  );
+
+  it('refuses a referenced Data Mart that is not SQL but holds references', async () => {
+    const middle = dataMart(
+      ids.nested,
+      'Middle',
+      { sqlQuery: `SELECT * FROM ${ref('Orders', ids.orders)} o` },
+      undefined,
+      DataMartDefinitionType.TABLE
+    );
+    const { resolver, repository, queryBuilderFacade } = createResolver([middle, orders]);
+    const b = dataMart(ids.b, 'B', {
+      sqlQuery: `SELECT * FROM ${ref('Old title', ids.nested)} m`,
+    });
+
+    await expect(resolver.resolveDefinition(b)).rejects.toMatchObject({
+      referenceCode: DataMartSqlReferenceErrorCode.INPUT_SOURCE_MISMATCH,
+      message: expect.stringContaining('Data Mart "Middle" holds SQL'),
+    });
+    expect(repository.find.mock.calls.flatMap(([query]) => query.where.id.value)).toEqual([
+      ids.nested,
+    ]);
+    expect(queryBuilderFacade.buildQuery).not.toHaveBeenCalled();
+  });
+
+  it('leaves a Data Mart that is not SQL and has no references as it is', async () => {
+    const definition = { sqlQuery: 'SELECT 1' };
+    const b = dataMart(ids.b, 'B', definition, undefined, DataMartDefinitionType.TABLE);
+    const { resolver } = createResolver([]);
+
+    expect(await resolver.resolveDefinition(b)).toBe(definition);
+  });
+
+  describe('a Data Mart that is not SQL but holds SQL without references', () => {
+    const old = (sqlQuery: string) =>
+      dataMart(ids.nested, 'Old', { sqlQuery }, undefined, DataMartDefinitionType.TABLE);
+
+    it('is read inline, without a view', async () => {
+      const { resolver, createViewExecutorFacade } = createResolver([]);
+
+      expect(await resolver.inlineSource(old('SELECT 1;'))).toMatch(/SELECT 1\s*\)$/);
+      expect(createViewExecutorFacade.createView).not.toHaveBeenCalled();
+    });
+
+    it('is referenced as a single statement', async () => {
+      const { resolver, queryBuilderFacade } = createResolver([old('SELECT 1;')]);
+      const b = dataMart(ids.b, 'B', { sqlQuery: `SELECT * FROM ${ref('Old', ids.nested)} o` });
+
+      const resolved = (await resolver.resolveDefinition(b)) as { sqlQuery: string };
+
+      expect(resolved.sqlQuery).toMatch(/SELECT 1\s*\) o$/);
+      expect(queryBuilderFacade.buildQuery).not.toHaveBeenCalled();
+    });
+
+    it('is refused as a reference when it runs several statements', async () => {
+      const { resolver } = createResolver([old('SELECT 1; SELECT 2')]);
+      const b = dataMart(ids.b, 'B', { sqlQuery: `SELECT * FROM ${ref('Old', ids.nested)} o` });
+
+      await expect(resolver.resolveDefinition(b)).rejects.toMatchObject({
+        referenceCode: DataMartSqlReferenceErrorCode.MULTI_STATEMENT,
+      });
+    });
+  });
 
   describe('expandSql', () => {
     it('inlines a referenced SQL Data Mart as a labelled derived table', async () => {

@@ -5,6 +5,7 @@ export const DATA_MART_ERROR_MESSAGES = {
     'Only SQL definition type is supported for Legacy Google BigQuery data storages.',
   CONNECTOR_TYPE_CHANGE_NOT_ALLOWED:
     'Input source type cannot be changed to or from a connector. Create a separate Data Mart instead.',
+  DEFINITION_TYPE_MISMATCH: 'The definition does not match the input source type',
   CONFIGURATION_OUT_OF_DATE: 'This page is out of date. Reload it.',
   CREDENTIAL_REQUIRED: 'Select a Credential for each configuration.',
   CREDENTIAL_REQUIRED_FOR_LIST: 'Select a Credential to load this list.',

@@ -2,6 +2,7 @@ import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import type { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { DataMart } from '../entities/data-mart.entity';
+import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { DataMartSchemaInheritanceService } from './data-mart-schema-inheritance.service';
 
 const ids = {
@@ -37,6 +38,7 @@ function dataMart(id: string, title: string, sql: string | null, fields: Field[]
     title,
     projectId: 'project-1',
     storage,
+    definitionType: sql === null ? DataMartDefinitionType.TABLE : DataMartDefinitionType.SQL,
     definition: sql === null ? { fullyQualifiedName: 'p.d.t' } : { sqlQuery: sql },
     schema: schemaOf(fields),
   });
@@ -98,6 +100,19 @@ describe('DataMartSchemaInheritanceService.applyInheritance', () => {
     expect(channel).toMatchObject({ alias: 'Sales channel', inheritedFrom: expect.anything() });
     expect(channel).not.toHaveProperty('description');
     expect(own).not.toHaveProperty('inheritedFrom');
+  });
+
+  it('ignores the sqlQuery of a Data Mart that is not SQL', async () => {
+    const { service, resolver } = createService([orders]);
+    const b = dataMart(ids.b, 'B', `SELECT * FROM ${ref('Orders', ids.orders)} o`);
+    b.definitionType = DataMartDefinitionType.TABLE;
+    const sent = schemaOf([field('channel', { alias: 'Mine' })]);
+
+    const { schema, changed } = await service.applyInheritance(b, sent);
+
+    expect(changed).toBe(false);
+    expect(schema).toEqual(sent);
+    expect(resolver.findReferencedDataMarts).not.toHaveBeenCalled();
   });
 
   it('does not inherit from calculated or disconnected fields', async () => {

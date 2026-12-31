@@ -8,7 +8,7 @@ import { DataStorageCredentialsResolver } from '../data-storage-types/data-stora
 import { AccessDecisionService, EntityType, Action } from '../services/access-decision';
 import { DataMartSqlReferenceResolver } from '../services/data-mart-sql-reference-resolver.service';
 import { DataMartSqlReferenceValidator } from '../services/data-mart-sql-reference-validator.service';
-import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
+import { sqlDefinitionOf } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 import {
   DataMartSqlReferenceErrorCode,
   DataMartSqlReferenceException,
@@ -132,10 +132,9 @@ export class SqlDryRunService {
    */
   private refuseReferencesNotSaved(dataMart: DataMart, sql: string): void {
     const options = sqlLexingOptionsFor(dataMart.storage.type);
+    const definition = sqlDefinitionOf(dataMart);
     const saved = new Set(
-      dataMart.definition && isSqlDefinition(dataMart.definition)
-        ? parseDataMartReferences(dataMart.definition.sqlQuery, options).map(ref => ref.id)
-        : []
+      definition ? parseDataMartReferences(definition.sqlQuery, options).map(ref => ref.id) : []
     );
     const added = parseDataMartReferences(sql, options).find(ref => !saved.has(ref.id));
     if (added) {

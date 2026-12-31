@@ -12,7 +12,7 @@ import { DataMart } from '../../entities/data-mart.entity';
 export interface DataMartDefinitionResolver {
   /** The definition ready to run; the very same object when nothing needs resolving. */
   resolveDefinition(
-    dataMart: Pick<DataMart, 'id' | 'storage' | 'definition'> &
+    dataMart: Pick<DataMart, 'id' | 'storage' | 'definition' | 'definitionType'> &
       Partial<Pick<DataMart, 'projectId' | 'title'>>
   ): Promise<DataMartDefinition | undefined>;
 

@@ -10,6 +10,7 @@ import { DataMartDto } from '../dto/domain/data-mart.dto';
 import { DataMart } from '../entities/data-mart.entity';
 import { UpdateDataMartDefinitionCommand } from '../dto/domain/update-data-mart-definition.command';
 import { ConnectorDefinition } from '../dto/schemas/data-mart-table-definitions/connector-definition.schema';
+import { parseDefinitionOfType } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 import { SqlDefinition } from '../dto/schemas/data-mart-table-definitions/sql-definition.schema';
 import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { DataMartDefinitionSetEvent } from '../events/data-mart-definition-set.event';
@@ -65,27 +66,29 @@ export class UpdateDataMartDefinitionService {
   ) {}
 
   @Transactional()
-  async run(command: UpdateDataMartDefinitionCommand): Promise<DataMartDto> {
-    const dataMart = await this.dataMartService.getByIdAndProjectId(command.id, command.projectId);
+  async run(request: UpdateDataMartDefinitionCommand): Promise<DataMartDto> {
+    const dataMart = await this.dataMartService.getByIdAndProjectId(request.id, request.projectId);
 
-    if (command.userId) {
+    if (request.userId) {
       const canEdit = await this.accessDecisionService.canAccess(
-        command.userId,
-        command.roles,
+        request.userId,
+        request.roles,
         EntityType.DATA_MART,
-        command.id,
+        request.id,
         Action.EDIT,
-        command.projectId
+        request.projectId
       );
       if (!canEdit) {
         throw new ForbiddenException('You do not have permission to edit this DataMart');
       }
     }
 
+    const command = this.withDefinitionOfType(request);
+
     // Data Mart references in SQL are checked before anything is written or sent to a legacy
     // storage; the query is saved with every reference's title refreshed.
     const sqlQuery =
-      command.definitionType === DataMartDefinitionType.SQL && command.definition
+      command.definitionType === DataMartDefinitionType.SQL
         ? await this.sqlReferenceValidator.prepareForSave({
             dataMart,
             sqlQuery: (command.definition as SqlDefinition).sqlQuery,
@@ -121,7 +124,7 @@ export class UpdateDataMartDefinitionService {
 
     dataMart.definitionType = command.definitionType;
 
-    if (command.definitionType === DataMartDefinitionType.CONNECTOR && command.definition) {
+    if (command.definitionType === DataMartDefinitionType.CONNECTOR) {
       dataMart.definition = await this.saveConnectorDefinition(
         command,
         dataMart,
@@ -203,6 +206,36 @@ export class UpdateDataMartDefinitionService {
     return this.mapper.toDomainDto(dataMart);
   }
 
+  /** The command with only the fields of its input source type. */
+  private withDefinitionOfType(
+    request: UpdateDataMartDefinitionCommand
+  ): UpdateDataMartDefinitionCommand {
+    const parsed = parseDefinitionOfType(request.definitionType, request.definition);
+    if (!parsed.success) {
+      throw new BusinessViolationException(
+        DATA_MART_ERROR_MESSAGES.DEFINITION_TYPE_MISMATCH,
+        {
+          definitionType: request.definitionType,
+          issues: parsed.error.issues.map(({ path, message }) => ({
+            path: path.join('.'),
+            message,
+          })),
+        },
+        DataMartValidationCode.DEFINITION_TYPE_MISMATCH
+      );
+    }
+    return new UpdateDataMartDefinitionCommand(
+      request.id,
+      request.projectId,
+      request.definitionType,
+      parsed.data,
+      request.sourceDataMartId,
+      request.sourceConfigurationId,
+      request.userId,
+      request.roles
+    );
+  }
+
   /**
    * A Data Mart may name a custom (DB-stored) connector, which is never in the build-time
    * bundle, so this resolves through the custom-aware resolver: the bundled-only lookup
@@ -254,18 +287,11 @@ export class UpdateDataMartDefinitionService {
     if (command.definitionType !== DataMartDefinitionType.CONNECTOR) {
       return;
     }
-    const name = (command.definition as ConnectorDefinition | undefined)?.connector?.storage
-      ?.fullyQualifiedName;
+    const name = (command.definition as ConnectorDefinition).connector.storage.fullyQualifiedName;
     const storedName = (dataMart.definition as ConnectorDefinition | undefined)?.connector?.storage
       ?.fullyQualifiedName;
     const rule = CONNECTOR_TABLE_NAME_RULES[dataMart.storage.type];
-    // The REST body is not schema-checked, so a null or a number can arrive here.
-    if (
-      name === undefined ||
-      name === storedName ||
-      !rule ||
-      (typeof name === 'string' && rule.isValid(name))
-    ) {
+    if (name === storedName || !rule || rule.isValid(name)) {
       return;
     }
     throw new BusinessViolationException(

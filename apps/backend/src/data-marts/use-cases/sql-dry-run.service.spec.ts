@@ -6,6 +6,7 @@ import {
   DataMartSqlReferenceErrorCode,
   DataMartSqlReferenceException,
 } from '../sql-references/data-mart-sql-reference.errors';
+import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { SqlDryRunService } from './sql-dry-run.service';
 
 const SAVED = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -21,12 +22,14 @@ const BIGQUERY = {
 
 function createService(
   savedSql = `SELECT * FROM ${ref('Orders', SAVED)} o`,
-  storage: Record<string, unknown> = BIGQUERY
+  storage: Record<string, unknown> = BIGQUERY,
+  definitionType = DataMartDefinitionType.SQL
 ) {
   const dataMart = Object.assign(new DataMart(), {
     id: 'dm-1',
     projectId: 'project-1',
     storage,
+    definitionType,
     definition: { sqlQuery: savedSql },
   });
   const executor = { execute: jest.fn().mockResolvedValue(SqlDryRunResult.success(42)) };
@@ -44,7 +47,7 @@ function createService(
     validator as never,
     resolver as never
   );
-  return { service, executor, validator };
+  return { service, executor, validator, resolver };
 }
 
 describe('SqlDryRunService', () => {
@@ -62,6 +65,16 @@ describe('SqlDryRunService', () => {
         )
       );
       expect(executor.execute).not.toHaveBeenCalled();
+    });
+
+    it('takes no saved references from a Data Mart that is not SQL', async () => {
+      const sql = `SELECT id FROM ${ref('Orders', SAVED)} o`;
+      const { service, resolver } = createService(sql, BIGQUERY, DataMartDefinitionType.TABLE);
+
+      const result = await service.run(new SqlDryRunCommand('dm-1', 'project-1', sql));
+
+      expect(result.isValid).toBe(false);
+      expect(resolver.expandSql).not.toHaveBeenCalled();
     });
 
     it('runs with the references the saved SQL already has', async () => {

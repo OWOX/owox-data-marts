@@ -5,7 +5,7 @@ import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialE
 import type { DataMartSchema } from '../data-storage-types/data-mart-schema.type';
 import { DataMartSchemaFieldStatus } from '../data-storage-types/enums/data-mart-schema-field-status.enum';
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
-import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
+import { sqlDefinitionOf } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 import { DataMart } from '../entities/data-mart.entity';
 import {
   MAX_DATA_MART_REFERENCE_DEPTH,
@@ -45,7 +45,10 @@ interface SourceField {
 const AMBIGUOUS = 'ambiguous' as const;
 type SourceIndex = Map<string, SourceField | typeof AMBIGUOUS>;
 
-type InheritingDataMart = Pick<DataMart, 'id' | 'projectId' | 'storage' | 'definition'>;
+type InheritingDataMart = Pick<
+  DataMart,
+  'id' | 'projectId' | 'storage' | 'definition' | 'definitionType'
+>;
 
 /**
  * Keeps the alias and description of a SQL Data Mart's pass-through fields in step with the Data
@@ -139,8 +142,8 @@ export class DataMartSchemaInheritanceService {
   }
 
   private async loadSources(dataMart: InheritingDataMart): Promise<DataMart[]> {
-    const definition = dataMart.definition;
-    if (!definition || !isSqlDefinition(definition)) return [];
+    const definition = sqlDefinitionOf(dataMart);
+    if (!definition) return [];
     if (dataMart.storage.type === DataStorageType.LEGACY_GOOGLE_BIGQUERY) return [];
 
     const ids = parseDataMartReferences(

@@ -8,7 +8,10 @@ import { DataStorageType } from '../data-storage-types/enums/data-storage-type.e
 import { CreateViewExecutorFacade } from '../data-storage-types/facades/create-view-executor.facade';
 import { DataMartQueryBuilderFacade } from '../data-storage-types/facades/data-mart-query-builder.facade';
 import { DataMartDefinition } from '../dto/schemas/data-mart-table-definitions/data-mart-definition';
-import { isSqlDefinition } from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
+import {
+  isSqlDefinition,
+  sqlDefinitionOf,
+} from '../dto/schemas/data-mart-table-definitions/data-mart-definition.guards';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { DataStorage } from '../entities/data-storage.entity';
@@ -45,7 +48,7 @@ export interface DataMartSqlReferenceScope {
   dataMartId?: string;
 }
 
-type ResolvableDataMart = Pick<DataMart, 'id' | 'storage' | 'definition'> &
+type ResolvableDataMart = Pick<DataMart, 'id' | 'storage' | 'definition' | 'definitionType'> &
   Partial<Pick<DataMart, 'projectId' | 'title'>>;
 
 /**
@@ -93,9 +96,9 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
   ) {}
 
   /** Whether the Data Mart is defined by SQL that references other Data Marts. */
-  hasReferences(dataMart: Pick<DataMart, 'storage' | 'definition'>): boolean {
-    const definition = dataMart.definition;
-    if (!definition || !isSqlDefinition(definition)) return false;
+  hasReferences(dataMart: Pick<DataMart, 'storage' | 'definition' | 'definitionType'>): boolean {
+    const definition = sqlDefinitionOf(dataMart);
+    if (!definition) return false;
     if (dataMart.storage.type === DataStorageType.LEGACY_GOOGLE_BIGQUERY) return false;
     return (
       parseDataMartReferences(definition.sqlQuery, sqlLexingOptionsFor(dataMart.storage.type))
@@ -113,9 +116,10 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
    * there is nothing to resolve, so callers can compare by identity.
    */
   async resolveDefinition(dataMart: ResolvableDataMart): Promise<DataMartDefinition | undefined> {
-    const definition = dataMart.definition;
-    if (!definition || !isSqlDefinition(definition) || !this.hasReferences(dataMart)) {
-      return definition;
+    this.assertReferencesResolvable(dataMart);
+    const definition = sqlDefinitionOf(dataMart);
+    if (!definition || !this.hasReferences(dataMart)) {
+      return dataMart.definition;
     }
     const sqlQuery = await this.expandSql(definition.sqlQuery, this.scopeOf(dataMart));
     return { ...definition, sqlQuery };
@@ -205,6 +209,21 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
         parseDataMartReferences(candidate.definition.sqlQuery, options).some(
           reference => reference.id === target.id
         )
+    );
+  }
+
+  // Only a SQL Data Mart has references; the message names the record its owner has to save again.
+  private assertReferencesResolvable(dataMart: ResolvableDataMart): void {
+    const { definition, storage } = dataMart;
+    if (sqlDefinitionOf(dataMart) || !definition || !isSqlDefinition(definition)) return;
+    if (storage.type === DataStorageType.LEGACY_GOOGLE_BIGQUERY) return;
+    const options = sqlLexingOptionsFor(storage.type);
+    if (parseDataMartReferences(definition.sqlQuery, options).length === 0) return;
+    throw new DataMartSqlReferenceException(
+      DataMartSqlReferenceErrorCode.INPUT_SOURCE_MISMATCH,
+      `Data Mart "${dataMart.title || dataMart.id}" holds SQL, but its input source type is not SQL. ` +
+        'Save its input source again.',
+      { dataMartId: dataMart.id }
     );
   }
 
@@ -300,6 +319,7 @@ export class DataMartSqlReferenceResolver implements DataMartDefinitionResolver 
       );
     }
 
+    this.assertReferencesResolvable(target);
     if (!isSqlDefinition(definition)) {
       const built = await this.queryBuilderFacade.buildQuery(scope.storage, definition);
       return renderDerivedTable(typeof built === 'string' ? built : built.sql, labelOf(target));

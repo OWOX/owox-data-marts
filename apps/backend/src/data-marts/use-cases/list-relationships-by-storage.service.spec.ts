@@ -24,9 +24,16 @@ describe('ListRelationshipsByStorageService', () => {
     },
   ];
 
-  const createService = (canAccess = true) => {
+  const allVisible: [string, boolean][] = [
+    ['dm-source-1', true],
+    ['dm-target-1', true],
+    ['dm-source-2', true],
+    ['dm-target-2', true],
+  ];
+
+  const createService = (canAccess = true, access = allVisible, stored = relationships) => {
     const relationshipService = {
-      findByStorageId: jest.fn().mockResolvedValue(relationships),
+      findByStorageId: jest.fn().mockResolvedValue(stored),
     };
     const dataStorageService = {
       getByProjectIdAndId: jest.fn().mockResolvedValue({ id: 'storage-1' }),
@@ -39,14 +46,7 @@ describe('ListRelationshipsByStorageService', () => {
     };
     const accessDecisionService = {
       canAccess: jest.fn().mockResolvedValue(canAccess),
-      canAccessMany: jest.fn().mockResolvedValue(
-        new Map([
-          ['dm-source-1', true],
-          ['dm-target-1', true],
-          ['dm-source-2', true],
-          ['dm-target-2', true],
-        ])
-      ),
+      canAccessMany: jest.fn().mockResolvedValue(new Map(access)),
     };
 
     const service = new ListRelationshipsByStorageService(
@@ -57,7 +57,14 @@ describe('ListRelationshipsByStorageService', () => {
       accessDecisionService as never
     );
 
-    return { service, relationshipService, dataStorageService, accessDecisionService, mapper };
+    return {
+      service,
+      relationshipService,
+      dataStorageService,
+      accessDecisionService,
+      mapper,
+      userProjectionsFetcherService,
+    };
   };
 
   beforeEach(() => jest.clearAllMocks());
@@ -128,5 +135,42 @@ describe('ListRelationshipsByStorageService', () => {
 
     await expect(service.run(command)).rejects.toThrow(NotFoundException);
     expect(accessDecisionService.canAccess).not.toHaveBeenCalled();
+  });
+
+  const listed = async (access: [string, boolean][], stored = relationships) => {
+    const { service, mapper, userProjectionsFetcherService } = createService(true, access, stored);
+
+    await service.run(
+      new ListRelationshipsByStorageCommand('storage-1', 'proj-1', 'user-1', ['viewer'])
+    );
+
+    const mapped = mapper.toDomainDtoList.mock.calls[0][0];
+    expect(userProjectionsFetcherService.fetchRelevantUserProjections).toHaveBeenCalledWith(mapped);
+    return mapped.map((r: { id: string }) => r.id);
+  };
+
+  const closed = (id: string) =>
+    allVisible.map(([dm, visible]): [string, boolean] => [dm, dm === id ? false : visible]);
+
+  it('leaves out a relationship whose target Data Mart the member cannot see', async () => {
+    expect(await listed(closed('dm-target-2'))).toEqual(['rel-1']);
+  });
+
+  it('leaves out a relationship whose source Data Mart the member cannot see', async () => {
+    expect(await listed(closed('dm-source-1'))).toEqual(['rel-2']);
+  });
+
+  it('lists a relationship of a visible Data Mart with itself', async () => {
+    const self = {
+      id: 'rel-self',
+      sourceDataMart: { id: 'dm-source-1' },
+      targetDataMart: { id: 'dm-source-1' },
+    };
+
+    expect(await listed(allVisible, [self])).toEqual(['rel-self']);
+  });
+
+  it('leaves out a relationship of a Data Mart that has no access decision', async () => {
+    expect(await listed(allVisible.filter(([dm]) => dm !== 'dm-target-2'))).toEqual(['rel-1']);
   });
 });
