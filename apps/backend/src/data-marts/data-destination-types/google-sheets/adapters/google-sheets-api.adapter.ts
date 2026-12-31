@@ -6,6 +6,21 @@ import { GoogleServiceAccountKey } from '../../../../common/schemas/google-servi
 import { GOOGLE_SHEETS_METADATA_KEYS } from '../constants/google-sheets-metadata-keys.constants';
 import { GoogleSheetsCredentials } from '../schemas/google-sheets-credentials.schema';
 
+// Drive checks run inside a save transaction: one hung call must not hold its DB connection and locks.
+const DRIVE_CHECK_TIMEOUT_MS = 10_000;
+
+// Google can answer a rate limit with a 403, as it does a missing permission.
+const RATE_LIMIT_REASONS: ReadonlySet<string> = new Set([
+  'rateLimitExceeded',
+  'userRateLimitExceeded',
+  'dailyLimitExceeded',
+  'quotaExceeded',
+  'RATE_LIMIT_EXCEEDED',
+]);
+
+// Drive `appProperties` are visible only to the app that wrote them.
+const CREATED_FOR_PROPERTY = 'owoxCreatedForUserId';
+
 /**
  * Why a Drive folder lookup failed. These fail for entirely different reasons and
  * need entirely different remediation, so they are kept apart rather than
@@ -300,19 +315,61 @@ export class GoogleSheetsApiAdapter {
    * @param emailAddress - the grantee's email
    * @param role - permission role (default 'writer')
    * @param sendNotificationEmail - whether Google emails the grantee (default false)
+   * @returns the address of the grant: for an alias it can be the primary address
    */
   public async shareFileWithUser(
     fileId: string,
     emailAddress: string,
     role: 'writer' | 'reader' = 'writer',
     sendNotificationEmail = false
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const drive = this.getDriveService();
-    await this.executeWithRetry(() =>
+    const res = await this.executeWithRetry(() =>
       drive.permissions.create({
         fileId,
         requestBody: { type: 'user', role, emailAddress },
         sendNotificationEmail,
+        supportsAllDrives: true,
+        fields: 'id,emailAddress',
+      })
+    );
+    return res.data.emailAddress ?? undefined;
+  }
+
+  /**
+   * Lists who a file is shared with (Drive `permissions.list`), so a caller can
+   * tell whether a given person can open it WITHOUT granting anything. Requires a
+   * Drive scope on the underlying auth; errors propagate for the caller to classify.
+   * Skips the long waits of `executeWithRetry` for the quota, because it runs inside a save transaction.
+   */
+  public async listFilePermissions(fileId: string): Promise<drive_v3.Schema$Permission[]> {
+    const drive = this.getDriveService();
+    const permissions: drive_v3.Schema$Permission[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await drive.permissions.list(
+        {
+          fileId,
+          fields: 'nextPageToken,permissions(type,emailAddress,domain,role)',
+          pageSize: 100,
+          supportsAllDrives: true,
+          ...(pageToken ? { pageToken } : {}),
+        },
+        { timeout: DRIVE_CHECK_TIMEOUT_MS }
+      );
+      permissions.push(...(res.data.permissions ?? []));
+      pageToken = res.data.nextPageToken ?? undefined;
+    } while (pageToken);
+    return permissions;
+  }
+
+  /** Marks a file as created for the member; see {@link isFileCreatedFor}. */
+  public async markFileCreatedFor(fileId: string, userId: string): Promise<void> {
+    const drive = this.getDriveService();
+    await this.executeWithRetry(() =>
+      drive.files.update({
+        fileId,
+        requestBody: { appProperties: { [CREATED_FOR_PROPERTY]: userId } },
         supportsAllDrives: true,
         fields: 'id',
       })
@@ -320,20 +377,16 @@ export class GoogleSheetsApiAdapter {
   }
 
   /**
-   * Lists who a file is shared with (Drive `permissions.list`), so a caller can
-   * tell whether a given person can open it WITHOUT granting anything. Requires a
-   * Drive scope on the underlying auth; errors propagate for the caller to classify.
+   * Whether the file carries the mark of {@link markFileCreatedFor} for the member.
+   * Errors and the quota as in {@link listFilePermissions}.
    */
-  public async listFilePermissions(fileId: string): Promise<drive_v3.Schema$Permission[]> {
+  public async isFileCreatedFor(fileId: string, userId: string): Promise<boolean> {
     const drive = this.getDriveService();
-    const res = await this.executeWithRetry(() =>
-      drive.permissions.list({
-        fileId,
-        fields: 'permissions(type,emailAddress,domain,role)',
-        supportsAllDrives: true,
-      })
+    const res = await drive.files.get(
+      { fileId, fields: 'appProperties', supportsAllDrives: true },
+      { timeout: DRIVE_CHECK_TIMEOUT_MS }
     );
-    return res.data.permissions ?? [];
+    return res.data.appProperties?.[CREATED_FOR_PROPERTY] === userId;
   }
 
   /**
@@ -347,10 +400,6 @@ export class GoogleSheetsApiAdapter {
    */
   public async getFolderAccess(folderId: string): Promise<FolderAccess> {
     const drive = this.getDriveService();
-    // Bound the round-trip: folder validation runs inside the destination-save
-    // transaction, so a hung Drive call must not hold the DB connection/locks
-    // open indefinitely (the worst case without this is ~31s of retry backoff).
-    const timeout = 10_000;
     try {
       const res = await this.executeWithRetry(() =>
         drive.files.get(
@@ -359,7 +408,7 @@ export class GoogleSheetsApiAdapter {
             fields: 'id, mimeType, driveId, capabilities/canAddChildren',
             supportsAllDrives: true,
           },
-          { timeout }
+          { timeout: DRIVE_CHECK_TIMEOUT_MS }
         )
       );
       const data = res.data;
@@ -431,6 +480,17 @@ export class GoogleSheetsApiAdapter {
       );
     if (!disabled) return undefined;
     return { activationUrl: GoogleSheetsApiAdapter.activationUrlOf(error) };
+  }
+
+  /** Google does not show the file to this account: a 404, or a 403 that is not a rate limit. */
+  public static isAccessDenied(error: unknown): boolean {
+    const status = GoogleSheetsApiAdapter.httpStatusOf(error);
+    if (status !== 403) return status === 404;
+    // Fallback for error shapes that carry no machine-readable reason.
+    if (error instanceof Error && /quota exceeded/i.test(error.message)) return false;
+    return !GoogleSheetsApiAdapter.googleErrorReasons(error).some(reason =>
+      RATE_LIMIT_REASONS.has(reason)
+    );
   }
 
   /** Machine-readable reason codes carried by a Google API error body. */

@@ -47,6 +47,7 @@ describe('UpdateDataDestinationService', () => {
       config?: DestinationConfigOverride;
       ownerIds?: string[];
       userId?: string;
+      userEmail?: string;
       roles?: string[];
       availableForUse?: boolean;
       availableForMaintenance?: boolean;
@@ -61,6 +62,7 @@ describe('UpdateDataDestinationService', () => {
       sentOldCredentialFields: overrides.sentOldCredentialFields,
       ownerIds: overrides.ownerIds,
       userId: overrides.userId ?? 'user-1',
+      userEmail: overrides.userEmail,
       roles: overrides.roles ?? ['editor'],
       availableForUse: overrides.availableForUse,
       availableForMaintenance: overrides.availableForMaintenance,
@@ -165,6 +167,7 @@ describe('UpdateDataDestinationService', () => {
       updateDestinationContexts: jest.fn().mockResolvedValue(undefined),
     };
     const folderValidator = { validateConfiguredFolder: jest.fn().mockResolvedValue(undefined) };
+    const credentialChangeValidator = { validateReports: jest.fn().mockResolvedValue(undefined) };
     const advancedSearchIndexSync = {
       scheduleReindex: jest.fn().mockResolvedValue(undefined),
       scheduleTypeProjectSync: jest.fn().mockResolvedValue(undefined),
@@ -186,6 +189,7 @@ describe('UpdateDataDestinationService', () => {
       accessDecisionService as never,
       contextAccessService as never,
       folderValidator as never,
+      credentialChangeValidator as never,
       advancedSearchIndexSync as never
     );
 
@@ -204,6 +208,7 @@ describe('UpdateDataDestinationService', () => {
       destinationCredentials,
       credentialsResolver,
       folderValidator,
+      credentialChangeValidator,
       accessDecisionService,
     };
   };
@@ -281,6 +286,49 @@ describe('UpdateDataDestinationService', () => {
         service.run(makeCommand({ reusableCredentialId: 'credential-1' }))
       ).rejects.toThrow('folder not usable');
       expect(destinationCredentials.bindDestination).not.toHaveBeenCalled();
+    });
+
+    it('checks the reports with the chosen Credential and the member before it binds', async () => {
+      const { service, target, candidate, destinationCredentials, credentialChangeValidator } =
+        createService();
+
+      await service.run(
+        makeCommand({ reusableCredentialId: 'credential-1', userEmail: 'ann@owox.com' })
+      );
+
+      expect(credentialChangeValidator.validateReports).toHaveBeenCalledWith(target, candidate, {
+        projectId,
+        userId: 'user-1',
+        roles: ['editor'],
+        email: 'ann@owox.com',
+      });
+      expect(credentialChangeValidator.validateReports.mock.invocationCallOrder[0]).toBeLessThan(
+        destinationCredentials.bindDestination.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('binds nothing when a report must not get the chosen Credential', async () => {
+      const { service, destinationCredentials, credentialChangeValidator } = createService();
+      credentialChangeValidator.validateReports.mockRejectedValue(new Error('not shared with you'));
+
+      await expect(
+        service.run(makeCommand({ reusableCredentialId: 'credential-1' }))
+      ).rejects.toThrow('not shared with you');
+      expect(destinationCredentials.bindDestination).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the Credential stays', DataDestinationType.GOOGLE_SHEETS, 'credential-1'],
+      ['the Destination is a Google Chat one', DataDestinationType.GOOGLE_CHAT, 'credential-2'],
+    ])('does not check the reports when %s', async (_label, type, reusableCredentialId) => {
+      const { service, destinationCredentials, credentialChangeValidator } = createService(
+        makeTarget({ type })
+      );
+      destinationCredentials.boundCredentialIdOfDestination.mockResolvedValue('credential-1');
+
+      await service.run(makeCommand({ reusableCredentialId }));
+
+      expect(credentialChangeValidator.validateReports).not.toHaveBeenCalled();
     });
 
     it('needs EDIT on the Destination before checking the Credential', async () => {

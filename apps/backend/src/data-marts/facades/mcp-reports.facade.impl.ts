@@ -784,7 +784,8 @@ export class McpReportsFacadeImpl implements McpReportsFacade {
               request.spreadsheetId,
               name,
               request.userId,
-              request.userEmail
+              request.userEmail,
+              request.roles
             )
           )
         : await this.createGoogleSheetDocumentService.run(
@@ -819,7 +820,12 @@ export class McpReportsFacadeImpl implements McpReportsFacade {
         request.sortConfig ?? null,
         request.limitConfig ?? null,
         request.aggregationConfig ?? null,
-        request.dateTruncConfig ?? null
+        request.dateTruncConfig ?? null,
+        undefined,
+        undefined,
+        undefined,
+        request.userEmail,
+        true
       )
     );
 

@@ -13,6 +13,7 @@ import { ReportMapper } from '../mappers/report.mapper';
 import { UpdateReportCommand } from '../dto/domain/update-report.command';
 import { ReportDto } from '../dto/domain/report.dto';
 import { DataDestinationAccessValidatorFacade } from '../data-destination-types/facades/data-destination-access-validator.facade';
+import { isSameGoogleSheet } from '../data-destination-types/data-destination-config.guards';
 import { DataDestinationService } from '../services/data-destination.service';
 import { UserProjectionsFetcherService } from '../services/user-projections-fetcher.service';
 import { ReportOwner } from '../entities/report-owner.entity';
@@ -21,6 +22,7 @@ import { syncOwners } from '../utils/sync-owners';
 import { IdpProjectionsFacade } from '../../idp/facades/idp-projections.facade';
 import { AccessDecisionService, EntityType, Action } from '../services/access-decision';
 import { ReportAccessService } from '../services/report-access.service';
+import { ReportService } from '../services/report.service';
 import { ReportDataCacheService } from '../services/report-data-cache.service';
 import { OutputControlsValidatorService } from '../services/output-controls-validator.service';
 import {
@@ -35,6 +37,7 @@ import { AdvancedSearchIndexSyncService } from '../services/advanced-search-inde
 import { SearchableEntityType } from '../../common/search/search.facade';
 import { assertRunAfterConnectorRunAllowed } from '../utils/assert-run-after-connector-run-allowed';
 import { DataDestinationCredentialsResolver } from '../data-destination-types/data-destination-credentials-resolver.service';
+import { DestinationCredentialBindingService } from '../data-destination-types/destination-credential-binding.service';
 
 @Injectable()
 export class UpdateReportService {
@@ -53,6 +56,8 @@ export class UpdateReportService {
     private readonly outputControlsValidator: OutputControlsValidatorService,
     private readonly accessDecisionService: AccessDecisionService,
     private readonly credentialsResolver: DataDestinationCredentialsResolver,
+    private readonly destinationCredentials: DestinationCredentialBindingService,
+    private readonly reportService: ReportService,
     private readonly advancedSearchIndexSync?: AdvancedSearchIndexSyncService
   ) {}
 
@@ -80,6 +85,12 @@ export class UpdateReportService {
       command.projectId
     );
 
+    const loadedTarget = {
+      id: report.id,
+      destinationId: report.dataDestination.id,
+      destinationConfig: report.destinationConfig,
+    };
+
     // Get the data destination if it's being changed and verify caller can USE it
     let dataDestination: DataDestination = report.dataDestination;
     const destinationIsChanging = command.dataDestinationId !== dataDestination.id;
@@ -106,10 +117,27 @@ export class UpdateReportService {
     }
 
     // Validate access to the data destination
+    // The member is checked only when they move the report, so an old one stays editable
+    const targetIsChanging =
+      destinationIsChanging ||
+      !isSameGoogleSheet(report.destinationConfig, command.destinationConfig);
+    const checkedCredentialId = await this.destinationCredentials.boundCredentialIdOfDestination(
+      command.projectId,
+      dataDestination.id
+    );
     await this.dataDestinationAccessValidationFacade.checkAccess(
       dataDestination.type,
       command.destinationConfig,
-      dataDestination
+      dataDestination,
+      targetIsChanging
+        ? {
+            projectId: command.projectId,
+            userId: command.userId,
+            roles: command.roles,
+            email: command.userEmail,
+            reportId: command.id,
+          }
+        : undefined
     );
 
     // Validate owners BEFORE mutating
@@ -238,6 +266,14 @@ export class UpdateReportService {
       report.runAfterConnectorRunById = command.userId;
     }
 
+    if (targetIsChanging) {
+      await this.destinationCredentials.assertStillBound(
+        command.projectId,
+        dataDestination.id,
+        checkedCredentialId
+      );
+      await this.reportService.assertSameTarget(loadedTarget);
+    }
     const updatedReport = await this.reportRepository.save(report);
     await this.advancedSearchIndexSync?.scheduleReindex(
       SearchableEntityType.REPORT,

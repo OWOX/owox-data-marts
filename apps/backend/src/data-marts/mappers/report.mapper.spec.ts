@@ -381,6 +381,18 @@ describe('ReportMapper — uniqueCountConfig round-trip', () => {
     expect(sent.runAfterConnectorRun).toBe(false);
   });
 
+  it('create and update commands carry the email of the auth context', () => {
+    const context = { ...mockAuthContext(), email: 'ann@owox.com' };
+    const dto = { title: 'R', dataDestinationId: 'dd-1', destinationConfig: {} };
+
+    expect(mapper.toCreateDomainCommand(context, dto as CreateReportRequestApiDto).userEmail).toBe(
+      'ann@owox.com'
+    );
+    expect(
+      mapper.toUpdateDomainCommand('report-1', context, dto as UpdateReportRequestApiDto).userEmail
+    ).toBe('ann@owox.com');
+  });
+
   it('toCreateDomainCommand: threads runAfterConnectorRun', () => {
     const cmd = mapper.toCreateDomainCommand(mockAuthContext(), {
       title: 'R',

@@ -41,6 +41,11 @@ class StubController {
     return 'ok';
   }
 
+  @Put('data-destinations/:id')
+  updateDestination(): string {
+    return 'ok';
+  }
+
   @Post('data-storages')
   createStorage(): string {
     return 'ok';
@@ -114,6 +119,13 @@ describe('configureOperationTimeouts', () => {
     await supertest
       .default(app.getHttpServer())
       .put('/api/data-marts/data-mart-1/schema')
+      .expect('x-operation-timeout-ms', '180000');
+  });
+
+  it('gives a Destination save 180 seconds, because it can ask Google about each report', async () => {
+    await supertest
+      .default(app.getHttpServer())
+      .put('/api/data-destinations/destination-1')
       .expect('x-operation-timeout-ms', '180000');
   });
 

@@ -520,10 +520,13 @@ describe('MCP Destination management through shared use cases', () => {
   it('preserves omitted update fields and normalizes the Drive folder URL', async () => {
     const f = managementFixture();
     f.update.run.mockResolvedValue({ ...f.destination, title: 'Updated by use case' });
-    const result = await f.facade.updateDestination(actor, {
-      destinationId: 'destination',
-      folderUrl: 'https://drive.google.com/drive/folders/new-folder',
-    });
+    const result = await f.facade.updateDestination(
+      { ...actor, email: 'member@example.com' },
+      {
+        destinationId: 'destination',
+        folderUrl: 'https://drive.google.com/drive/folders/new-folder',
+      }
+    );
     expect(result).toMatchObject({ id: 'destination', name: 'Updated by use case' });
     expect(f.get.run).not.toHaveBeenCalled();
     expect(f.update.run).toHaveBeenCalledWith(
@@ -531,6 +534,7 @@ describe('MCP Destination management through shared use cases', () => {
         id: 'destination',
         projectId: actor.projectId,
         userId: actor.userId,
+        userEmail: 'member@example.com',
         roles: actor.roles,
         title: undefined,
         credentials: undefined,

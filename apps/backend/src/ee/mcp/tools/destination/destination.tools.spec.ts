@@ -14,13 +14,19 @@ import { DestinationFolderAccessException } from '../../../../data-marts/facades
 const context: McpAuthContext = {
   projectId: 'project',
   userId: 'member',
+  email: 'member@example.com',
   roles: ['viewer'],
   clientId: 'client',
   resource: 'https://mcp.example/mcp',
   scopes: ['mcp:read', 'mcp:write'],
   authFlow: 'mcp',
 };
-const actor = { projectId: 'project', userId: 'member', roles: ['viewer'] };
+const actor = {
+  projectId: 'project',
+  userId: 'member',
+  email: 'member@example.com',
+  roles: ['viewer'],
+};
 const origin = { getPublicOrigin: () => 'https://app.example' };
 const source = {
   id: 'destination',
@@ -318,6 +324,44 @@ describe('Destination MCP tools', () => {
     expect(error).toBeInstanceOf(BadRequestException);
     expect((error as Error).message).toContain('Check the supplied fields');
     expect((error as Error).message).not.toMatch(/delete|Reports|NEVER_EXPOSE/);
+  });
+
+  it('explains a Credential refused because of a report, without the name of the report', async () => {
+    const facade = {
+      updateDestination: jest
+        .fn()
+        .mockRejectedValue(
+          new BusinessViolationException(
+            'report NEVER_EXPOSE',
+            undefined,
+            'REPORT_SPREADSHEET_NOT_EDITABLE'
+          )
+        ),
+    };
+    const tool = new UpdateDestinationTool(facade as never, origin as never);
+    await expect(
+      tool.handler({ destination_id: 'destination', credential_id: 'credential' }, context)
+    ).rejects.toThrow(
+      new BadRequestException(
+        'Before this Destination can use this Credential, the members of each of its reports need Editor access to the spreadsheet of the report. Select this Credential for the Destination in OWOX to see the reason, or ask a person who can edit the Credential to select it.'
+      )
+    );
+  });
+
+  it('asks to try again when Google Drive does not answer', async () => {
+    const message =
+      'Google Drive is temporarily unavailable, so your access to the spreadsheet cannot be checked. Please try again in a few minutes.';
+    const facade = {
+      updateDestination: jest
+        .fn()
+        .mockRejectedValue(
+          new BusinessViolationException(message, undefined, 'GOOGLE_DRIVE_UNAVAILABLE')
+        ),
+    };
+    const tool = new UpdateDestinationTool(facade as never, origin as never);
+    await expect(
+      tool.handler({ destination_id: 'destination', credential_id: 'credential' }, context)
+    ).rejects.toThrow(new BadRequestException(message));
   });
 
   it('explains the dependency restriction only for destination deletion', async () => {

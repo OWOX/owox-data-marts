@@ -1,3 +1,8 @@
+jest.mock('typeorm-transactional', () => ({
+  Transactional: () => (_target: unknown, _key: string, descriptor: PropertyDescriptor) =>
+    descriptor,
+}));
+
 import { BadRequestException } from '@nestjs/common';
 import { ReconnectGoogleSheetService } from './reconnect-google-sheet.service';
 import { ReconnectGoogleSheetCommand } from '../../dto/domain/google-sheets/reconnect-google-sheet.command';
@@ -37,7 +42,7 @@ function build(opts: { sheets: { sheetId: number; title: string }[]; reportTitle
   const report = {
     id: 'report-1',
     title: opts.reportTitle ?? 'Revenue',
-    dataDestination: { id: 'dest-1', type: DataDestinationType.GOOGLE_SHEETS },
+    dataDestination: { id: 'dest-1', projectId: 'proj-1', type: DataDestinationType.GOOGLE_SHEETS },
     destinationConfig: {
       type: 'google-sheets-config',
       spreadsheetId: SPREADSHEET_ID,
@@ -47,6 +52,7 @@ function build(opts: { sheets: { sheetId: number; title: string }[]; reportTitle
 
   const reportService = {
     getByIdAndProjectIdWithDestination: jest.fn().mockResolvedValue(report),
+    assertSameTarget: jest.fn().mockResolvedValue(undefined),
     updateDestinationConfig: jest.fn().mockResolvedValue(undefined),
   };
   const reportAccessService = {
@@ -55,16 +61,33 @@ function build(opts: { sheets: { sheetId: number; title: string }[]; reportTitle
   };
   const adapterFactory = { createFromDestination: jest.fn().mockResolvedValue(adapter) };
 
+  const destinationCredentials = {
+    boundCredentialIdOfDestination: jest.fn().mockResolvedValue('cred-1'),
+    assertStillBound: jest.fn().mockResolvedValue(undefined),
+  };
+  const accessValidation = { checkAccess: jest.fn().mockResolvedValue(undefined) };
+
   const service = new ReconnectGoogleSheetService(
     reportService as never,
     reportAccessService as never,
-    adapterFactory as never
+    adapterFactory as never,
+    accessValidation as never,
+    destinationCredentials as never
   );
 
-  return { service, adapter, reportService, reportAccessService, report };
+  return {
+    service,
+    adapter,
+    reportService,
+    reportAccessService,
+    accessValidation,
+    destinationCredentials,
+    report,
+  };
 }
 
-const command = () => new ReconnectGoogleSheetCommand('report-1', 'proj-1', 'user-1', []);
+const command = () =>
+  new ReconnectGoogleSheetCommand('report-1', 'proj-1', 'user-1', ['viewer'], 'ann@owox.com');
 
 describe('ReconnectGoogleSheetService', () => {
   it('leaves a report alone when its own sheet still exists', async () => {
@@ -115,8 +138,50 @@ describe('ReconnectGoogleSheetService', () => {
     });
   });
 
+  it('saves nothing when the Credential or the target of the report changed meanwhile', async () => {
+    const { service, destinationCredentials, reportService, report } = build({ sheets: [] });
+    destinationCredentials.assertStillBound.mockRejectedValueOnce(new Error('Credential changed'));
+    reportService.assertSameTarget.mockRejectedValueOnce(new Error('report changed'));
+
+    await expect(service.run(command())).rejects.toThrow('Credential changed');
+    await expect(service.run(command())).rejects.toThrow('report changed');
+    expect(destinationCredentials.assertStillBound).toHaveBeenCalledWith(
+      'proj-1',
+      'dest-1',
+      'cred-1'
+    );
+    expect(reportService.assertSameTarget).toHaveBeenCalledWith({
+      id: 'report-1',
+      destinationId: 'dest-1',
+      destinationConfig: report.destinationConfig,
+    });
+    expect(reportService.updateDestinationConfig).not.toHaveBeenCalled();
+  });
+
+  it('checks the member before it takes over an existing sheet', async () => {
+    const { service, reportService, accessValidation, report } = build({
+      sheets: [{ sheetId: 3, title: 'Revenue' }],
+    });
+    accessValidation.checkAccess.mockRejectedValue(new Error('Pick another sheet.'));
+
+    await expect(service.run(command())).rejects.toThrow('Pick another sheet.');
+    expect(accessValidation.checkAccess).toHaveBeenCalledWith(
+      DataDestinationType.GOOGLE_SHEETS,
+      { type: 'google-sheets-config', spreadsheetId: SPREADSHEET_ID, sheetId: 3 },
+      report.dataDestination,
+      {
+        projectId: 'proj-1',
+        userId: 'user-1',
+        roles: ['viewer'],
+        email: 'ann@owox.com',
+        reportId: 'report-1',
+      }
+    );
+    expect(reportService.updateDestinationConfig).not.toHaveBeenCalled();
+  });
+
   it('creates the sheet when the spreadsheet has no sheet with that title', async () => {
-    const { service, adapter, reportService } = build({
+    const { service, adapter, reportService, accessValidation } = build({
       sheets: [{ sheetId: 12, title: 'Something else' }],
     });
 
@@ -134,6 +199,8 @@ describe('ReconnectGoogleSheetService', () => {
       'report-1',
       expect.objectContaining({ sheetId: 4242 })
     );
+    // A new sheet overwrites nobody's data.
+    expect(accessValidation.checkAccess).not.toHaveBeenCalled();
   });
 
   it('reuses a hand-made sheet whose name contains a straight apostrophe', async () => {

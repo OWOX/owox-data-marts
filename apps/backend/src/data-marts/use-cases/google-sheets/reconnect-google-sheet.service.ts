@@ -1,7 +1,10 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Transactional } from 'typeorm-transactional';
 import { ReconnectGoogleSheetCommand } from '../../dto/domain/google-sheets/reconnect-google-sheet.command';
 import { ReconnectGoogleSheetResponseDto } from '../../dto/presentation/google-sheets/reconnect-google-sheet-response.dto';
+import { DataDestinationAccessValidatorFacade } from '../../data-destination-types/facades/data-destination-access-validator.facade';
 import { isGoogleSheetsConfig } from '../../data-destination-types/data-destination-config.guards';
+import { DestinationCredentialBindingService } from '../../data-destination-types/destination-credential-binding.service';
 import { DataDestinationType } from '../../data-destination-types/enums/data-destination-type.enum';
 import { GoogleSheetsApiAdapterFactory } from '../../data-destination-types/google-sheets/adapters/google-sheets-api-adapter.factory';
 import { GoogleSheetsApiAdapter } from '../../data-destination-types/google-sheets/adapters/google-sheets-api.adapter';
@@ -10,6 +13,8 @@ import {
   GoogleSheetNotFound,
   spreadsheetNotAccessibleMessage,
 } from '../../errors/google-sheet-not-found.error';
+import type { DataDestinationConfig } from '../../data-destination-types/data-destination-config.type';
+import type { Report } from '../../entities/report.entity';
 import { ReportAccessService } from '../../services/report-access.service';
 import { ReportService } from '../../services/report.service';
 import { toSheetTitle } from '../../data-destination-types/google-sheets/sheet-title.util';
@@ -30,6 +35,7 @@ import { toSheetTitle } from '../../data-destination-types/google-sheets/sheet-t
  *
  * Reusing an existing sheet means the next run writes into it. That is the user's
  * explicit choice: clicking "Reconnect & run" on the failed report is the consent.
+ * The title is theirs to choose too, so they need the same access as for a new report.
  */
 @Injectable()
 export class ReconnectGoogleSheetService {
@@ -38,7 +44,9 @@ export class ReconnectGoogleSheetService {
   constructor(
     private readonly reportService: ReportService,
     private readonly reportAccessService: ReportAccessService,
-    private readonly adapterFactory: GoogleSheetsApiAdapterFactory
+    private readonly adapterFactory: GoogleSheetsApiAdapterFactory,
+    private readonly accessValidation: DataDestinationAccessValidatorFacade,
+    private readonly destinationCredentials: DestinationCredentialBindingService
   ) {}
 
   async run(command: ReconnectGoogleSheetCommand): Promise<ReconnectGoogleSheetResponseDto> {
@@ -74,6 +82,10 @@ export class ReconnectGoogleSheetService {
     const { spreadsheetId } = report.destinationConfig;
     const title = toSheetTitle(report.title);
 
+    const checkedCredentialId = await this.destinationCredentials.boundCredentialIdOfDestination(
+      command.projectId,
+      report.dataDestination.id
+    );
     const adapter = await this.adapterFactory.createFromDestination(report.dataDestination);
     if (!adapter) {
       throw new BadRequestException(
@@ -117,12 +129,23 @@ export class ReconnectGoogleSheetService {
     const existingSheetId = adapter.findSheetByTitle(spreadsheet, title)?.properties?.sheetId;
     // Null-checked, not falsy-checked: gid 0 is the default first sheet.
     const created = existingSheetId === null || existingSheetId === undefined;
+    if (!created) {
+      await this.accessValidation.checkAccess(
+        report.dataDestination.type,
+        { ...report.destinationConfig, sheetId: existingSheetId },
+        report.dataDestination,
+        {
+          projectId: command.projectId,
+          userId: command.userId,
+          roles: command.roles,
+          email: command.userEmail,
+          reportId: report.id,
+        }
+      );
+    }
     const sheetId = created ? await adapter.addSheet(spreadsheetId, title) : existingSheetId;
 
-    await this.reportService.updateDestinationConfig(report.id, {
-      ...report.destinationConfig,
-      sheetId,
-    });
+    await this.saveConfig(report, { ...report.destinationConfig, sheetId }, checkedCredentialId);
 
     this.logger.log(
       `Reconnected report ${report.id} to sheet "${title}" (gid ${sheetId}, ${
@@ -131,5 +154,25 @@ export class ReconnectGoogleSheetService {
     );
 
     return { spreadsheetId, sheetId, sheetTitle: title, created, changed: true };
+  }
+
+  /** Not with the calls to Google in one transaction: they take seconds. */
+  @Transactional()
+  private async saveConfig(
+    { id, dataDestination, destinationConfig }: Report,
+    config: DataDestinationConfig,
+    checkedCredentialId: string | null
+  ): Promise<void> {
+    await this.destinationCredentials.assertStillBound(
+      dataDestination.projectId,
+      dataDestination.id,
+      checkedCredentialId
+    );
+    await this.reportService.assertSameTarget({
+      id,
+      destinationId: dataDestination.id,
+      destinationConfig,
+    });
+    await this.reportService.updateDestinationConfig(id, config);
   }
 }

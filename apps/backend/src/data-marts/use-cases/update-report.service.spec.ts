@@ -69,6 +69,11 @@ describe('UpdateReportService', () => {
     const dataDestinationService = {
       getByIdAndProjectId: jest.fn().mockResolvedValue(report.dataDestination),
     };
+    const destinationCredentials = {
+      boundCredentialIdOfDestination: jest.fn().mockResolvedValue('cred-1'),
+      assertStillBound: jest.fn().mockResolvedValue(undefined),
+    };
+    const reportService = { assertSameTarget: jest.fn().mockResolvedValue(undefined) };
     const dataDestinationAccessValidationFacade = {
       checkAccess: jest.fn().mockResolvedValue(undefined),
     };
@@ -133,12 +138,17 @@ describe('UpdateReportService', () => {
       outputControlsValidator as never,
       accessDecisionService as never,
       { summarize: jest.fn().mockResolvedValue(new Map()) } as never,
+      destinationCredentials as never,
+      reportService as never,
       advancedSearchIndexSync as never
     );
 
     return {
       service,
+      destinationCredentials,
+      reportService,
       dataDestinationService,
+      dataDestinationAccessValidationFacade,
       advancedSearchIndexSync,
       reportAccessService,
       accessDecisionService,
@@ -742,6 +752,108 @@ describe('UpdateReportService', () => {
       canRun: true,
       canManageTriggers: true,
       canEditConfig: true,
+    });
+  });
+
+  describe('the target of the report', () => {
+    const stored = { type: 'google-sheets-config', spreadsheetId: 'ss-1', sheetId: 0 };
+    const requester = {
+      projectId: 'proj-1',
+      userId: 'user-1',
+      roles: ['viewer'],
+      email: 'ann@owox.com',
+      reportId: 'report-1',
+    };
+
+    const setup = () => {
+      const ctx = createService();
+      const report = { ...makeReport(), destinationConfig: stored };
+      ctx.reportRepository.findOne.mockResolvedValue(report);
+      ctx.dataDestinationService.getByIdAndProjectId.mockResolvedValue({
+        id: 'dest-2',
+        type: 'GOOGLE_SHEETS',
+      });
+      const update = (destinationConfig: object, dataDestinationId = 'dest-1') =>
+        ctx.service.run({
+          ...new UpdateReportCommand(
+            'report-1',
+            'proj-1',
+            'user-1',
+            ['viewer'],
+            'New Title',
+            dataDestinationId,
+            destinationConfig as never
+          ),
+          userEmail: 'ann@owox.com',
+        });
+      return { ...ctx, update };
+    };
+
+    it.each([
+      ['another spreadsheet', { ...stored, spreadsheetId: 'ss-2' }, 'dest-1', requester],
+      ['another sheet', { ...stored, sheetId: 5 }, 'dest-1', requester],
+      ['another Destination', stored, 'dest-2', requester],
+      ['only another title', stored, 'dest-1', undefined],
+      [
+        'the stored target with its keys in another order',
+        { sheetId: 0, spreadsheetId: 'ss-1', type: 'google-sheets-config' },
+        'dest-1',
+        undefined,
+      ],
+    ])('names the member to check: %s', async (_label, config, destinationId, expected) => {
+      const { update, dataDestinationAccessValidationFacade } = setup();
+
+      await update(config, destinationId);
+
+      expect(dataDestinationAccessValidationFacade.checkAccess.mock.calls).toEqual([
+        [expect.any(String), config, expect.objectContaining({ id: destinationId }), expected],
+      ]);
+    });
+
+    it('saves nothing when it is refused', async () => {
+      const { update, dataDestinationAccessValidationFacade, reportRepository } = setup();
+      dataDestinationAccessValidationFacade.checkAccess.mockRejectedValue(new Error('refused'));
+
+      await expect(update({ ...stored, spreadsheetId: 'ss-2' })).rejects.toThrow('refused');
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('is saved only for the Credential that it was checked with', async () => {
+      const { update, destinationCredentials, reportRepository } = setup();
+      destinationCredentials.assertStillBound.mockRejectedValue(new Error('has just changed'));
+
+      await expect(update(stored, 'dest-2')).rejects.toThrow('has just changed');
+      expect(destinationCredentials.assertStillBound).toHaveBeenCalledWith(
+        'proj-1',
+        'dest-2',
+        'cred-1'
+      );
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('is saved only while the report has the target that was read', async () => {
+      const { update, destinationCredentials, reportService, reportRepository } = setup();
+      reportService.assertSameTarget.mockRejectedValue(new Error('report has just changed'));
+
+      await expect(update({ ...stored, spreadsheetId: 'ss-2' }, 'dest-2')).rejects.toThrow(
+        'report has just changed'
+      );
+      expect(reportService.assertSameTarget).toHaveBeenCalledWith({
+        id: 'report-1',
+        destinationId: 'dest-1',
+        destinationConfig: stored,
+      });
+      expect(destinationCredentials.assertStillBound).toHaveBeenCalled();
+      expect(reportRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('takes no lock when it stays the same', async () => {
+      const { update, destinationCredentials, reportService } = setup();
+
+      await update(stored);
+
+      expect(destinationCredentials.assertStillBound).not.toHaveBeenCalled();
+      expect(reportService.assertSameTarget).not.toHaveBeenCalled();
     });
   });
 

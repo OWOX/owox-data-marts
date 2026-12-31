@@ -3,7 +3,7 @@ jest.mock('typeorm-transactional', () => ({
     descriptor,
 }));
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, type Repository } from 'typeorm';
 import { CREDENTIAL_VALIDATION_ENTITIES } from '../../../test/fixtures/credential-validation-writes';
 import { CredentialConsumerBinding } from '../credentials/entities/credential-consumer-binding.entity';
@@ -81,6 +81,7 @@ describe('DestinationCredentialBindingService', () => {
   let bindings: Repository<CredentialConsumerBinding>;
   let access: { canAccess: jest.Mock; canAccessMany: jest.Mock };
   let googleOAuthConfig: { isClientConfigured: jest.Mock; getScopes: jest.Mock };
+  let destinations: { findOne: jest.Mock; manager: { connection: { options: { type: string } } } };
   let destinationCredentials: DestinationCredentialBindingService;
 
   beforeAll(async () => {
@@ -127,6 +128,10 @@ describe('DestinationCredentialBindingService', () => {
       isClientConfigured: jest.fn().mockReturnValue(true),
       getScopes: jest.fn().mockReturnValue([SHEETS_SCOPE, 'openid', 'email', 'profile']),
     };
+    destinations = {
+      findOne: jest.fn(),
+      manager: { connection: { options: { type: 'better-sqlite3' } } },
+    };
     destinationCredentials = new DestinationCredentialBindingService(
       new CredentialBindingService(
         bindings,
@@ -139,7 +144,8 @@ describe('DestinationCredentialBindingService', () => {
       access as never,
       credentialService,
       { getOAuth2Client: jest.fn() } as never,
-      googleOAuthConfig as never
+      googleOAuthConfig as never,
+      destinations as never
     );
   });
 
@@ -394,6 +400,43 @@ describe('DestinationCredentialBindingService', () => {
     await expect(
       destinationCredentials.identitiesForDestinations('project-1', ['destination-1'])
     ).resolves.toEqual(new Map());
+  });
+
+  describe('assertStillBound', () => {
+    const stillBound = (credentialId: string | null) =>
+      destinationCredentials.assertStillBound('project-1', 'destination-1', credentialId);
+
+    it('accepts the Credential that the report was checked with', async () => {
+      await expect(stillBound(null)).resolves.toBeUndefined();
+
+      const credential = await givenCredential();
+      await bind(credential.id);
+
+      await expect(stillBound(credential.id)).resolves.toBeUndefined();
+      expect(destinations.findOne).not.toHaveBeenCalled();
+    });
+
+    it('refuses another Credential, or one that was selected or removed meanwhile', async () => {
+      await expect(stillBound('credential-0')).rejects.toBeInstanceOf(ConflictException);
+
+      await bind((await givenCredential()).id);
+
+      await expect(stillBound('credential-0')).rejects.toBeInstanceOf(ConflictException);
+      await expect(stillBound(null)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('waits for a change of the Destination on MySQL', async () => {
+      destinations.manager.connection.options.type = 'mysql';
+      destinations.findOne.mockRejectedValue(new Error('Lock wait timeout exceeded'));
+
+      await expect(stillBound(null)).rejects.toThrow('Lock wait timeout exceeded');
+      expect(destinations.findOne).toHaveBeenCalledWith({
+        select: { id: true },
+        where: { id: 'destination-1', projectId: 'project-1' },
+        loadEagerRelations: false,
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
   });
 
   it('reads the bound Credential id without a lock, null when unbound', async () => {

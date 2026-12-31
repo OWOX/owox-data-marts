@@ -43,11 +43,12 @@ export default function DocumentLinkDescription({ accessEmail }: DocumentLinkDes
                   >
                     {accessEmail}
                   </CopyableField>
+                  You need Editor access to the document too.
                 </>
               ) : (
                 <>
                   Share the document with the service account email and grant it{' '}
-                  <strong>Editor</strong> access.
+                  <strong>Editor</strong> access. You need Editor access to the document too.
                 </>
               )}
             </li>

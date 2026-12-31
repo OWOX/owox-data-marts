@@ -9,6 +9,7 @@ import {
   DataDestinationCredentialsResolver,
   type DestinationAuth,
 } from '../../data-destination-credentials-resolver.service';
+import type { ResolvedDestinationCredential } from '../../destination-credential-binding.service';
 import { DataDestination } from '../../../entities/data-destination.entity';
 
 const DRIVE_SCOPES: ReadonlySet<string> = new Set([
@@ -82,25 +83,16 @@ export class GoogleSheetsApiAdapterFactory {
    * client used everywhere else is left untouched; an OAuth client is Drive-
    * capable only when the stored token was granted a Drive scope, which
    * `driveCapable` reports so the caller can degrade instead of failing.
+   * `markUsed` as in {@link createFromDestination}.
    */
   async createWithDriveScope(
-    destination: DataDestination
+    destination: DataDestination,
+    { markUsed = true }: { markUsed?: boolean } = {}
   ): Promise<{ adapter: GoogleSheetsApiAdapter; driveCapable: boolean } | undefined> {
-    const auth = await this.credentialsResolver.resolveAuth(destination);
-    if (auth.kind === 'google-account') {
-      return {
-        adapter: new GoogleSheetsApiAdapter(undefined, auth.client),
-        driveCapable: auth.scopes.some(scope => DRIVE_SCOPES.has(scope)),
-      };
-    }
-    const credentials = this.serviceAccount(destination, auth);
-    if (credentials?.serviceAccountKey) {
-      const jwt = GoogleSheetsApiAdapter.createServiceAccountClient(
-        credentials.serviceAccountKey,
-        GoogleSheetsApiAdapter.SERVICE_ACCOUNT_DRIVE_CREATE_SCOPES
-      );
-      return { adapter: new GoogleSheetsApiAdapter(undefined, jwt), driveCapable: true };
-    }
+    const auth = await this.credentialsResolver.resolveAuth(destination, { markUsed });
+    if (auth.kind === 'google-account') return this.googleAccountDriveClient(auth);
+    const key = this.serviceAccount(destination, auth)?.serviceAccountKey;
+    if (key) return this.serviceAccountDriveClient(key);
     const adapter = await this.createWithOAuth(undefined, destination.id);
     if (!adapter) {
       return undefined;
@@ -109,6 +101,39 @@ export class GoogleSheetsApiAdapterFactory {
       (destination.credential?.credentials as { scope?: string } | undefined)?.scope?.split(' ') ??
       [];
     return { adapter, driveCapable: scopes.some(scope => DRIVE_SCOPES.has(scope)) };
+  }
+
+  /** As {@link createWithDriveScope} for a bound Credential, with one about to be bound; records no use. */
+  async createForCandidate(
+    projectId: string,
+    candidate: ResolvedDestinationCredential
+  ): Promise<{ adapter: GoogleSheetsApiAdapter; driveCapable: boolean }> {
+    const auth = await this.credentialsResolver.candidateAuth(projectId, candidate);
+    if (auth.kind === 'google-account') return this.googleAccountDriveClient(auth);
+    if (auth.kind === 'service-account') {
+      return this.serviceAccountDriveClient(auth.credentials.serviceAccountKey);
+    }
+    throw new Error(`Credential ${candidate.credentialId} is not one Sheets can use`);
+  }
+
+  private googleAccountDriveClient({
+    client,
+    scopes,
+  }: Extract<DestinationAuth, { kind: 'google-account' }>) {
+    return {
+      adapter: new GoogleSheetsApiAdapter(undefined, client),
+      driveCapable: scopes.some(scope => DRIVE_SCOPES.has(scope)),
+    };
+  }
+
+  private serviceAccountDriveClient(
+    key: NonNullable<GoogleSheetsCredentials['serviceAccountKey']>
+  ) {
+    const jwt = GoogleSheetsApiAdapter.createServiceAccountClient(
+      key,
+      GoogleSheetsApiAdapter.SERVICE_ACCOUNT_DRIVE_CREATE_SCOPES
+    );
+    return { adapter: new GoogleSheetsApiAdapter(undefined, jwt), driveCapable: true };
   }
 
   /** `markUsed: false` for checks and report upkeep; runs and member actions such as Create document count as a use. */

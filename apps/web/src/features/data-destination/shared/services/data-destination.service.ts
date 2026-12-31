@@ -86,7 +86,10 @@ export class DataDestinationService extends ApiService {
     id: string,
     data: UpdateDataDestinationRequestDto
   ): Promise<DataDestinationResponseDto> {
-    return this.put<DataDestinationResponseDto>(`/${id}`, data);
+    // Another Credential asks Google about the spreadsheet of each report; the backend allows 180 s too.
+    return this.put<DataDestinationResponseDto>(`/${id}`, data, {
+      timeout: 180000,
+    } as AxiosRequestConfig);
   }
 
   /**

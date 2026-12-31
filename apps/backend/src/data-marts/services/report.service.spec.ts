@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import * as path from 'node:path';
 import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import { ScheduledTriggerService } from './scheduled-trigger.service';
@@ -15,6 +15,7 @@ import { DataDestination } from '../entities/data-destination.entity';
 import { DataDestinationCredential } from '../entities/data-destination-credential.entity';
 import { DataMart } from '../entities/data-mart.entity';
 import { DataStorage } from '../entities/data-storage.entity';
+import { ReportOwner } from '../entities/report-owner.entity';
 import { DestinationCredentialType } from '../enums/destination-credential-type.enum';
 
 describe('ReportService', () => {
@@ -231,6 +232,47 @@ describe('ReportService', () => {
       await expect(service.getByIdAndLookerStudioSecret(onDuckDb, 'secret')).resolves.toMatchObject(
         { id: onDuckDb }
       );
+    });
+
+    it('reads the owners and the Data Mart of each report of a Destination', async () => {
+      const alone = await saveReport(DataStorageType.DUCKDB);
+      const shared = await saveReport(DataStorageType.DUCKDB);
+      await dataSource.getRepository(ReportOwner).save([
+        { reportId: shared, userId: 'u1' },
+        { reportId: shared, userId: 'u2' },
+      ]);
+
+      const reports = await service.getAllByDestinationIdAndProjectId(destinationId, 'p1');
+
+      const byId = new Map(reports.map(report => [report.id, report]));
+      expect(byId.get(alone)?.ownerIds).toEqual([]);
+      expect(byId.get(shared)?.ownerIds.sort()).toEqual(['u1', 'u2']);
+      expect(byId.get(shared)).toMatchObject({
+        title: DataStorageType.DUCKDB,
+        createdById: 'u1',
+        dataMart: { id: expect.any(String) },
+        destinationConfig: { cacheLifetime: 300 },
+      });
+      await expect(service.getAllByDestinationIdAndProjectId(destinationId, 'p2')).resolves.toEqual(
+        []
+      );
+    });
+
+    it('accepts a report that kept its target, and refuses one that moved', async () => {
+      const id = await saveReport(DataStorageType.DUCKDB);
+      const destinationConfig = { cacheLifetime: 300, type: LookerStudioConnectorConfigType };
+      const read = { id, destinationId, destinationConfig };
+
+      await expect(service.assertSameTarget(read)).resolves.toBeUndefined();
+      await expect(
+        service.assertSameTarget({ ...read, destinationId: 'other' })
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.assertSameTarget({
+          ...read,
+          destinationConfig: { ...destinationConfig, cacheLifetime: 600 },
+        })
+      ).rejects.toBeInstanceOf(ConflictException);
     });
   });
 });

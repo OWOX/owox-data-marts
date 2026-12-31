@@ -91,7 +91,12 @@ export const destinationMutationOutput = {
 
 export class DestinationToolMapper {
   toActor(context: McpAuthContext): AuthorizationContext {
-    return { projectId: context.projectId, userId: context.userId, roles: context.roles };
+    return {
+      projectId: context.projectId,
+      userId: context.userId,
+      email: context.email,
+      roles: context.roles,
+    };
   }
 
   toSummary(dto: McpDestinationDto, projectId: string, publicOrigin: string) {
