@@ -17,6 +17,8 @@ const OUTSIDE = [
   '/x/%2E%2e//evil.test?a=b',
 ];
 
+// Better Auth skips its own address checks when NODE_ENV is `test`, so the refusals here come only from our check.
+// To see if Better Auth refuses these paths itself, remove our check and run this file with NODE_ENV=production.
 describe('idp-owox-better-auth — return address after sign-in', () => {
   let server: Server;
   let base: string;
@@ -92,7 +94,7 @@ describe('idp-owox-better-auth — return address after sign-in', () => {
     expect(res.headers.get('location')).toBe(location);
   });
 
-  it('still opens magic links and password reset links', async () => {
+  it('keeps magic links and password reset links on our site', async () => {
     for (const path of [
       '/magic-link/verify?token=x&callbackURL=/ui',
       '/reset-password/x?callbackURL=/ui',
