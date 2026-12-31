@@ -1,5 +1,135 @@
 # owox
 
+## 0.51.0
+
+### Minor Changes
+
+- 5cf8440: **Report on organic Instagram next to your ads: account, post and Reels insights from a new connector**
+- f69dc4b: **AWS Redshift reports now run with two or more text fields from one joined Data Mart**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 4cf2a7f: **Custom connectors no longer fail on a Base URL that ends with a slash**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 4cf2a7f: **Custom connectors load data from an API that has no HTTPS**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 4cf2a7f: **Webhooks, plugin actions and `owox-ctl` streams work on Node.js 26**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0a46c06: **Safer invitations: each magic link always belongs to the person you invite**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 8d4efed: **Safer self-managed sign-in: over HTTPS, the form refuses requests from other websites**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 588465a: **Safer password resets: a reset also ends a sign-in that happens at the same moment**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 768666a: **AWS Redshift and Databricks keep apostrophes and backslashes in imported data and reports**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3fe089d: **Safer sharing: a Data Mart is saved only when its definition matches its input source type**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3fe089d: **Safer sharing: the API lists only the relationships between Data Marts you can see**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- b8699e9: **Safer plugins: a role change or a removal from the project now applies at once when an open plugin uses a Credential**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- bbc7924: **Safer project access: a role change applies to SQL previews, SQL checks and insight runs at once**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 89186b8: **Inviting your team no longer fails when several invitations go out at once**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- b2d855f: **Self-managed deployments connect to MySQL 8 or later without TLS again**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0fce22b: **Safer MCP connections on OWOX Cloud: an AI client's token works only with the MCP server**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- a9e4211: **Safer AI answers in reports and insights: each query is checked to stay within its Data Mart**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- a32b532: **Safer AI answers in reports and insights: no images, and links only to addresses from your data**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- e39c90b: **Safer self-managed server without an identity provider: it answers only at your own addresses**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- d15491d: **Safer API keys: a revoked key stays revoked, also when it is in use at that moment**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 3c94ea6: **Safer Athena Storages: only members who can use the Credential can change the Output Bucket**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0ba7013: **Safer self-managed sign-in: the server does not start with an example secret from the guides**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 7caf70b: **Safer sign-in to OWOX Cloud: a short wait after several quick password attempts, and a verified email for sign-in from the Platform**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 0ee6a5f: **The MCP data catalog summary is faster and exact in projects with many joined Data Marts**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 61cd1ff: **Safer notifications: only members who can edit the settings see the webhook URL**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- c9e597b: **Safer self-managed accounts: sign-in limits quick repeated attempts, and a password reset cancels earlier magic links**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 5c3b5e2: **Safer Credentials: a custom connector's own refresh token never replaces the saved one**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- de1585d: **Safer sharing: only people who can use a joined Data Mart get its descriptions**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- de1585d: **Simpler API: one list of Storages and one list of Destinations, both limited to your access**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+- 29ad2db: **Safer sign-in to OWOX Cloud: a sign-in link does not lead to another website**
+
+  <!-- markdownlint-disable-file MD041 MD036 -->
+
+### Patch Changes
+
+- @owox/internal-helpers@0.51.0
+- @owox/idp-protocol@0.51.0
+- @owox/idp-better-auth@0.51.0
+- @owox/idp-owox-better-auth@0.51.0
+- @owox/backend@0.51.0
+- @owox/web@0.51.0
+
 ## 0.50.0
 
 ### Minor Changes 0.50.0
