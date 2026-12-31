@@ -45,19 +45,22 @@ export class ListRelationshipsByStorageService {
       r.sourceDataMart.id,
       r.targetDataMart.id,
     ]);
+    const accessByDataMartId = await this.accessDecisionService.canAccessMany(
+      command.userId,
+      command.roles,
+      EntityType.DATA_MART,
+      involvedDataMartIds,
+      Action.SEE,
+      command.projectId
+    );
+    const visible = relationships.filter(
+      r =>
+        accessByDataMartId.get(r.sourceDataMart.id) && accessByDataMartId.get(r.targetDataMart.id)
+    );
 
-    const [userProjectionsList, accessByDataMartId] = await Promise.all([
-      this.userProjectionsFetcherService.fetchRelevantUserProjections(relationships),
-      this.accessDecisionService.canAccessMany(
-        command.userId,
-        command.roles,
-        EntityType.DATA_MART,
-        involvedDataMartIds,
-        Action.SEE,
-        command.projectId
-      ),
-    ]);
+    const userProjectionsList =
+      await this.userProjectionsFetcherService.fetchRelevantUserProjections(visible);
 
-    return this.mapper.toDomainDtoList(relationships, userProjectionsList, accessByDataMartId);
+    return this.mapper.toDomainDtoList(visible, userProjectionsList, accessByDataMartId);
   }
 }

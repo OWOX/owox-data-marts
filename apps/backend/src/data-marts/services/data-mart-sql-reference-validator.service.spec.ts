@@ -1,5 +1,6 @@
 import { DataStorageType } from '../data-storage-types/enums/data-storage-type.enum';
 import { DataMart } from '../entities/data-mart.entity';
+import { DataMartDefinitionType } from '../enums/data-mart-definition-type.enum';
 import { DataMartStatus } from '../enums/data-mart-status.enum';
 import { DataMartSqlReferenceErrorCode } from '../sql-references/data-mart-sql-reference.errors';
 import { Action, EntityType } from './access-decision';
@@ -21,6 +22,7 @@ function dataMart(id: string, title: string, overrides: Partial<DataMart> = {}):
     projectId: 'project-1',
     status: DataMartStatus.PUBLISHED,
     storage: bigquery,
+    definitionType: DataMartDefinitionType.SQL,
     definition: { sqlQuery: 'SELECT 1' },
     ...overrides,
   });
@@ -174,6 +176,18 @@ describe('DataMartSqlReferenceValidator.prepareForSave', () => {
       message:
         'Data Mart "Middle" already references this Data Mart, so referencing it back would create a loop.',
     });
+  });
+
+  it('does not look for a loop through a Data Mart that is not SQL', async () => {
+    const { validator } = createValidator([
+      dataMart(ids.orders, 'Orders', {
+        definitionType: DataMartDefinitionType.TABLE,
+        definition: { sqlQuery: `SELECT * FROM ${ref('Retail orders', ids.b)} r` },
+      }),
+    ]);
+    const sqlQuery = `SELECT * FROM ${ref('Orders', ids.orders)} o`;
+
+    await expect(validator.prepareForSave({ dataMart: b, sqlQuery })).resolves.toBe(sqlQuery);
   });
 
   it('refuses references on a Legacy Google BigQuery storage', async () => {
