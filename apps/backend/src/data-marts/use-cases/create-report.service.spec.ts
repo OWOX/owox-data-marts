@@ -211,6 +211,19 @@ describe('CreateReportService', () => {
       );
     });
 
+    it('is not checked for the member again when OWOX has just made the sheet for them', async () => {
+      const { service, dataDestinationAccessValidationFacade } = createService();
+
+      await service.run({ ...command, sheetMadeForUser: true });
+
+      expect(dataDestinationAccessValidationFacade.checkAccess).toHaveBeenCalledWith(
+        dataDestination.type,
+        config,
+        dataDestination,
+        undefined
+      );
+    });
+
     it('saves nothing when it is refused', async () => {
       const { service, dataDestinationAccessValidationFacade, reportRepository } = createService();
       dataDestinationAccessValidationFacade.checkAccess.mockRejectedValue(new Error('refused'));

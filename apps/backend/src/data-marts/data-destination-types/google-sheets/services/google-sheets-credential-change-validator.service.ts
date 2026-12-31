@@ -11,9 +11,13 @@ import { GoogleSheetsApiAdapter } from '../adapters/google-sheets-api.adapter';
 import { GoogleSheetsApiAdapterFactory } from '../adapters/google-sheets-api-adapter.factory';
 import { GoogleSheetsConfigSchema } from '../schemas/google-sheets-config.schema';
 import {
+  DRIVE_UNAVAILABLE_CODE,
   GoogleSheetsRequesterAccessService,
   SpreadsheetAccess,
 } from './google-sheets-requester-access.service';
+
+// The caller locks the Destination, and a new report on it waits for that lock (50 s by default in MySQL).
+const CHECK_LIMIT_MS = 30_000;
 
 /**
  * Checks, before a Google Sheets Destination gets another Credential, that the
@@ -51,6 +55,7 @@ export class GoogleSheetsCredentialChangeValidator {
     );
     let client: { adapter: GoogleSheetsApiAdapter; driveCapable: boolean } | undefined;
     const accessBySpreadsheet = new Map<string, SpreadsheetAccess>();
+    const deadline = Date.now() + CHECK_LIMIT_MS;
     for (const report of reports) {
       const config = GoogleSheetsConfigSchema.safeParse(report.destinationConfig);
       if (!config.success) continue;
@@ -62,10 +67,19 @@ export class GoogleSheetsCredentialChangeValidator {
 
       const { spreadsheetId } = config.data;
       client ??= await this.createClient(projectId, candidate);
-      const access =
-        accessBySpreadsheet.get(spreadsheetId) ??
-        (await this.requesterAccess.accessInGoogle(client, spreadsheetId, requester));
-      accessBySpreadsheet.set(spreadsheetId, access);
+      let access = accessBySpreadsheet.get(spreadsheetId);
+      if (!access) {
+        if (Date.now() > deadline) {
+          throw new BusinessViolationException(
+            'Google did not answer in time about all spreadsheets of your reports. Please try again, ' +
+              'or ask a person who can edit the Credential to select it.',
+            undefined,
+            DRIVE_UNAVAILABLE_CODE
+          );
+        }
+        access = await this.requesterAccess.accessInGoogle(client, spreadsheetId, requester);
+        accessBySpreadsheet.set(spreadsheetId, access);
+      }
       const refusal = await this.requesterAccess.refusal(access, config.data, {
         ...requester,
         reportId: report.id,

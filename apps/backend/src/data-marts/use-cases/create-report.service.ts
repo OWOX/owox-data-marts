@@ -118,12 +118,15 @@ export class CreateReportService {
       dataDestination.type,
       command.destinationConfig,
       dataDestination,
-      {
-        projectId: command.projectId,
-        userId: command.userId,
-        roles: command.roles,
-        email: command.userEmail,
-      }
+      // A second check could only fail for a moment and leave the new sheet without its report.
+      command.sheetMadeForUser
+        ? undefined
+        : {
+            projectId: command.projectId,
+            userId: command.userId,
+            roles: command.roles,
+            email: command.userEmail,
+          }
     );
 
     await this.outputControlsValidator.validateForReport({

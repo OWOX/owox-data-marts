@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { castError } from '@owox/internal-helpers';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
 import { IdpProjectionsFacade } from '../../../../idp/facades/idp-projections.facade';
+import { DestinationCredentialUnavailableException } from '../../../exceptions/destination-credential-unavailable.exception';
 import { AccessDecisionService, Action, EntityType } from '../../../services/access-decision';
 import { ReportAccessService } from '../../../services/report-access.service';
 import { ReportService } from '../../../services/report.service';
@@ -10,7 +11,7 @@ import { ReportTargetRequester } from '../../interfaces/data-destination-access-
 import { GoogleSheetsApiAdapter } from '../adapters/google-sheets-api.adapter';
 
 const EDIT_ROLES = new Set(['owner', 'organizer', 'fileOrganizer', 'writer']);
-const DRIVE_UNAVAILABLE_CODE = 'GOOGLE_DRIVE_UNAVAILABLE';
+export const DRIVE_UNAVAILABLE_CODE = 'GOOGLE_DRIVE_UNAVAILABLE';
 
 export interface SpreadsheetRequester {
   projectId: string;
@@ -68,7 +69,8 @@ export class GoogleSheetsRequesterAccessService {
 
   /**
    * The part of {@link check} that Google answers, whoever controls the account of the client.
-   * Throws `GOOGLE_DRIVE_UNAVAILABLE` when Google cannot answer now.
+   * Throws `GOOGLE_DRIVE_UNAVAILABLE` when Google cannot answer now, and another error when
+   * Google does not accept the Credential.
    */
   async accessInGoogle(
     { adapter, driveCapable }: { adapter: GoogleSheetsApiAdapter; driveCapable: boolean },
@@ -182,7 +184,6 @@ export class GoogleSheetsRequesterAccessService {
       }
     }
     if (canEdit) return { verdict: 'allowed', canOpen };
-    if (hiddenEditors) return { verdict: 'unconfirmed', canOpen };
     // The mark covers a file whose share failed or went to another address of the member.
     const createdForMember =
       !!userId &&
@@ -190,15 +191,24 @@ export class GoogleSheetsRequesterAccessService {
         this.assertAccessDenied(error, spreadsheetId);
         return false;
       }));
-    return { verdict: createdForMember ? 'allowed' : 'refused', canOpen };
+    if (createdForMember) return { verdict: 'allowed', canOpen };
+    return { verdict: hiddenEditors ? 'unconfirmed' : 'refused', canOpen };
   }
 
-  /** A temporary failure says nothing about the access: repeating the request must not get past the check. */
+  /** Any other failure says nothing about the access: repeating the request must not get past the check. */
   private assertAccessDenied(error: unknown, spreadsheetId: string): void {
     if (GoogleSheetsApiAdapter.isAccessDenied(error)) return;
     this.logger.warn(
       `Google Drive did not answer about the access to spreadsheet ${spreadsheetId}: ${castError(error).message}`
     );
+    // Google answers so when it gives no token, for example for a deleted service account key.
+    if ([400, 401].includes(GoogleSheetsApiAdapter.httpStatusOf(error) ?? 0)) {
+      throw new DestinationCredentialUnavailableException(
+        'Google does not accept this Credential, so your access to the spreadsheet cannot be checked. ' +
+          'Update the Credential or select another one.',
+        false
+      );
+    }
     // Not a 5xx: the web app hides the text of those.
     throw new BusinessViolationException(
       'Google Drive is temporarily unavailable, so your access to the spreadsheet cannot be checked. ' +

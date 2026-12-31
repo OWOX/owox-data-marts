@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { BusinessViolationException } from '../../../../common/exceptions/business-violation.exception';
+import { DestinationCredentialUnavailableException } from '../../../exceptions/destination-credential-unavailable.exception';
 import { Action, EntityType } from '../../../services/access-decision';
 import {
   GoogleSheetsRequesterAccessService,
@@ -138,8 +139,11 @@ describe('GoogleSheetsRequesterAccessService', () => {
     expect(adapter.isFileCreatedFor).toHaveBeenCalledWith('spread-1', 'user-1');
   });
 
-  it('allows the member OWOX created the file for', async () => {
-    const { check, adapter } = build();
+  it.each([
+    ['nobody else', [OTHER]],
+    ['a writer group', [OTHER, group('writer')]],
+  ])('allows the member OWOX created the file for, shared with %s', async (_label, permissions) => {
+    const { check, adapter } = build(permissions);
     adapter.isFileCreatedFor.mockResolvedValue(true);
 
     await expect(check()).resolves.toEqual({
@@ -192,8 +196,8 @@ describe('GoogleSheetsRequesterAccessService', () => {
     ['a writer group', [group('writer')], false],
     ['a writer group and a user reader', [group('writer'), user('reader')], true],
     ['a writer grant to another domain', [otherDomain('writer')], false],
-  ])('is unconfirmed for %s, without a look at the mark', async (_label, permissions, canOpen) => {
-    const { check, adapter } = build(permissions);
+  ])('is unconfirmed for %s', async (_label, permissions, canOpen) => {
+    const { check } = build(permissions);
 
     await expect(check()).resolves.toEqual({
       verdict: 'unconfirmed',
@@ -201,7 +205,6 @@ describe('GoogleSheetsRequesterAccessService', () => {
       driveCapable: true,
       email: EMAIL,
     });
-    expect(adapter.isFileCreatedFor).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -240,6 +243,23 @@ describe('GoogleSheetsRequesterAccessService', () => {
     adapter.isFileCreatedFor.mockRejectedValue(googleError(status));
 
     await expect(check()).resolves.toMatchObject({ verdict: 'refused', canOpen: false });
+  });
+
+  it.each([
+    ['a deleted key', Object.assign(new Error('invalid_grant'), { status: 400 })],
+    ['a 401', googleError(401)],
+  ])('does not ask to try again after %s', async (_label, error) => {
+    const { check, adapter } = build();
+    adapter.listFilePermissions.mockRejectedValue(error);
+
+    const failure = await check().catch((thrown: unknown) => thrown);
+
+    expect(failure).toBeInstanceOf(DestinationCredentialUnavailableException);
+    expect(failure).toMatchObject({
+      message:
+        'Google does not accept this Credential, so your access to the spreadsheet cannot be ' +
+        'checked. Update the Credential or select another one.',
+    });
   });
 
   describe.each(['listFilePermissions', 'isFileCreatedFor'] as const)(

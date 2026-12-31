@@ -26,6 +26,8 @@ export class CreateReportCommand {
     public readonly uniqueCountConfig?: UniqueCountConfig,
     public readonly autoAggregationOptOut?: AutoAggregationOptOut,
     public readonly runAfterConnectorRun?: boolean,
-    public readonly userEmail?: string
+    public readonly userEmail?: string,
+    /** OWOX has just made this sheet for the user, after its own check. Never taken from a request. */
+    public readonly sheetMadeForUser?: boolean
   ) {}
 }

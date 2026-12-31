@@ -56,7 +56,7 @@ export async function destinationToolCall<T>(
     }
     if (error instanceof BusinessViolationException && error.code === REPORT_NOT_EDITABLE_CODE) {
       throw new BadRequestException(
-        'The user needs Editor access to the spreadsheet of each report of this Destination before it can use this Credential. Open the Destination in OWOX to see which report. Or ask a person who can edit the Credential to select it.'
+        'The user needs Editor access to the spreadsheets of their reports in this Destination before it can use this Credential. Select this Credential for the Destination in OWOX: the error names the report. Or ask a person who can edit the Credential to select it.'
       );
     }
     // The message of this code is a fixed text.

@@ -160,6 +160,24 @@ describe('GoogleSheetsCredentialChangeValidator', () => {
     await expect(validate()).rejects.toMatchObject({ code: 'GOOGLE_DRIVE_UNAVAILABLE' });
   });
 
+  it('stops asking Google after 30 seconds, to release the Destination', async () => {
+    const { validate, adapter } = build([report('1', 'mine'), report('2', 'other')]);
+    let now = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    adapter.listFilePermissions.mockImplementationOnce(async () => {
+      now = 30_001;
+      return [{ type: 'user', role: 'writer', emailAddress: EMAIL }];
+    });
+
+    await expect(validate()).rejects.toMatchObject({
+      message:
+        'Google did not answer in time about all spreadsheets of your reports. Please try again, ' +
+        'or ask a person who can edit the Credential to select it.',
+      code: 'GOOGLE_DRIVE_UNAVAILABLE',
+    });
+    expect(adapter.listFilePermissions.mock.calls).toEqual([['mine']]);
+  });
+
   it('names the selected Credential when it must be reconnected', async () => {
     const { validate, adapterFactory } = build([report('1', 'mine')]);
     adapterFactory.createForCandidate.mockRejectedValue(

@@ -824,7 +824,8 @@ export class McpReportsFacadeImpl implements McpReportsFacade {
         undefined,
         undefined,
         undefined,
-        request.userEmail
+        request.userEmail,
+        true
       )
     );
 

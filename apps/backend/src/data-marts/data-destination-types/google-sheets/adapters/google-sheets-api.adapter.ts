@@ -340,7 +340,7 @@ export class GoogleSheetsApiAdapter {
    * Lists who a file is shared with (Drive `permissions.list`), so a caller can
    * tell whether a given person can open it WITHOUT granting anything. Requires a
    * Drive scope on the underlying auth; errors propagate for the caller to classify.
-   * Does not wait for the quota, because it runs inside a save transaction.
+   * Skips the long waits of `executeWithRetry` for the quota, because it runs inside a save transaction.
    */
   public async listFilePermissions(fileId: string): Promise<drive_v3.Schema$Permission[]> {
     const drive = this.getDriveService();
