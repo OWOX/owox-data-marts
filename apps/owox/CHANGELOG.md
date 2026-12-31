@@ -2,7 +2,7 @@
 
 ## 0.51.0
 
-### Minor Changes
+### Minor Changes 0.51.0
 
 - 5cf8440: **Report on organic Instagram next to your ads: account, post and Reels insights from a new connector**
 - f69dc4b: **AWS Redshift reports now run with two or more text fields from one joined Data Mart**
@@ -121,7 +121,7 @@
 
   <!-- markdownlint-disable-file MD041 MD036 -->
 
-### Patch Changes
+### Patch Changes 0.51.0
 
 - @owox/internal-helpers@0.51.0
 - @owox/idp-protocol@0.51.0
