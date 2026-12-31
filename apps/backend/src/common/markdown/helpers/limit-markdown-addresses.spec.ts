@@ -32,9 +32,10 @@ describe('limitMarkdownAddresses', () => {
     it.each([
       ['![a', '[a'],
       [`!![s](${E})`, 's'],
-      ['`a!![0]`', '`a[0]`'],
+      ['`!![0]` ![a', '`!![0]` [a'],
+      ['```js\nif (![1, 2].includes(x))\n```\n\n![a', '```js\nif (![1, 2].includes(x))\n```\n\n[a'],
       ['Great! See [1].', 'Great! See [1].'],
-    ])('keeps no exclamation mark in front of a bracket in %j', (markdown, result) => {
+    ])('keeps no exclamation mark in front of a bracket outside code in %j', (markdown, result) => {
       expect(limitMarkdownAddresses(markdown, NOTHING_KNOWN)).toBe(result);
     });
 
@@ -102,6 +103,65 @@ describe('limitMarkdownAddresses', () => {
       );
     });
 
+    it.each([
+      [
+        '詳細はhttps://shop.example/a。売上は500円です。',
+        '詳細は<https://shop.example/a>。売上は500円です。',
+      ],
+      [
+        '请查看https://shop.example/a，共有5个订单，收入增长。',
+        '请查看<https://shop.example/a>，共有5个订单，收入增长。',
+      ],
+      ['https://shop.example/a—5 orders', '<https://shop.example/a>—5 orders'],
+      [
+        "www.shop.example's revenue grew",
+        "[www.shop.example](http://www.shop.example)'s revenue grew",
+      ],
+      [
+        'https://shop.example/a:売上、https://other.example/x、500円',
+        '<https://shop.example/a>:売上、(link removed)、500円',
+      ],
+      ['https://other.example/x。売上は500円です。', '(link removed)。売上は500円です。'],
+      [
+        'https://other.example/x、дохід 7https://other.example/y',
+        '(link removed)、дохід 7(link removed)',
+      ],
+      [
+        'https://other.example/x、дохід7https://other.example/y',
+        '(link removed)、дохід7(link removed)',
+      ],
+      ['https://例え.example/x。500円', '(link removed)例え.example/x。500円'],
+    ])('keeps the text directly after the address in %j', (markdown, result) => {
+      const known = { links: ['https://shop.example/a', 'www.shop.example'] };
+
+      expect(limitMarkdownAddresses(markdown, known)).toBe(result);
+      expect(limitMarkdownAddresses(result, known)).toBe(result);
+    });
+
+    it('keeps the text after each of many addresses', () => {
+      const markdown = Array.from({ length: 30 }, (_, n) => `https://other.example/${n}、${n}円`);
+
+      expect(limitMarkdownAddresses(markdown.join('、'), NOTHING_KNOWN)).toBe(
+        markdown.map((_, n) => `(link removed)、${n}円`).join('、')
+      );
+    });
+
+    it.each([
+      ['[Brand // Q3: 500 sales](https://other.example)', 'Brand // Q3: 500 sales'],
+      ['[**www.other.example** 5 sales](x:y)', '**(link removed)** 5 sales'],
+      ['[awwwards 5](x:y)', 'awwwards 5'],
+    ])('keeps the text of the unknown link %j that is not an address', (markdown, result) => {
+      expect(limitMarkdownAddresses(markdown, NOTHING_KNOWN)).toBe(result);
+    });
+
+    it('does not escape an underscore inside a word', () => {
+      const code = "`WHERE a LIKE 'x\\_y'`";
+
+      expect(limitMarkdownAddresses(`cost_usd ціна_грн _a_ ${code} [t](${E})`, NOTHING_KNOWN)).toBe(
+        `cost_usd ціна_грн *a* ${code} t`
+      );
+    });
+
     it('replaces the start of an address that has no host', () => {
       expect(limitMarkdownAddresses('See www. now', NOTHING_KNOWN)).toBe('See (link removed). now');
     });
@@ -121,14 +181,17 @@ describe('limitMarkdownAddresses', () => {
     });
 
     it('shows the address of a known link without a text', () => {
-      const known = { images: [], links: ['https://shop.example/a'] };
+      const known = { links: ['https://shop.example/a'] };
 
       expect(limitMarkdownAddresses('[](https://shop.example/a)', known)).toBe(
         '<https://shop.example/a>'
       );
-      expect(limitMarkdownAddresses(`[![](${E})](https://shop.example/a)`, known)).toBe(
-        '<https://shop.example/a>'
-      );
+    });
+
+    it('does not add a text to an empty link of a template', () => {
+      const markdown = '* [](#top) Report';
+
+      expect(limitMarkdownAddresses(markdown, { images: [], links: [] })).toBe(markdown);
     });
 
     it('says that a link was removed if nothing else is left', () => {
@@ -251,6 +314,24 @@ describe('limitMarkdownAddresses', () => {
         images: ['https://shop.example/l.png'],
       })
     ).toBe(`${logo}\n\ns\n\n${rest}`);
+  });
+});
+
+describe('limitMarkdownAddresses for a plain text', () => {
+  const links = ['www.shop.example', 'https://shop.example/a', '[docs](https://shop.example/docs)'];
+
+  it.each([
+    ['www.shop.example: orders_2024 [EU]', 'www.shop.example: orders_2024 [EU]'],
+    ['www.other.example: orders_2024 [EU] *', '(link removed): orders_2024 [EU] *'],
+    ['www.shop.example and www.other.example', 'www.shop.example and (link removed)'],
+    ["www.shop.example's orders", "www.shop.example 's orders"],
+    [
+      `https://shop.example/a [docs](https://shop.example/docs) [t](${E})\n- a_b & c`,
+      'https://shop.example/a [docs](https://shop.example/docs) t\n\n* a_b & c',
+    ],
+    ['www.other.example &#104;ttps://other.example', '(link removed) (link removed)'],
+  ])('writes no Markdown escapes for %j', (text, result) => {
+    expect(limitMarkdownAddresses(text, { links }, true)).toBe(result);
   });
 });
 

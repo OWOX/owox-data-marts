@@ -18,21 +18,41 @@ interface MarkdownNode {
   url?: string;
   identifier?: string;
   tagName?: string;
-  position?: { start: { offset?: number } };
+  position?: { start: { offset?: number }; end: { offset?: number } };
   children?: MarkdownNode[];
 }
 
 const REMOVED_LINK = '(link removed)';
 const MAX_PASSES = 10;
 const BARE_TAG = /^<\/?[a-z][a-z\d-]*\s*\/?>$/i;
-const ADDRESS_IN_TEXT = /\/\/|www/i;
 const PROTOCOL = /^(https?:)?\/\//i;
 // Nothing, a part of the same page, or a mail address without a text for the mail.
 const HARMLESS = /^($|#|mailto:[^?]*$)/i;
 const USER_PART = /^(?!mailto:)([a-z][a-z\d+.-]*:)?[\\/]*[^\\/?#]*@/i;
 const END_MARK = '[)\\]}"\'»”’.,;:!?/…]';
+const SEPARATORS = '\\s"\'«»“”‘’<>|,;*`';
+// Markdown reads a bare address up to the next space, also if text of another language follows it.
+const ADDRESS_IN_TEXT = new RegExp(
+  `((?:(?<![a-z])[a-z]+://|\\bwww(?=\\.|$))(?:[^${SEPARATORS}\\u0080-\\uffff]*[^${SEPARATORS}\\u0080-\\uffff.:!?])?)`,
+  'i'
+);
 
-const processor = remark().use(remarkGfm).freeze();
+const processor = remark()
+  .use(remarkGfm)
+  .use({
+    settings: {
+      handlers: {
+        // The serializer also escapes `_` inside a word, where it has no meaning.
+        text: (node, _parent, state, info) =>
+          state.safe(node.value, info).replace(/(?<=[\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu, '_'),
+      },
+    },
+  })
+  .freeze();
+const plainTextWriter = remark()
+  .use(remarkGfm)
+  .use({ settings: { handlers: { text: node => node.value } } })
+  .freeze();
 // The steps of MarkdownParser that decide which images a text shows.
 const renderer = remark()
   .use(remarkGfm)
@@ -52,10 +72,7 @@ function isKnownLink(address: string, sources: string[]): boolean {
     .replace(new RegExp(`${END_MARK}{1,2}$`), '')
     .replace(PROTOCOL, '')
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const whole = new RegExp(
-    `(?<![\\p{L}\\p{N}._@-])${part}${END_MARK}*(?=$|[\\s"'«»“”‘’<>|,;*\`])`,
-    'u'
-  );
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}._@-])${part}${END_MARK}*(?=$|[${SEPARATORS}])`, 'u');
   return sources.some(source => whole.test(source));
 }
 
@@ -83,10 +100,51 @@ function asText(value?: string | null): MarkdownNode[] {
   return value ? [{ type: 'text', value }] : [];
 }
 
-function limitOnce(markdown: string, { images, links }: KnownAddresses): string {
-  const text = images ? markdown : markdown.replace(/(?<!!)!+\[/g, '[');
+function isBareLink({ url, children = [] }: MarkdownNode): boolean {
+  const text = children.length === 1 && children[0].value;
+  return !!text && (url === text || url === `http://${text}`);
+}
+
+/** Removes each `!` before `[`, but not in code. */
+function withoutImageMarks(markdown: string): string {
+  const code = flatten(parse(markdown))
+    .filter(({ type }) => type === 'code' || type === 'inlineCode')
+    .map(({ position }) => [position?.start.offset ?? 0, position?.end.offset ?? 0]);
+  return markdown.replace(/(?<!!)!+\[/g, (mark, offset: number) =>
+    code.some(([start, end]) => start <= offset && offset < end) ? mark : '['
+  );
+}
+
+function limitOnce(
+  markdown: string,
+  { images, links }: KnownAddresses,
+  isPlainText: boolean
+): string {
+  const text = images ? markdown : withoutImageMarks(markdown);
   const tree = parse(text);
   const isKnownImage = (url: string) => !url || images?.includes(url);
+
+  /** The text of a removed link: an address in it stays only if it is known. */
+  const unlink = (node: MarkdownNode, sources: string[]): MarkdownNode[] => {
+    if (node.type !== 'text') {
+      return [
+        node.children
+          ? { ...node, children: node.children.flatMap(child => unlink(child, sources)) }
+          : node,
+      ];
+    }
+    return (node.value ?? '').split(ADDRESS_IN_TEXT).flatMap((part, index) => {
+      if (index % 2 === 0) {
+        return asText(part);
+      }
+      if (!isKnownLink(part, sources)) {
+        return asText(REMOVED_LINK);
+      }
+      return isPlainText
+        ? asText(`${part} `)
+        : [{ type: 'link', url: part.replace(/^www/i, 'http://$&'), children: asText(part) }];
+    });
+  };
 
   /** Returns the nodes that replace the node, or nothing if it stays. */
   const replace = (node: MarkdownNode): MarkdownNode[] | undefined => {
@@ -102,10 +160,11 @@ function limitOnce(markdown: string, { images, links }: KnownAddresses): string 
     }
     if (isType(node, 'link') && links) {
       if (!isKnownLink(url, links)) {
-        const isAddress = flatten(node).some(({ value }) => ADDRESS_IN_TEXT.test(value ?? ''));
-        return isAddress ? asText(REMOVED_LINK) : (node.children ?? []);
+        return (node.children ?? []).flatMap(child => unlink(child, links));
       }
-      return url && !node.children?.length ? [{ ...node, children: asText(url) }] : undefined;
+      return !images && url && !node.children?.length
+        ? [{ ...node, children: asText(url) }]
+        : undefined;
     }
     return undefined;
   };
@@ -117,7 +176,7 @@ function limitOnce(markdown: string, { images, links }: KnownAddresses): string 
     }
     const replacement = replace(node);
     changed ||= !!replacement;
-    return replacement ?? [node];
+    return replacement ?? (isPlainText && isBareLink(node) ? (node.children ?? []) : [node]);
   };
 
   limitNode(tree);
@@ -125,7 +184,7 @@ function limitOnce(markdown: string, { images, links }: KnownAddresses): string 
     return text;
   }
   // The serializer writes a space at the edge of the text, which a removal can leave, as `&#x20;`.
-  return processor
+  return (isPlainText ? plainTextWriter : processor)
     .stringify(tree as never)
     .replace(/^&#x20;|&#x20;\n$/g, '')
     .trim();
@@ -143,6 +202,9 @@ export function linkAddressesIn(markdown: string): string[] {
 
 /** Addresses of the images that a text shows, in this order: the renderer leaves out some table cells and footnotes. */
 export function imageAddressesIn(markdown: string): string[] {
+  if (!markdown.includes('![')) {
+    return [];
+  }
   const tree = parse(markdown);
   const addresses = new Map(
     flatten(tree)
@@ -154,11 +216,16 @@ export function imageAddressesIn(markdown: string): string[] {
     .flatMap(({ position }) => addresses.get(position?.start.offset) || []);
 }
 
-export function limitMarkdownAddresses(markdown: string, known: KnownAddresses): string {
+/** @param isPlainText the text is shown as it is, so the result has no Markdown escapes */
+export function limitMarkdownAddresses(
+  markdown: string,
+  known: KnownAddresses,
+  isPlainText = false
+): string {
   let text = markdown;
   // A removal can make a new address out of the text around it.
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const next = limitOnce(text, known);
+    const next = limitOnce(text, known, isPlainText);
     if (next === text) {
       return text;
     }

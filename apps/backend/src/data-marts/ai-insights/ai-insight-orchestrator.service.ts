@@ -6,7 +6,6 @@ import {
   AnswerPromptRequest,
   AnswerPromptResponse,
   GetMetadataOutput,
-  QueryRow,
   SharedAgentContext,
 } from './ai-insights-types';
 import { AgentBudgets, AgentTelemetry } from '../../common/ai-insights/agent/types';
@@ -31,12 +30,25 @@ import {
 import { AiContentFilterError } from '../../common/ai-insights/services/error';
 import { AiAssistantSqlContextPrefetchService } from './agent/sql-context-prefetch.service';
 import { limitMarkdownAddresses } from '../../common/markdown/helpers/limit-markdown-addresses';
+import { DataMartsAiInsightsTools } from './tools/data-marts-ai-insights-tools.registrar';
+import { stringsIn } from './utils/strings-in';
 
-function stringsIn(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return [value];
-  }
-  return value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [];
+const ESCAPED_CHARACTERS: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#x27;': "'",
+  '&#x60;': '`',
+  '&#x3D;': '=',
+};
+
+/** Handlebars escapes the values that a template puts into a prompt. */
+function withoutEscapes(text: string): string {
+  return text.replace(
+    /&(?:amp|lt|gt|quot|#x27|#x60|#x3D);/g,
+    escaped => ESCAPED_CHARACTERS[escaped]
+  );
 }
 
 @Injectable()
@@ -147,8 +159,18 @@ export class AiInsightsOrchestratorService {
         status: FinalReason.HIGH_AMBIGUITY,
         reasonDescription: planResult.ambiguityExplanation!,
       };
+      // The explanation shows examples of values from the sample.
+      const samples = telemetry.toolCalls
+        .filter(({ name }) => name === DataMartsAiInsightsTools.SAMPLE_TABLE_DATA)
+        .map(({ toolResult }) => toolResult);
 
-      return this.buildAnswerPromptResponse(finalizeStruct, telemetry, originalPrompt, request);
+      return this.buildAnswerPromptResponse(
+        finalizeStruct,
+        telemetry,
+        originalPrompt,
+        request,
+        samples
+      );
     }
 
     const narrowedMetadata: GetMetadataOutput = buildNarrowMetadata(
@@ -200,9 +222,10 @@ export class AiInsightsOrchestratorService {
     telemetry: AgentTelemetry,
     originalPrompt: string,
     request: AnswerPromptRequest,
-    rows: QueryRow[] | null = null
+    rows: unknown = null
   ): AnswerPromptResponse {
-    const links = [originalPrompt, request.wholeTemplate ?? '', ...stringsIn(rows)];
+    const texts = [originalPrompt, request.wholeTemplate ?? ''];
+    const links = [...texts, ...texts.map(withoutEscapes), ...stringsIn(rows)];
     const limit = (text?: string) => text && limitMarkdownAddresses(text, { links });
 
     return {

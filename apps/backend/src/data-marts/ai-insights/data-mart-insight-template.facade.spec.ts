@@ -47,7 +47,7 @@ describe('DataMartInsightTemplateFacadeImpl', () => {
     [V, '![x', '](http:other.example/p.png?v=1)'],
     [V, '![x](', `${U})`],
     [V, '![x][r]\n\n[r]:', U],
-    [`${P}\n${P}\n`, '', '5 [Open', `](${U})`],
+    [`${P}${P}\n`, '', '5 [Open', `](${U})`],
     [`![${P}](https://cdn.example/a.png)`, '', `x](${U})`],
     [`![photo](${P})`, '', U],
     [`Great!${P}`, '', `[r]: mailto:a "https:${X}"\n\nb`],

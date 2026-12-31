@@ -272,6 +272,62 @@ describe('GenerateDataMartMetadataOrchestratorService', () => {
       }
     );
 
+    it('knows the addresses of the sample rows and of the current texts', async () => {
+      const site = (name: string) => `www.${name}.example`;
+      const field = { name: 'page', type: 'STRING', status: DataMartSchemaFieldStatus.CONNECTED };
+      const schema = {
+        type: 'bigquery-data-mart-schema',
+        fields: [
+          { ...field, alias: `Page of ${site('alias')}` },
+          { ...field, name: 'event', fields: [{ ...field, description: `On ${site('nested')}` }] },
+        ],
+      };
+      const { service, dataMartSampleDataService, generateDataMartMetadataAgent } = createService(
+        schema,
+        `Orders of ${site('description')}`
+      );
+      dataMartSampleDataService.sampleColumns.mockResolvedValue({
+        columns: ['page', 'event'],
+        rows: [[site('row'), { page: site('record') }]],
+      });
+      const text =
+        ['row', 'record', 'alias', 'nested', 'description'].map(site).join(' ') + ': a_b [EU]';
+      const fields = [{ name: 'page', alias: text, description: text }];
+      generateDataMartMetadataAgent.run.mockResolvedValue({ fields });
+
+      await expect(service.run(request)).resolves.toEqual({ fields });
+    });
+
+    it('does not know an image from a sample row', async () => {
+      const { service, dataMartSampleDataService, generateDataMartMetadataAgent } = createService(
+        buildSchema([{ name: 'page', status: DataMartSchemaFieldStatus.CONNECTED }])
+      );
+      const image = '![s](https://other.example/p.png)';
+      dataMartSampleDataService.sampleColumns.mockResolvedValue({
+        columns: ['page'],
+        rows: [[image]],
+      });
+      generateDataMartMetadataAgent.run.mockResolvedValue({ description: `Orders ${image}` });
+
+      await expect(
+        service.run({ ...request, scope: DataMartMetadataScope.DESCRIPTION })
+      ).resolves.toEqual({ description: 'Orders s' });
+    });
+
+    it('writes no Markdown escapes into a title, an alias and a field description', async () => {
+      const text = 'www.other.example: orders_2024 [EU] *';
+      const result = '(link removed): orders_2024 [EU] *';
+
+      await expect(generate(DataMartMetadataScope.TITLE, { title: text })).resolves.toEqual({
+        title: result,
+      });
+      await expect(
+        generate(DataMartMetadataScope.ALL_FIELD_METADATA, {
+          fields: [{ name: 'cost_usd', alias: text, description: text }],
+        })
+      ).resolves.toEqual({ fields: [{ name: 'cost_usd', alias: result, description: result }] });
+    });
+
     it('does not change a plain alias', async () => {
       const fields = [{ name: 'cost_usd', alias: 'cost_usd' }];
 

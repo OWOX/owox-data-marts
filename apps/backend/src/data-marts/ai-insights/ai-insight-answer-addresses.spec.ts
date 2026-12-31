@@ -2,7 +2,7 @@ import { MarkdownParser } from '../../common/markdown/markdown-parser.service';
 import { buildGoogleChatMessages } from '../data-destination-types/ee/google-chat/services/google-chat-report-writer';
 import { FinalReason, SqlExecutionStatus, TriageOutcome } from './agent/types';
 import { AiInsightsOrchestratorService } from './ai-insight-orchestrator.service';
-import { AnswerPromptRequest } from './ai-insights-types';
+import { AnswerPromptRequest, SharedAgentContext } from './ai-insights-types';
 
 const OTHER = 'https://other.example/p.png?v=1';
 
@@ -13,12 +13,14 @@ describe('Addresses in an AI answer', () => {
     plan = {},
     sql = {},
     finalize = {},
+    sample,
   }: {
     request?: Partial<AnswerPromptRequest>;
     triage?: object;
     plan?: object;
     sql?: object;
     finalize?: object;
+    sample?: object;
   }) => {
     const agent = (result: object) => ({ run: jest.fn().mockResolvedValue(result) }) as never;
     const orchestrator = new AiInsightsOrchestratorService(
@@ -30,7 +32,13 @@ describe('Addresses in an AI answer', () => {
         rawSchema: { schema: { fields: [] } },
         ...triage,
       }),
-      agent({ plan: { requiredColumns: ['amount'] }, maybeAmbiguous: false, ...plan }),
+      {
+        run: async (_input: unknown, { telemetry }: SharedAgentContext) => {
+          const call = { turn: 0, name: 'schema_sample_table_data', argsJson: '{}', success: true };
+          telemetry.toolCalls.push({ ...call, toolResult: sample });
+          return { plan: { requiredColumns: ['amount'] }, maybeAmbiguous: false, ...plan };
+        },
+      } as never,
       agent({ status: SqlExecutionStatus.OK, sql: 'SELECT 1', ...sql }),
       agent({ status: FinalReason.ANSWER, ...finalize }),
       {} as never,
@@ -97,7 +105,43 @@ describe('Addresses in an AI answer', () => {
       finalize: { promptAnswer: 'See <https://other.example/?v=","1>' },
     });
 
-    expect(promptAnswer).not.toContain('other.example');
+    expect(promptAnswer).toBe('See <https://other.example/?v=>","1');
+  });
+
+  it('keeps a link to an address that the template has put into the prompt with escapes', async () => {
+    const link = '[page](https://shop.example/a?x=1&y=2)';
+    const escaped = 'https://shop.example/a?x&#x3D;1&amp;y&#x3D;2';
+
+    for (const request of [{ prompt: `Explain ${escaped}` }, { wholeTemplate: escaped }]) {
+      const { promptAnswer } = await answer({ request, finalize: { promptAnswer: link } });
+      expect(promptAnswer).toBe(link);
+    }
+  });
+
+  it('keeps the text and the table around a removed link for Google Chat', async () => {
+    const { promptAnswer } = await answer({
+      sql: { rows: [{ page: 'https://shop.example/a' }] },
+      finalize: {
+        promptAnswer: [
+          '| # | cost_usd |\n|---|---|\n| 1 | a_b |',
+          '詳細はhttps://shop.example/a。売上は500円です。',
+          `[the page](${OTHER})`,
+        ].join('\n\n'),
+      },
+    });
+
+    const [message] = buildGoogleChatMessages({
+      subject: 'Report',
+      markdown: promptAnswer ?? '',
+      dataMartTitle: 'Payments',
+      reportUrl: 'https://app.example/report',
+    });
+    expect(JSON.stringify(message)).toContain(
+      JSON.stringify(
+        '```\n| # | cost_usd |\n| - | -------- |\n| 1 | a_b      |\n```\n\n' +
+          '詳細は<https://shop.example/a>。売上は500円です。\n\nthe page'
+      ).slice(1, -1)
+    );
   });
 
   it('keeps links to addresses from the prompt and from the template', async () => {
@@ -146,6 +190,16 @@ describe('Addresses in an AI answer', () => {
     expect(meta.reasonDescription).toContain('No data.');
     expect(meta.reasonDescription).not.toContain('![');
     expect(meta.reasonDescription).not.toContain('other.example');
+  });
+
+  it('keeps the examples from the sample rows in a request to clarify the prompt', async () => {
+    const ambiguityExplanation = 'Is it https://shop.example/a or https://other.example/a?';
+    const { meta } = await answer({
+      sample: { columns: ['page'], rows: [['https://shop.example/a']] },
+      plan: { maybeAmbiguous: true, ambiguityExplanation },
+    });
+
+    expect(meta.reasonDescription).toBe('Is it <https://shop.example/a> or (link removed)?');
   });
 
   it('accepts a result without an answer and without rows', async () => {

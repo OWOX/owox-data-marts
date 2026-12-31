@@ -24,6 +24,7 @@ import {
   SharedAgentContext,
 } from './ai-insights-types';
 import { AI_INSIGHTS_SCHEMA_EXPIRES_AFTER_MS } from './ai-insights.constants';
+import { stringsIn } from './utils/strings-in';
 
 const METADATA_SAMPLE_ROW_LIMIT = 30;
 
@@ -142,28 +143,30 @@ export class GenerateDataMartMetadataOrchestratorService {
         `names_raw=[${rawNames.join(', ')}] names_canonical=[${canonicalNames.join(', ')}]`
     );
 
-    const descriptions = [dataMart, ...schema.fields].flatMap(
-      ({ description }) => description || []
-    );
+    const current = stringsIn([dataMart.title, dataMart.description, schema]);
+    const known = {
+      images: current.flatMap(imageAddressesIn),
+      links: [...current, ...stringsIn(sampleRows)],
+    };
 
-    return this.shapeResponseToScope(this.limitAddresses(normalized, descriptions), request);
+    return this.shapeResponseToScope(this.limitAddresses(normalized, known), request);
   }
 
   private limitAddresses(
     aiResult: GenerateDataMartMetadataResponse,
-    links: string[]
+    known: KnownAddresses
   ): GenerateDataMartMetadataResponse {
-    const images = links.flatMap(text => imageAddressesIn(text));
-    const limit = (text: string | undefined, known: KnownAddresses) =>
-      text && limitMarkdownAddresses(text, known);
+    // Only the description of the Data Mart is shown as Markdown.
+    const limitPlainText = (text: string | undefined, addresses: KnownAddresses) =>
+      text && limitMarkdownAddresses(text, addresses, true);
 
     return {
-      title: limit(aiResult.title, { links }),
-      description: limit(aiResult.description, { images, links }),
+      title: limitPlainText(aiResult.title, { links: known.links }),
+      description: aiResult.description && limitMarkdownAddresses(aiResult.description, known),
       fields: aiResult.fields?.map(({ name, alias, description }) => ({
         name,
-        alias: limit(alias, { links }),
-        description: limit(description, { images, links }),
+        alias: limitPlainText(alias, { links: known.links }),
+        description: limitPlainText(description, known),
       })),
     };
   }
