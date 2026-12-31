@@ -78,10 +78,11 @@ const insights = values => ({
 
 describe('Instagram Insights configuration', () => {
   it('declares AccountIDs as a dynamic multiple field', () => {
-    expect(createSource().source.parameters.AccountIDs.attributes).toEqual([
-      'DYNAMIC_OPTIONS',
-      'MULTIPLE',
-    ]);
+    const { AccountIDs } = createSource().source.parameters;
+
+    expect(AccountIDs.attributes).toEqual(['DYNAMIC_OPTIONS', 'MULTIPLE']);
+    // A pasted token can leave the list empty, and the picker shows usernames.
+    expect(AccountIDs.description).toContain('type the numeric account ID');
   });
 
   it('splits AccountIDs by commas and semicolons', () => {
@@ -313,6 +314,83 @@ describe('Instagram Insights account_insights node', () => {
     expect(split.searchParams.get('breakdown')).toBe('follow_type');
   });
 
+  const dayOf = msAgo => new Date(Date.now() - msAgo).toISOString().slice(0, 10);
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const fetchDate = (source, fields, date) =>
+    source.fetchData({
+      nodeName: 'account_insights',
+      accountId: '111',
+      fields,
+      startDate: date,
+      endDate: date,
+    });
+
+  // The engine writes a missing field as empty, and that replaces a value imported earlier.
+  it('warns once when an older day comes back with a part of the selected metrics', async () => {
+    stubFetch(() => json({ data: [{ name: 'reach', total_value: { value: 5 } }] }));
+    const { source, logs } = createSource();
+
+    const rows = await fetchDate(source, ['reach', 'viewers'], dayOf(300 * DAY_MS));
+    await fetchDate(source, ['reach', 'viewers'], dayOf(301 * DAY_MS));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty('viewers');
+    const warnings = logs.filter(log => log.level === 'warn');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toContain('no viewers for some older days');
+  });
+
+  it('does not warn about a recent day, which Meta can still complete', async () => {
+    stubFetch(() => json({ data: [{ name: 'reach', total_value: { value: 5 } }] }));
+    const { source, logs } = createSource();
+
+    expect(await fetchDate(source, ['reach', 'viewers'], dayOf(DAY_MS))).toHaveLength(1);
+    expect(logs.filter(log => log.level === 'warn')).toEqual([]);
+  });
+
+  it('leaves out a metric Meta refuses and does not ask for it again in the run', async () => {
+    const urls = stubFetch(url =>
+      url.searchParams.get('metric').includes('profile_views')
+        ? graphError(100)
+        : json({ data: [{ name: 'reach', total_value: { value: 5 } }] })
+    );
+    const { source, logs } = createSource();
+
+    const first = await fetchDay(source, ['reach', 'profile_views']);
+    const second = await fetchDay(source, ['reach', 'profile_views']);
+
+    expect(first).toEqual(second);
+    expect(first[0]).toMatchObject({ reach: 5 });
+    expect(first[0]).not.toHaveProperty('profile_views');
+    // Together, then each alone on the first day; reach alone on the second.
+    expect(urls.map(url => url.searchParams.get('metric'))).toEqual([
+      'reach,profile_views',
+      'reach',
+      'profile_views',
+      'reach',
+    ]);
+    expect(
+      logs.filter(log => log.level === 'warn' && log.message.includes('does not return'))
+    ).toHaveLength(1);
+  });
+
+  // Then the request is wrong, not a metric: an import that passed with empty rows would hide it.
+  it.each([
+    ['every metric', ['reach', 'views'], 3],
+    ['the only metric', ['reach'], 1],
+  ])('fails when Meta refuses %s of a day', async (_label, fields, requests) => {
+    const urls = stubFetch(() => graphError(100));
+    const { source } = createSource();
+
+    await expect(fetchDay(source, fields)).rejects.toMatchObject({
+      payload: { error: { code: 100 } },
+    });
+    expect(urls).toHaveLength(requests);
+    // Nothing is remembered as refused, so the next day asks for everything again.
+    await expect(fetchDay(source, fields)).rejects.toThrow();
+    expect(urls.at(-requests).searchParams.get('metric')).toBe(fields.join(','));
+  });
+
   it('writes no row for a day Meta has no data for', async () => {
     stubFetch(() => json({ data: [] }));
     const { source, logs } = createSource();
@@ -472,8 +550,9 @@ describe('Instagram Insights media nodes', () => {
       [30, null],
       [30, null],
     ]);
-    // Together, then reach and likes apart, for each of the two posts.
-    expect(urls.filter(url => url.pathname.endsWith('/insights'))).toHaveLength(6);
+    // Together, then reach and likes apart for the first post. Likes is then known to be the
+    // refused one for this kind of media, so the second post costs one request.
+    expect(urls.filter(url => url.pathname.endsWith('/insights'))).toHaveLength(4);
     const warnings = logs.filter(log => log.level === 'warn');
     expect(warnings).toHaveLength(1);
     expect(warnings[0].message).toContain('likes');
@@ -500,20 +579,29 @@ describe('Instagram Insights media nodes', () => {
     expect(logs.filter(log => log.level === 'warn')).toHaveLength(metrics.length);
   });
 
-  it('keeps a post deleted during the import, with empty metrics', async () => {
-    stubFetch(url =>
-      url.pathname.endsWith('/media')
-        ? json({ data: [media('gone', 'FEED', '2026-12-02T10:00:00+0000')] })
-        : graphError(100, { error_subcode: 33 })
-    );
+  // A row of empty metrics would replace the totals of earlier runs for good.
+  it('writes no row for a post deleted during the import', async () => {
+    stubFetch(url => {
+      if (url.pathname.endsWith('/media')) {
+        return json({
+          data: [
+            media('gone', 'FEED', '2026-12-02T10:00:00+0000'),
+            media('p2', 'FEED', '2026-12-01T10:00:00+0000'),
+          ],
+        });
+      }
+      return url.pathname.includes('/gone/')
+        ? graphError(100, { error_subcode: 33 })
+        : json(insights({ reach: 9, likes: 1 }));
+    });
     const { source, logs } = createSource();
 
     const rows = await fetchPosts(source);
 
-    expect(rows.map(row => [row.media_id, row.reach])).toEqual([['gone', null]]);
-    // It is counted as a media without insights, not reported as a refused metric.
-    expect(logs.filter(log => log.level === 'warn')).toEqual([]);
-    expect(logs.at(-1).message).toContain('1 of 1');
+    expect(rows.map(row => [row.media_id, row.reach])).toEqual([['p2', 9]]);
+    const warnings = logs.filter(log => log.level === 'warn');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toContain('1 media in post_insights got no row');
   });
 
   it('fails on an error that is not about the metrics', async () => {
